@@ -949,15 +949,39 @@ namespace Gordian.App.Graphics
         protected override void OnSizeChanged(SizeChangedEventArgs e)
         {
             base.OnSizeChanged(e);
+            PublishSurfaceSize(e.NewSize);
+        }
 
+        private TopLevel? _scalingSource;
+
+        protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+        {
+            _scalingSource = TopLevel.GetTopLevel(this);
+            if (_scalingSource != null) _scalingSource.ScalingChanged += OnTopLevelScalingChanged;
+            base.OnAttachedToVisualTree(e);
+        }
+
+        protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+        {
+            if (_scalingSource != null) _scalingSource.ScalingChanged -= OnTopLevelScalingChanged;
+            _scalingSource = null;
+            base.OnDetachedFromVisualTree(e);
+        }
+
+        // Moving the window to a display of another scale keeps its size in DIPs, so no size change arrives; resize
+        // the swapchain to the new pixel size (and, on macOS, the Metal layer's scale with it) here (#392).
+        private void OnTopLevelScalingChanged(object? sender, EventArgs e) => PublishSurfaceSize(Bounds.Size);
+
+        private void PublishSurfaceSize(Size size)
+        {
             if (_retiring || _deviceManager.Device == null)
             {
                 return;
             }
 
             double scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1.0;
-            uint pixelW = (uint)Math.Max(1, (int)(e.NewSize.Width * scale));
-            uint pixelH = (uint)Math.Max(1, (int)(e.NewSize.Height * scale));
+            uint pixelW = (uint)Math.Max(1, (int)(size.Width * scale));
+            uint pixelH = (uint)Math.Max(1, (int)(size.Height * scale));
 
             if (OperatingSystem.IsWindows())
                 Win32ChildWindowHelper.ResizeChildWindow(_childHwnd, (int)pixelW, (int)pixelH);

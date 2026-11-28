@@ -53,6 +53,11 @@ other swapchain size as `VK_SUBOPTIMAL_KHR`, which NeoVeldrid answers by recreat
 swapchain on every present. NeoVeldrid 1.3.1 sets the scale only for views with
 `wantsBestResolutionOpenGLSurface`, so the first macOS run (a reporter's M1, Retina,
 2026-11-28) flickered with the layer at 1.0 and the swapchain at 2880×1740.
+The control also follows the window's `ScalingChanged`: moving to a display of another
+scale keeps the size in DIPs, so no size change arrives, and the swapchain (with the
+layer's scale on macOS) is resized to the new pixel size there. A window across two
+displays has one scale, that of the display macOS assigns it to (the one holding most
+of the window); the compositor scales the part on the other display.
 **Not yet checked on a Mac** after that fix: first-show pixels, live resize
 (presentation runs on the render worker, off the main thread), moving between displays
 of different scale, and pointer input.
