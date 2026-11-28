@@ -46,8 +46,16 @@ fork is bundled. Native Wayland hosting is not implemented.
 `NativeViewportSource.CreateNSView` and handed to NeoVeldrid's Vulkan backend, which
 puts a `CAMetalLayer` on the view and creates the surface through the bundled MoltenVK.
 Before this, the control threw `PlatformNotSupportedException` when the first window
-opened. **Not yet checked on a Mac**: first-show pixels, Retina scaling, live resize
-(presentation runs on the render worker, off the main thread) and pointer input.
+opened. `MacMetalLayer` gives the view its `CAMetalLayer` first and keeps its
+`contentsScale` at the window's `RenderScaling`, the scale the swapchain is sized
+with: MoltenVK sizes the surface as layer bounds × `contentsScale` and reports any
+other swapchain size as `VK_SUBOPTIMAL_KHR`, which NeoVeldrid answers by recreating the
+swapchain on every present. NeoVeldrid 1.3.1 sets the scale only for views with
+`wantsBestResolutionOpenGLSurface`, so the first macOS run (a reporter's M1, Retina,
+2026-11-28) flickered with the layer at 1.0 and the swapchain at 2880×1740.
+**Not yet checked on a Mac** after that fix: first-show pixels, live resize
+(presentation runs on the render worker, off the main thread), moving between displays
+of different scale, and pointer input.
 
 ## Multi-box: windows, switching and input (#154)
 

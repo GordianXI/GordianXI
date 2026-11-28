@@ -739,8 +739,11 @@ namespace Gordian.App.Graphics
             }
             else if (OperatingSystem.IsMacOS())
             {
-                // Avalonia.Native's default child is an NSView; no display connection is needed (#392).
+                // Avalonia.Native's default child is an NSView; no display connection is needed (#392). Its Metal
+                // layer must carry the same scale the swapchain is sized with, or MoltenVK reports every present as
+                // suboptimal and the swapchain is recreated each frame (MacMetalLayer).
                 source = NativeViewportSource.CreateNSView(child);
+                MacMetalLayer.Prepare(child.Handle, TopLevel.GetTopLevel(this)?.RenderScaling ?? 1.0);
             }
             else
             {
@@ -958,6 +961,8 @@ namespace Gordian.App.Graphics
 
             if (OperatingSystem.IsWindows())
                 Win32ChildWindowHelper.ResizeChildWindow(_childHwnd, (int)pixelW, (int)pixelH);
+            else if (OperatingSystem.IsMacOS() && _activeNativeControl is { } view)
+                MacMetalLayer.SetContentsScale(view.Handle, scale);
             // Publish a coalesced request, never wait for a GPU lock on the dispatcher.
             Interlocked.Exchange(ref _pendingSurfaceSize, (long)(((ulong)pixelW << 32) | pixelH));
         }
