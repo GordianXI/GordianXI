@@ -161,6 +161,23 @@ namespace Gordian.Engine.Input
 
         #region Physical Input Ingestion
 
+        private readonly HashSet<GordianKey> _layoutBlockedKeys = new();
+
+        /// <summary>A changed map cannot reinterpret a held/repeating key as a new action.</summary>
+        public void BlockHeldKeysUntilRelease()
+        {
+            lock (_lock) _layoutBlockedKeys.UnionWith(_heldKeys);
+        }
+
+        /// <summary>
+        /// True when a shared profile change has blocked this held key until its release. Early UI
+        /// routes (such as opening chat) must obey the same eligibility as mapped gameplay actions.
+        /// </summary>
+        public bool IsKeyBlockedUntilRelease(GordianKey key)
+        {
+            lock (_lock) return _layoutBlockedKeys.Contains(key);
+        }
+
         public void SetKeyDown(GordianKey key)
         {
             if (key == GordianKey.None) return;
@@ -180,6 +197,7 @@ namespace Gordian.Engine.Input
             lock (_lock)
             {
                 _heldKeys.Remove(key);
+                _layoutBlockedKeys.Remove(key);
                 UpdateModifierForKey(key, false);
             }
         }
@@ -254,6 +272,7 @@ namespace Gordian.Engine.Input
             lock (_lock)
             {
                 _heldKeys.Clear();
+                _layoutBlockedKeys.Clear();
                 _previousKeys.Clear();
                 _pressedKeys.Clear();
                 _modifiers = InputModifiers.None;
@@ -318,7 +337,7 @@ namespace Gordian.Engine.Input
                 _pressedKeys.Clear();
                 foreach (var key in _heldKeys)
                 {
-                    if (!_previousKeys.Contains(key)) _pressedKeys.Add(key);
+                    if (!_layoutBlockedKeys.Contains(key) && !_previousKeys.Contains(key)) _pressedKeys.Add(key);
                 }
                 _previousKeys.Clear();
                 foreach (var key in _heldKeys) _previousKeys.Add(key);
@@ -327,6 +346,7 @@ namespace Gordian.Engine.Input
                 foreach (var key in _heldKeys)
                 {
                     if (SuppressKeyboardActions) break;
+                    if (_layoutBlockedKeys.Contains(key)) continue;
                     // Chord with exact modifiers
                     var chord = new InputChord(key, _modifiers);
                     if (profile.TryGetAction(chord, menuContext, out var act))
@@ -514,8 +534,8 @@ namespace Gordian.Engine.Input
         }
 
         /// <summary>
-        /// Whether <paramref name="action"/> was triggered this frame and a gamepad button holds it (retail gives some
-        /// actions an extra meaning on the pad, such as Confirm targeting the closest thing when nothing is targeted).
+        /// Whether <paramref name="action"/> was triggered this frame and a gamepad button holds it, for actions whose
+        /// keyboard and pad presses differ (Cancel in the stock menus, <c>StockUiMenuController.Gamepad</c>).
         /// </summary>
         public bool WasActionTriggeredByGamepad(InputAction action)
         {

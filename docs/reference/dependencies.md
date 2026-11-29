@@ -9,6 +9,7 @@
 | Package | Before | Now | Latest stable (date) | Licence | Maintenance | Decision |
 |---|---|---|---|---|---|---|
 | Avalonia, Avalonia.Desktop, Avalonia.Themes.Fluent, Avalonia.Fonts.Inter | 12.1.2 | 12.1.3 | 12.1.3 | MIT | Active | **Updated** ([PR #273](https://github.com/jimmy58663/GordianXI/pull/273)) |
+| Avalonia.Wayland (+ NWayland 0.11.0) | not referenced | 12.2.0 | 12.2.0 | MIT | Active; the backend is new in Avalonia 12 | **Added** (App only) for the opt-in native Wayland shell and viewport, `GORDIAN_WAYLAND=1` ([#687](https://github.com/jimmy58663/GordianXI/issues/687)). The viewport and the window icon reach the window's `wl_surface` and `xdg_toplevel` through its internals, and use NWayland's public bindings (NWayland is not referenced directly, so it follows Avalonia.Wayland), so a bump needs `AvaloniaWaylandHandlesTests` and a run on Wayland that checks the viewport and the window icon ([viewport-and-terrain.md](../rendering/viewport-and-terrain.md#linux-wayland-viewport-687)) |
 | AvaloniaUI.DiagnosticsSupport | 2.2.3 | 2.2.3 | 2.2.3 (2026-06-21) | Not stated in the package; Debug builds only (excluded from Release output) | Active | Keep |
 | Veldrid, Veldrid.SPIRV | 4.9.0 / 1.0.15 | NeoVeldrid, NeoVeldrid.SPIRV 1.2.1 | 1.2.1 (2026-08-09) | MIT | Veldrid unmaintained since 2023-02; NeoVeldrid active | **Replaced** with the maintained fork, same API; no Metal backend, so macOS uses Vulkan through MoltenVK ([#262](https://github.com/jimmy58663/GordianXI/issues/262), [PR #274](https://github.com/jimmy58663/GordianXI/pull/274)) |
 | Veldrid.ImGui | 5.72.0 | removed | 5.72.0 | MIT | Tied to Veldrid | **Removed**: unused (the Tier 3 pass is a stub). See [ImGui](#hud-and-addon-ui-imgui-and-stock-ui-sprites) ([PR #274](https://github.com/jimmy58663/GordianXI/pull/274)) |
@@ -83,7 +84,7 @@ Three workflows check the code and its dependencies. Actions are pinned by major
 
 | Licence | Why it is allowed |
 |---|---|
-| MIT | Avalonia, SkiaSharp, HarfBuzzSharp, Silk.NET, NeoVeldrid, ppy.SDL3-CS, the Microsoft packages, most actions |
+| MIT | Avalonia (including Avalonia.Wayland), NWayland, SkiaSharp, HarfBuzzSharp, Silk.NET, NeoVeldrid, ppy.SDL3-CS, the Microsoft packages, most actions |
 | Apache-2.0 | xunit v3; the MoltenVK, shaderc and SPIRV-Cross natives; the Scorecard action |
 | BSD-2-Clause, BSD-3-Clause | Permissive. ANGLE (`Avalonia.Angle.Windows.Natives`) is BSD-3-Clause |
 | Zlib | SDL3, inside ppy.SDL3-CS |

@@ -2,6 +2,7 @@
 using System;
 using System.Linq;
 using Gordian.Core.Animation;
+using Gordian.Core.Config;
 using Gordian.Core.Diagnostics;
 using Gordian.Core.Network.Packets;
 using Gordian.Core.Network.Search;
@@ -29,10 +30,18 @@ namespace Gordian.Engine.Sessions
         public string ProfileName { get; set; } = string.Empty;
 
         /// <summary>
-        /// The server folder the character's chat log goes under (<c>logs/chat/&lt;server&gt;/</c>, #565): the launching
-        /// profile's <c>ChatLogServerName</c>; <c>Unknown</c> when empty.
+        /// The hidden id (<c>AccountProfile.Id</c>, #638) of the launch profile that started this session, or empty for a
+        /// session that did not come from a profile. Online status matches on it, since two profiles in different
+        /// launch-list folders may share <see cref="ProfileName"/>.
         /// </summary>
-        public string ServerName { get; set; } = string.Empty;
+        public string ProfileId { get; set; } = string.Empty;
+
+        /// <summary>
+        /// The character's server, world and name (#565, #639): its config folder
+        /// (<c>CharConfig/&lt;server&gt;/&lt;world&gt;/&lt;character&gt;/</c>) and chat log folder. The server is the
+        /// launching profile's <c>ServerFolderName</c>; an empty part becomes <c>Unknown</c>.
+        /// </summary>
+        public CharacterFolderKey Folder { get; }
 
         private readonly Ui.ChatLogFileWriter _chatLogFile;
 
@@ -196,10 +205,9 @@ namespace Gordian.Engine.Sessions
         private int _serverMessageRequested;
 
         /// <summary>
-        /// Applies the server-stored config menu's Mouse/Cam. axis rows (only the choices the player has made) to this
-        /// session's own copy of the input profile: the third-person rows set the mouse inversion, the first-person rows
-        /// the separate first-person inversion (#306). Choosing a first-person row turns the separate first-person set
-        /// on; its other values start from the third-person ones, so nothing else changes.
+        /// Applies the locally persisted Mouse/Cam. axis choices to this session's own input profile.
+        /// Both mouse look and the right stick (including keyboard pan) use these choices. Choosing a first-person
+        /// row enables that device's separate first-person set, preserving its existing sensitivity and other axis.
         /// </summary>
         private void ApplyCameraSettings() => ApplyCameraSettings(Locomotion.Profile, ActionService.UiSettings);
 
@@ -208,8 +216,11 @@ namespace Gordian.Engine.Sessions
         {
             ArgumentNullException.ThrowIfNull(profile);
             ArgumentNullException.ThrowIfNull(settings);
-            if (settings.HasValue(Ui.StockUiSettingKey.ThirdPersonInvertX)) profile.InvertMouseX = settings.IsOn(Ui.StockUiSettingKey.ThirdPersonInvertX);
-            if (settings.HasValue(Ui.StockUiSettingKey.ThirdPersonInvertY)) profile.InvertMouseY = settings.IsOn(Ui.StockUiSettingKey.ThirdPersonInvertY);
+            var pad = profile.GamepadSettings;
+            if (settings.HasValue(Ui.StockUiSettingKey.ThirdPersonInvertX))
+                pad.InvertCameraX = profile.InvertMouseX = settings.IsOn(Ui.StockUiSettingKey.ThirdPersonInvertX);
+            if (settings.HasValue(Ui.StockUiSettingKey.ThirdPersonInvertY))
+                pad.InvertCameraY = profile.InvertMouseY = settings.IsOn(Ui.StockUiSettingKey.ThirdPersonInvertY);
 
             bool firstX = settings.HasValue(Ui.StockUiSettingKey.FirstPersonInvertX), firstY = settings.HasValue(Ui.StockUiSettingKey.FirstPersonInvertY);
             if (!firstX && !firstY) return;
@@ -221,8 +232,18 @@ namespace Gordian.Engine.Sessions
                 profile.FirstPersonInvertMouseX = profile.InvertMouseX;
                 profile.FirstPersonInvertMouseY = profile.InvertMouseY;
             }
-            if (firstX) profile.FirstPersonInvertMouseX = settings.IsOn(Ui.StockUiSettingKey.FirstPersonInvertX);
-            if (firstY) profile.FirstPersonInvertMouseY = settings.IsOn(Ui.StockUiSettingKey.FirstPersonInvertY);
+            if (!pad.SeparateFirstPersonCamera)
+            {
+                pad.SeparateFirstPersonCamera = true;
+                pad.FirstPersonCameraSensitivityX = pad.CameraSensitivityX;
+                pad.FirstPersonCameraSensitivityY = pad.CameraSensitivityY;
+                pad.FirstPersonInvertCameraX = pad.InvertCameraX;
+                pad.FirstPersonInvertCameraY = pad.InvertCameraY;
+            }
+            if (firstX)
+                pad.FirstPersonInvertCameraX = profile.FirstPersonInvertMouseX = settings.IsOn(Ui.StockUiSettingKey.FirstPersonInvertX);
+            if (firstY)
+                pad.FirstPersonInvertCameraY = profile.FirstPersonInvertMouseY = settings.IsOn(Ui.StockUiSettingKey.FirstPersonInvertY);
         }
 
         /// <summary>The shared input profile this session copies (#314).</summary>
@@ -231,8 +252,10 @@ namespace Gordian.Engine.Sessions
         /// <summary>The user's input profile changed: take a fresh copy and apply this character's config choices again.</summary>
         private void OnSharedInputProfileChanged(object? source)
         {
+            InputState.BlockHeldKeysUntilRelease();
             Locomotion.Profile = _inputProfiles.CreateSessionCopy();
             ApplyCameraSettings();
+            ActionService.Menus.OnInputProfileChanged();
         }
 
         public CharacterSession(
@@ -240,12 +263,19 @@ namespace Gordian.Engine.Sessions
             uint characterId,
             string accountUsername,
             SessionNetworkManager networkManager,
-            Input.InputProfileHub? inputProfiles = null)
+            Input.InputProfileHub? inputProfiles = null,
+            string? serverName = null,
+            string? worldName = null)
         {
             _inputProfiles = inputProfiles ?? Input.InputProfileHub.Default;
             CharacterName = characterName ?? throw new ArgumentNullException(nameof(characterName));
             CharacterId = characterId;
             AccountUsername = accountUsername ?? string.Empty;
+            Folder = new CharacterFolderKey(serverName, worldName, CharacterName);
+            if (string.IsNullOrWhiteSpace(serverName) || string.IsNullOrWhiteSpace(worldName))
+                GordianLog.Warn(LogCategories.Storage, $"'{CharacterName}' has no server or world name: its config and chat logs go under '{Folder.RelativePath}'.");
+            else
+                GordianLog.Info(LogCategories.Storage, $"'{CharacterName}' keeps its config and chat logs under '{Folder.RelativePath}'.");
             NetworkManager = networkManager ?? throw new ArgumentNullException(nameof(networkManager));
             // The engine side of the session, built before anything else subscribes so its handlers run first, as they
             // did when the parser built them (#433).
@@ -253,9 +283,9 @@ namespace Gordian.Engine.Sessions
             SchedulerPlayback = new Animation.SchedulerPlayback(Scheduler, World, ActionMotionLibrary.Shared);
             ActionService = Actions.PlayerActionService.ForParser(NetworkManager.Parser);
             ActionService.LocalPlayerMoved += (pos, dir) => NetworkManager.SetLocalPosition(pos, dir);
-            ActionService.UiLayout = Ui.StockUiLayoutStore.GetForCharacter(characterName);
-            ActionService.UiSettings = Ui.StockUiSettingsStore.GetForCharacter(characterName);
-            Macros = new Gordian.Engine.Macros.MacroController(Gordian.Engine.Macros.MacroStore.GetForCharacter(characterName));
+            ActionService.UiLayout = Ui.StockUiLayoutStore.GetForCharacter(Folder);
+            ActionService.UiSettings = Ui.StockUiSettingsStore.GetForCharacter(Folder);
+            Macros = new Gordian.Engine.Macros.MacroController(Gordian.Engine.Macros.MacroStore.GetForCharacter(Folder));
             // Every character runs on its own copy of the user's input profile (#314); see InputProfileHub.
             Locomotion = new Input.PlayerLocomotionController(
                 InputState,
@@ -264,9 +294,9 @@ namespace Gordian.Engine.Sessions
                 LocalPlayer,
                 ActionService
             );
-            // The config menu's Mouse/Camera page (third-person axes) drives the session's input profile; only
+            // The config menu's Mouse/Camera page drives both devices in the session's input profile; only
             // choices the player has made are applied, so an untouched page leaves the profile's own settings alone.
-            ApplyCameraSettings();
+            OnSharedInputProfileChanged(null);
             ActionService.UiSettings.Changed += (key, _) =>
             {
                 if (key is Ui.StockUiSettingKey.ThirdPersonInvertX or Ui.StockUiSettingKey.ThirdPersonInvertY
@@ -297,12 +327,21 @@ namespace Gordian.Engine.Sessions
             Chat.PageSize = window => ActionService.UiSettings.GetValue(
                 window == 2 ? Ui.StockUiSettingKey.Window2MaxLines : Ui.StockUiSettingKey.Window1MaxLines);
             Chat.Execute = (line, kind) => ActionService.ExecuteCommandAsync(line, kind);
+            Chat.ExecuteRich = async (parsed, text) =>
+            {
+                if (parsed.Kind == ChatCommandResultKind.SendTell) await ChatModule.SendTellAsync(parsed.Recipient, text).ConfigureAwait(false);
+                else if (parsed.Kind == ChatCommandResultKind.SendChat) await ChatModule.SendChatAsync(parsed.SpeechKind, text).ConfigureAwait(false);
+                else return Actions.PlayerActionResult.Warn("Unsupported phrase command.");
+                return Actions.PlayerActionResult.Ok("", parsed.Kind);
+            };
             // Battle messages (file 7027) put "the" before a monster's name: "The Wild Rabbit hits Gemini ...". Named monsters (NamedFlag, #334) take none.
             Chat.Attach(ChatModule, Party, Combat, ActionService.Menus, ResolveEntityName,
                 id => World.TryGetByServerId(id, out var e) && e is { TakesArticle: true },
                 id => World.TryGetByServerId(id, out var e) ? Gordian.Engine.Events.MessageEntity.SexOf(e) : null);
-            // Every log line also goes to the character's chat log file (#565).
-            _chatLogFile = new Ui.ChatLogFileWriter(Chat.Log, () => ServerName, () => CharacterName);
+            // Every log line also goes to the character's chat log file (#565), after older builds' files for the
+            // character are moved into its world folder (#639).
+            GordianLog.MoveLegacyChatLogs(Folder);
+            _chatLogFile = new Ui.ChatLogFileWriter(Chat.Log, Folder);
             // The server message (S2C 0x04D, #117): asked for once, when the first zone-in after login completes; /servmes
             // asks again.
             NetworkManager.Parser.HandshakeCompleted += () =>

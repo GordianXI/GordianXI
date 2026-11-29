@@ -11,7 +11,7 @@ internal static class NativeViewportSource
         ArgumentNullException.ThrowIfNull(child);
         if (child.HandleDescriptor != "XID")
             throw new PlatformNotSupportedException(
-                $"Linux Vulkan viewport requires an X11 XID; received '{child.HandleDescriptor}'. Native Wayland is not implemented.");
+                $"Linux Vulkan viewport requires an X11 XID; received '{child.HandleDescriptor}'.");
         if (child.Handle == IntPtr.Zero)
             throw new ArgumentException("The X11 child window is null.", nameof(child));
         if (display == IntPtr.Zero)

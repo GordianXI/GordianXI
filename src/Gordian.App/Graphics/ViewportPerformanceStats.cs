@@ -143,6 +143,14 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
+        /// The value at <paramref name="fraction"/> (0.99 for the 99th percentile) of <paramref name="sorted"/>, which is
+        /// sorted ascending and not empty: the smallest value at or above that share of the samples. Shared with the
+        /// <see cref="FrameBenchmark"/> (#687).
+        /// </summary>
+        internal static float Percentile(ReadOnlySpan<float> sorted, double fraction) =>
+            sorted[Math.Clamp((int)Math.Ceiling(sorted.Length * fraction) - 1, 0, sorted.Length - 1)];
+
+        /// <summary>
         /// The recorded frames' average, fastest and slowest interval, and the "1% low": the frame rate of the slowest 1%
         /// of frames (the 99th percentile interval), which shows hitches an average hides.
         /// </summary>
@@ -155,8 +163,7 @@ namespace Gordian.App.Graphics
             sorted.Sort();
             double sum = 0;
             foreach (float v in sorted) sum += v;
-            int p99 = Math.Clamp((int)Math.Ceiling(n * 0.99) - 1, 0, n - 1);
-            float slow = sorted[p99];
+            float slow = Percentile(sorted, 0.99);
             return new FrameTimeSummary(n, (float)(sum / n), sorted[0], sorted[n - 1], slow > 0f ? 1000f / slow : 0f);
         }
 

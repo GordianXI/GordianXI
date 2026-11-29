@@ -74,12 +74,27 @@ namespace Gordian.App.Tests.Graphics
         [Fact]
         public void RenderPolicy_FocusTargetDrawsFull_OthersBackground_MinimisedOrHiddenPaused()
         {
-            Assert.Equal(ViewportRenderMode.Full, ViewportRenderPolicy.Resolve(minimized: false, shown: true, isFocusTarget: true));
-            Assert.Equal(ViewportRenderMode.Background, ViewportRenderPolicy.Resolve(minimized: false, shown: true, isFocusTarget: false));
-            Assert.Equal(ViewportRenderMode.Paused, ViewportRenderPolicy.Resolve(minimized: true, shown: true, isFocusTarget: true));
-            Assert.Equal(ViewportRenderMode.Paused, ViewportRenderPolicy.Resolve(minimized: false, shown: false, isFocusTarget: false));
+            Assert.Equal(ViewportRenderMode.Full, ViewportRenderPolicy.Resolve(minimized: false, shown: true, isFocusTarget: true, isActive: true, reportsMinimized: true));
+            Assert.Equal(ViewportRenderMode.Background, ViewportRenderPolicy.Resolve(minimized: false, shown: true, isFocusTarget: false, isActive: true, reportsMinimized: true));
+            Assert.Equal(ViewportRenderMode.Paused, ViewportRenderPolicy.Resolve(minimized: true, shown: true, isFocusTarget: true, isActive: true, reportsMinimized: true));
+            Assert.Equal(ViewportRenderMode.Paused, ViewportRenderPolicy.Resolve(minimized: false, shown: false, isFocusTarget: false, isActive: true, reportsMinimized: true));
             Assert.Equal(TimeSpan.FromSeconds(1.0 / 30), ViewportRenderPolicy.FrameInterval(30));
             Assert.Equal(TimeSpan.FromSeconds(1.0), ViewportRenderPolicy.FrameInterval(0)); // clamped to 1 fps
+        }
+
+        [Fact]
+        public void RenderPolicy_InactiveFocusTarget_DrawsFullWhereMinimisingIsReported_BackgroundOnWayland()
+        {
+            // X11 and Windows: the control panel took the focus, and the game view keeps its full rate.
+            Assert.Equal(ViewportRenderMode.Full,
+                ViewportRenderPolicy.Resolve(minimized: false, shown: true, isFocusTarget: true, isActive: false, reportsMinimized: true));
+            // Wayland (#687): inactive may mean minimised, where a VSync present would wait on frame callbacks.
+            Assert.Equal(ViewportRenderMode.Background,
+                ViewportRenderPolicy.Resolve(minimized: false, shown: true, isFocusTarget: true, isActive: false, reportsMinimized: false));
+            Assert.Equal(ViewportRenderMode.Full,
+                ViewportRenderPolicy.Resolve(minimized: false, shown: true, isFocusTarget: true, isActive: true, reportsMinimized: false));
+            Assert.Equal(ViewportRenderMode.Background,
+                ViewportRenderPolicy.Resolve(minimized: false, shown: true, isFocusTarget: false, isActive: true, reportsMinimized: false));
         }
 
         [Fact]
@@ -270,6 +285,38 @@ namespace Gordian.App.Tests.Graphics
                 first.Dispose();
                 second.Dispose();
                 Assert.Equal(0, shared.Zones.Count);
+            }
+            finally
+            {
+                devices.Dispose();
+                DestroyWindow(hwnd);
+            }
+        }
+
+        /// <summary>
+        /// Round 1 of #665: the last viewport window closed (the lobby, to switch installs) while the title fly-through's
+        /// next zone was uploading in the background, and the next upload chunk called into the disposed Vulkan device.
+        /// Each chunk now checks the shared caches under the device lock and stops once they are disposed.
+        /// </summary>
+        [Fact]
+        public void ZoneUpload_StopsAtTheNextChunk_OnceTheSharedCachesAreDisposed()
+        {
+            if (!OperatingSystem.IsWindows()) return;
+            IntPtr hwnd = HiddenWindow();
+            var devices = new VeldridDeviceManager();
+            try
+            {
+                devices.Initialize(NeoVeldrid.SwapchainSource.CreateWin32(hwnd, IntPtr.Zero), 320, 240, GraphicsBackendPreference.Direct3D11, vsync: false);
+                var shared = new GpuSharedResources(devices.Device!);
+                var zone = SyntheticZone(9002);
+                Assert.False(shared.IsDisposed);
+                shared.Dispose();
+                Assert.True(shared.IsDisposed);
+                Assert.True(shared.Zones.IsDisposed);
+
+                Assert.Throws<ObjectDisposedException>(() => ZoneTerrainRenderer.ResidentZone.Build(shared, zone.Zone, zone.Textures, 0));
+                Assert.Throws<ObjectDisposedException>(() => shared.Zones.Acquire(zone.Zone, zone.Textures));
+                shared.Dispose(); // twice is harmless
             }
             finally
             {

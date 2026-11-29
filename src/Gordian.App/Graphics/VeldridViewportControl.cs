@@ -572,6 +572,11 @@ namespace Gordian.App.Graphics
                         GordianLog.Warn(LogCategories.Graphics, $"ResourceManager could not find or load Zone {zoneToLoad}. Will retry.");
                     }
                 }
+                catch (ObjectDisposedException) when (zones.IsDisposed)
+                {
+                    // The last viewport window closed mid-upload and took the device with it: nothing left to show it in.
+                    GordianLog.Info(LogCategories.Graphics, $"Stopped loading Zone {zoneToLoad}: the graphics device closed.");
+                }
                 catch (Exception ex)
                 {
                     GordianLog.Error(LogCategories.Graphics, $"Failed to load Zone {zoneToLoad}: {ex.Message}");
@@ -750,20 +755,27 @@ namespace Gordian.App.Graphics
                 _x11Display = new X11DisplayConnection(parent, child);
                 source = NativeViewportSource.CreateXlib(child, _x11Display.Handle);
             }
-            double scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1.0;
-            InitializeViewport(source, (uint)Math.Max(1, (int)(Bounds.Width * scale)),
-                (uint)Math.Max(1, (int)(Bounds.Height * scale)));
+            (uint pixelW, uint pixelH) = PixelSize(Bounds.Size);
+            InitializeViewport(source, pixelW, pixelH, OperatingSystem.IsWindows() ? "win32" : OperatingSystem.IsMacOS() ? "nsview" : "x11");
         }
 
         private X11DisplayConnection? _x11Display;
+
+        // GORDIAN_BENCH_SECONDS frame benchmark (#687), labelled with the presentation path; null without the variable.
+        private FrameBenchmark? _benchmark;
 
         // Internal deterministic seams for the isolated native lifecycle fixture (never configured by the app).
         internal Action<string>? InitializationCheckpoint { get; set; }
         internal Action? BeforeRenderFrame { get; set; }
 
-        private void InitializeViewport(SwapchainSource source, uint pixelW, uint pixelH)
+        /// <summary>
+        /// Creates this window's swapchain on <paramref name="source"/> and starts the render loop.
+        /// <paramref name="presentation"/> names the path (win32, x11, nsview, wayland) in benchmark lines.
+        /// </summary>
+        private void InitializeViewport(SwapchainSource source, uint pixelW, uint pixelH, string presentation)
         {
             Interlocked.Exchange(ref _pendingSurfaceSize, 0);
+            _benchmark = IsThumbnail ? null : FrameBenchmark.FromEnvironment(presentation);
             // One swapchain per window on the process's shared device (#300); the first window creates the device.
             _deviceManager = new VeldridDeviceManager();
             _deviceManager.InitializeShared(
@@ -809,11 +821,25 @@ namespace Gordian.App.Graphics
                 return;
             }
             if (_retiring || !ReferenceEquals(control, _activeNativeControl)) return;
-            _retiring = true;
-            _renderLoopCts?.Cancel();
             // Avalonia disposes the attachment FIRST, reparenting this exact child
             // to its orphan/offscreen parent. Retaining its destroyable handle is safe.
-            // Both joining and GPU idle/disposal run off the dispatcher, with no timeout free.
+            RetireViewport(() =>
+            {
+                DestroyNativeChild(control);
+                _activeNativeControl = null;
+            });
+        }
+
+        /// <summary>
+        /// Retires this viewport's surface: the render worker joins and the GPU resources are freed off the dispatcher
+        /// (no timeout frees anything), then on the UI thread <paramref name="releaseSurface"/> frees the surface (the
+        /// native child, or the Wayland sub-surface) and an initialization that arrived meanwhile runs. Never frees a
+        /// surface after a cleanup that failed.
+        /// </summary>
+        private void RetireViewport(Action releaseSurface)
+        {
+            _retiring = true;
+            _renderLoopCts?.Cancel();
             var retirement = Task.Run(() =>
             {
                 StopRenderLoop();
@@ -827,8 +853,7 @@ namespace Gordian.App.Graphics
                     GordianLog.Error(LogCategories.Graphics, $"Viewport cleanup failed; native resources retained, restart required: {completed.Exception}");
                     return; // Never free a surface after an unproven cleanup.
                 }
-                DestroyNativeChild(control);
-                _activeNativeControl = null;
+                releaseSurface();
                 ActiveBackendName = "None";
                 GpuDeviceName = "None";
                 _retiring = false;
@@ -968,26 +993,42 @@ namespace Gordian.App.Graphics
             base.OnDetachedFromVisualTree(e);
         }
 
-        // Moving the window to a display of another scale keeps its size in DIPs, so no size change arrives; resize
-        // the swapchain to the new pixel size (and, on macOS, the Metal layer's scale with it) here (#392).
-        private void OnTopLevelScalingChanged(object? sender, EventArgs e) => PublishSurfaceSize(Bounds.Size);
+        /// <summary>
+        /// A new scale (the window moved to a display or output of another scale, or that display's scale changed) keeps
+        /// the logical size, so <see cref="OnSizeChanged"/> does not run: size the swapchain to the new pixel size here,
+        /// or the frame is stretched. One handler for every presentation path (#392, #687): it also moves the macOS
+        /// Metal layer to the new scale (in <see cref="PublishSurfaceSize"/>) and the Wayland sub-surface.
+        /// </summary>
+        private void OnTopLevelScalingChanged(object? sender, EventArgs e)
+        {
+            if (_retiring || _deviceManager.Device == null) return;
+            if (_waylandSurface != null)
+                GordianLog.Info(LogCategories.Graphics, $"Wayland viewport: scale {_scalingSource?.RenderScaling:0.##}.");
+            PublishSurfaceSize(Bounds.Size);
+            UpdateWaylandSubsurface();
+        }
 
+        /// <summary><paramref name="size"/> (logical) in pixels at the window's current scale, at least 1x1.</summary>
+        private (uint Width, uint Height) PixelSize(Size size)
+        {
+            double scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1.0;
+            return ((uint)Math.Max(1, (int)(size.Width * scale)), (uint)Math.Max(1, (int)(size.Height * scale)));
+        }
+
+        /// <summary>
+        /// Asks the render loop to size the swapchain to <paramref name="size"/> (logical) at the window's current scale:
+        /// a coalesced request, so the dispatcher never waits for a GPU lock. On macOS the Metal layer takes the same
+        /// scale first (<see cref="MacMetalLayer"/>).
+        /// </summary>
         private void PublishSurfaceSize(Size size)
         {
-            if (_retiring || _deviceManager.Device == null)
-            {
-                return;
-            }
-
-            double scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1.0;
-            uint pixelW = (uint)Math.Max(1, (int)(size.Width * scale));
-            uint pixelH = (uint)Math.Max(1, (int)(size.Height * scale));
+            if (_retiring || _deviceManager.Device == null) return;
+            (uint pixelW, uint pixelH) = PixelSize(size);
 
             if (OperatingSystem.IsWindows())
                 Win32ChildWindowHelper.ResizeChildWindow(_childHwnd, (int)pixelW, (int)pixelH);
             else if (OperatingSystem.IsMacOS() && _activeNativeControl is { } view)
-                MacMetalLayer.SetContentsScale(view.Handle, scale);
-            // Publish a coalesced request, never wait for a GPU lock on the dispatcher.
+                MacMetalLayer.SetContentsScale(view.Handle, TopLevel.GetTopLevel(this)?.RenderScaling ?? 1.0);
             Interlocked.Exchange(ref _pendingSurfaceSize, (long)(((ulong)pixelW << 32) | pixelH));
         }
 
@@ -1320,6 +1361,7 @@ namespace Gordian.App.Graphics
 
                 var frameEnd = Stopwatch.GetTimestamp();
                 double frameElapsedMs = (double)(frameEnd - frameStart) / Stopwatch.Frequency * 1000.0;
+                _benchmark?.Record(frameStart, frameElapsedMs);
 
                 frameCount++;
                 if ((currentTicks - fpsLastTicks) >= Stopwatch.Frequency)
@@ -1749,9 +1791,13 @@ namespace Gordian.App.Graphics
         private bool _surfaceCovered;
         private long _lastPreloadTick;
 
-        /// <summary><see cref="RenderMode"/>, paused while a background window is fully covered (checked twice a second).</summary>
+        /// <summary>
+        /// <see cref="RenderMode"/>, paused while a background window is fully covered (checked twice a second) and while
+        /// the Wayland sub-surface is unmapped (#687).
+        /// </summary>
         private ViewportRenderMode EffectiveRenderMode()
         {
+            if (_waylandUnmapped) return ViewportRenderMode.Paused;
             var mode = _renderMode;
             if (mode != ViewportRenderMode.Background || !OperatingSystem.IsWindows())
             {

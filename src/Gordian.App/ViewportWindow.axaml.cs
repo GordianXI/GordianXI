@@ -25,6 +25,7 @@ namespace Gordian.App
     /// </summary>
     public partial class ViewportWindow : Window
     {
+        private readonly System.Collections.Generic.Dictionary<PhysicalKey, (InputState State, GordianKey Key)> _symbolShortcutKeys = new();
         private readonly string _windowKey;
         private ViewportViewModel? _viewModel;
         private VeldridViewportControl? _viewportControl;
@@ -145,6 +146,8 @@ namespace Gordian.App
                 {
                     // ImGui drops its focus and held buttons; the game's own press, if any, is released by the OS as before.
                     viewport.ImGuiInput.Focus(false);
+                    foreach (var held in _symbolShortcutKeys.Values) held.State.SetKeyUp(held.Key);
+                    _symbolShortcutKeys.Clear();
                     _imguiButtons = 0;
                 };
             }
@@ -181,6 +184,10 @@ namespace Gordian.App
                 if (e.Property == WindowStateProperty || e.Property == IsVisibleProperty)
                 {
                     UpdateOverlayPopups();
+                    ApplyRenderMode();
+                }
+                else if (e.Property == IsActiveProperty)
+                {
                     ApplyRenderMode();
                 }
             };
@@ -343,14 +350,20 @@ namespace Gordian.App
             ApplyRenderMode();
         }
 
-        /// <summary>The viewport draws every frame, at the background rate, or not at all (minimised or hidden), #301.</summary>
+        /// <summary>
+        /// The viewport draws every frame, at the background rate, or not at all (minimised or hidden), #301. Wayland
+        /// reports no minimised state, so there an inactive window draws at the background rate (#687; see
+        /// <see cref="ViewportRenderPolicy.Resolve"/>).
+        /// </summary>
         private void ApplyRenderMode()
         {
             if (_viewportControl == null) return;
             _viewportControl.RenderMode = ViewportRenderPolicy.Resolve(
                 minimized: WindowState == WindowState.Minimized,
                 shown: _isShown && IsVisible,
-                isFocusTarget: _isFocusTarget);
+                isFocusTarget: _isFocusTarget,
+                isActive: IsActive,
+                reportsMinimized: !Graphics.AvaloniaWaylandHandles.IsWayland(this));
         }
 
         /// <summary>
@@ -556,6 +569,14 @@ namespace Gordian.App
             {
                 case ViewportDisplayMode.BorderlessWindow:
                     WindowDecorations = Avalonia.Controls.WindowDecorations.None;
+                    // A Wayland client cannot place itself, so Position is ignored there (#687), and a maximised
+                    // window stops at the desktop's panels. Wayland fullscreen is already borderless (the compositor
+                    // composites it; there is no exclusive mode), so borderless is fullscreen there and covers them.
+                    if (Graphics.AvaloniaWaylandHandles.IsWayland(this))
+                    {
+                        WindowState = WindowState.FullScreen;
+                        break;
+                    }
                     WindowState = WindowState.Normal;
                     var screen = Screens.ScreenFromWindow(this) ?? Screens.Primary;
                     if (screen != null)
@@ -645,7 +666,7 @@ namespace Gordian.App
         {
             // Window-level shortcuts are taken here, on the tunnelling pass, before a focused control (or Avalonia's
             // Tab navigation) can take the key, and are not fed into the character's InputState.
-            var shortcut = ViewportShortcuts.Classify(e.Key, e.KeyModifiers);
+            var shortcut = ViewportShortcuts.Classify(e.Key, e.KeyModifiers, _viewModel?.ActiveTab?.Session?.Locomotion.Profile);
             if (shortcut != ViewportShortcut.None)
             {
                 ApplyShortcut(shortcut);
@@ -679,10 +700,20 @@ namespace Gordian.App
             var gKey = AvaloniaInputMapper.ToGordianKey(e.Key);
             var mods = AvaloniaInputMapper.ToInputModifiers(e.KeyModifiers);
 
+            // Assignment owns the press before any chat shortcut or Full type-to-chat interpretation.
+            // IsCapturingKeyboard also covers the assigned key's repeats until every key is released.
+            if (session.ActionService.Menus.IsCapturingKeyboard)
+            {
+                session.InputState.SetModifiers(mods);
+                session.InputState.SetKeyDown(AvaloniaInputMapper.ToGordianKey(e.Key, e.PhysicalKey));
+                e.Handled = true;
+                return;
+            }
+
             // The stock chat input line owns the keyboard while it is open (the character does not move while you
-            // type); Enter or the chat key opens it from gameplay. Characters arrive as text input (OnGameTextInput);
-            // Avalonia drops the WM_CHAR text input that follows a handled key press on Windows, so character keys
-            // are not handled here.
+            // type); Space or the chat key opens it from gameplay (Enter is Confirm, #673). Characters arrive as text
+            // input (OnGameTextInput); Avalonia drops the WM_CHAR text input that follows a handled key press on
+            // Windows, so character keys are not handled here.
             var chat = session.Chat;
             bool typed = AvaloniaInputMapper.IsTextInputKey(e.Key, e.KeySymbol, e.KeyModifiers);
             // A hidden stock chat (#29, /stockui) takes no keys: they go to the game (or whatever replaces the chat).
@@ -701,14 +732,7 @@ namespace Gordian.App
             }
             if (chat.Input.IsOpen)
             {
-                // Tab / Shift+Tab still cycle targets while typing.
-                if (gKey == GordianKey.Tab)
-                {
-                    session.InputState.SetModifiers(mods);
-                    session.InputState.SetKeyDown(gKey);
-                    e.Handled = true;
-                    return;
-                }
+                // Chat owns Tab for auto-translate; gameplay target bindings apply only outside chat.
                 // A character key is left unhandled so the platform's text input for it follows (OnGameTextInput):
                 // that text carries Shift, Caps Lock and the keyboard layout, which the key symbol does not (it
                 // reports letters in upper case). Handling the key press would make Avalonia drop that text.
@@ -718,8 +742,16 @@ namespace Gordian.App
                 e.Handled = true;
                 return;
             }
-            // With the log selected (keypad +) Enter is Confirm: it opens the full-screen log, not the input line.
-            // The sub-target cursor (#240) takes Enter as Confirm too.
+            gKey = AvaloniaInputMapper.ToGordianKey(e.Key, e.PhysicalKey);
+            // Shared layout edits block held gameplay keys until KeyUp. Native repeat must not
+            // reinterpret them as either a chat shortcut or Full typing before InputState sees them.
+            if (session.InputState.IsKeyBlockedUntilRelease(gKey))
+            {
+                e.Handled = true;
+                return;
+            }
+            // A target, the sub-target cursor (#240), an event or a selected log (keypad +) leave Space to the
+            // Compact layouts' Confirm instead of opening the input line. Enter is never a chat key (#673).
             bool confirmTaken = session.ActionService.CurrentTarget != null || session.ActionService.SubTargeting != null || session.Events.IsActive || chat.IsSelecting;
             bool menusShown = !session.ActionService.UiVisibility.IsHidden(StockUiElement.Menus);
             if (gKey != GordianKey.None && !chatHidden
@@ -728,6 +760,10 @@ namespace Gordian.App
                 e.Handled = true;
                 return;
             }
+
+            // Full-size typing starts the line before gameplay sees the key, but only platform TextInput inserts
+            // the character, preserving the platform's layout, Shift and Caps Lock handling.
+            if (!chatHidden && typed && chat.TryOpenForTyping(gKey, mods, session.Locomotion.Profile)) return;
 
             // Escape locks an unlocked stock UI (once no menu is open for it to cancel first).
             if (e.Key == Key.Escape && !(menusShown && session.ActionService.Menus.IsOpen) && session.ActionService.UiDrag.Unlocked)
@@ -742,6 +778,23 @@ namespace Gordian.App
                 Gordian.Core.Diagnostics.GordianLog.Info(Gordian.Core.Diagnostics.LogCategories.LockOn, $"KeyDown {e.Key} -> {gKey} reached the game input (modifiers {mods})");
             }
 
+            // X11 German AltGr+] reports logical D9 with symbol "]" and no Ctrl/Alt modifiers.
+            // Only documented bound display shortcuts use the symbol; chat/editor text has already returned above.
+            // Remember the physical press so releasing AltGr first cannot leave a translated key held.
+            if (mods == InputModifiers.None && e.PhysicalKey != PhysicalKey.None
+                && session.Locomotion.Profile.KeyboardLayout is { Supported: true } keyboardLayout
+                && !(session.Locomotion.Profile.TryGetAction(new InputChord(gKey, mods), out var logicalAction)
+                    && keyboardLayout.Overrides.ContainsKey(logicalAction.ToString())))
+            {
+                var symbolKey = e.KeySymbol switch { "[" => GordianKey.OemOpenBracket, "]" => GordianKey.OemCloseBracket, _ => GordianKey.None };
+                if (symbolKey != GordianKey.None
+                    && session.Locomotion.Profile.TryGetAction(new InputChord(symbolKey), out var symbolAction)
+                    && symbolAction is InputAction.Screenshot or InputAction.ToggleWindows)
+                {
+                    gKey = symbolKey;
+                    _symbolShortcutKeys[e.PhysicalKey] = (session.InputState, gKey);
+                }
+            }
             if (gKey != GordianKey.None)
             {
                 session.InputState.SetModifiers(mods);
@@ -808,11 +861,12 @@ namespace Gordian.App
             // ImGui sees every release (it ignores keys it never saw go down); the game gets it too, so a key held
             // before an ImGui text field took the keyboard is not left down.
             ImGuiBridge?.Key(ImGuiKeyMap.FromAvalonia(e.Key), false);
+            if (_symbolShortcutKeys.Remove(e.PhysicalKey, out var translated)) translated.State.SetKeyUp(translated.Key);
             if (ActiveLobby != null) return;
             var session = _viewModel?.ActiveTab?.Session;
             if (session == null) return;
 
-            var gKey = AvaloniaInputMapper.ToGordianKey(e.Key);
+            var gKey = AvaloniaInputMapper.ToGordianKey(e.Key, e.PhysicalKey);
             var mods = AvaloniaInputMapper.ToInputModifiers(e.KeyModifiers);
 
             if (gKey != GordianKey.None)
@@ -1169,6 +1223,17 @@ namespace Gordian.App
             }
             return new Cursor(bitmap, new PixelPoint(StockUiPointerArt.HotspotX, StockUiPointerArt.HotspotY));
         });
+
+        /// <summary>
+        /// Once the close is certain, stops the viewport drawing before Avalonia destroys the window's surface: on
+        /// Wayland that comes before the control unloads, and a VSync present to its orphaned sub-surface would wait
+        /// for frame callbacks that never come (#687).
+        /// </summary>
+        protected override void OnClosing(WindowClosingEventArgs e)
+        {
+            base.OnClosing(e);
+            if (!e.Cancel) _viewportControl?.StopDrawingBeforeWindowCloses();
+        }
 
         protected override void OnClosed(EventArgs e)
         {

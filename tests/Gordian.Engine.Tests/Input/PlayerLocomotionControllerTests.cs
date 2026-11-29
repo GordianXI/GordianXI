@@ -771,16 +771,32 @@ namespace Gordian.Engine.Tests.Input
         }
 
         [Fact]
-        public void Update_KeyboardConfirmWithNoTarget_DoesNotTarget()
+        public void Update_EnterWithNoTarget_TargetsClosest()
         {
             var (controller, input, world, _, _, actionService) = CreateTestHarnessWithActionService();
             controller.Update(TimeSpan.FromMilliseconds(16));
             PlaceTwoMobs(controller, world);
 
-            input.SetKeyDown(GordianKey.Space);
+            input.SetKeyDown(GordianKey.Enter);
             controller.Update(TimeSpan.FromMilliseconds(16));
 
-            Assert.Null(actionService.CurrentTarget);
+            Assert.Equal(0x30u, actionService.CurrentTarget?.ServerId);
+        }
+
+        [Fact]
+        public void Update_EnterWithATarget_ConfirmsWithoutRetargeting()
+        {
+            var (controller, input, world, _, _, actionService) = CreateTestHarnessWithActionService();
+            controller.Update(TimeSpan.FromMilliseconds(16));
+            var (leftMob, _) = PlaceTwoMobs(controller, world);
+            actionService.Menus.Library = Gordian.Engine.Tests.Ui.StockUiMenuControllerTests.SyntheticLibrary();
+            actionService.SetTarget(leftMob);
+
+            input.SetKeyDown(GordianKey.Enter);
+            controller.Update(TimeSpan.FromMilliseconds(16));
+
+            Assert.Equal(leftMob.ServerId, actionService.CurrentTarget?.ServerId);
+            Assert.True(actionService.Menus.IsOpen); // Confirm on a monster opens the target command menu
         }
 
         [Fact]
@@ -1175,13 +1191,13 @@ namespace Gordian.Engine.Tests.Input
         }
 
         [Fact]
-        public void FromJson_ProfileWithoutLockOnKeys_GetsTheDefaults()
+        public void FromJson_ProfileWithoutLockOnKeys_RemainsUnbound()
         {
             var p = InputProfile.CreateCompact();
             p.Bindings.Remove(InputAction.ToggleLockOn);
             var loaded = InputProfile.FromJson(p.SaveToJson());
-            Assert.True(loaded.TryGetAction(new InputChord(GordianKey.T), out var a) && a == InputAction.ToggleLockOn);
-            Assert.True(loaded.TryGetAction(new InputChord(GordianKey.NumPadMultiply), out var b) && b == InputAction.ToggleLockOn);
+            Assert.False(loaded.TryGetAction(new InputChord(GordianKey.T), out _));
+            Assert.False(loaded.TryGetAction(new InputChord(GordianKey.NumPadMultiply), out _));
         }
 
         [Fact]
