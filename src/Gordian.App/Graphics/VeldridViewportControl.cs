@@ -1213,6 +1213,8 @@ namespace Gordian.App.Graphics
                         // The gear part memory limit from Settings (#573) applies at that sweep.
                         if (ResourceManager is { } partBudgetResources) partBudgetResources.EntityPartBudgetBytes = (long)ViewportRenderSettings.EntityPartBudgetMb << 20;
                         _renderer.SharedResources.SweepEntityModels(ResourceManager, LiveEntities);
+                        // Texture sampling from Settings and the main viewport's render scale (#743): rebinds only on a change.
+                        _renderer.SharedResources.ApplyTextureSampling(ViewportRenderSettings.TextureSampling);
                         _renderer.World = _activeSession?.World ?? WorldState;
                         _renderer.EventPresentation = _activeSession?.Events.Presentation;
                         _renderer.LocalPlayerRidingPlatformId = _activeSession?.Locomotion?.RidingPlatformId ?? string.Empty;

@@ -176,7 +176,7 @@ namespace Gordian.App.Graphics
                     {
                         if (texture == null) continue;
                         _shared.ZoneTextures.GetOrCreateResourceSet(texture);
-                        bytes += (long)Math.Max(1, texture.Width) * Math.Max(1, texture.Height) * 4;
+                        bytes += GpuTextureCache.UploadBytes(texture);
                     }
                     built.Bytes = bytes;
                 }

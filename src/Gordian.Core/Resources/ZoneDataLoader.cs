@@ -678,7 +678,12 @@ namespace Gordian.Core.Resources
                     {
                         texCount++;
                         var texture = TextureDecoder.DecodeTexture(payload);
-                        if (texture != null) texture.Source = DecodedTexture.SourceOf(datSource, header.Offset);
+                        if (texture != null)
+                        {
+                            texture.Source = DecodedTexture.SourceOf(datSource, header.Offset);
+                            // Mips are built here, on the loader's thread, so the upload only copies them (#743).
+                            texture.EnsureMipChain();
+                        }
                         if (texture != null && outTextures != null)
                         {
                             outTextures[texture.Name] = texture;

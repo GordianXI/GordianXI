@@ -60,6 +60,33 @@ namespace Gordian.App.Graphics
         /// <summary>The scale the main viewport draws at this frame: 1.0 for Native, the Simple scale otherwise.</summary>
         public static float EffectiveRenderScale => RenderScale.For(RenderScaleMode, SimpleRenderScale);
 
+        private static volatile int s_anisotropy = TextureSampling.DefaultAnisotropy;
+        private static volatile int s_mipLevels = TextureSampling.DefaultMipLevels;
+
+        /// <summary>The anisotropic filtering level of zone and entity textures (#743): 1, 2, 4 (default), 8 or 16.</summary>
+        public static int Anisotropy
+        {
+            get => s_anisotropy;
+            set => s_anisotropy = TextureSampling.SnapAnisotropy(value);
+        }
+
+        /// <summary>
+        /// Retail's mip mapping level (#743): 0 off, 1-6 as retail's config (registry 0000), or
+        /// <see cref="TextureSampling.FullMipChain"/>; the number of levels below the base the sampler may use.
+        /// </summary>
+        public static int MipLevels
+        {
+            get => s_mipLevels;
+            set => s_mipLevels = TextureSampling.ClampMipLevels(value);
+        }
+
+        /// <summary>
+        /// The texture sampling every viewport draws with this frame: Settings' levels, and an LOD bias that follows the
+        /// main viewport's Simple render scale below 1.0 (#743). The texture caches are shared by every window, so pop-outs
+        /// (always Native) take the main viewport's bias too.
+        /// </summary>
+        public static TextureSampling TextureSampling => new(Anisotropy, MipLevels, TextureSampling.LodBiasFor(EffectiveRenderScale));
+
         private static long s_mainRenderSize;
 
         /// <summary>
@@ -199,6 +226,8 @@ namespace Gordian.App.Graphics
             DrawDistancePreset = settings.DrawDistancePreset;
             RenderScaleMode = settings.RenderScaleMode;
             SimpleRenderScale = settings.SimpleRenderScale;
+            Anisotropy = settings.Anisotropy;
+            MipLevels = settings.MipLevels;
         }
     }
 }

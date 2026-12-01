@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Linq;
 using Gordian.Core.Diagnostics;
 using Gordian.Core.Resources.Graphics;
 using NeoVeldrid;
@@ -17,7 +18,8 @@ namespace Gordian.App.Graphics
     {
         private readonly GraphicsDevice _gd;
         private readonly ResourceLayout _textureLayout;
-        private readonly Sampler _sampler;
+        private Sampler _sampler;
+        private TextureSampling _sampling = TextureSampling.Default;
 
         /// <summary>Uploads by texture source (DAT and section), shared by every texture decoded from it.</summary>
         private readonly ConcurrentDictionary<string, (Texture Tex, TextureView View, ResourceSet Set)> _bySource = new(StringComparer.Ordinal);
@@ -61,18 +63,8 @@ namespace Gordian.App.Graphics
 
             var factory = _gd.ResourceFactory;
 
-            // Shared bilinear sampler with wrap addressing (standard for repeating terrain/dungeon tiles)
-            _sampler = factory.CreateSampler(new SamplerDescription(
-                SamplerAddressMode.Wrap,
-                SamplerAddressMode.Wrap,
-                SamplerAddressMode.Wrap,
-                SamplerFilter.Anisotropic,
-                ComparisonKind.Never,
-                maximumAnisotropy: 4,
-                minimumLod: 0,
-                maximumLod: 0,
-                lodBias: 0,
-                borderColor: SamplerBorderColor.TransparentBlack));
+            // Shared trilinear / anisotropic sampler with wrap addressing (standard for repeating terrain/dungeon tiles).
+            _sampler = factory.CreateSampler(SamplerFor(_sampling));
 
             CreateDefaultTexture();
             CreateDefaultWaterTexture();
@@ -81,6 +73,89 @@ namespace Gordian.App.Graphics
             _gd.UpdateTexture(_neutralTexture, new byte[] { 0x80, 0x80, 0x80, 0x80 }, 0, 0, 0, 1, 1, 1, 0, 0);
             _neutralTextureView = factory.CreateTextureView(_neutralTexture);
             _neutralResourceSet = factory.CreateResourceSet(new ResourceSetDescription(_textureLayout, _neutralTextureView, _sampler));
+        }
+
+        /// <summary>The sampling the cache's sampler uses (<see cref="ApplySampling"/>).</summary>
+        public TextureSampling Sampling => _sampling;
+
+        /// <summary>
+        /// The sampler for a <see cref="TextureSampling"/>: anisotropic (or trilinear at 1x) with wrap addressing, at most
+        /// <see cref="TextureSampling.MipLevels"/> levels below the base (0 samples the base only: mipmapping off).
+        /// </summary>
+        internal static SamplerDescription SamplerFor(TextureSampling sampling) => new(
+            SamplerAddressMode.Wrap,
+            SamplerAddressMode.Wrap,
+            SamplerAddressMode.Wrap,
+            sampling.Anisotropy > 1 ? SamplerFilter.Anisotropic : SamplerFilter.MinLinear_MagLinear_MipLinear,
+            ComparisonKind.Never,
+            maximumAnisotropy: (uint)Math.Clamp(sampling.Anisotropy, 1, 16),
+            minimumLod: 0,
+            maximumLod: (uint)Math.Max(0, sampling.MipLevels),
+            lodBias: sampling.MipLevels > 0 ? sampling.LodBias : 0,
+            borderColor: SamplerBorderColor.TransparentBlack);
+
+        /// <summary>
+        /// Switches every upload to a new sampler (a Settings change or a render scale change, #743). Resource sets bind
+        /// their sampler, so each upload gets a new set with the same texture view; callers look the sets up per draw, so
+        /// the next frame draws with them. Call under the device lock. The old sets and sampler are disposed after
+        /// <see cref="GraphicsDevice.WaitForIdle"/>: the cache is shared by every window, so no one window's
+        /// <see cref="FrameUploadRing.DisposeLater"/> knows when the others' frames are done (Vulkan frees a resource in
+        /// flight under the GPU). The wait is one stall on a rare change, never per frame. Returns false when unchanged.
+        /// </summary>
+        public bool ApplySampling(TextureSampling sampling)
+        {
+            sampling = sampling with
+            {
+                Anisotropy = TextureSampling.SnapAnisotropy(sampling.Anisotropy),
+                MipLevels = TextureSampling.ClampMipLevels(sampling.MipLevels),
+            };
+            if (_disposed || sampling == _sampling) return false;
+            var factory = _gd.ResourceFactory;
+            var oldSampler = _sampler;
+            var retired = new List<IDisposable>();
+            _sampler = factory.CreateSampler(SamplerFor(sampling));
+            _sampling = sampling;
+
+            var replaced = new Dictionary<ResourceSet, ResourceSet>(ReferenceEqualityComparer.Instance);
+            ResourceSet Rebind(ResourceSet old, TextureView view)
+            {
+                var set = factory.CreateResourceSet(new ResourceSetDescription(_textureLayout, view, _sampler));
+                replaced[old] = set;
+                retired.Add(old);
+                return set;
+            }
+            _defaultResourceSet = Rebind(_defaultResourceSet, _defaultTextureView);
+            _defaultWaterResourceSet = Rebind(_defaultWaterResourceSet, _defaultWaterTextureView);
+            _neutralResourceSet = Rebind(_neutralResourceSet, _neutralTextureView);
+            foreach (var entry in _uploads.Values.ToList())
+            {
+                var set = Rebind(entry.Set, entry.View);
+                _uploads.TryRemove(entry.Set, out _);
+                _uploads[set] = (entry.Tex, entry.View, set);
+            }
+            foreach (var (source, entry) in _bySource.ToList())
+            {
+                if (replaced.TryGetValue(entry.Set, out var set)) _bySource[source] = (entry.Tex, entry.View, set);
+            }
+            foreach (var (texture, old) in _byTexture.ToList())
+            {
+                if (replaced.TryGetValue(old, out var set)) _byTexture[texture] = set;
+            }
+
+            _gd.WaitForIdle();
+            foreach (var resource in retired) resource.Dispose();
+            oldSampler.Dispose();
+            GordianLog.Info(LogCategories.GpuTex, $"Texture sampling now {sampling.Anisotropy}x anisotropic, mip levels {(sampling.MipLevels == 0 ? "off" : sampling.MipLevels.ToString())}, LOD bias {sampling.LodBias} ({_uploads.Count} uploads rebound).");
+            return true;
+        }
+
+        /// <summary>
+        /// The GPU bytes a texture's upload takes: the base and its mip chain (about 4/3 of the base, #743).
+        /// </summary>
+        public static long UploadBytes(DecodedTexture texture)
+        {
+            int width = Math.Max(1, texture.Width), height = Math.Max(1, texture.Height);
+            return (long)width * height * 4 + TextureMipChain.BytesBelowBase(width, height);
         }
 
         private void CreateDefaultTexture()
@@ -222,8 +297,18 @@ namespace Gordian.App.Graphics
                 uint width = (uint)Math.Max(1, decoded.Width);
                 uint height = (uint)Math.Max(1, decoded.Height);
                 GordianLog.Debug(LogCategories.GpuTex, $"Uploading GPU texture '{decoded.Name}' from '{decoded.Source}', {width}x{height}.");
-                var tex = factory.CreateTexture(TextureDescription.Texture2D(width, height, 1, 1, PixelFormat.R8_G8_B8_A8_UNorm, TextureUsage.Sampled));
+                // The mip chain is built by the loader off the render thread (#743); one built here is the fallback for a
+                // texture made elsewhere, a CPU box filter (no GPU work, no submit).
+                decoded.EnsureMipChain();
+                var mips = decoded.MipLevels;
+                uint levels = (uint)(1 + mips.Count);
+                var tex = factory.CreateTexture(TextureDescription.Texture2D(width, height, levels, 1, PixelFormat.R8_G8_B8_A8_UNorm, TextureUsage.Sampled));
                 _gd.UpdateTexture(tex, decoded.RgbaPixels, 0, 0, 0, width, height, 1, 0, 0);
+                for (int level = 0; level < mips.Count; level++)
+                {
+                    var (mipWidth, mipHeight) = TextureMipChain.LevelSize((int)width, (int)height, level + 1);
+                    _gd.UpdateTexture(tex, mips[level], 0, 0, 0, (uint)mipWidth, (uint)mipHeight, 1, (uint)(level + 1), 0);
+                }
                 var view = factory.CreateTextureView(tex);
                 var set = factory.CreateResourceSet(new ResourceSetDescription(_textureLayout, view, _sampler));
                 var entry = (tex, view, set);

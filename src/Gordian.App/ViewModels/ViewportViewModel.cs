@@ -38,6 +38,8 @@ namespace Gordian.App.ViewModels
         private ZoneDrawPreset _drawDistancePreset = ZoneDrawPreset.Retail;
         private RenderScaleMode _renderScaleMode = RenderScaleMode.Native;
         private float _simpleRenderScale = 1.0f;
+        private int _anisotropy = TextureSampling.DefaultAnisotropy;
+        private int _mipLevels = TextureSampling.DefaultMipLevels;
         private readonly object _saveLock = new();
 
         /// <summary>Whether the notice for a saved OpenGL backend was logged (once per run, not once per view model).</summary>
@@ -79,6 +81,8 @@ namespace Gordian.App.ViewModels
                 _settings.DrawDistancePreset = _drawDistancePreset;
                 _settings.RenderScaleMode = _renderScaleMode;
                 _settings.SimpleRenderScale = _simpleRenderScale;
+                _settings.Anisotropy = _anisotropy;
+                _settings.MipLevels = _mipLevels;
                 // The overlay mode can change on a viewport's render or key thread (Ctrl+F12, /perf).
                 lock (_saveLock) _settings.SaveToFile(_settingsPath);
             }
@@ -132,6 +136,8 @@ namespace Gordian.App.ViewModels
             _drawDistancePreset = Enum.IsDefined(_settings.DrawDistancePreset) ? _settings.DrawDistancePreset : ZoneDrawPreset.Retail;
             _renderScaleMode = Enum.IsDefined(_settings.RenderScaleMode) ? _settings.RenderScaleMode : RenderScaleMode.Native;
             _simpleRenderScale = RenderScale.SnapSimple(_settings.SimpleRenderScale);
+            _anisotropy = TextureSampling.SnapAnisotropy(_settings.Anisotropy);
+            _mipLevels = TextureSampling.ClampMipLevels(_settings.MipLevels);
             // Every viewport window reads these each frame (#301, #322).
             ViewportRenderSettings.Apply(_settings);
             // Settings shows the main viewport's scene size next to the render scale (#410).
@@ -530,6 +536,62 @@ namespace Gordian.App.ViewModels
                 }
             }
         }
+
+        /// <summary>An anisotropic filtering level as Settings lists it ("4x").</summary>
+        public sealed record AnisotropyOption(int Level)
+        {
+            public override string ToString() => $"{Level}x";
+        }
+
+        /// <summary>A mip mapping level as Settings lists it: Off, retail's 1-6, or Full.</summary>
+        public sealed record MipLevelOption(int Level)
+        {
+            public override string ToString() => Level switch
+            {
+                0 => "Off",
+                TextureSampling.FullMipChain => "Full",
+                TextureSampling.DefaultMipLevels => $"{Level} (default)",
+                _ => Level.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            };
+        }
+
+        /// <summary>Anisotropic filtering of zone and entity textures (#743): 1x-16x, 4x by default; every window at once.</summary>
+        public AnisotropyOption Anisotropy
+        {
+            get => new(_anisotropy);
+            set
+            {
+                int level = TextureSampling.SnapAnisotropy(value?.Level ?? TextureSampling.DefaultAnisotropy);
+                if (level == _anisotropy) return;
+                _anisotropy = level;
+                OnPropertyChanged();
+                ViewportRenderSettings.Anisotropy = level;
+                AutoSaveSettings();
+            }
+        }
+
+        /// <summary>The anisotropic levels offered in Settings.</summary>
+        public ObservableCollection<AnisotropyOption> AvailableAnisotropyLevels { get; } =
+            new(TextureSampling.AnisotropyLevels.Select(level => new AnisotropyOption(level)));
+
+        /// <summary>Mip mapping (#743): Off, retail's levels 1-6, or the full chain; every window at once.</summary>
+        public MipLevelOption MipLevels
+        {
+            get => new(_mipLevels);
+            set
+            {
+                int level = TextureSampling.ClampMipLevels(value?.Level ?? TextureSampling.DefaultMipLevels);
+                if (level == _mipLevels) return;
+                _mipLevels = level;
+                OnPropertyChanged();
+                ViewportRenderSettings.MipLevels = level;
+                AutoSaveSettings();
+            }
+        }
+
+        /// <summary>The mip mapping levels offered in Settings.</summary>
+        public ObservableCollection<MipLevelOption> AvailableMipLevels { get; } =
+            new(Enumerable.Range(0, TextureSampling.MaxRetailMipLevel + 1).Append(TextureSampling.FullMipChain).Select(level => new MipLevelOption(level)));
 
         /// <summary>The draw-distance presets offered in Settings.</summary>
         public ObservableCollection<ZoneDrawPreset> AvailableDrawDistancePresets { get; } = new()

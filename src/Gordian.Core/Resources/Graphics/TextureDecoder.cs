@@ -1,7 +1,9 @@
 // src/Gordian.Core/Resources/Graphics/TextureDecoder.cs
 using System;
 using System.Buffers.Binary;
+using System.Collections.Generic;
 using System.Text;
+using System.Threading;
 
 namespace Gordian.Core.Resources.Graphics
 {
@@ -42,7 +44,45 @@ namespace Gordian.Core.Resources.Graphics
         public void ReleasePixels()
         {
             RgbaPixels = Array.Empty<byte>();
+            _mipLevels = Array.Empty<byte[]>();
             PixelsReleased = true;
+        }
+
+        private byte[][]? _mipLevels;
+
+        /// <summary>
+        /// The levels below the base (level 1 first, down to 1x1) once <see cref="EnsureMipChain"/> has built them, else
+        /// empty (#743). The GPU caches upload them with the base.
+        /// </summary>
+        public IReadOnlyList<byte[]> MipLevels => _mipLevels ?? (IReadOnlyList<byte[]>)Array.Empty<byte[]>();
+
+        /// <summary>True once the mip chain is built (or the pixels are released).</summary>
+        public bool HasMipChain => _mipLevels != null;
+
+        /// <summary>
+        /// Builds the mip chain (<see cref="TextureMipChain"/>) unless it is built or the pixels are released. Called by the
+        /// loaders on their own threads so the render thread only uploads (#743); safe to call from several threads (one
+        /// result wins).
+        /// </summary>
+        public void EnsureMipChain()
+        {
+            if (Volatile.Read(ref _mipLevels) != null || PixelsReleased) return;
+            var levels = TextureMipChain.Build(RgbaPixels, Width, Height);
+            Interlocked.CompareExchange(ref _mipLevels, levels, null);
+        }
+
+        /// <summary>The CPU bytes this texture holds: the base and any mip levels.</summary>
+        public long PixelBytes
+        {
+            get
+            {
+                long bytes = RgbaPixels.Length;
+                if (Volatile.Read(ref _mipLevels) is { } levels)
+                {
+                    foreach (var level in levels) bytes += level.Length;
+                }
+                return bytes;
+            }
         }
 
         /// <summary>

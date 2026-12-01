@@ -55,6 +55,7 @@ namespace Gordian.Core.Resources.Graphics
                     if (texture != null)
                     {
                         texture.Source = DecodedTexture.SourceOf(datSource, header.Offset);
+                        texture.EnsureMipChain(); // off the render thread (#743)
                         shared.Textures.TryAdd(texture.Name, texture);
                     }
                 }

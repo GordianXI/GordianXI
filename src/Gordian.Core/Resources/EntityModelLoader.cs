@@ -95,6 +95,8 @@ namespace Gordian.Core.Resources
                             if (tex != null)
                             {
                                 tex.Source = DecodedTexture.SourceOf(datSource, h.Offset);
+                                // Mips are built on the loader's thread; the render thread only uploads them (#743).
+                                tex.EnsureMipChain();
                                 if (!textures.ContainsKey(tex.Name))
                                 {
                                     textures[tex.Name] = tex;

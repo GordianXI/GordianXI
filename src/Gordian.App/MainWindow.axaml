@@ -2276,6 +2276,25 @@
                                                Foreground="#707585" FontSize="11" TextWrapping="Wrap"/>
                                 </StackPanel>
 
+                                <!-- Texture filtering (#743) -->
+                                <StackPanel Spacing="6">
+                                    <TextBlock Text="Mip mapping:" Foreground="#A0A0A0" FontSize="12"/>
+                                    <ComboBox ItemsSource="{Binding Viewport.AvailableMipLevels}"
+                                              SelectedItem="{Binding Viewport.MipLevels, Mode=TwoWay}"
+                                              HorizontalAlignment="Stretch"/>
+                                    <TextBlock Text="Retail's Mip Mapping setting: 1-6 as in the retail config tool (higher: less shimmer on distant textures, softer far away), Full uses every level, Off samples the full-size texture only (sharp but shimmering)."
+                                               Foreground="#707585" FontSize="11" TextWrapping="Wrap"/>
+                                </StackPanel>
+
+                                <StackPanel Spacing="6">
+                                    <TextBlock Text="Anisotropic filtering:" Foreground="#A0A0A0" FontSize="12"/>
+                                    <ComboBox ItemsSource="{Binding Viewport.AvailableAnisotropyLevels}"
+                                              SelectedItem="{Binding Viewport.Anisotropy, Mode=TwoWay}"
+                                              HorizontalAlignment="Stretch"/>
+                                    <TextBlock Text="4x (default). Higher keeps ground textures sharp at steep angles; 1x is plain trilinear filtering."
+                                               Foreground="#707585" FontSize="11" TextWrapping="Wrap"/>
+                                </StackPanel>
+
                                 <!-- Render scale (#410) -->
                                 <StackPanel Spacing="6">
                                     <TextBlock Text="Render scale (main viewport):" Foreground="#A0A0A0" FontSize="12"/>

@@ -84,6 +84,17 @@ namespace Gordian.App.Graphics
         /// <summary>Textures of entity models, keyed by source.</summary>
         public GpuTextureCache EntityTextures { get; }
 
+        /// <summary>
+        /// Puts both texture caches on <paramref name="sampling"/> (#743; a no-op when unchanged, so every frame may call
+        /// it). Call under <see cref="GpuLock"/>, before recording a frame.
+        /// </summary>
+        public void ApplyTextureSampling(TextureSampling sampling)
+        {
+            if (IsDisposed) return;
+            ZoneTextures.ApplySampling(sampling);
+            EntityTextures.ApplySampling(sampling);
+        }
+
         /// <summary>The GPU zones resident on this device (#322).</summary>
         public ZoneResidencyCache Zones { get; }
 

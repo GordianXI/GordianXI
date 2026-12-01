@@ -72,6 +72,14 @@ namespace Gordian.App.Graphics
         /// <summary>The Simple mode's scale, 0.5-2.0 in 0.05 steps (#410); 1.0 draws as Native.</summary>
         public float SimpleRenderScale { get; set; } = 1.0f;
 
+        /// <summary>Anisotropic filtering of zone and entity textures (#743): 1, 2, 4 (default), 8 or 16.</summary>
+        public int Anisotropy { get; set; } = TextureSampling.DefaultAnisotropy;
+
+        /// <summary>
+        /// Mip mapping (#743): 0 off, 1-6 as retail's config tool level, 16 the full chain. On by default (retail parity).
+        /// </summary>
+        public int MipLevels { get; set; } = TextureSampling.DefaultMipLevels;
+
         public static string GetDefaultSettingsPath() => Path.Combine(GordianStorage.UserSettingsDirectory, "viewport_settings.json");
 
         public void SaveToFile(string filePath)

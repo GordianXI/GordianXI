@@ -91,7 +91,7 @@ namespace Gordian.Core.Resources.Models
             var seen = new HashSet<DecodedTexture>(ReferenceEqualityComparer.Instance);
             foreach (var texture in textures.Values)
             {
-                if (seen.Add(texture)) bytes += texture.RgbaPixels.Length;
+                if (seen.Add(texture)) bytes += texture.PixelBytes;
             }
             return bytes;
         }

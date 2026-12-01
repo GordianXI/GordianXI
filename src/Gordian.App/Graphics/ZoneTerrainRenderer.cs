@@ -1375,7 +1375,7 @@ namespace Gordian.App.Graphics
                             for (int i = start; i < Math.Min(all.Count, start + TexturesPerChunk); i++)
                             {
                                 shared.ZoneTextures.GetOrCreateResourceSet(all[i]);
-                                bytes += (long)Math.Max(1, all[i].Width) * Math.Max(1, all[i].Height) * 4;
+                                bytes += GpuTextureCache.UploadBytes(all[i]);
                             }
                         }
                     }
