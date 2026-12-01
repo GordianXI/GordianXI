@@ -446,6 +446,18 @@ namespace Gordian.App.Graphics
         public int DrawCalls { get; private set; }
         public int CulledMeshes { get; private set; }
         public int VisibleMeshes { get; private set; }
+
+        /// <summary>
+        /// Pipeline changes pass 1 made last frame (#735): the zone's depth-writing submeshes and decals, its batches, and
+        /// the platforms, doors, furniture, vessels and interiors drawn with them. On Vulkan each one drops every bound
+        /// resource set in NeoVeldrid, so the next draw binds all three again (#618).
+        /// </summary>
+        public int Pass1PipelineSwitches { get; private set; }
+
+        /// <summary>The part of <see cref="Pass1PipelineSwitches"/> made by placed submeshes (vessels and interiors), platforms, doors and furniture.</summary>
+        public int Pass1PlacedPipelineSwitches { get; private set; }
+
+        private int _pass1Switches, _pass1PlacedSwitches;
         public int TotalVertices { get; private set; }
         public int LoadedZoneSubmeshCount => _zoneSubmeshes.Count;
         public int WeatherSkySubmeshCount => _weatherSkySubmeshes.Count;
@@ -1971,56 +1983,39 @@ namespace Gordian.App.Graphics
             // in authored DAT order. Decals composite over the surfaces drawn before them with depth writing
             // DISABLED. Placed structures and props render after decals, writing authoritative depth and
             // permanently preventing decals from creeping over props or corrupting depth buffers at any distance.
+            // The depth-writing submeshes of each run between two decals draw sorted by state (#735, ZoneTerrainRenderer.DrawOrder),
+            // which gives the same picture: order among them only shows where two meet at exactly the same depth, and those
+            // keep their authored order. Blended water and the blended parts of alpha-tested meshes are not in the order:
+            // they draw in the translucent pass (Pass 3). A submesh without the 0x8000 blend flag is solid and draws here
+            // whatever its name (#251).
+            EnsurePass1Order(activeSubmeshes);
             Pipeline? currentBoundPipeline = null;
-            ResourceSet? currentSceneSet = null;
+            ResourceSet? currentSceneSet = null, currentTextureSet = null, currentLightSet = null;
             // The zone's submeshes share a few index buffers (IndexPool): bind one only when it changes (#606 round 4).
             DeviceBuffer? boundIndexBuffer = null;
             ForgetVertexBindings();
-            for (int i = 0; i < activeSubmeshes.Count; i++)
+            _pass1Switches = 0;
+            _pass1PlacedSwitches = 0;
+            bool batching = EnableStaticBatching;
+            var pass1Order = _pass1Order;
+            for (int i = 0; i < pass1Order.Length; i++)
             {
-                var submesh = activeSubmeshes[i];
-                // Blended water and the blended parts of alpha-tested meshes are deferred to the translucent pass
-                // (Pass 3). A submesh without the 0x8000 blend flag is solid and draws here whatever its name (#251).
-                var pass = submesh.Pass;
-                if (pass.IsDeferred()) continue;
-                if (submesh.SubAreaLink != 0 && IsInteriorShown(submesh.SubAreaLink)) continue;
-                if (!PassesZoneVisibility(submesh)) continue;
-
-                // Frustum Culling
-                if (!frustum.IntersectsBox(submesh.MinBounds, submesh.MaxBounds))
-                {
-                    culled++;
-                    continue;
-                }
-
-                Pipeline targetPipeline = pass switch
-                {
-                    // Blended terrain decals (sand/grass/cliff transitions, path overlays)
-                    ZoneSubmeshPass.BlendDecal => _terrainBlendPipeline,
-                    // Cutout foliage (palm trees, vines, grates) with alpha-test discard and depth write
-                    ZoneSubmeshPass.Cutout => _cutoutPipeline,
-                    // Solid opaque terrain, rocks, placed structures, dock posts, palisades
-                    _ => _pipeline
-                };
-                targetPipeline = ForSubmesh(targetPipeline, submesh);
-
-                var sceneSet = SceneSetFor(submesh);
-
+                var submesh = pass1Order[i];
                 // Small still submeshes wait to be drawn with the others of their chunk and state at the end of the pass
-                // (#606 round 2). They write depth and none shares a placement with a blended decal, so drawing them after
-                // the decals instead of in authored order gives the same picture.
-                if (EnableStaticBatching && submesh.BatchIndices != null)
-                {
-                    QueueBatch(submesh, targetPipeline, sceneSet);
-                    visible++;
-                    continue;
-                }
+                // (#606 round 2), queued below in their own order. They write depth and none shares a placement with a
+                // blended decal, so drawing them after the decals instead of in authored order gives the same picture.
+                if (batching && submesh.BatchIndices != null) continue;
+                if (!IsPass1Visible(submesh, frustum, ref culled)) continue;
 
+                var targetPipeline = Pass1Pipeline(submesh);
+                var sceneSet = SceneSetFor(submesh);
                 if (currentBoundPipeline != targetPipeline)
                 {
+                    // On Vulkan a pipeline change drops every bound resource set (#618): bind all three again.
                     _commandList.SetPipeline(targetPipeline);
+                    _pass1Switches++;
                     currentBoundPipeline = targetPipeline;
-                    currentSceneSet = null;
+                    currentSceneSet = currentTextureSet = currentLightSet = null;
                 }
                 if (!ReferenceEquals(currentSceneSet, sceneSet))
                 {
@@ -2030,17 +2025,38 @@ namespace Gordian.App.Graphics
 
                 visible++;
 
-                // Bind Texture Resource Set
                 var texSet = _textureCache.GetOrCreateResourceSet(submesh.TextureName, _activeDecodedTextures);
-                _commandList.SetGraphicsResourceSet(1, texSet);
-                _commandList.SetGraphicsResourceSet(2, submesh.LightSet ?? _noLightSet);
+                if (!ReferenceEquals(currentTextureSet, texSet))
+                {
+                    _commandList.SetGraphicsResourceSet(1, texSet);
+                    currentTextureSet = texSet;
+                }
+                var lightSet = submesh.LightSet ?? _noLightSet;
+                if (!ReferenceEquals(currentLightSet, lightSet))
+                {
+                    _commandList.SetGraphicsResourceSet(2, lightSet);
+                    currentLightSet = lightSet;
+                }
 
                 BindVertexBuffers(submesh, targetPipeline);
                 if (!ReferenceEquals(boundIndexBuffer, submesh.IndexBuffer)) { _commandList.SetIndexBuffer(submesh.IndexBuffer, IndexFormat.UInt16); boundIndexBuffer = submesh.IndexBuffer; }
                 _commandList.DrawIndexed(submesh.IndexCount, 1, submesh.IndexStart, 0, 0);
                 draws++;
             }
+            if (batching)
+            {
+                // In authored order, as before #735, so the batches (and any tie between their members) come out the same.
+                var batchOrder = _pass1BatchOrder;
+                for (int i = 0; i < batchOrder.Length; i++)
+                {
+                    var submesh = batchOrder[i];
+                    if (!IsPass1Visible(submesh, frustum, ref culled)) continue;
+                    QueueBatch(submesh, Pass1Pipeline(submesh), SceneSetFor(submesh));
+                    visible++;
+                }
+            }
             FlushBatches(ref draws);
+            _placedPipeline = null;
 
             DrawMovingPlatforms(sceneUniform, frustum, ref draws, ref visible, ref culled);
             DrawDoors(sceneUniform, frustum, ref draws, ref visible, ref culled);
@@ -2048,6 +2064,10 @@ namespace Gordian.App.Graphics
             DrawPlacedSubmeshes(_vesselSubmeshes, Matrix4x4.Identity, _activeDecodedTextures, sceneUniform, camera.Frustum, deferred: false, ref draws, ref visible, ref culled);
             DrawSubAreaInteriors(resourceManager, sceneUniform, environment, frustum, deferred: false, ref draws, ref visible, ref culled);
             DrawTransportVessels(entities, resourceManager, sceneUniform, camera.Frustum, deferred: false, ref draws, ref visible, ref culled);
+            Pass1PipelineSwitches = _pass1Switches + _pass1PlacedSwitches;
+            Pass1PlacedPipelineSwitches = _pass1PlacedSwitches;
+            // The batches and placed submeshes above bound pipelines of their own.
+            currentBoundPipeline = null;
 
             // If no terrain geometry was drawn (e.g. unplaced zone submeshes or out-of-bounds),
             // render the adaptive ground plane centered under the player so character stands on solid ground.
@@ -2325,6 +2345,43 @@ namespace Gordian.App.Graphics
             SubPixelCulledMeshes = _subPixelCulled;
         }
 
+        // The pipeline the placed draws after pass 1's zone submeshes (platforms, doors, furniture, vessels, interiors) bound
+        // last; each of those binds all three resource sets per draw, so only the pipeline needs tracking.
+        private Pipeline? _placedPipeline;
+
+        /// <summary>Binds a placed draw's pipeline unless it is bound already (#735), and counts the change.</summary>
+        private void SetPlacedPipeline(Pipeline pipeline)
+        {
+            if (ReferenceEquals(_placedPipeline, pipeline)) return;
+            _commandList.SetPipeline(pipeline);
+            _placedPipeline = pipeline;
+            _pass1PlacedSwitches++;
+        }
+
+        /// <summary>
+        /// Whether a pass 1 zone submesh draws this frame: its interior is not shown instead, it passes the zone's visibility
+        /// rules, and the frustum (<paramref name="culled"/> counts those it leaves out).
+        /// </summary>
+        private bool IsPass1Visible(GpuSubmesh submesh, BoundingFrustum frustum, ref int culled)
+        {
+            if (submesh.SubAreaLink != 0 && IsInteriorShown(submesh.SubAreaLink)) return false;
+            if (!PassesZoneVisibility(submesh)) return false;
+            if (frustum.IntersectsBox(submesh.MinBounds, submesh.MaxBounds)) return true;
+            culled++;
+            return false;
+        }
+
+        /// <summary>The pipeline a pass 1 zone submesh draws with.</summary>
+        private Pipeline Pass1Pipeline(GpuSubmesh submesh) => ForSubmesh(submesh.Pass switch
+        {
+            // Blended terrain decals (sand/grass/cliff transitions, path overlays)
+            ZoneSubmeshPass.BlendDecal => _terrainBlendPipeline,
+            // Cutout foliage (palm trees, vines, grates) with alpha-test discard and depth write
+            ZoneSubmeshPass.Cutout => _cutoutPipeline,
+            // Solid opaque terrain, rocks, placed structures, dock posts, palisades
+            _ => _pipeline
+        }, submesh);
+
         private static GraphicsPipelineDescription WithBackFaceCulling(GraphicsPipelineDescription description)
         {
             var raster = description.RasterizerState;
@@ -2441,14 +2498,25 @@ namespace Gordian.App.Graphics
             }
 
             uint first = 0;
+            Pipeline? boundPipeline = null;
+            ResourceSet? boundScene = null, boundTexture = null, boundLights = null;
             for (int b = 0; b < _batchCount; b++)
             {
                 var batch = _batches[b];
                 var lead = batch.Members[0];
-                _commandList.SetPipeline(batch.Pipeline);
-                _commandList.SetGraphicsResourceSet(0, batch.SceneSet);
-                _commandList.SetGraphicsResourceSet(1, _textureCache.GetOrCreateResourceSet(lead.TextureName, _activeDecodedTextures));
-                _commandList.SetGraphicsResourceSet(2, lead.LightSet ?? _noLightSet);
+                // Bind only what changes (#735), and all three sets after a pipeline change.
+                if (!ReferenceEquals(boundPipeline, batch.Pipeline))
+                {
+                    _commandList.SetPipeline(batch.Pipeline);
+                    _pass1Switches++;
+                    boundPipeline = batch.Pipeline;
+                    boundScene = boundTexture = boundLights = null;
+                }
+                if (!ReferenceEquals(boundScene, batch.SceneSet)) _commandList.SetGraphicsResourceSet(0, boundScene = batch.SceneSet);
+                var texture = _textureCache.GetOrCreateResourceSet(lead.TextureName, _activeDecodedTextures);
+                if (!ReferenceEquals(boundTexture, texture)) _commandList.SetGraphicsResourceSet(1, boundTexture = texture);
+                var lights = lead.LightSet ?? _noLightSet;
+                if (!ReferenceEquals(boundLights, lights)) _commandList.SetGraphicsResourceSet(2, boundLights = lights);
                 BindVertexBuffers(lead, batch.Pipeline);
                 if (batch.Members.Count == 1)
                 {
@@ -3663,7 +3731,7 @@ namespace Gordian.App.Graphics
                 var moved = SceneUniformFor(submesh, sceneUniform);
                 moved.World = Matrix4x4.CreateTranslation(shift) * _sceneryTransform;
 
-                _commandList.SetPipeline(ForSubmesh(submesh.IsBlend ? _terrainBlendPipeline : submesh.IsFoliage ? _cutoutPipeline : _pipeline, submesh.NoCull));
+                SetPlacedPipeline(ForSubmesh(submesh.IsBlend ? _terrainBlendPipeline : submesh.IsFoliage ? _cutoutPipeline : _pipeline, submesh.NoCull));
                 _commandList.SetGraphicsResourceSet(0, _uploads.PushUniform(_sceneLayout, moved));
                 _commandList.SetGraphicsResourceSet(1, _textureCache.GetOrCreateResourceSet(submesh.TextureName, _activeDecodedTextures));
                 _commandList.SetGraphicsResourceSet(2, submesh.LightSet ?? _noLightSet);
@@ -3705,7 +3773,7 @@ namespace Gordian.App.Graphics
                 var moved = SceneUniformFor(submesh, sceneUniform);
                 moved.World = vesselDoor ? world : world * _sceneryTransform;
 
-                _commandList.SetPipeline(ForSubmesh(submesh.IsBlend ? _terrainBlendPipeline : submesh.IsFoliage ? _cutoutPipeline : _pipeline, submesh.NoCull));
+                SetPlacedPipeline(ForSubmesh(submesh.IsBlend ? _terrainBlendPipeline : submesh.IsFoliage ? _cutoutPipeline : _pipeline, submesh.NoCull));
                 _commandList.SetGraphicsResourceSet(0, _uploads.PushUniform(_sceneLayout, moved));
                 _commandList.SetGraphicsResourceSet(1, _textureCache.GetOrCreateResourceSet(submesh.TextureName, _activeDecodedTextures));
                 _commandList.SetGraphicsResourceSet(2, submesh.LightSet ?? _noLightSet);
@@ -3747,7 +3815,7 @@ namespace Gordian.App.Graphics
                     }
                     var moved = sceneUniform;
                     moved.World = piece.World;
-                    _commandList.SetPipeline(ForSubmesh(submesh.IsBlend ? _terrainBlendPipeline : submesh.IsFoliage ? _cutoutPipeline : _pipeline, submesh.NoCull));
+                    SetPlacedPipeline(ForSubmesh(submesh.IsBlend ? _terrainBlendPipeline : submesh.IsFoliage ? _cutoutPipeline : _pipeline, submesh.NoCull));
                     _commandList.SetGraphicsResourceSet(0, _uploads.PushUniform(_sceneLayout, moved));
                     _commandList.SetGraphicsResourceSet(1, _textureCache.GetOrCreateResourceSet(submesh.TextureName, model.Textures));
                     _commandList.SetGraphicsResourceSet(2, submesh.LightSet ?? _noLightSet);
