@@ -158,6 +158,44 @@ namespace Gordian.App.Tests.Graphics
             Assert.False(AnyLight(hidden, 0, 0, (int)Width, (int)Height), "hidden draws nothing");
         }
 
+        /// <summary>
+        /// #696: at the display's scale (2 on Retina) the overlay's text and panel are drawn twice the size, about four times
+        /// the pixels, and back at 1 they are the size they were.
+        /// </summary>
+        [Fact]
+        public void PerformanceOverlay_ScalesWithTheDisplay()
+        {
+            using var target = Target.TryCreate();
+            if (target == null) return;
+            using var layer = new ImGuiOverlayLayer(target.Device, target.Framebuffer.OutputDescription);
+            var stats = SampleStats();
+
+            int LitPixels(float scale)
+            {
+                layer.UiScale = scale;
+                for (int frame = 0; frame < 3; frame++)
+                {
+                    target.Clear();
+                    layer.Render(target.Framebuffer, 1 / 60f, Info(PerformanceOverlayMode.Fps, stats), PerformanceOverlay.Draw);
+                }
+                var rgba = StockUiRendererTests.ReadBack(target.Device, target.Color, Width, Height);
+                Dump($"perf_overlay_fps_x{scale:0.#}.png", rgba);
+                int lit = 0;
+                for (int i = 0; i < rgba.Length; i += 4)
+                {
+                    if (rgba[i] > 200 && rgba[i + 1] > 200 && rgba[i + 2] > 200) lit++;
+                }
+                return lit;
+            }
+
+            int one = LitPixels(1f);
+            int two = LitPixels(2f);
+            int again = LitPixels(1f);
+            Assert.True(one > 0);
+            Assert.True(two > one * 5 / 2, $"lit pixels at 2x {two}, at 1x {one}");
+            Assert.InRange(again, one * 9 / 10, one * 11 / 10);
+        }
+
         [Fact]
         public void D3D11PassTimer_ReportsPassTimes()
         {

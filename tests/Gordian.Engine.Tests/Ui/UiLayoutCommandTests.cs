@@ -69,6 +69,20 @@ namespace Gordian.Engine.Tests.Ui
             Assert.True(service.ApplyUiLayoutCommand("scale 1.5").Success);
             Assert.Equal(1.5f, layout.Scale);
 
+            // Following the display's scale (#696): auto (on every platform) by default, off on request ("on" means auto); a
+            // set scale wins.
+            Assert.Equal(StockUiDisplayScaling.Auto, layout.DisplayScaling);
+            Assert.True(service.ApplyUiLayoutCommand("display off").Success);
+            Assert.Equal(StockUiDisplayScaling.Off, layout.DisplayScaling);
+            var display = service.ApplyUiLayoutCommand("display on");
+            Assert.True(display.Success);
+            Assert.Equal(StockUiDisplayScaling.Auto, layout.DisplayScaling);
+            Assert.Contains("/uilayout scale 1 to follow the display", display.Message);
+            Assert.True(service.ApplyUiLayoutCommand("display off").Success);
+            Assert.True(service.ApplyUiLayoutCommand("display auto").Success);
+            Assert.Equal(StockUiDisplayScaling.Auto, layout.DisplayScaling);
+            Assert.False(service.ApplyUiLayoutCommand("display sideways").Success);
+
             Assert.True(service.ApplyUiLayoutCommand("tp on").Success);
             Assert.True(layout.ShowPartyTp);
 

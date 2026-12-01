@@ -19,14 +19,48 @@ namespace Gordian.App.Graphics
     }
 
     /// <summary>
-    /// Measures how long the GPU spends on each viewport pass (#30). NeoVeldrid exposes no query API, so each backend needs
-    /// its own native implementation; <see cref="Create"/> returns the one for the device's backend, or a timer that reports
-    /// <see cref="IsSupported"/> false. Created only while the detailed overlay is shown, so a hidden overlay issues no
-    /// queries. Every call is made under the device's GPU lock (the immediate context is not thread-safe).
+    /// Measures how long the GPU spends on each viewport pass (#30, #381). NeoVeldrid exposes no query API, so each backend
+    /// needs its own native implementation; <see cref="Create"/> returns the one for the device's backend, or a timer that
+    /// reports <see cref="IsSupported"/> false. Created only while the detailed overlay is shown, so a hidden overlay issues
+    /// no queries. Every call is made under the device's GPU lock (the immediate context is not thread-safe).
+    /// <para>
+    /// A pass is timed from its start mark (<see cref="BeginPass"/>, made right before its commands are submitted) to its
+    /// end mark (<see cref="EndPass"/>, right after), so the time is the GPU's work on it and not the CPU's recording, which
+    /// an idle GPU would otherwise count (#618: a mark made before recording timed the recording). A pass without a start
+    /// mark is timed from the mark before it.
+    /// </para>
     /// </summary>
     public abstract class GpuPassTimer : IDisposable
     {
         public const int PassCount = 3;
+
+        /// <summary>Timestamps a frame takes: the frame's start, then each pass's start and end.</summary>
+        protected const int StampCount = 1 + 2 * PassCount;
+
+        /// <summary>The stamp of a pass's start mark.</summary>
+        protected static int BeginStamp(ViewportPass pass) => 1 + 2 * (int)pass;
+
+        /// <summary>The stamp of a pass's end mark.</summary>
+        protected static int EndStamp(ViewportPass pass) => 2 + 2 * (int)pass;
+
+        /// <summary>
+        /// Each pass's time (milliseconds) from a frame's stamps (<paramref name="ticks"/>, valid where <paramref name="written"/>
+        /// has the stamp's bit): from its start mark, or the last mark before it, to its end mark; 0 for a pass not ended.
+        /// </summary>
+        protected static void PassTimes(ReadOnlySpan<ulong> ticks, int written, double msPerTick, ulong validMask, Span<float> passMs)
+        {
+            for (int p = 0; p < PassCount; p++)
+            {
+                int end = EndStamp((ViewportPass)p);
+                passMs[p] = 0f;
+                if ((written & (1 << end)) == 0) continue;
+                int start = end - 1;
+                while (start > 0 && (written & (1 << start)) == 0) start--;
+                if ((written & (1 << start)) == 0) continue;
+                ulong elapsed = (ticks[end] - ticks[start]) & validMask;
+                passMs[p] = (float)(elapsed * msPerTick);
+            }
+        }
 
         /// <summary>Whether the backend can time passes; false shows "n/a" in the overlay.</summary>
         public abstract bool IsSupported { get; }
@@ -34,8 +68,14 @@ namespace Gordian.App.Graphics
         /// <summary>A short description for the overlay ("D3D11 timestamp queries", or why there are none).</summary>
         public abstract string Description { get; }
 
-        /// <summary>Starts a frame's measurement (before the scene pass is submitted).</summary>
+        /// <summary>Starts a frame's measurement (before the first pass is recorded).</summary>
         public abstract void BeginFrame();
+
+        /// <summary>
+        /// Marks the start of a pass right before its commands are submitted; only the first call per pass and frame counts
+        /// (a pass that submits several command lists is timed from the first).
+        /// </summary>
+        public abstract void BeginPass(ViewportPass pass);
 
         /// <summary>Marks the end of a pass (after its commands are submitted).</summary>
         public abstract void EndPass(ViewportPass pass);
@@ -51,7 +91,7 @@ namespace Gordian.App.Graphics
 
         public abstract void Dispose();
 
-        /// <summary>The timer for a device's backend (D3D11 timestamp queries on Windows; unsupported elsewhere for now).</summary>
+        /// <summary>The timer for a device's backend : D3D11 timestamp queries on Windows, Vulkan timestamp queries (#381).</summary>
         public static GpuPassTimer Create(GraphicsDevice device)
         {
             ArgumentNullException.ThrowIfNull(device);
@@ -66,7 +106,18 @@ namespace Gordian.App.Graphics
                     return new UnsupportedGpuPassTimer($"D3D11 timestamp queries failed: {ex.Message}");
                 }
             }
-            return new UnsupportedGpuPassTimer($"not measured on {device.BackendType} yet");
+            if (device.BackendType == GraphicsBackend.Vulkan)
+            {
+                try
+                {
+                    return new VulkanGpuPassTimer(device);
+                }
+                catch (Exception ex)
+                {
+                    return new UnsupportedGpuPassTimer($"Vulkan timestamp queries unavailable: {ex.Message}");
+                }
+            }
+            return new UnsupportedGpuPassTimer($"not measured on {device.BackendType}");
         }
     }
 
@@ -78,6 +129,7 @@ namespace Gordian.App.Graphics
         public override bool IsSupported => false;
         public override string Description { get; }
         public override void BeginFrame() { }
+        public override void BeginPass(ViewportPass pass) { }
         public override void EndPass(ViewportPass pass) { }
         public override void EndFrame() { }
         public override bool TryReadLatest(Span<float> passMs) => false;
@@ -86,7 +138,7 @@ namespace Gordian.App.Graphics
 
     /// <summary>
     /// D3D11 pass timing with timestamp queries on the immediate context: a <c>D3D11_QUERY_TIMESTAMP_DISJOINT</c> around the
-    /// frame and a <c>D3D11_QUERY_TIMESTAMP</c> before the first pass and after each pass, read back without flushing
+    /// frame and a <c>D3D11_QUERY_TIMESTAMP</c> at the frame's start and at each pass's start and end marks, read back without flushing
     /// (<c>D3D11_ASYNC_GETDATA_DONOTFLUSH</c>) a few frames later from a small ring, so measuring never waits for the GPU.
     /// A frame whose disjoint query reports a clock change is dropped. Written from the public Direct3D 11 query
     /// documentation (Microsoft Learn: ID3D11DeviceContext::GetData, D3D11_QUERY).
@@ -102,7 +154,8 @@ namespace Gordian.App.Graphics
         private sealed class Slot
         {
             public ID3D11Query* Disjoint;
-            public readonly ID3D11Query*[] Stamps = new ID3D11Query*[PassCount + 1];
+            public readonly ID3D11Query*[] Stamps = new ID3D11Query*[StampCount];
+            public int Written;
             public bool Pending;
         }
 
@@ -168,13 +221,26 @@ namespace Gordian.App.Graphics
             }
             if (_current == null) return;
             _context->Begin((ID3D11Asynchronous*)_current.Disjoint);
-            _context->End((ID3D11Asynchronous*)_current.Stamps[0]);
+            _current.Written = 0;
+            Stamp(0);
+        }
+
+        public override void BeginPass(ViewportPass pass)
+        {
+            if (_current == null || (_current.Written & (1 << BeginStamp(pass))) != 0) return;
+            Stamp(BeginStamp(pass));
         }
 
         public override void EndPass(ViewportPass pass)
         {
             if (_current == null) return;
-            _context->End((ID3D11Asynchronous*)_current.Stamps[(int)pass + 1]);
+            Stamp(EndStamp(pass));
+        }
+
+        private void Stamp(int index)
+        {
+            _context->End((ID3D11Asynchronous*)_current!.Stamps[index]);
+            _current.Written |= 1 << index;
         }
 
         public override void EndFrame()
@@ -188,7 +254,7 @@ namespace Gordian.App.Graphics
         /// <summary>Reads every pending slot whose results are ready, keeping the newest frame's times.</summary>
         private void Collect()
         {
-            Span<ulong> stamps = stackalloc ulong[PassCount + 1];
+            Span<ulong> stamps = stackalloc ulong[StampCount];
             // Oldest first, so the newest ready frame is the one kept.
             for (int i = 0; i < RingSize; i++)
             {
@@ -199,6 +265,7 @@ namespace Gordian.App.Graphics
                 bool ready = true;
                 for (int s = 0; s < stamps.Length && ready; s++)
                 {
+                    if ((slot.Written & (1 << s)) == 0) continue;
                     ulong value;
                     ready = _context->GetData((ID3D11Asynchronous*)slot.Stamps[s], &value, sizeof(ulong), DoNotFlush) == 0;
                     stamps[s] = value;
@@ -206,11 +273,7 @@ namespace Gordian.App.Graphics
                 if (!ready) continue;
                 slot.Pending = false;
                 if ((bool)disjoint.Disjoint || disjoint.Frequency == 0) continue;
-                double toMs = 1000.0 / disjoint.Frequency;
-                for (int p = 0; p < PassCount; p++)
-                {
-                    _latest[p] = stamps[p + 1] >= stamps[p] ? (float)((stamps[p + 1] - stamps[p]) * toMs) : 0f;
-                }
+                PassTimes(stamps, slot.Written, 1000.0 / disjoint.Frequency, ulong.MaxValue, _latest);
                 _hasLatest = true;
             }
         }

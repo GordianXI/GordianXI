@@ -82,7 +82,7 @@ namespace Gordian.App.Graphics
             if (!frame.Mount.IsMounted || resources == null || !resources.TryLoadMountModel(frame.Mount, out var mount)
                 || mount?.Skeleton is not { Count: > 0 })
             {
-                if (_jointPaletteByEntity.TryRemove(key, out var stale)) stale.Dispose();
+                _jointPaletteByEntity.TryRemove(key, out _);
                 return null;
             }
             var gpuModel = GetOrUploadGpuModel(mount);
@@ -94,8 +94,8 @@ namespace Gordian.App.Graphics
             {
                 entity.MountAnimation.Advance(frameSeconds, category, 0, mount);
             }
-            var palette = _jointPaletteByEntity.GetOrAdd(key, _ => CreateJointPalette());
-            UpdateJointPalette(cl, palette.Buffer, mount, entity.MountAnimation, null, Vector2.Zero, null, out var pose);
+            var palette = _jointPaletteByEntity.GetOrAdd(key, _ => new JointPaletteEntry());
+            palette.Set = UpdateJointPalette(mount, entity.MountAnimation, null, Vector2.Zero, null, out var pose);
             var ride = PrepareRide(cl, entity, frame, character, resources, mount, gpuModel, palette, key, pose);
             return ride is { } prepared ? prepared with { Pose = pose } : null;
         }
@@ -161,14 +161,14 @@ namespace Gordian.App.Graphics
             if (!frame.IsShown || resources == null || !resources.TryLoadChairModel(frame.Chair, out var chair)
                 || chair?.Skeleton is not { Count: > 0 })
             {
-                if (_jointPaletteByEntity.TryRemove(key, out var stale)) stale.Dispose();
+                _jointPaletteByEntity.TryRemove(key, out _);
                 return null;
             }
             var gpuModel = GetOrUploadGpuModel(chair);
             if (gpuModel.Submeshes.Count == 0) return null;
             entity.MountAnimation.Advance(frameSeconds, AnimationCategory.Idle, 0, chair);
-            var palette = _jointPaletteByEntity.GetOrAdd(key, _ => CreateJointPalette());
-            UpdateJointPalette(cl, palette.Buffer, chair, entity.MountAnimation, null, Vector2.Zero, null, out var pose);
+            var palette = _jointPaletteByEntity.GetOrAdd(key, _ => new JointPaletteEntry());
+            palette.Set = UpdateJointPalette(chair, entity.MountAnimation, null, Vector2.Zero, null, out var pose);
             return new MountRide(chair, gpuModel, palette, key, 1f, Matrix4x4.Identity, 0f, 0f, frame.Alpha) { Pose = pose };
         }
 
@@ -195,9 +195,9 @@ namespace Gordian.App.Graphics
                 faded = true;
             }
             uniform.World = Matrix4x4.CreateScale(ride.Scale) * EntityRotMatrix * headingRot * Matrix4x4.CreateTranslation(pos);
-            cl.UpdateBuffer(_entityUniformBuffer, 0, ref uniform);
+            var mountSet = SceneSet(uniform);
             cl.SetPipeline(faded ? _skinnedDepthPipeline : _skinnedPipeline);
-            cl.SetGraphicsResourceSet(0, _entityResourceSet);
+            cl.SetGraphicsResourceSet(0, mountSet);
             cl.SetGraphicsResourceSet(2, ride.Palette.Set);
             int draws = DrawSubmeshes(cl, ride.Gpu, 0, uniform);
             // The mount's own anchor: the effects its routines start ride its joints (the chocobo's dig, #437).
@@ -207,7 +207,7 @@ namespace Gordian.App.Graphics
             if (faded)
             {
                 cl.SetPipeline(_skinnedFadePipeline);
-                cl.SetGraphicsResourceSet(0, _entityResourceSet);
+                cl.SetGraphicsResourceSet(0, mountSet);
                 cl.SetGraphicsResourceSet(2, ride.Palette.Set);
                 draws += DrawSubmeshes(cl, ride.Gpu, 0, uniform);
             }

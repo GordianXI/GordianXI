@@ -223,8 +223,7 @@ namespace Gordian.App.Graphics
                     uniform.WeatherParams = AuraRingParams(draw.Aura, i, clock);
                     uniform.SkyTextureFactor = new Vector4(ring.Color, ring.Alpha * AuraStrengthPerAlpha);
                     uniform.SkyLayerParams = new Vector4(draw.Aura.BaseColor.X, draw.Aura.BaseColor.Y, draw.Aura.BaseColor.Z, 0.0f);
-                    cl.UpdateBuffer(_entityUniformBuffer, 0, ref uniform);
-                    cl.SetGraphicsResourceSet(0, _entityResourceSet);
+                    cl.SetGraphicsResourceSet(0, SceneSet(uniform));
                     cl.SetGraphicsResourceSet(2, draw.Palette);
                     draws += DrawSubmeshes(cl, draw.Model, draw.HiddenWeapons);
                 }
@@ -309,8 +308,7 @@ namespace Gordian.App.Graphics
                 uniform.WeatherParams = new Vector4(0f, 0f, 0f, 1f);
                 uniform.SkyTextureFactor = new Vector4(1f, 1f, 1f, opacity);
                 uniform.SkyLayerParams = new Vector4(AuraBlurDownscale, 0f, 0f, 0f);
-                cl.UpdateBuffer(_entityUniformBuffer, 0, ref uniform);
-                cl.SetGraphicsResourceSet(0, _entityResourceSet);
+                cl.SetGraphicsResourceSet(0, SceneSet(uniform));
                 cl.SetGraphicsResourceSet(2, draw.Palette);
                 cl.SetGraphicsResourceSet(3, _auraSceneSet!);
                 draws += DrawSubmeshes(cl, draw.Model, draw.HiddenWeapons);

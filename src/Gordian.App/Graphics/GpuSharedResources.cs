@@ -206,13 +206,36 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// True once disposed. Set under <see cref="GpuLock"/>, and the device is disposed under the same hold, so a thread
-        /// that holds the lock and reads false may use the device until it lets go (background zone uploads check it per
-        /// chunk: the last window can close mid-upload).
+        /// that holds the lock and reads false may use the device until it lets go.
         /// </summary>
         public bool IsDisposed => Volatile.Read(ref _disposed);
 
-        /// <summary>Throws <see cref="ObjectDisposedException"/> once disposed (call under <see cref="GpuLock"/>).</summary>
-        internal void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(IsDisposed, this);
+        /// <summary>
+        /// True once the device is going (<see cref="BeginClose"/>) or gone: no new upload starts, and a background upload
+        /// stops at its next chunk (<see cref="ThrowIfDisposed"/>) and frees what it made while the device is still there.
+        /// </summary>
+        public bool IsClosing => Volatile.Read(ref _closing) || IsDisposed;
+
+        private bool _closing;
+
+        /// <summary>
+        /// Throws <see cref="ObjectDisposedException"/> once the device is closing or disposed (call under
+        /// <see cref="GpuLock"/>; background zone uploads check it per chunk: the last window can close mid-upload).
+        /// </summary>
+        internal void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(IsClosing, this);
+
+        /// <summary>
+        /// The first step of closing the device (#697): from now on no upload starts and the background ones stop at their
+        /// next chunk. The device's owner then waits for them (<see cref="WaitForUploads"/>) before disposing these caches and
+        /// the device, so nothing made on the device outlives it.
+        /// </summary>
+        internal void BeginClose() => Volatile.Write(ref _closing, true);
+
+        /// <summary>
+        /// Waits (outside <see cref="GpuLock"/>) until no background zone upload is running, at most <paramref name="timeout"/>;
+        /// false when one was still running.
+        /// </summary>
+        internal bool WaitForUploads(TimeSpan timeout) => Zones.WaitForBuilds(timeout);
 
         public void Dispose()
         {

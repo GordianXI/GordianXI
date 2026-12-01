@@ -698,6 +698,9 @@ void main()
         /// <summary>
         /// Submits the frame's UI to the framebuffer (drawn over whatever it already holds).
         /// </summary>
+        /// <summary>Called right before the UI's command list is submitted (the GPU pass timer's start mark, #381).</summary>
+        public Action? BeforeSubmit { get; set; }
+
         public void End(Framebuffer framebuffer, uint width, uint height)
         {
             LastQuadCount = _vertices.Count / 6;
@@ -746,6 +749,7 @@ void main()
                 _commandList.Draw((uint)batch.VertexCount, 1, (uint)batch.FirstVertex, 0);
             }
             _commandList.End();
+            BeforeSubmit?.Invoke();
             _gd.SubmitCommands(_commandList);
         }
 

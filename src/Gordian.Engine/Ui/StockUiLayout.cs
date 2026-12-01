@@ -83,6 +83,19 @@ namespace Gordian.Engine.Ui
     }
 
     /// <summary>
+    /// Whether the stock UI and the ImGui overlays follow the display's scale (#696): on a Retina display (2x) or at Windows'
+    /// 150 % one layout pixel is then 2 or 1.5 screen pixels, so the UI is the size the same window shows on a 1x display.
+    /// </summary>
+    public enum StockUiDisplayScaling
+    {
+        /// <summary>Follow the display's scale, on every platform (the default).</summary>
+        Auto,
+
+        /// <summary>Never: one screen pixel per layout pixel, as the retail client draws whatever the display's scale.</summary>
+        Off,
+    }
+
+    /// <summary>
     /// The stock UI layout: a global scale plus optional per-window overrides, persisted per character.
     /// <para>
     /// Every persistent window's screen position is resolved here: the authored position (Section 0x30 frame) is
@@ -101,8 +114,45 @@ namespace Gordian.Engine.Ui
             Converters = { new JsonStringEnumConverter() },
         };
 
-        /// <summary>Screen pixels per layout pixel for every window (retail: 1).</summary>
+        /// <summary>
+        /// The player's scale (<c>/uilayout scale</c>): screen pixels per layout pixel for every window (retail: 1). Any other
+        /// value wins over the display's scale; the scale drawn with is <see cref="EffectiveScale"/>.
+        /// </summary>
         public float Scale { get; set; } = 1.0f;
+
+        /// <summary>Whether the UI follows the display's scale while <see cref="Scale"/> is 1 (<c>/uilayout display</c>, #696).</summary>
+        public StockUiDisplayScaling DisplayScaling { get; set; } = StockUiDisplayScaling.Auto;
+
+        /// <summary>
+        /// The scale of the display the UI is drawn on (the viewport window's render scaling: 2 on Retina, 1.5 at 150 %), set by
+        /// the viewport each frame; not saved.
+        /// </summary>
+        [JsonIgnore]
+        public float DisplayScale
+        {
+            get => _displayScale;
+            set => _displayScale = float.IsFinite(value) && value > 0f ? value : 1.0f;
+        }
+
+        private volatile float _displayScale = 1.0f;
+
+        /// <summary>Whether the UI follows the display's scale (<see cref="DisplayScaling"/> is not Off).</summary>
+        [JsonIgnore]
+        public bool FollowsDisplay => DisplayScaling != StockUiDisplayScaling.Off;
+
+        /// <summary>
+        /// Screen pixels per layout pixel for every window this frame (#696): the player's <see cref="Scale"/> when they set one
+        /// (any value but 1), else the display's scale when the UI follows it (<see cref="DisplayScaling"/>), else 1.
+        /// Per-window scales multiply it.
+        /// </summary>
+        [JsonIgnore]
+        public float EffectiveScale
+        {
+            get { lock (_sync) return EffectiveScaleLocked(); }
+        }
+
+        private float EffectiveScaleLocked() =>
+            Scale != 1.0f || !FollowsDisplay ? Scale : Math.Clamp(DisplayScale, 0.25f, 8.0f);
 
         /// <summary>
         /// Opt-in enhancement (not in the legacy client): show each party member's TP in the party window.
@@ -168,7 +218,7 @@ namespace Gordian.Engine.Ui
                 anchor = o?.Anchor ?? frame.Anchor;
                 x = o?.X ?? frame.X;
                 y = o?.Y ?? frame.Y;
-                scale = Math.Max(0.1f, Scale * (o?.Scale ?? 1.0f));
+                scale = Math.Max(0.1f, EffectiveScaleLocked() * (o?.Scale ?? 1.0f));
                 hidden = o?.Hidden ?? false;
             }
             return Place(anchor, x, y, frame.Width, frame.Height, scale, screenWidth, screenHeight, hidden);
@@ -205,7 +255,7 @@ namespace Gordian.Engine.Ui
             lock (_sync)
             {
                 var o = GetOrAdd(windowId);
-                float scale = Math.Max(0.1f, Scale * (o.Scale ?? 1.0f));
+                float scale = Math.Max(0.1f, EffectiveScaleLocked() * (o.Scale ?? 1.0f));
                 float centerX = screenX + frame.Width * scale * 0.5f;
                 float centerY = screenY + frame.Height * scale * 0.5f;
                 bool right = centerX > screenWidth * 0.5f;
@@ -257,6 +307,13 @@ namespace Gordian.Engine.Ui
         public void SetScale(float scale)
         {
             lock (_sync) Scale = Math.Clamp(scale, 0.25f, 8.0f);
+            Changed?.Invoke();
+        }
+
+        /// <summary>Sets whether the UI follows the display's scale (#696).</summary>
+        public void SetDisplayScaling(StockUiDisplayScaling scaling)
+        {
+            lock (_sync) DisplayScaling = scaling;
             Changed?.Invoke();
         }
 
@@ -337,6 +394,7 @@ namespace Gordian.Engine.Ui
             {
                 Windows.Clear();
                 Scale = 1.0f;
+                DisplayScaling = StockUiDisplayScaling.Auto;
                 WindowSkin = 1;
                 Unlocked = false;
                 ShowPartyTp = false;

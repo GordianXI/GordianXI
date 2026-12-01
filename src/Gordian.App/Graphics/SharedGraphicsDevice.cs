@@ -1,5 +1,6 @@
 // src/Gordian.App/Graphics/SharedGraphicsDevice.cs
 using System;
+using System.Threading;
 using Gordian.Core.Diagnostics;
 using NeoVeldrid;
 
@@ -20,6 +21,12 @@ namespace Gordian.App.Graphics
     {
         private static readonly object s_gate = new();
         private static SharedGraphicsDevice? s_instance;
+
+        // Set while no device is being torn down (#697): Acquire and the app's exit wait on it.
+        private static readonly ManualResetEventSlim s_released = new(initialState: true);
+
+        /// <summary>How long a close waits for background zone uploads to stop before it disposes the device anyway.</summary>
+        internal static readonly TimeSpan UploadDrainTimeout = TimeSpan.FromSeconds(10);
 
         private int _references;
 
@@ -56,6 +63,9 @@ namespace Gordian.App.Graphics
         /// </summary>
         public static SharedGraphicsDevice Acquire(GraphicsBackendPreference preference, bool debug = false)
         {
+            // A device still being torn down finishes first: two Vulkan instances must not overlap a teardown (#697).
+            if (!s_released.Wait(UploadDrainTimeout + TimeSpan.FromSeconds(5)))
+                GordianLog.Warn(LogCategories.Graphics, "The previous graphics device was still being disposed; creating the new one anyway.");
             lock (s_gate)
             {
                 if (s_instance == null)
@@ -75,7 +85,18 @@ namespace Gordian.App.Graphics
             }
         }
 
-        /// <summary>Gives back a reference from <see cref="Acquire"/>; the last one disposes the device and its caches.</summary>
+        /// <summary>
+        /// Gives back a reference from <see cref="Acquire"/>; the last one disposes the device and its caches, in an order
+        /// Vulkan accepts (#697: MoltenVK aborted the process when something was freed after its device):
+        /// <list type="number">
+        /// <item>No upload starts any more, and background zone uploads stop at their next chunk and free what they made
+        /// (<see cref="GpuSharedResources.BeginClose"/>); the close waits for them outside the device lock.</item>
+        /// <item>Under the device lock: the GPU finishes its work, the caches (zones, models, textures) are disposed, the
+        /// GPU is waited on again so the backend frees what in-flight frames still referenced, then the device goes.</item>
+        /// </list>
+        /// Windows dispose their own renderers and swapchain before releasing (<see cref="VeldridDeviceManager.Dispose"/>).
+        /// A further call is a no-op.
+        /// </summary>
         public void Release()
         {
             lock (s_gate)
@@ -83,15 +104,43 @@ namespace Gordian.App.Graphics
                 if (_references <= 0) return;
                 if (--_references > 0) return;
                 if (ReferenceEquals(s_instance, this)) s_instance = null;
+                _references = -1; // released: later calls are no-ops
+                s_released.Reset();
             }
 
-            lock (Lock)
+            try
             {
-                try { Device.WaitForIdle(); } catch { /* shutting down */ }
-                Resources.Dispose();
-                Device.Dispose();
+                // Never under the device lock: the uploads being waited on below need it for their next chunk.
+                System.Diagnostics.Debug.Assert(!Monitor.IsEntered(Lock), "Release the shared device outside its GPU lock.");
+                Resources.BeginClose();
+                if (!Resources.WaitForUploads(UploadDrainTimeout))
+                    GordianLog.Warn(LogCategories.Graphics, "A background zone upload was still running when the graphics device closed.");
+
+                lock (Lock)
+                {
+                    try { Device.WaitForIdle(); } catch { /* shutting down */ }
+                    Resources.Dispose();
+                    try { Device.WaitForIdle(); } catch { /* shutting down */ }
+                    Device.Dispose();
+                }
+                GordianLog.Info(LogCategories.Graphics, "Disposed the shared graphics device (no viewport window left).");
             }
-            GordianLog.Info(LogCategories.Graphics, "Disposed the shared graphics device (no viewport window left).");
+            finally
+            {
+                s_released.Set();
+            }
+        }
+
+        /// <summary>
+        /// The app's exit (#697): the last window's device is disposed on a background thread after the window closes, and
+        /// the process must not end mid-way. Waits up to <paramref name="toStart"/> for an open device to start closing and
+        /// up to <paramref name="toFinish"/> for a close in progress to finish. True when no device is left.
+        /// </summary>
+        public static bool WaitForRelease(TimeSpan toStart, TimeSpan toFinish)
+        {
+            var startBy = DateTime.UtcNow + toStart;
+            while (Current != null && DateTime.UtcNow < startBy) Thread.Sleep(10);
+            return s_released.Wait(toFinish) && Current == null;
         }
 
         /// <summary>A swapchain for one window's surface on the shared device (call under <see cref="Lock"/>).</summary>

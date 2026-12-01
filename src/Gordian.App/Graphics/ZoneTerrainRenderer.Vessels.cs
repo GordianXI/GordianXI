@@ -39,17 +39,18 @@ namespace Gordian.App.Graphics
         internal static float TransportYawOffset { get; set; } = -MathF.PI * 0.5f;
 
         /// <summary>
-        /// Draws placed submeshes with one world transform, in the scene uniform of each one's environment (restored after
-        /// each draw), with the given texture table.
+        /// Draws placed submeshes with one world transform, in the scene uniform of each one's environment (a slice of the
+        /// frame's upload ring per draw, #695), with the given texture table.
         /// </summary>
         private void DrawPlacedSubmeshes(List<GpuSubmesh> submeshes, Matrix4x4 world, IReadOnlyDictionary<string, DecodedTexture>? textures,
             ZoneSceneUniform sceneUniform, BoundingFrustum frustum, bool deferred, ref int draws, ref int visible, ref int culled,
-            Dictionary<string, (DeviceBuffer Buffer, ResourceSet Set)>? scenes = null, Dictionary<string, ZoneSceneUniform>? uniforms = null)
+            Dictionary<string, SubEnvironmentScene>? scenes = null, Dictionary<string, ZoneSceneUniform>? uniforms = null)
         {
             if (submeshes.Count == 0) return;
             // A building interior lights its placements by its own sub-environments (#68); everything else by the zone's.
             scenes ??= _subEnvironmentScenes;
             uniforms ??= _subEnvironmentUniforms;
+            ForgetVertexBindings();
             foreach (var submesh in submeshes)
             {
                 // Blended water and the blended parts of alpha-tested meshes draw after the entities, as the zone's do
@@ -62,13 +63,9 @@ namespace Gordian.App.Graphics
                     continue;
                 }
 
-                (DeviceBuffer Buffer, ResourceSet Set) subScene = default;
-                bool sub = submesh.EnvironmentId.Length > 0 && scenes.TryGetValue(submesh.EnvironmentId, out subScene);
-                var buffer = sub ? subScene.Buffer : _sceneUniformBuffer;
-                var baseUniform = sub && uniforms.TryGetValue(submesh.EnvironmentId, out var subUniform) ? subUniform : sceneUniform;
-                var moved = baseUniform;
+                bool sub = submesh.EnvironmentId.Length > 0 && scenes.ContainsKey(submesh.EnvironmentId);
+                var moved = sub && uniforms.TryGetValue(submesh.EnvironmentId, out var subUniform) ? subUniform : sceneUniform;
                 moved.World = world;
-                _commandList.UpdateBuffer(buffer, 0, ref moved);
 
                 var pass = submesh.Pass;
                 var pipeline = pass switch
@@ -80,13 +77,12 @@ namespace Gordian.App.Graphics
                 };
                 pipeline = ForSubmesh(pipeline, submesh);
                 _commandList.SetPipeline(pipeline);
-                _commandList.SetGraphicsResourceSet(0, sub ? subScene.Set : _sceneResourceSet);
+                _commandList.SetGraphicsResourceSet(0, _uploads.PushUniform(_sceneLayout, moved));
                 _commandList.SetGraphicsResourceSet(1, _textureCache.GetOrCreateResourceSet(submesh.TextureName, textures));
                 _commandList.SetGraphicsResourceSet(2, submesh.LightSet ?? _noLightSet);
                 BindVertexBuffers(submesh, pipeline);
                 _commandList.SetIndexBuffer(submesh.IndexBuffer, IndexFormat.UInt16);
                 _commandList.DrawIndexed(submesh.IndexCount, 1, submesh.IndexStart, 0, 0);
-                _commandList.UpdateBuffer(buffer, 0, ref baseUniform);
                 draws++;
                 visible++;
             }

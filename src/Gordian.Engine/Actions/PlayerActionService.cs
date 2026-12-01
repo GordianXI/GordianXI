@@ -2908,7 +2908,7 @@ namespace Gordian.Engine.Actions
         }
 
         private const string UiLayoutUsage =
-            "Usage: /uilayout [unlock | lock | scale <n> | skin <1-8> | tp <on|off> | merits <on|off> | buffs <on|off|left|right> | names <n|default> | reset [positions]] or /uilayout <window> <hide | show | reset | scale <n|default> | move <x> <y> [topleft|topright|bottomleft|bottomright]>. " +
+            "Usage: /uilayout [unlock | lock | scale <n> | display <auto|off> | skin <1-8> | tp <on|off> | merits <on|off> | buffs <on|off|left|right> | names <n|default> | reset [positions]] or /uilayout <window> <hide | show | reset | scale <n|default> | move <x> <y> [topleft|topright|bottomleft|bottomright]>. " +
             "Windows: log, chat, party, alliance1, alliance2, target, status, menu, query, command, shop, dead, check. Positions are 512x448 layout pixels, measured from the side of the window's anchor corner. " +
             "While unlocked, drag the outlined windows with the mouse.";
 
@@ -2989,7 +2989,18 @@ namespace Gordian.Engine.Actions
             if (first == "scale" && parts.Length == 2 && TryFloat(parts[1], out float globalScale))
             {
                 layout.SetScale(globalScale);
-                return PlayerActionResult.Ok($"Stock UI scale {layout.Scale:0.##}.", Kind);
+                return PlayerActionResult.Ok($"Stock UI scale {layout.Scale:0.##}{DescribeDisplayScale(layout)}.", Kind);
+            }
+            if (first == "display" && parts.Length == 2 && parts[1].ToLowerInvariant() is "auto" or "on" or "off")
+            {
+                // Whether the UI follows the display's scale (Retina, Windows at 150 %) while the scale is 1 (#696).
+                // "on" is the same as "auto": the UI follows the display on every platform.
+                layout.SetDisplayScaling(parts[1].Equals("off", StringComparison.OrdinalIgnoreCase) ? StockUiDisplayScaling.Off : StockUiDisplayScaling.Auto);
+                string mode = layout.DisplayScaling == StockUiDisplayScaling.Off
+                    ? "ignores the display's scale (retail)"
+                    : "follows the display's scale (the default)";
+                return PlayerActionResult.Ok($"The stock UI {mode}; scale {layout.EffectiveScale:0.##}" +
+                    (layout.Scale != 1.0f ? $" (set by /uilayout scale {layout.Scale:0.##}; /uilayout scale 1 to follow the display)." : "."), Kind);
             }
 
             string? window = Array.Find(UiWindowIds, id => id == first);
@@ -3040,9 +3051,13 @@ namespace Gordian.Engine.Actions
             return PlayerActionResult.Warn(UiLayoutUsage, Kind);
         }
 
+        /// <summary>" (following the display: 2x)" when the UI is drawn at the display's scale (#696), else nothing.</summary>
+        private static string DescribeDisplayScale(StockUiLayout layout) =>
+            layout.Scale == 1.0f && layout.FollowsDisplay ? $" (following the display: {layout.EffectiveScale:0.##}x)" : string.Empty;
+
         private static string DescribeUiLayout(StockUiLayout layout)
         {
-            var sb = new StringBuilder($"Stock UI scale {layout.Scale:0.##}, window skin {layout.WindowSkin}{(layout.ShowPartyTp ? ", party TP shown" : string.Empty)}" +
+            var sb = new StringBuilder($"Stock UI scale {layout.Scale:0.##}{DescribeDisplayScale(layout)}, window skin {layout.WindowSkin}{(layout.ShowPartyTp ? ", party TP shown" : string.Empty)}" +
                 (layout.ShowPartyStatusIcons ? $", party status icons on the {layout.PartyStatusIconSide.ToString().ToLowerInvariant()}" : string.Empty) +
                 (layout.ShowMeritCategoryTotals ? ", merit category totals shown" : string.Empty) +
                 (layout.NamePlateScale != 1.0f ? $", name plates {layout.NamePlateScale:0.##}x" : string.Empty));

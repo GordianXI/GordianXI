@@ -903,10 +903,11 @@ namespace Gordian.App.Graphics
                 _blackCommands?.Dispose();
                 _blackCommands = null;
                 _screenshot.Dispose();
-
-                // This window's swapchain; the last window to close also disposes the shared device.
-                _deviceManager.Dispose();
             }
+            // This window's swapchain; the last window to close also disposes the shared device. Outside the render lock,
+            // which is the device's GPU lock: the close waits for background zone uploads, and they take that lock per
+            // chunk (#697: holding it here stalled the close for the full upload timeout).
+            _deviceManager.Dispose();
             _x11Display?.Dispose();
             _x11Display = null;
         }
@@ -979,10 +980,18 @@ namespace Gordian.App.Graphics
 
         private TopLevel? _scalingSource;
 
+        // The window's render scaling (2 on Retina, 1.5 at 150 %), read on the UI thread for the render thread: the stock UI
+        // and the ImGui overlays follow it when the layout says so (#696).
+        private volatile float _displayScale = 1.0f;
+
         protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
         {
             _scalingSource = TopLevel.GetTopLevel(this);
-            if (_scalingSource != null) _scalingSource.ScalingChanged += OnTopLevelScalingChanged;
+            if (_scalingSource != null)
+            {
+                _scalingSource.ScalingChanged += OnTopLevelScalingChanged;
+                _displayScale = (float)_scalingSource.RenderScaling;
+            }
             base.OnAttachedToVisualTree(e);
         }
 
@@ -1001,6 +1010,7 @@ namespace Gordian.App.Graphics
         /// </summary>
         private void OnTopLevelScalingChanged(object? sender, EventArgs e)
         {
+            if (_scalingSource != null) _displayScale = (float)_scalingSource.RenderScaling;
             if (_retiring || _deviceManager.Device == null) return;
             if (_waylandSurface != null)
                 GordianLog.Info(LogCategories.Graphics, $"Wayland viewport: scale {_scalingSource?.RenderScaling:0.##}.");
@@ -2169,6 +2179,7 @@ namespace Gordian.App.Graphics
             bool layoutView = _activeSession?.ActionService.Menus.MogHouseCamera.InUse == true;
             StockUi.CameraBearing = Gordian.Engine.Ui.StockUiCompass.BearingOf(layoutView ? 0f : -Camera.Forward.X, layoutView ? 1f : Camera.Forward.Z);
             StockUi.ViewProjection = Camera.ViewProjectionMatrix;
+            StockUi.DisplayScale = _displayScale;
             StockUi.Render(_stockUiRenderer, _activeSession, framebuffer, width, height, cursor, _namePlateAnchors, subCursor);
             if (StockUi.PointerHidden && !_pointerWasHidden)
             {

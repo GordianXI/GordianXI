@@ -107,6 +107,14 @@ namespace Gordian.App.Graphics
             if (zoneId > 0) zones.Add(zoneId);
         }
 
-        public void Dispose() => _timer.Dispose();
+        /// <summary>
+        /// Stops the timer and waits for a purge in progress to finish (#697: the app's exit stops it before the last window's
+        /// device is disposed, so no purge touches the caches while they go).
+        /// </summary>
+        public void Dispose()
+        {
+            using var stopped = new ManualResetEvent(false);
+            if (_timer.Dispose(stopped)) stopped.WaitOne(TimeSpan.FromSeconds(10));
+        }
     }
 }

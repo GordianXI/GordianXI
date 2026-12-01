@@ -42,6 +42,10 @@ namespace Gordian.App
             }
             finally
             {
+                // The last viewport window disposes the graphics device on a background thread: the process must not end
+                // while it is being torn down (#697: MoltenVK aborted the process on a half-destroyed device).
+                if (!Gordian.App.Graphics.SharedGraphicsDevice.WaitForRelease(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(15)))
+                    GordianLog.Warn(LogCategories.Graphics, "The graphics device was still open at exit.");
                 GordianLog.Info(LogCategories.App, "GordianXI exiting.");
                 GordianLog.Shutdown();
             }

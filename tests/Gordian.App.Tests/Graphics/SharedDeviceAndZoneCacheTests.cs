@@ -258,6 +258,108 @@ namespace Gordian.App.Tests.Graphics
             Assert.Null(SharedGraphicsDevice.Current);
         }
 
+        /// <summary>
+        /// #697: closing the device stops uploads before anything is disposed, the last window's release disposes the caches
+        /// and then the device, a second release is a no-op, and the exit's wait sees no device left.
+        /// </summary>
+        [Fact]
+        public void SharedDevice_CloseStopsUploadsFirst_AndReleaseIsFinal()
+        {
+            if (!OperatingSystem.IsWindows() || SharedGraphicsDevice.Current != null) return;
+            IntPtr hwnd = HiddenWindow();
+            var window = new VeldridDeviceManager();
+            try
+            {
+                window.InitializeShared(NeoVeldrid.SwapchainSource.CreateWin32(hwnd, IntPtr.Zero), 320, 240, GraphicsBackendPreference.Direct3D11, vsync: false);
+                var shared = window.SharedDevice!;
+                var resources = shared.Resources;
+                var zone = SyntheticZone(9002);
+                Assert.False(resources.IsClosing);
+                resources.Zones.Release(resources.Zones.Acquire(zone.Zone, zone.Textures, 0));
+                Assert.True(resources.WaitForUploads(TimeSpan.FromSeconds(1)));
+
+                window.Dispose();
+                Assert.True(SharedGraphicsDevice.WaitForRelease(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(5)));
+                Assert.Null(SharedGraphicsDevice.Current);
+                Assert.True(resources.IsClosing && resources.IsDisposed && resources.Zones.IsDisposed);
+                // No upload starts on a closing (here closed) device, and a late release does nothing.
+                Assert.Throws<ObjectDisposedException>(() => resources.Zones.Acquire(SyntheticZone(9003).Zone, zone.Textures, 0));
+                shared.Release();
+            }
+            finally
+            {
+                window.Dispose();
+                DestroyWindow(hwnd);
+            }
+        }
+
+        /// <summary>
+        /// The last window closing while a zone uploads (#697, maintainer's test 2026-11-30): the upload stops at its next
+        /// chunk and the close finishes at once, instead of waiting out <see cref="SharedGraphicsDevice.UploadDrainTimeout"/>
+        /// (the viewport used to release the device under the GPU lock the upload needed).
+        /// </summary>
+        [Fact]
+        public void ClosingMidUpload_StopsTheUploadAndFinishesPromptly()
+        {
+            if (!OperatingSystem.IsWindows() || SharedGraphicsDevice.Current != null) return;
+            IntPtr hwnd = HiddenWindow();
+            var window = new VeldridDeviceManager();
+            try
+            {
+                window.InitializeShared(NeoVeldrid.SwapchainSource.CreateWin32(hwnd, IntPtr.Zero), 320, 240, GraphicsBackendPreference.Direct3D11, vsync: false);
+                var shared = window.SharedDevice!;
+                var resources = shared.Resources;
+                var zone = SyntheticZone(9005);
+                System.Threading.Tasks.Task upload;
+                // Hold the GPU lock so the upload starts and then waits for its first chunk, as behind a drawing window.
+                lock (shared.Lock)
+                {
+                    upload = System.Threading.Tasks.Task.Run(() => resources.Zones.Acquire(zone.Zone, zone.Textures, 0));
+                    var started = System.Diagnostics.Stopwatch.StartNew();
+                    while (resources.WaitForUploads(TimeSpan.Zero) && started.Elapsed < TimeSpan.FromSeconds(5)) System.Threading.Thread.Sleep(1);
+                    Assert.False(resources.WaitForUploads(TimeSpan.Zero), "the upload never started");
+                }
+
+                var close = System.Diagnostics.Stopwatch.StartNew();
+                window.Dispose();
+                close.Stop();
+                Assert.True(close.Elapsed < TimeSpan.FromSeconds(5), $"the close took {close.Elapsed.TotalSeconds:F1} s");
+                Assert.Null(SharedGraphicsDevice.Current);
+                var failure = Assert.ThrowsAny<Exception>(() => upload.GetAwaiter().GetResult());
+                Assert.IsType<ObjectDisposedException>(failure);
+            }
+            finally
+            {
+                window.Dispose();
+                DestroyWindow(hwnd);
+            }
+        }
+
+        /// <summary>A device that is closing (#697) takes no new zone upload, while its caches are still there.</summary>
+        [Fact]
+        public void ClosingResources_RefuseNewUploads()
+        {
+            if (!OperatingSystem.IsWindows()) return;
+            IntPtr hwnd = HiddenWindow();
+            var devices = new VeldridDeviceManager();
+            try
+            {
+                devices.Initialize(NeoVeldrid.SwapchainSource.CreateWin32(hwnd, IntPtr.Zero), 320, 240, GraphicsBackendPreference.Direct3D11, vsync: false);
+                using var shared = new GpuSharedResources(devices.Device!);
+                var zone = SyntheticZone(9004);
+                shared.BeginClose();
+                Assert.True(shared.IsClosing);
+                Assert.False(shared.IsDisposed);
+                Assert.Throws<ObjectDisposedException>(() => shared.Zones.Acquire(zone.Zone, zone.Textures, 0));
+                Assert.True(shared.WaitForUploads(TimeSpan.FromSeconds(1)));
+            }
+            finally
+            {
+                devices.Dispose();
+                DestroyWindow(hwnd);
+            }
+        }
+
         [Fact]
         public void ZoneCache_SwitchBackReusesTheResidentZone_AndEvictsUnusedZonesOverBudget()
         {

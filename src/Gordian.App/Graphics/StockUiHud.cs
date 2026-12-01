@@ -42,6 +42,12 @@ namespace Gordian.App.Graphics
         /// <summary>The session's config-menu settings (log window lines, party icons...).</summary>
         public StockUiSettings Settings { get; private set; } = new();
 
+        /// <summary>
+        /// The scale of the display the viewport is on (its window's render scaling, #696), handed to the session's layout
+        /// each frame (<see cref="StockUiLayout.DisplayScale"/>).
+        /// </summary>
+        public float DisplayScale { get; set; } = 1.0f;
+
         /// <summary>Master switch for the whole stock HUD.</summary>
         public bool Enabled { get; set; } = true;
 
@@ -167,6 +173,7 @@ namespace Gordian.App.Graphics
             }
             _dialogWaiting = session.Events.IsWaitingForConfirm;
             Layout = session.ActionService.UiLayout;
+            Layout.DisplayScale = DisplayScale;
             Settings = session.ActionService.UiSettings;
             Drag = session.ActionService.UiDrag;
             EnsureWindowSkin(library, Layout.WindowSkin);
@@ -282,7 +289,7 @@ namespace Gordian.App.Graphics
             if (targetCursor is { } cursor && session.ActionService.CurrentTarget != null && !cutscene && !zoning && !cursorsHidden)
             {
                 targetTip = CursorTip(cursor, targetPlate);
-                StockUiTargetWindow.DrawCursor(renderer, library, targetTip.Value, Layout.Scale, now);
+                StockUiTargetWindow.DrawCursor(renderer, library, targetTip.Value, Layout.EffectiveScale, now);
             }
             if (subTargetCursor is { } subCursor && session.ActionService.SubTargeting is { } picking && !cutscene && !cursorsHidden)
             {
@@ -291,9 +298,9 @@ namespace Gordian.App.Graphics
                 var tip = CursorTip(subCursor, subTargetPlate);
                 if (picking.Current.ServerId == session.ActionService.CurrentTarget?.ServerId && targetTip is { } shared)
                 {
-                    tip = shared - new Vector2(0, SubTargetCursorRise * Layout.Scale);
+                    tip = shared - new Vector2(0, SubTargetCursorRise * Layout.EffectiveScale);
                 }
-                StockUiTargetWindow.DrawCursor(renderer, library, tip, Layout.Scale, now, SubTargetTint(session.ActionService.SubTargetBand));
+                StockUiTargetWindow.DrawCursor(renderer, library, tip, Layout.EffectiveScale, now, SubTargetTint(session.ActionService.SubTargetBand));
             }
             // The Map window's map goes under the party, log and target windows (retail round 1 image-4: the chat over the map).
             if (!zoning && !cutscene && (_hiddenElements & StockUiElement.Menus) == 0) DrawMap(renderer, library, session, width, height);
@@ -346,8 +353,8 @@ namespace Gordian.App.Graphics
             bool unlocked = Drag.Unlocked;
             if (unlocked)
             {
-                var button = StockUiDragOverlay.ResetButtonRect(_font, width, Layout.Scale);
-                Drag.RegisterButton(StockUiDragController.ResetPositionsButton, button.X, button.Y, button.Width, button.Height, Layout.Scale);
+                var button = StockUiDragOverlay.ResetButtonRect(_font, width, Layout.EffectiveScale);
+                Drag.RegisterButton(StockUiDragController.ResetPositionsButton, button.X, button.Y, button.Width, button.Height, Layout.EffectiveScale);
             }
             Drag.EndFrame();
             if (unlocked) StockUiDragOverlay.Draw(renderer, _font, Drag.Regions, Drag.HoveredWindow, Drag.DraggingWindow);
@@ -378,7 +385,7 @@ namespace Gordian.App.Graphics
             if (_loadingIndicatorSince == 0) _loadingIndicatorSince = now;
             int index = ZoneLoadingIndicator.ImageAt(Stopwatch.GetElapsedTime(_loadingIndicatorSince, now).TotalSeconds);
             if (!library.TryGetGroup(ZoneLoadingIndicator.GroupName, out var group) || index >= group.Images.Count) return;
-            float s = Layout.Scale;
+            float s = Layout.EffectiveScale;
             var (x, y) = ZoneLoadingIndicator.Position(width, height, s);
             renderer.Opacity = 1f;
             renderer.DrawImage(group.Images[index], x, y, s);
@@ -402,7 +409,7 @@ namespace Gordian.App.Graphics
                     Gordian.Engine.Actions.ActionKind.Item => "Select target of item.",
                     _ => "Select target of ability.",
                 };
-                StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, picking.Name, line, Layout.Scale, width, height);
+                StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, picking.Name, line, Layout.EffectiveScale, width, height);
                 return;
             }
             if (actions.Menus.Suspended || actions.Menus.OpenMenus.LastOrDefault(m => m.IsActionList) is not { } list) return;
@@ -411,7 +418,7 @@ namespace Gordian.App.Graphics
             string title = list.ActionList == StockUiActionList.Spells ? "Magic List" : "Abilities";
             // Manual sort shows the item lists' "Select item to move." (#476).
             string? help = list.IsManualSort ? actions.Menus.MenuHelpText?.Invoke(StockUiItems.HelpSelectItemToMove) : list.SelectedActionRow?.Help;
-            StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, title, help, Layout.Scale, width, height);
+            StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, title, help, Layout.EffectiveScale, width, height);
         }
 
         /// <summary>
@@ -428,7 +435,7 @@ namespace Gordian.App.Graphics
             if (title == null) return;
             int helpId = top.SelectedButton is { } button && top.HelpTextIdOf(button) >= 0 ? top.HelpTextIdOf(button) : top.Menu.Frame.HelpTextId;
             string? help = helpId >= 0 ? menus.MenuHelpText?.Invoke(helpId) : null;
-            StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, title, help, Layout.Scale, width, height);
+            StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, title, help, Layout.EffectiveScale, width, height);
         }
 
 
@@ -443,7 +450,7 @@ namespace Gordian.App.Graphics
                 || menus.OpenMenus.LastOrDefault() is not { } top) return;
             var (title, help) = StockUiMenuHelpBar.Of(top, menus.MenuTitleText, menus.MenuHelpText);
             if (title == null && help == null) return;
-            StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, title, help, Layout.Scale, width, height);
+            StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, title, help, Layout.EffectiveScale, width, height);
         }
 
         /// <summary>The Map window's zone map and help bar under the open <c>map0</c> list (#23); maps decode once and stay cached.</summary>
@@ -454,13 +461,13 @@ namespace Gordian.App.Graphics
             if (menus.PannedMap is { RegionMap: { } regionMap } page)
             {
                 // A Region Info page's map (#488): under the HUD's windows like the Map window's.
-                StockUiRegionMapWindow.Draw(renderer, page, LoadRegionMap(regionMap), width, height, library, _logFont, Layout.Scale, Stopwatch.GetTimestamp());
+                StockUiRegionMapWindow.Draw(renderer, page, LoadRegionMap(regionMap), width, height, library, _logFont, Layout.EffectiveScale, Stopwatch.GetTimestamp());
                 return;
             }
             if (menus.MapWindow is not { } map) return;
             var loaded = LoadZoneMap(map.MapZone, map.MapNumber);
             string zoneName = _resources != null && _resources.TryGetString(DMsgCategory.ZoneNames, map.MapZone, out var name) ? name : string.Empty;
-            StockUiMapWindow.Draw(renderer, library, font, _logFont, map, loaded?.Texture, zoneName, Layout.Scale, width, height, loaded?.Origin,
+            StockUiMapWindow.Draw(renderer, library, font, _logFont, map, loaded?.Texture, zoneName, Layout.EffectiveScale, width, height, loaded?.Origin,
                 PlayerOnMap(session, map.MapZone, map.MapNumber));
         }
 
@@ -511,7 +518,7 @@ namespace Gordian.App.Graphics
             if (mapNumber < 0) return;
             if (LoadZoneMap(focus.Zone, mapNumber) is not { } loaded) return;
             string zoneName = _resources.TryGetString(DMsgCategory.ZoneNames, focus.Zone, out var name) ? name : string.Empty;
-            _eventMap.Draw(renderer, library, font, _logFont, focus, mapNumber, loaded.Texture, loaded.Origin, zoneName, Layout.Scale, width, height);
+            _eventMap.Draw(renderer, library, font, _logFont, focus, mapNumber, loaded.Texture, loaded.Origin, zoneName, Layout.EffectiveScale, width, height);
         }
 
         private readonly List<StockUiCompassDot> _compassDots = new();
@@ -524,7 +531,7 @@ namespace Gordian.App.Graphics
         private void DrawCompass(StockUiRenderer renderer, UiResourceLibrary library, CharacterSession session, int coverFrom, uint width, uint height)
         {
             if (_font is not { } font) return;
-            float s = Layout.Scale;
+            float s = Layout.EffectiveScale;
             float lineBottom = StockUiCompass.LineBottom(_window1Top, height, s);
             var world = session.World;
             int weather = world.WeatherNumber;
@@ -586,7 +593,7 @@ namespace Gordian.App.Graphics
         {
             var menus = session.ActionService.Menus;
             if (_font is not { } font || menus.Suspended || session.Chat.HidesMenus || !menus.IsStatusOpen) return;
-            StockUiStatusWindow.DrawPanels(renderer, library, font, _logFont, menus, Layout.Scale, width, height, _partyPlacement);
+            StockUiStatusWindow.DrawPanels(renderer, library, font, _logFont, menus, Layout.EffectiveScale, width, height, _partyPlacement);
         }
 
         /// <summary>
@@ -600,7 +607,7 @@ namespace Gordian.App.Graphics
             if (menus.OpenMenus.Any(m => m.ItemListKind == StockUiItemListKind.AuctionSell)) return;
             var prompt = top.IsPrompt && menus.OpenMenus.Count > 1 ? top : null;
             if (StockUiAuctionWindow.HelpBar(prompt != null && !prompt.IsAuctionWindow ? menus.OpenMenus[^2] : top, menus.MenuHelpText) is not { } bar) return;
-            StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, bar.Title, bar.Help, Layout.Scale, width, height);
+            StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, bar.Title, bar.Help, Layout.EffectiveScale, width, height);
         }
 
         /// <summary>The Records of Eminence lists' help bar and objective box (#493).</summary>
@@ -608,7 +615,7 @@ namespace Gordian.App.Graphics
         {
             var menus = session.ActionService.Menus;
             if (_font is not { } font || menus.Suspended || session.Chat.HidesMenus) return;
-            StockUiStatusPagesWindow.DrawRoe(renderer, library, font, _logFont, menus, Layout.Scale, width, height);
+            StockUiStatusPagesWindow.DrawRoe(renderer, library, font, _logFont, menus, Layout.EffectiveScale, width, height);
         }
 
         /// <summary>The help bar over Blue Magic's Set Spells windows (#363): "Blue Magic" and the window's help line.</summary>
@@ -621,18 +628,18 @@ namespace Gordian.App.Graphics
             var layout = menus.MogHouseLayout;
             if (_font is not { } font || !layout.Active) return;
             var resources = _resources;
-            StockUiMogHouseLayoutWindow.Draw(renderer, library, layout, ViewProjection, id => resources?.TryLoadFurnitureModel(id) != null, Layout.Scale, width, height, Stopwatch.GetTimestamp());
+            StockUiMogHouseLayoutWindow.Draw(renderer, library, layout, ViewProjection, id => resources?.TryLoadFurnitureModel(id) != null, Layout.EffectiveScale, width, height, Stopwatch.GetTimestamp());
             if (menus.OpenMenus.Count == 0)
             {
                 StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, StockUiMogHouseLayoutWindow.Title, StockUiMogHouseLayoutWindow.HelpLine,
-                    Layout.Scale, width, height);
+                    Layout.EffectiveScale, width, height);
             }
             else if (menus.OpenMenus[^1] is { IsItemWindow: false, SelectedButton: { } button } top && menus.MenuHelpText?.Invoke(top.HelpTextIdOf(button)) is { } line)
             {
                 // The Layout's menus keep its title; the safes' list names the safe under the cursor (video at 0:27-0:30).
                 string title = !top.Name.Equals(StockUiMogHouse.SafeMenu, StringComparison.OrdinalIgnoreCase) ? StockUiMogHouseLayoutWindow.Title
                     : button.ButtonId == StockUiMogHouse.SafeMenuSafe2Button ? StockUiMogHouse.Safe2Title : StockUiMogHouse.SafeTitle;
-                StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, title, line, Layout.Scale, width, height);
+                StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, title, line, Layout.EffectiveScale, width, height);
             }
         }
 
@@ -641,7 +648,7 @@ namespace Gordian.App.Graphics
             var menus = session.ActionService.Menus;
             if (_font is not { } font || menus.Suspended || menus.OpenMenus.LastOrDefault() is not { } top) return;
             if (StockUiBlueMagicWindow.HelpBar(top, menus.MenuHelpText) is not { } bar) return;
-            StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, bar.Title, bar.Help, Layout.Scale, width, height);
+            StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, bar.Title, bar.Help, Layout.EffectiveScale, width, height);
         }
 
         /// <summary>
@@ -655,7 +662,7 @@ namespace Gordian.App.Graphics
             if (!menus.Suspended && menus.OpenMenus.Any(m => !m.IsCommandMenu && m.Menu.Frame.Anchor == UiAnchor.TopLeft && m.Menu.Frame.X < 144 && m.Menu.Frame.Y < 92)) return;
             var local = session.LocalPlayer;
             StockUiVitalsWindow.Draw(renderer, library, font, local.CurrentHp, local.MaxHp, local.CurrentMp, local.MaxMp, local.CurrentTp,
-                Layout.Scale, width, height, Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency);
+                Layout.EffectiveScale, width, height, Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency);
         }
 
         /// <summary>
@@ -675,7 +682,7 @@ namespace Gordian.App.Graphics
                 string? help = top.SelectedButton is { } button && top.HelpTextIdOf(button) >= 0 ? menus.MenuHelpText?.Invoke(top.HelpTextIdOf(button)) : null;
                 string title = top.MacroView is StockUiMacroView.BookList or StockUiMacroView.BookOptions ? StockUiMacroMenus.PaletteTitle : StockUiMacroMenus.EditTitle;
                 if (help == null && top.MacroView is not (StockUiMacroView.BookList or StockUiMacroView.BookOptions)) help = top.MacroSetCaption;
-                StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, title, help, Layout.Scale, width, height);
+                StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, title, help, Layout.EffectiveScale, width, height);
                 return;
             }
             var macros = session.Macros;
@@ -687,10 +694,10 @@ namespace Gordian.App.Graphics
             bool compact = settings.GetValue(StockUiSettingKey.MacroPaletteSize) == 1;
             // Static: always shifted right; Dynamic: while engaged, when retail draws your own HP / MP / TP bars at its left.
             bool shifted = settings.GetValue(StockUiSettingKey.MacroPalettePosition) == 1 || session.ActionService.Combat?.IsEngaged == true;
-            StockUiMacroWindow.DrawPlayPalette(renderer, library, font, macros, compact, shifted, Layout.Scale, width, height);
+            StockUiMacroWindow.DrawPlayPalette(renderer, library, font, macros, compact, shifted, Layout.EffectiveScale, width, height);
             var library2 = macros.Library;
             StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, StockUiMacroMenus.PaletteTitle,
-                $"Macro Set {library2.GetBookTitle(library2.CurrentBook)} (#{library2.CurrentSet + 1})", Layout.Scale, width, height);
+                $"Macro Set {library2.GetBookTitle(library2.CurrentBook)} (#{library2.CurrentSet + 1})", Layout.EffectiveScale, width, height);
         }
 
         /// <summary>The cursor's tip above the name plate (when the entity has one), else on the overhead point.</summary>
@@ -741,7 +748,7 @@ namespace Gordian.App.Graphics
         {
             var font = _logFont;
             if (font == null || text.Lines.Count == 0) return;
-            float s = Layout.Scale;
+            float s = Layout.EffectiveScale;
             float k = height / EventTextReferenceHeight;
             float x = text.X * k;
             float y = text.Y * k - StockUiLogFont.CellHeight * s / 2f;

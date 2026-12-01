@@ -20,8 +20,25 @@ namespace Gordian.App.Graphics
         private ImGuiContextPtr _context;
         private bool _disposed;
 
+        // GordianXI's style at scale 1 (ApplyStyle), restored before each change of scale so the sizes never compound.
+        private readonly ImGuiStyle _baseStyle;
+        private float _appliedScale = 1.0f;
+
+        /// <summary>
+        /// The scale the overlays are drawn at (#696): their spacing, rounding and fonts grow with it, so on a Retina display
+        /// (2) or at Windows' 150 % (1.5) they are the size they are at 100 %. Clamped to 0.5-4.
+        /// </summary>
+        public float UiScale { get; set; } = 1.0f;
+
         /// <summary>Indexed draws the last frame submitted.</summary>
         public int LastDrawCalls => _renderer.LastDrawCalls;
+
+        /// <summary>Called right before the overlays' command list is submitted (the GPU pass timer's start mark, #381).</summary>
+        public Action? BeforeSubmit
+        {
+            get => _renderer.BeforeSubmit;
+            set => _renderer.BeforeSubmit = value;
+        }
 
         public ImGuiOverlayLayer(GraphicsDevice gd, OutputDescription outputs)
         {
@@ -38,7 +55,20 @@ namespace Gordian.App.Graphics
             // a visible overlay takes keys only while one of its items is active, never as a standing focus.
             io.ConfigFlags |= ImGuiConfigFlags.NoMouseCursorChange;
             ApplyStyle(ImGui.GetStyle());
+            _baseStyle = *ImGui.GetStyle().Handle;
             ImGui.SetCurrentContext(previous);
+        }
+
+        /// <summary>Applies <see cref="UiScale"/> to the current context's style when it changed (call with the context current).</summary>
+        private void ApplyScale()
+        {
+            float scale = Math.Clamp(float.IsFinite(UiScale) ? UiScale : 1.0f, 0.5f, 4.0f);
+            if (scale == _appliedScale) return;
+            var style = ImGui.GetStyle();
+            *style.Handle = _baseStyle;
+            if (scale != 1.0f) style.ScaleAllSizes(scale);
+            style.FontScaleDpi = scale;
+            _appliedScale = scale;
         }
 
         /// <summary>
@@ -74,6 +104,7 @@ namespace Gordian.App.Graphics
             ImGui.SetCurrentContext(_context);
             try
             {
+                ApplyScale();
                 var io = ImGui.GetIO();
                 io.DisplaySize = new Vector2(framebuffer.Width, framebuffer.Height);
                 io.DisplayFramebufferScale = Vector2.One;

@@ -91,11 +91,13 @@ namespace Gordian.App.Graphics
                 var (centerX, feetY, topY) = StockUiLobby.PreviewArea(rect, creating && !lobby.IsRenaming);
                 var (eye, target, fov) = StockUiLobby.PreviewCamera(centerX, feetY, topY, width, height);
                 _camera.SetEventView(eye, target, fov, 0f, width / (float)height);
+                // The preview's uniforms and palette are slices of the entity renderer's upload ring (#695).
+                entities.Uploads.BeginFrame();
                 _commands.Begin();
                 _commands.SetFramebuffer(framebuffer);
                 entities.RenderEntities(_commands, _camera, _environment, preview.World.Entities, resources, deltaSeconds, LobbyPreview.EntityId);
                 _commands.End();
-                _gd.SubmitCommands(_commands);
+                entities.Uploads.Submit(_commands);
             }
 
             if (library != null)

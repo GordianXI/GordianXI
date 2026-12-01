@@ -163,8 +163,6 @@ void main()
 }";
 
         private ResourceLayout? _aoeGuideLayout;
-        private DeviceBuffer? _aoeGuideBuffer;
-        private ResourceSet? _aoeGuideSet;
         private Pipeline? _aoeGuidePipeline;
         private Shader[]? _aoeGuideShaders;
         private double _aoeGuideClock;
@@ -174,8 +172,6 @@ void main()
         {
             _aoeGuideLayout = factory.CreateResourceLayout(new ResourceLayoutDescription(
                 new ResourceLayoutElementDescription("AoeGuideParams", ResourceKind.UniformBuffer, ShaderStages.Fragment)));
-            _aoeGuideBuffer = factory.CreateBuffer(new BufferDescription(AoeGuideParams.SizeInBytes, BufferUsage.UniformBuffer | BufferUsage.Dynamic));
-            _aoeGuideSet = factory.CreateResourceSet(new ResourceSetDescription(_aoeGuideLayout, _aoeGuideBuffer));
             _aoeGuideShaders = factory.CreateFromSpirv(
                 new ShaderDescription(ShaderStages.Vertex, Encoding.UTF8.GetBytes(AoeGuideVertexGlsl), "main"),
                 new ShaderDescription(ShaderStages.Fragment, Encoding.UTF8.GetBytes(AoeGuideFragmentGlsl), "main"));
@@ -200,8 +196,6 @@ void main()
         {
             _aoeGuidePipeline?.Dispose();
             if (_aoeGuideShaders != null) foreach (var shader in _aoeGuideShaders) shader.Dispose();
-            _aoeGuideSet?.Dispose();
-            _aoeGuideBuffer?.Dispose();
             _aoeGuideLayout?.Dispose();
         }
 
@@ -238,9 +232,8 @@ void main()
                 BandColor = new Vector4(AoeGuideBandColor, AoeGuideBandAlpha),
                 FillColor = new Vector4(AoeGuideFillColor, AoeGuideWallBoost),
             };
-            _commandList.UpdateBuffer(_aoeGuideBuffer, 0, ref parameters);
             _commandList.SetPipeline(_aoeGuidePipeline);
-            _commandList.SetGraphicsResourceSet(1, _aoeGuideSet);
+            _commandList.SetGraphicsResourceSet(1, _uploads.PushUniform(_aoeGuideLayout!, parameters));
             ResourceSet? currentSceneSet = null;
             int draws = 0;
             foreach (var submesh in submeshes)

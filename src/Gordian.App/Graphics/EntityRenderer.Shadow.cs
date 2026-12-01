@@ -242,27 +242,26 @@ namespace Gordian.App.Graphics
                         if (draw.Model == null || draw.Palette == null) continue;
                         uniform.World = draw.CasterWorld;
                         uniform.WeatherParams = new Vector4(0.0f, ShadowCasterPull, 2.0f, 0.0f);
-                        cl.UpdateBuffer(_entityUniformBuffer, 0, ref uniform);
                         cl.SetPipeline(_silhouettePipelines![0]!); // the reset blend: alpha := 1, colour untouched
-                        cl.SetGraphicsResourceSet(0, _entityResourceSet);
+                        cl.SetGraphicsResourceSet(0, SceneSet(uniform));
                         cl.SetGraphicsResourceSet(2, draw.Palette);
                         draws += DrawSubmeshes(cl, draw.Model, draw.HiddenWeapons);
                         continue;
                     }
                     int blend = stage == 3 ? 2 : stage;
                     uniform.WeatherParams.Z = stage == 1 ? 1.0f : 0.0f;
-                    cl.UpdateBuffer(_entityUniformBuffer, 0, ref uniform);
+                    var shadowSet = SceneSet(uniform);
                     if (!draw.Disc)
                     {
                         cl.SetPipeline(_silhouettePipelines![blend]!);
-                        cl.SetGraphicsResourceSet(0, _entityResourceSet);
+                        cl.SetGraphicsResourceSet(0, shadowSet);
                         cl.SetGraphicsResourceSet(2, draw.Palette!);
                         draws += DrawSubmeshes(cl, draw.Model!, draw.HiddenWeapons);
                     }
                     else
                     {
                         cl.SetPipeline(_discPipelines![blend]!);
-                        cl.SetGraphicsResourceSet(0, _entityResourceSet);
+                        cl.SetGraphicsResourceSet(0, shadowSet);
                         cl.SetVertexBuffer(0, _discVertices!);
                         cl.Draw(_discVertexCount);
                         draws++;

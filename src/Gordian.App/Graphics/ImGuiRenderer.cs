@@ -130,6 +130,9 @@ void main()
         /// Applies the frame's texture requests and draws <paramref name="drawData"/> (from <c>ImGui.GetDrawData()</c> after
         /// <c>ImGui.Render()</c>) over the framebuffer's current contents.
         /// </summary>
+        /// <summary>Called right before the overlays' command list is submitted (the GPU pass timer's start mark, #381).</summary>
+        public Action? BeforeSubmit { get; set; }
+
         public void Render(ImDrawDataPtr drawData, Framebuffer framebuffer)
         {
             LastDrawCalls = 0;
@@ -210,6 +213,7 @@ void main()
                 indexOffset += (uint)list.IdxBuffer.Size;
             }
             _commandList.End();
+            BeforeSubmit?.Invoke();
             _gd.SubmitCommands(_commandList);
             LastDrawCalls = draws;
         }

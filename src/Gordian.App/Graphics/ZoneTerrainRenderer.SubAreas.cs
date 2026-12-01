@@ -43,7 +43,7 @@ namespace Gordian.App.Graphics
 
             /// <summary>The interior DAT's own environment: its sub-environments (Lower Jeuno's taverns: <c>ev10</c>) light it.</summary>
             public ZoneEnvironmentData? Environment { get; init; }
-            public Dictionary<string, (DeviceBuffer Buffer, ResourceSet Set)> Scenes { get; init; } = new();
+            public Dictionary<string, SubEnvironmentScene> Scenes { get; init; } = new();
             public Dictionary<string, ZoneSceneUniform> Uniforms { get; } = new(StringComparer.OrdinalIgnoreCase);
 
             /// <summary>The interior's own light generators and the zone light-table slot its slot 0 is moved to.</summary>

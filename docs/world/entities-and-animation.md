@@ -178,6 +178,8 @@ Mounted players ([#87](https://github.com/jimmy58663/GordianXI/issues/87), 2026-
   - *On the wire.* The test is on MonStat's low two bits. LandSandBoat's spawn packet sets packet 0x2A to 4 and ORs `animationsub` in (`entity_update.cpp`), so a working NPC spawns as 7, and shows 3 only in a later update, which a standing NPC never gets. Round 1 (2026-11-03) tested for exactly 3 and both crafters stood idle. XiPackets: MonStat is read as 2 or 3 bits depending on the entity. The NPC spawn log line prints it (`sub=`).
   - *Inference* from the data: no reference names `@scd` or the value. That the members play in order, rather than one picked at random each time (the one / three / five repeats suggest a random length), is not checked against retail.
 
+**Per-frame uniforms and palettes (#695).** Each entity's uniform (and each mesh piece's when its ambient multiplier differs), its joint palette (`ZoneShaders.MaxPaletteJoints` rotations, translations and scales), and the uniforms of its mount, shadow passes and blur aura are slices of the window's `FrameUploadRing`, written while the frame is recorded and uploaded before it is submitted; no draw overwrites a buffer an earlier draw reads ([viewport-and-terrain.md](../rendering/viewport-and-terrain.md#per-frame-uploads-695)). A renderer made on its own (the lobby preview) owns its ring: whoever records its draws calls `EntityRenderer.Uploads.BeginFrame()` first and submits with `Uploads.Submit`.
+
 ## Transient combat and action animation (Phase 5D.1)
 
 S2C `0x028` actions play on their actor through the model's own **motion routines** (Section 0x07), then blend back to the stance; each result shows on its target when the actor's routine reaches its hit.

@@ -110,14 +110,19 @@ public partial class App : Application
         {
             desktop.MainWindow = new MainWindow();
             Program.LogWindowingBackend(desktop.MainWindow);
-            // Avalonia.Wayland ignores Window.Icon: every window gets the GordianXI icon as it opens (#687).
+            // Avalonia.Wayland ignores Window.Icon: every window gets the GordianXI icon as it opens (#687). The platform
+            // check is repeated inside the handler: the analyzer (CA1416) does not carry the outer one into the lambda.
             if (System.OperatingSystem.IsLinux() && Gordian.App.Graphics.AvaloniaWaylandHandles.IsWayland(desktop.MainWindow))
-                Avalonia.Controls.Window.WindowOpenedEvent.AddClassHandler<Avalonia.Controls.Window>((window, _) => Gordian.App.Graphics.WaylandWindowIcon.Apply(window));
+                Avalonia.Controls.Window.WindowOpenedEvent.AddClassHandler<Avalonia.Controls.Window>((window, _) =>
+                {
+                    if (System.OperatingSystem.IsLinux()) Gordian.App.Graphics.WaylandWindowIcon.Apply(window);
+                });
             // Window focus for the gamepad and the opt-in "play only while active" sound control: one tracker (#304).
             Gordian.App.Services.WindowFocusHook.Install(desktop, Gordian.App.Services.ViewportWindowManager.Default.WindowFocus);
             desktop.Exit += (_, _) =>
             {
                 _zoneCollision?.Dispose();
+                // Timers stop before the last window's graphics device goes (#697); Program.Main waits for that device.
                 _zonePurger?.Dispose();
                 Gordian.App.Audio.GameAudioService.Shutdown();
             };

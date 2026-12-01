@@ -46,6 +46,78 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
+        public void DisplayScaling_FollowsTheDisplayByDefaultOnEveryPlatform()
+        {
+            var layout = new StockUiLayout { DisplayScale = 1.5f };
+            Assert.Equal(StockUiDisplayScaling.Auto, layout.DisplayScaling);
+            Assert.True(layout.FollowsDisplay);
+            Assert.Equal(1.5f, layout.EffectiveScale);
+            layout.SetDisplayScaling(StockUiDisplayScaling.Off);
+            Assert.False(layout.FollowsDisplay);
+            Assert.Equal(1.0f, layout.EffectiveScale);
+        }
+
+        /// <summary>
+        /// #696: following the display, a Retina window (2x) draws the UI at twice the layout's size, so it matches a 1x display;
+        /// a scale the player set wins, and a window's own scale multiplies whichever is in force.
+        /// </summary>
+        [Fact]
+        public void Resolve_FollowsTheDisplayScaleUnlessThePlayerSetOne()
+        {
+            var layout = new StockUiLayout { DisplayScale = 2.0f };
+            Assert.Equal(2.0f, layout.EffectiveScale);
+            var party = layout.Resolve(StockUiWindowIds.Party, Party, 2880, 1800);
+            Assert.Equal((2.0f, 2880f - 32f, 1800f - 32f), (party.Scale, party.Right(Party.Width), party.Bottom(Party.Height)));
+
+            layout.SetWindowScale(StockUiWindowIds.Log, 0.75f);
+            Assert.Equal(1.5f, layout.Resolve(StockUiWindowIds.Log, Log, 2880, 1800).Scale);
+
+            layout.SetScale(1.25f);
+            Assert.Equal(1.25f, layout.EffectiveScale);
+            Assert.Equal(1.25f, layout.Resolve(StockUiWindowIds.Party, Party, 2880, 1800).Scale);
+
+            layout.SetScale(1.0f);
+            layout.SetDisplayScaling(StockUiDisplayScaling.Off);
+            Assert.Equal(1.0f, layout.Resolve(StockUiWindowIds.Party, Party, 2880, 1800).Scale);
+
+            // A fractional display (150 %): a drag lands where the pointer put it, at that scale.
+            layout.SetDisplayScaling(StockUiDisplayScaling.Auto);
+            layout.DisplayScale = 1.5f;
+            layout.MoveTo(StockUiWindowIds.Party, Party, 300f, 200f, 1920f, 1080f);
+            var moved = layout.Resolve(StockUiWindowIds.Party, Party, 1920f, 1080f);
+            Assert.Equal((300f, 200f, 1.5f), (moved.X, moved.Y, moved.Scale), new ApproxPlacement());
+        }
+
+        private sealed class ApproxPlacement : System.Collections.Generic.IEqualityComparer<(float, float, float)>
+        {
+            public bool Equals((float, float, float) a, (float, float, float) b) =>
+                Math.Abs(a.Item1 - b.Item1) < 0.01f && Math.Abs(a.Item2 - b.Item2) < 0.01f && Math.Abs(a.Item3 - b.Item3) < 0.001f;
+            public int GetHashCode((float, float, float) value) => 0;
+        }
+
+        [Fact]
+        public void DisplayScaling_IsSaved_TheDisplayScaleIsNot()
+        {
+            string path = Path.Combine(Path.GetTempPath(), $"gordian_layout_display_{Guid.NewGuid():N}.json");
+            try
+            {
+                var layout = new StockUiLayout { DisplayScaling = StockUiDisplayScaling.Off, DisplayScale = 2.0f };
+                layout.SaveToFile(path);
+                var loaded = StockUiLayout.LoadOrDefault(path);
+                Assert.Equal(StockUiDisplayScaling.Off, loaded.DisplayScaling);
+                Assert.Equal(1.0f, loaded.DisplayScale);
+                Assert.DoesNotContain("DisplayScale\"", File.ReadAllText(path));
+                // An older file without the setting takes the default.
+                File.WriteAllText(path, "{ \"Scale\": 1.0 }");
+                Assert.Equal(StockUiDisplayScaling.Auto, StockUiLayout.LoadOrDefault(path).DisplayScaling);
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+        }
+
+        [Fact]
         public void Resolve_ClampsOntoSmallScreens()
         {
             var layout = new StockUiLayout { Scale = 4.0f };

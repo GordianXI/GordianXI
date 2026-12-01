@@ -46,11 +46,12 @@ namespace Gordian.App.Graphics
         private readonly GpuSharedResources _shared;
         private readonly bool _ownsShared;
         private readonly OutputDescription _outputs;
-        private readonly DeviceBuffer _entityUniformBuffer;
+        // Each draw's scene uniform and each pose's joint palette are slices of the frame's upload ring (#695).
+        private readonly FrameUploadRing _uploads;
+        private readonly bool _ownsUploads;
         private readonly ResourceLayout _sceneLayout;
         private readonly ResourceLayout _textureLayout;
         private readonly ResourceLayout _jointPaletteLayout;
-        private readonly ResourceSet _entityResourceSet;
         private readonly Pipeline _pipeline;
         private readonly Pipeline _skinnedPipeline;
         private readonly Pipeline _depthPipeline;
@@ -258,13 +259,13 @@ namespace Gordian.App.Graphics
             }
         }
 
-        private readonly record struct JointPaletteEntry(DeviceBuffer Buffer, ResourceSet Set)
+        /// <summary>
+        /// An entity's (or its mount's) joint palette for the frame being drawn: a slice of the frame's upload ring, written by
+        /// <see cref="UpdateJointPalette"/> before it is bound.
+        /// </summary>
+        private sealed class JointPaletteEntry
         {
-            public void Dispose()
-            {
-                Buffer.Dispose();
-                Set.Dispose();
-            }
+            public ResourceSet Set { get; set; } = null!;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -282,19 +283,34 @@ namespace Gordian.App.Graphics
             public uint ColorRgba;
         }
 
-        /// <summary>An entity renderer with GPU resources of its own, drawing into the device's main swapchain format.</summary>
+        /// <summary>
+        /// An entity renderer with GPU resources of its own, drawing into the device's main swapchain format. Its frames go
+        /// through its own <see cref="Uploads"/>.
+        /// </summary>
         public EntityRenderer(GraphicsDevice gd)
-            : this(new GpuSharedResources(gd ?? throw new ArgumentNullException(nameof(gd))), gd.SwapchainFramebuffer.OutputDescription, ownsShared: true)
+            : this(new GpuSharedResources(gd ?? throw new ArgumentNullException(nameof(gd))), gd.SwapchainFramebuffer.OutputDescription, ownsShared: true, uploads: null)
         {
         }
 
-        /// <summary>A viewport window's entity renderer on the shared device (#300), with pipelines for <paramref name="outputs"/>.</summary>
+        /// <summary>
+        /// A viewport window's entity renderer on the shared device (#300), with pipelines for <paramref name="outputs"/>. Its
+        /// frames go through its own <see cref="Uploads"/>.
+        /// </summary>
         public EntityRenderer(GpuSharedResources shared, OutputDescription outputs)
-            : this(shared, outputs, ownsShared: false)
+            : this(shared, outputs, ownsShared: false, uploads: null)
         {
         }
 
-        private EntityRenderer(GpuSharedResources shared, OutputDescription outputs, bool ownsShared)
+        /// <summary>
+        /// The zone renderer's entity renderer: its draws record into the zone's command list, so they take their slices from
+        /// the zone's upload ring (<paramref name="uploads"/>), which the zone renderer begins and submits.
+        /// </summary>
+        internal EntityRenderer(GpuSharedResources shared, OutputDescription outputs, FrameUploadRing uploads)
+            : this(shared, outputs, ownsShared: false, uploads ?? throw new ArgumentNullException(nameof(uploads)))
+        {
+        }
+
+        private EntityRenderer(GpuSharedResources shared, OutputDescription outputs, bool ownsShared, FrameUploadRing? uploads)
         {
             _shared = shared ?? throw new ArgumentNullException(nameof(shared));
             _ownsShared = ownsShared;
@@ -302,15 +318,13 @@ namespace Gordian.App.Graphics
             _gd = shared.Device;
             var factory = _gd.ResourceFactory;
 
-            _entityUniformBuffer = factory.CreateBuffer(new BufferDescription(
-                ZoneSceneUniform.SizeInBytes,
-                BufferUsage.UniformBuffer | BufferUsage.Dynamic));
+            _ownsUploads = uploads == null;
+            _uploads = uploads ?? new FrameUploadRing(_gd);
 
             _sceneLayout = shared.SceneLayout;
             _textureLayout = shared.TextureLayout;
             _jointPaletteLayout = shared.JointPaletteLayout;
 
-            _entityResourceSet = factory.CreateResourceSet(new ResourceSetDescription(_sceneLayout, _entityUniformBuffer));
             _textureCache = shared.EntityTextures;
 
             var vsDesc = new ShaderDescription(
@@ -524,11 +538,8 @@ namespace Gordian.App.Graphics
             {
                 if (!entity.IsSpawned)
                 {
-                    if (_jointPaletteByEntity.TryRemove(entity.ServerId, out var stalePalette))
-                    {
-                        stalePalette.Dispose();
-                    }
-                    if (_jointPaletteByEntity.TryRemove(MountPaletteKey(entity.ServerId), out var staleMount)) staleMount.Dispose();
+                    _jointPaletteByEntity.TryRemove(entity.ServerId, out _);
+                    _jointPaletteByEntity.TryRemove(MountPaletteKey(entity.ServerId), out _);
                     _entityEnvironments.Remove(entity.ServerId);
                     _actorAnchors.Remove(entity.ServerId);
                     _actorAnchors.Remove(MountModels.ActorKey(entity.ServerId));
@@ -771,7 +782,7 @@ namespace Gordian.App.Graphics
                 lights.ApplyTo(ref uniform);
                 ApplyActorColor(ref uniform, routineColor);
 
-                cl.UpdateBuffer(_entityUniformBuffer, 0, ref uniform);
+                var entitySet = SceneSet(uniform);
 
                 var skinnedModel = gpuModel.IsSkinned && entityModel?.Skeleton is { Count: > 0 } ? entityModel : null;
                 // Mounted, the same meshes play the riding pack (#87).
@@ -781,7 +792,7 @@ namespace Gordian.App.Graphics
                 cl.SetPipeline(faded ? (isSkinned ? _skinnedDepthPipeline : _depthPipeline) : (isSkinned ? _skinnedPipeline : _pipeline));
                 ResourceSet? paletteSet = null;
                 int hiddenWeapons = 0; // weapon slots the actor's routines hide (a stowed ranged weapon, melee during a cast)
-                cl.SetGraphicsResourceSet(0, _entityResourceSet);
+                cl.SetGraphicsResourceSet(0, entitySet);
 
                 if (skinnedModel != null)
                 {
@@ -818,10 +829,10 @@ namespace Gordian.App.Graphics
 
                     // Weapons sit in the hands while engaged; the draw and sheathe move them partway through.
                     bool weaponsInHands = entity.Animation.WeaponGripOverride ?? engaged;
-                    var palette = _jointPaletteByEntity.GetOrAdd(entity.ServerId, _ => CreateJointPalette());
+                    var palette = _jointPaletteByEntity.GetOrAdd(entity.ServerId, _ => new JointPaletteEntry());
                     var headTurn = HeadTurn(entity, eventPose?.Position ?? entity.Position, headingRad, deltaSeconds);
                     var face = Face(entity, skinnedModel, category, deltaSeconds);
-                    UpdateJointPalette(cl, palette.Buffer, skinnedModel, entity.Animation, weaponsInHands ? skinnedModel.ParentOverrides : null, headTurn, face, out var pose);
+                    palette.Set = UpdateJointPalette(skinnedModel, entity.Animation, weaponsInHands ? skinnedModel.ParentOverrides : null, headTurn, face, out var pose);
                     _actorAnchors[entity.ServerId] = _actorAnchors[entity.ServerId] with { Skeleton = skinnedModel.Skeleton, Pose = pose };
                     cl.SetGraphicsResourceSet(2, palette.Set);
                     paletteSet = palette.Set;
@@ -848,7 +859,7 @@ namespace Gordian.App.Graphics
                 {
                     // The depth pass above; now the colour, blended, only where the body is nearest.
                     cl.SetPipeline(isSkinned ? _skinnedFadePipeline : _fadePipeline);
-                    cl.SetGraphicsResourceSet(0, _entityResourceSet);
+                    cl.SetGraphicsResourceSet(0, entitySet);
                     if (paletteSet != null) cl.SetGraphicsResourceSet(2, paletteSet);
                     draws += DrawSubmeshes(cl, gpuModel, hiddenWeapons, uniform);
                 }
@@ -923,8 +934,7 @@ namespace Gordian.App.Graphics
                 if (lighting is { } lit && submesh.AmbientMultiplier != currentAmbient)
                 {
                     currentAmbient = submesh.AmbientMultiplier;
-                    var pieceUniform = ScaledActorLight(lit, currentAmbient);
-                    cl.UpdateBuffer(_entityUniformBuffer, 0, ref pieceUniform);
+                    cl.SetGraphicsResourceSet(0, SceneSet(ScaledActorLight(lit, currentAmbient)));
                 }
                 // The model's own texture of that name, uploaded by its source (never by name: #163).
                 var texSet = _textureCache.GetOrCreateResourceSet(submesh.TextureName, gpuModel.Textures);
@@ -938,14 +948,15 @@ namespace Gordian.App.Graphics
             return draws;
         }
 
-        private JointPaletteEntry CreateJointPalette()
-        {
-            var factory = _gd.ResourceFactory;
-            uint bufferSize = (uint)(ZoneShaders.MaxPaletteJoints * 16 * 3); // vec4 uRot[N] + vec4 uTrans[N] + vec4 uScale[N]
-            var buffer = factory.CreateBuffer(new BufferDescription(bufferSize, BufferUsage.UniformBuffer | BufferUsage.Dynamic));
-            var set = factory.CreateResourceSet(new ResourceSetDescription(_jointPaletteLayout, buffer));
-            return new JointPaletteEntry(buffer, set);
-        }
+        /// <summary>
+        /// The upload ring this renderer's draws take their uniform and palette slices from. A renderer made on its own
+        /// (the lobby preview) owns it: whoever records its draws calls <see cref="FrameUploadRing.BeginFrame"/> before and
+        /// submits the command list with <see cref="FrameUploadRing.Submit"/>.
+        /// </summary>
+        public FrameUploadRing Uploads => _uploads;
+
+        /// <summary>A draw's scene uniform as a slice of the frame's upload ring (#695): the set to bind at slot 0.</summary>
+        private ResourceSet SceneSet(in ZoneSceneUniform uniform) => _uploads.PushUniform(_sceneLayout, uniform);
 
         /// <summary>
         /// The height (yalms above the feet) of a model's overhead point (<see cref="OverheadReference"/>), cached per
@@ -1129,7 +1140,11 @@ namespace Gordian.App.Graphics
                 $"sub {entity.AnimationSub}, stance {entity.Animation.CurrentStance}, category {category}, in event {entity.IsInEvent}, state {entity.AnimationState}.");
         }
 
-        private void UpdateJointPalette(CommandList cl, DeviceBuffer buffer, EntityModel model, EntityAnimationState animState, IReadOnlyDictionary<int, int>? parentOverrides, Vector2 headTurn, FaceMotion? face, out SkeletonPoseEvaluator.EvaluatedPose pose)
+        /// <summary>
+        /// Poses a skeleton and writes its joint palette (vec4 uRot[N], uTrans[N], uScale[N]) to the frame's upload ring;
+        /// returns the set to bind at slot 2.
+        /// </summary>
+        private ResourceSet UpdateJointPalette(EntityModel model, EntityAnimationState animState, IReadOnlyDictionary<int, int>? parentOverrides, Vector2 headTurn, FaceMotion? face, out SkeletonPoseEvaluator.EvaluatedPose pose)
         {
             var skeleton = model.Skeleton!;
             pose = animState.EvaluatePose(skeleton, parentOverrides);
@@ -1165,7 +1180,7 @@ namespace Gordian.App.Graphics
                 _paletteScratch[(ZoneShaders.MaxPaletteJoints * 2) + i] = Vector4.One;
             }
 
-            cl.UpdateBuffer(buffer, 0, _paletteScratch);
+            return _uploads.PushUniform(_jointPaletteLayout, MemoryMarshal.AsBytes(_paletteScratch.AsSpan()));
         }
 
         /// <summary>
@@ -1400,18 +1415,13 @@ namespace Gordian.App.Graphics
             if (_disposed) return;
             _disposed = true;
 
-            foreach (var kvp in _jointPaletteByEntity)
-            {
-                kvp.Value.Dispose();
-            }
             _jointPaletteByEntity.Clear();
 
             _fallbackPlayerProxy?.Dispose();
             _fallbackNpcProxy?.Dispose();
             _fallbackMonsterProxy?.Dispose();
 
-            _entityUniformBuffer?.Dispose();
-            _entityResourceSet?.Dispose();
+            if (_ownsUploads) _uploads.Dispose();
             _pipeline?.Dispose();
             foreach (var shader in _ownedShaders) shader.Dispose();
             _ownedShaders.Clear();

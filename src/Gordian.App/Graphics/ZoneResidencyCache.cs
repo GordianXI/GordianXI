@@ -102,7 +102,7 @@ namespace Gordian.App.Graphics
             {
                 lock (_gate)
                 {
-                    ObjectDisposedException.ThrowIf(_disposed, this);
+                    ObjectDisposedException.ThrowIf(_disposed || _shared.IsClosing, this);
                     if (generation > _latestGeneration)
                     {
                         // The first zone read after a VFS reload (#374): its textures must upload anew, not share the
@@ -317,7 +317,7 @@ namespace Gordian.App.Graphics
                     Release(resident);
                     GordianLog.Info(LogCategories.Graphics, $"Preloaded Zone {zoneId} for a character in it: DATs {readMs:F0} ms, GPU upload {watch.Elapsed.TotalMilliseconds - readMs:F0} ms, {resident.Bytes >> 20} MB ({Count} zones, {ResidentBytes >> 20} MB resident).");
                 }
-                catch (ObjectDisposedException) when (IsDisposed)
+                catch (ObjectDisposedException) when (IsDisposed || _shared.IsClosing)
                 {
                     // The last viewport window closed mid-upload: the device (and this cache) went with it.
                 }
@@ -470,6 +470,24 @@ namespace Gordian.App.Graphics
                 {
                     if (entry.Zone.Textures != null) textures.AddRange(entry.Zone.Textures.Values);
                 }
+            }
+        }
+
+        /// <summary>
+        /// Waits until no zone is being uploaded (<see cref="GpuSharedResources.WaitForUploads"/>), at most
+        /// <paramref name="timeout"/>; false when one still was. Call outside the device lock: the uploads take it per chunk.
+        /// </summary>
+        internal bool WaitForBuilds(TimeSpan timeout)
+        {
+            var deadline = Stopwatch.GetTimestamp() + (long)(timeout.TotalSeconds * Stopwatch.Frequency);
+            while (true)
+            {
+                lock (_gate)
+                {
+                    if (_building.Count == 0) return true;
+                }
+                if (Stopwatch.GetTimestamp() >= deadline) return false;
+                Thread.Sleep(5);
             }
         }
 

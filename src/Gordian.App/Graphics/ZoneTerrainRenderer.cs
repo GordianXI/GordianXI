@@ -31,11 +31,12 @@ namespace Gordian.App.Graphics
         private readonly GpuSharedResources _shared;
         private readonly bool _ownsShared;
         private readonly OutputDescription _outputs;
-        private DeviceBuffer _sceneUniformBuffer = null!;
-        private DeviceBuffer _waterUniformBuffer = null!;
+        // Every per-draw and per-frame uniform, palette and transient vertex / index slice of this window's frames (#695).
+        private FrameUploadRing _uploads = null!;
         private ResourceLayout _sceneLayout = null!;
         private ResourceLayout _textureLayout = null!;
-        private ResourceSet _sceneResourceSet = null!;
+        // The zone's scene uniform for the frame being drawn (a slice of _uploads).
+        private ResourceSet _frameSceneSet = null!;
 
         // The resident zone on screen (its GPU buffers are shared, #322) and this renderer's simulation state per resident
         // zone shown (emitters, routines, doors, sub-environment uniforms), kept so a switch back resumes it.
@@ -106,9 +107,8 @@ namespace Gordian.App.Graphics
         public Gordian.Engine.Events.EventPresentation? EventPresentation { get; set; }
 
         // Sub-environment lighting (indoor areas such as Metalworks' ev01/ev02): one scene uniform and set per id.
-        private Dictionary<string, (DeviceBuffer Buffer, ResourceSet Set)> _subEnvironmentScenes =
+        private Dictionary<string, SubEnvironmentScene> _subEnvironmentScenes =
             new(StringComparer.OrdinalIgnoreCase);
-        private ResourceSet _waterResourceSet = null!;
         private Pipeline _pipeline = null!;
         private Pipeline _terrainBlendPipeline = null!;
         private Pipeline _cutoutPipeline = null!;
@@ -139,9 +139,6 @@ namespace Gordian.App.Graphics
         private readonly List<PendingBatch> _batches = new();
         private int _batchCount;
         private ushort[] _batchIndexScratch = new ushort[1 << 16];
-        private DeviceBuffer? _batchIndexBuffer;
-        private uint _batchIndexUsed;
-        private readonly List<DeviceBuffer> _retiredBatchBuffers = new();
 
         private sealed class PendingBatch
         {
@@ -210,6 +207,9 @@ namespace Gordian.App.Graphics
         private GpuTextureCache _textureCache = null!;
         private EntityRenderer? _entityRenderer;
         public EntityRenderer? EntityRenderer => _entityRenderer;
+
+        /// <summary>Called right before a frame's command list is submitted (the GPU pass timer's start mark, #381).</summary>
+        public Action? BeforeSubmit { get; set; }
         private SkyDomeRenderer? _skyDomeRenderer;
         public SkyDomeRenderer? SkyDomeRenderer => _skyDomeRenderer;
         public ZoneGeometry? LoadedZone { get; private set; }
@@ -647,7 +647,7 @@ namespace Gordian.App.Graphics
             {
                 InitializePipeline();
                 pipelineCreated?.Invoke();
-                _entityRenderer = new EntityRenderer(_shared, _outputs);
+                _entityRenderer = new EntityRenderer(_shared, _outputs, _uploads);
                 BuildFallbackScene();
                 BuildOceanWaterPlane();
             }
@@ -668,13 +668,9 @@ namespace Gordian.App.Graphics
         {
             var factory = _gd.ResourceFactory;
 
-            // 1. Scene & Water Uniform Buffers (std140, ZoneSceneUniform.SizeInBytes)
-            _sceneUniformBuffer = factory.CreateBuffer(new BufferDescription(
-                ZoneSceneUniform.SizeInBytes,
-                BufferUsage.UniformBuffer | BufferUsage.Dynamic));
-            _waterUniformBuffer = factory.CreateBuffer(new BufferDescription(
-                ZoneSceneUniform.SizeInBytes,
-                BufferUsage.UniformBuffer | BufferUsage.Dynamic));
+            // 1. The frame upload ring: the scene, water and every per-draw uniform are slices of it, written before the
+            // frame is submitted (#695).
+            _uploads = new FrameUploadRing(_gd);
 
             // 2. Resource layouts, shared by every window (GpuSharedResources): set 0 scene uniforms, set 1 texture and
             // sampler, set 2 zone point lights (the frame's light table and the placement's light slots).
@@ -685,8 +681,6 @@ namespace Gordian.App.Graphics
             _noLightRefsBuffer = _shared.NoLightRefsBuffer;
             _noLightSet = _shared.NoLightSet;
 
-            _sceneResourceSet = factory.CreateResourceSet(new ResourceSetDescription(_sceneLayout, _sceneUniformBuffer));
-            _waterResourceSet = factory.CreateResourceSet(new ResourceSetDescription(_sceneLayout, _waterUniformBuffer));
             _textureCache = _shared.ZoneTextures;
 
             // 3. Shaders (SPIR-V cross-compilation for Opaque, Cutout Foliage, Blended surfaces, and Weather Sky). Zone meshes
@@ -1100,7 +1094,7 @@ namespace Gordian.App.Graphics
             public Dictionary<WeatherSkyLayer, ZoneParticleEmitter> Emitters { get; } = new(ReferenceEqualityComparer.Instance);
             public Dictionary<ZoneEmitterTemplate, ZoneParticleEmitter> EmittersByTemplate { get; } = new(ReferenceEqualityComparer.Instance);
             public List<(WeatherSkyLayer Layer, ZoneParticleEmitter Emitter)> PointLights { get; } = new();
-            public Dictionary<string, (DeviceBuffer Buffer, ResourceSet Set)> SubEnvironmentScenes { get; init; } = new(StringComparer.OrdinalIgnoreCase);
+            public Dictionary<string, SubEnvironmentScene> SubEnvironmentScenes { get; init; } = new(StringComparer.OrdinalIgnoreCase);
             public WeatherRoutinePlayer? WeatherRoutines { get; set; }
             public ZoneRoutinePlayer? MapRoutines { get; set; }
             public ushort MapRoutineZoneId { get; set; }
@@ -1816,20 +1810,28 @@ namespace Gordian.App.Graphics
             if (postProcess) _postProcess ??= new ScenePostProcess(_gd, finalTarget.OutputDescription);
             else _postProcess?.Invalidate();
 
-            foreach (var retired in _retiredBatchBuffers) retired.Dispose();
-            _retiredBatchBuffers.Clear();
-            _batchIndexUsed = 0;
-
+            // Every uniform of the frame is a slice of the upload ring, copied to the GPU in one write per buffer just before
+            // the frame is submitted: no buffer is updated inside the scene pass (#695). The point-light table, shared by
+            // the windows, is the one update left in the command list, before the pass begins.
+            _uploads.BeginFrame();
             _commandList.Begin();
             var sceneTarget = postProcess ? _postProcess!.BeginScene(finalTarget) : finalTarget;
-            _commandList.SetFramebuffer(sceneTarget);
 
-            // Update Scene Uniform Buffer within command stream
-            _commandList.UpdateBuffer(_sceneUniformBuffer, 0, ref sceneUniform);
+            _frameSceneSet = _uploads.PushUniform(_sceneLayout, sceneUniform);
             UpdateSubEnvironmentScenes(sceneUniform, environment);
             _platformHeights = World != null
                 ? MovingPlatforms.Evaluate(LoadedZone?.Collision, World, World.Clock.GetEarthSecondsSinceEpoch(DateTime.UtcNow))
                 : Array.Empty<PlatformHeight>();
+
+            // Zone particle emitters (surf, weather, lamp lights) advance before the world draws, so this frame's point
+            // lights shine on the terrain.
+            if (EnableZoneEffects && _emitters.Count > 0)
+            {
+                UpdateZoneEmitters(camera, environment, deltaSeconds);
+            }
+            UploadPointLights();
+
+            _commandList.SetFramebuffer(sceneTarget);
 
             // Clear to atmospheric clear/horizon color for authentic FFXI horizon blending
             _commandList.ClearColorTarget(0, new RgbaFloat(
@@ -1849,7 +1851,7 @@ namespace Gordian.App.Graphics
                 _skyDomeRenderer.UpdateDome(environment);
                 if (_skyDomeRenderer.HasGeometry)
                 {
-                    _skyDomeRenderer.Render(_commandList, _sceneResourceSet);
+                    _skyDomeRenderer.Render(_commandList, _frameSceneSet);
                     draws++;
                 }
             }
@@ -1912,16 +1914,8 @@ namespace Gordian.App.Graphics
                 }
             }
 
-            // Zone particle emitters (surf, weather, lamp lights) advance before the world draws, so this frame's point
-            // lights shine on the terrain.
-            if (EnableZoneEffects && _emitters.Count > 0)
-            {
-                UpdateZoneEmitters(camera, environment, deltaSeconds);
-            }
-            UploadPointLights();
-
             _commandList.SetPipeline(_pipeline);
-            _commandList.SetGraphicsResourceSet(0, _sceneResourceSet);
+            _commandList.SetGraphicsResourceSet(0, _frameSceneSet);
 
             // The scenery's bounds are in its own frame: cull them with the frustum carried into it.
             var frustum = camera.Frustum;
@@ -1942,6 +1936,7 @@ namespace Gordian.App.Graphics
             ResourceSet? currentSceneSet = null;
             // The zone's submeshes share a few index buffers (IndexPool): bind one only when it changes (#606 round 4).
             DeviceBuffer? boundIndexBuffer = null;
+            ForgetVertexBindings();
             for (int i = 0; i < activeSubmeshes.Count; i++)
             {
                 var submesh = activeSubmeshes[i];
@@ -2023,14 +2018,13 @@ namespace Gordian.App.Graphics
                 var groundWorld = Matrix4x4.CreateTranslation(new Vector3(camera.Target.X, groundY, camera.Target.Z));
                 var groundUniform = sceneUniform;
                 groundUniform.World = groundWorld;
-                _commandList.UpdateBuffer(_sceneUniformBuffer, 0, ref groundUniform);
 
                 if (currentBoundPipeline != _pipeline)
                 {
                     _commandList.SetPipeline(_pipeline);
-                    _commandList.SetGraphicsResourceSet(0, _sceneResourceSet);
                     currentBoundPipeline = _pipeline;
                 }
+                _commandList.SetGraphicsResourceSet(0, _uploads.PushUniform(_sceneLayout, groundUniform));
 
                 var texSet = _textureCache.GetOrCreateResourceSet(string.Empty, _activeDecodedTextures);
                 _commandList.SetGraphicsResourceSet(1, texSet);
@@ -2040,9 +2034,6 @@ namespace Gordian.App.Graphics
                 _commandList.DrawIndexed(_groundPlaneSubmesh.IndexCount, 1, _groundPlaneSubmesh.IndexStart, 0, 0);
                 draws++;
                 visible++;
-
-                // Restore identity world matrix for subsequent passes
-                _commandList.UpdateBuffer(_sceneUniformBuffer, 0, ref sceneUniform);
             }
 
             // Pass 2: Live 3D entity models & modular equipment (drawn on top of terrain/foliage, behind blended water)
@@ -2066,12 +2057,13 @@ namespace Gordian.App.Graphics
             // Generator effects advance at 60 frames per second; static water meshes do not scroll.
             float effectFrames = _cloudAccumulatedTime * 60.0f;
             var waterUniform = sceneUniform;
-            _commandList.UpdateBuffer(_waterUniformBuffer, 0, ref waterUniform);
+            ResourceSet? waterSet = null;
             Vector2 currentBoundWaterUv = Vector2.Zero;
 
             Pipeline? currentBoundBlendPipeline = null;
             ResourceSet? currentBlendSceneSet = null;
             DeviceBuffer? boundBlendIndexBuffer = null;
+            ForgetVertexBindings();
             for (int i = 0; i < activeSubmeshes.Count; i++)
             {
                 var submesh = activeSubmeshes[i];
@@ -2087,8 +2079,19 @@ namespace Gordian.App.Graphics
                 }
 
                 bool isWater = submesh.Pass == ZoneSubmeshPass.Water;
+                if (isWater)
+                {
+                    // Section 0x05 UV scroll is authored per effect frame
+                    Vector2 targetUv = submesh.UVScroll * effectFrames;
+                    if (waterSet == null || targetUv != currentBoundWaterUv)
+                    {
+                        waterUniform.WeatherParams = new Vector4(targetUv.X, targetUv.Y, _cloudAccumulatedTime, 0.0f);
+                        waterSet = _uploads.PushUniform(_sceneLayout, waterUniform);
+                        currentBoundWaterUv = targetUv;
+                    }
+                }
                 var targetPipeline = isWater ? _waterPipeline : ForSubmesh(_blendPipeline, submesh);
-                var targetSet0 = isWater ? _waterResourceSet : SceneSetFor(submesh);
+                var targetSet0 = isWater ? waterSet! : SceneSetFor(submesh);
                 if (currentBoundBlendPipeline != targetPipeline)
                 {
                     _commandList.SetPipeline(targetPipeline);
@@ -2099,18 +2102,6 @@ namespace Gordian.App.Graphics
                 {
                     _commandList.SetGraphicsResourceSet(0, targetSet0);
                     currentBlendSceneSet = targetSet0;
-                }
-
-                if (isWater)
-                {
-                    // Section 0x05 UV scroll is authored per effect frame
-                    Vector2 targetUv = submesh.UVScroll * effectFrames;
-                    if (targetUv != currentBoundWaterUv)
-                    {
-                        waterUniform.WeatherParams = new Vector4(targetUv.X, targetUv.Y, _cloudAccumulatedTime, 0.0f);
-                        _commandList.UpdateBuffer(_waterUniformBuffer, 0, ref waterUniform);
-                        currentBoundWaterUv = targetUv;
-                    }
                 }
 
                 visible++;
@@ -2219,19 +2210,19 @@ namespace Gordian.App.Graphics
             if (shouldRenderOcean && _oceanWaterSubmesh != null)
             {
                 Vector2 defaultWaterUv = _waterScrollVelocity * _cloudAccumulatedTime;
-                if (currentBoundWaterUv != defaultWaterUv)
+                if (waterSet == null || currentBoundWaterUv != defaultWaterUv)
                 {
                     waterUniform.WeatherParams = new Vector4(defaultWaterUv.X, defaultWaterUv.Y, _cloudAccumulatedTime, 0.0f);
-                    _commandList.UpdateBuffer(_waterUniformBuffer, 0, ref waterUniform);
+                    waterSet = _uploads.PushUniform(_sceneLayout, waterUniform);
                     currentBoundWaterUv = defaultWaterUv;
                 }
 
                 if (currentBoundBlendPipeline != _waterPipeline)
                 {
                     _commandList.SetPipeline(_waterPipeline);
-                    _commandList.SetGraphicsResourceSet(0, _waterResourceSet);
                     currentBoundBlendPipeline = _waterPipeline;
                 }
+                _commandList.SetGraphicsResourceSet(0, waterSet);
 
                 // Sample native DAT water texture if present, or procedural ocean wave texture
                 var waterTexSet = _textureCache.GetOrCreateWaterResourceSet(_activeDecodedTextures);
@@ -2255,9 +2246,7 @@ namespace Gordian.App.Graphics
                 _commandList.SetPipeline(_lensFlarePipeline);
                 foreach (var (flareMesh, flareUniform, flareTexture) in _pendingLensFlares)
                 {
-                    var uniform = flareUniform;
-                    _commandList.UpdateBuffer(flareMesh.UniformBuffer, 0, ref uniform);
-                    _commandList.SetGraphicsResourceSet(0, flareMesh.ResourceSet);
+                    _commandList.SetGraphicsResourceSet(0, _uploads.PushUniform(_sceneLayout, flareUniform));
                     _commandList.SetGraphicsResourceSet(1, flareTexture);
                     _commandList.SetVertexBuffer(0, flareMesh.VertexBuffer);
                     _commandList.SetIndexBuffer(flareMesh.IndexBuffer, IndexFormat.UInt16);
@@ -2275,8 +2264,9 @@ namespace Gordian.App.Graphics
 
             _commandList.End();
 
-            // 4. Submit & Present
-            _gd.SubmitCommands(_commandList);
+            // 4. Upload the frame's slices, submit & present
+            BeforeSubmit?.Invoke();
+            _uploads.Submit(_commandList);
             if (present && _gd.MainSwapchain != null)
             {
                 _gd.SwapBuffers();
@@ -2325,11 +2315,31 @@ namespace Gordian.App.Graphics
         /// </summary>
         private void BindVertexBuffers(GpuSubmesh submesh, Pipeline pipeline)
         {
-            _commandList.SetVertexBuffer(0, submesh.VertexBuffer);
+            if (!ReferenceEquals(_boundVertices, submesh.VertexBuffer))
+            {
+                _commandList.SetVertexBuffer(0, submesh.VertexBuffer);
+                _boundVertices = submesh.VertexBuffer;
+            }
             if (!EnableWindSway || !_windPipelineSet.Contains(pipeline)) return;
             // Past the sway range (the Low and Minimum presets) a swaying mesh holds its authored pose (#606 round 4).
-            if (submesh.WindBuffer != null && WithinSwayRange(submesh)) _commandList.SetVertexBuffer(1, submesh.WindBuffer, submesh.WindOffset);
-            else _commandList.SetVertexBuffer(1, _zeroWindBuffer);
+            var (wind, offset) = submesh.WindBuffer != null && WithinSwayRange(submesh) ? (submesh.WindBuffer, submesh.WindOffset) : (_zeroWindBuffer, 0u);
+            if (ReferenceEquals(_boundWind, wind) && _boundWindOffset == offset) return;
+            _commandList.SetVertexBuffer(1, wind, offset);
+            _boundWind = wind;
+            _boundWindOffset = offset;
+        }
+
+        // The vertex streams BindVertexBuffers last bound (#618): a run of zone draws skips binding them again, which on Vulkan
+        // costs a command and NeoVeldrid's resource tracking per call (the zero wind stream was bound for nearly every draw).
+        // Forgotten (ForgetVertexBindings) wherever other code may have bound a vertex buffer since.
+        private DeviceBuffer? _boundVertices, _boundWind;
+        private uint _boundWindOffset;
+
+        /// <summary>Forgets the vertex streams <see cref="BindVertexBuffers"/> bound: call before a run of zone draws.</summary>
+        private void ForgetVertexBindings()
+        {
+            _boundVertices = null;
+            _boundWind = null;
         }
 
         /// <summary>Adds a visible pooled submesh to the batch of its chunk and state (<see cref="EnableStaticBatching"/>).</summary>
@@ -2358,8 +2368,10 @@ namespace Gordian.App.Graphics
         private void FlushBatches(ref int draws)
         {
             if (_batchCount == 0) return;
+            ForgetVertexBindings();
 
             uint total = 0;
+            (DeviceBuffer Buffer, uint Offset) batchIndices = default;
             for (int b = 0; b < _batchCount; b++)
             {
                 if (_batches[b].Members.Count > 1) total += _batches[b].IndexCount;
@@ -2367,15 +2379,6 @@ namespace Gordian.App.Graphics
             if (total > 0)
             {
                 if (_batchIndexScratch.Length < total) _batchIndexScratch = new ushort[Math.Max(total, (uint)_batchIndexScratch.Length * 2)];
-                uint needed = (_batchIndexUsed + total) * sizeof(ushort);
-                if (_batchIndexBuffer == null || _batchIndexBuffer.SizeInBytes < needed)
-                {
-                    // A buffer this frame's commands already read is freed at the next frame's start.
-                    if (_batchIndexBuffer != null) _retiredBatchBuffers.Add(_batchIndexBuffer);
-                    uint size = Math.Max(needed * 2, 1u << 18);
-                    _batchIndexBuffer = _gd.ResourceFactory.CreateBuffer(new BufferDescription(size, BufferUsage.IndexBuffer));
-                    _batchIndexUsed = 0;
-                }
                 uint at = 0;
                 for (int b = 0; b < _batchCount; b++)
                 {
@@ -2387,16 +2390,11 @@ namespace Gordian.App.Graphics
                         at += member.IndexCount;
                     }
                 }
-                unsafe
-                {
-                    fixed (ushort* source = _batchIndexScratch)
-                    {
-                        _commandList.UpdateBuffer(_batchIndexBuffer, _batchIndexUsed * sizeof(ushort), (IntPtr)source, total * sizeof(ushort));
-                    }
-                }
+                // This frame's batch indices are a slice of the frame's geometry buffer (#695).
+                batchIndices = _uploads.PushGeometry<ushort>(_batchIndexScratch.AsSpan(0, (int)total));
             }
 
-            uint first = _batchIndexUsed;
+            uint first = 0;
             for (int b = 0; b < _batchCount; b++)
             {
                 var batch = _batches[b];
@@ -2413,14 +2411,13 @@ namespace Gordian.App.Graphics
                 }
                 else
                 {
-                    _commandList.SetIndexBuffer(_batchIndexBuffer!, IndexFormat.UInt16);
+                    _commandList.SetIndexBuffer(batchIndices.Buffer, IndexFormat.UInt16, batchIndices.Offset);
                     _commandList.DrawIndexed(batch.IndexCount, 1, first, 0, 0);
                     first += batch.IndexCount;
                 }
                 draws++;
                 batch.Members.Clear();
             }
-            _batchIndexUsed += total;
             _batchCount = 0;
             _batchIndex.Clear();
         }
@@ -2732,11 +2729,12 @@ namespace Gordian.App.Graphics
 
                 float radius = skyMesh.BoundingRadius * MathF.Max(MathF.Abs(particle.Scale.X), MathF.Max(MathF.Abs(particle.Scale.Y), MathF.Abs(particle.Scale.Z)));
                 Matrix4x4 oriented = local * facing;
+                (DeviceBuffer Buffer, uint Offset)? blended = null;
                 if (skyMesh.Morph is { } morph && skyMesh.MorphVertices is { } morphVertices)
                 {
-                    // The command list orders this write before the particle's draw, as it does the uniform buffer's.
+                    // Each particle's blended mesh is its own slice of the frame's vertices (#695).
                     morph.Blend(particle.MeshWeights ?? FirstMorphTarget, morphVertices);
-                    _commandList.UpdateBuffer(skyMesh.VertexBuffer, 0, morphVertices);
+                    blended = _uploads.PushGeometry<MeshVertex>(morphVertices);
                 }
                 Vector3 position = ToDisplay(particle.WorldPosition);
                 var subOffsets = particle.SubOffsets;
@@ -2752,7 +2750,7 @@ namespace Gordian.App.Graphics
                         world = worldFacing ? oriented * Matrix4x4.CreateTranslation(center) : world * actorFrame;
                     }
                     if (!frustum.IntersectsSphere(center, radius)) continue;
-                    if (SubmitGeneratorDraw(skyMesh, world, particle.TexCoordTranslate, 3.0f, textureFactor, sceneUniform, ref currentPipeline, pushDepth: onModel, pullDepth: pullDepth))
+                    if (SubmitGeneratorDraw(skyMesh, world, particle.TexCoordTranslate, 3.0f, textureFactor, sceneUniform, ref currentPipeline, pushDepth: onModel, pullDepth: pullDepth, vertices: blended))
                     {
                         drawn++;
                     }
@@ -2792,7 +2790,8 @@ namespace Gordian.App.Graphics
             int cullFront = -1,
             bool pushDepth = false,
             bool pullDepth = false,
-            bool staticSurface = false)
+            bool staticSurface = false,
+            (DeviceBuffer Buffer, uint Offset)? vertices = null)
         {
             var layer = skyMesh.Layer;
             // Shader blend output: 0 = straight alpha, 1 = premultiplied (additive / reverse subtract), 2 = darken by alpha.
@@ -2873,10 +2872,10 @@ namespace Gordian.App.Graphics
                 return true;
             }
 
-            _commandList.UpdateBuffer(skyMesh.UniformBuffer, 0, ref layerUniform);
-            _commandList.SetGraphicsResourceSet(0, skyMesh.ResourceSet);
+            _commandList.SetGraphicsResourceSet(0, _uploads.PushUniform(_sceneLayout, layerUniform));
             _commandList.SetGraphicsResourceSet(1, texSet);
-            _commandList.SetVertexBuffer(0, skyMesh.VertexBuffer);
+            if (vertices is { } own) _commandList.SetVertexBuffer(0, own.Buffer, own.Offset);
+            else _commandList.SetVertexBuffer(0, skyMesh.VertexBuffer);
             _commandList.SetIndexBuffer(skyMesh.IndexBuffer, IndexFormat.UInt16);
             _commandList.DrawIndexed(skyMesh.IndexCount, 1, 0, 0, 0);
             return true;
@@ -2908,9 +2907,7 @@ namespace Gordian.App.Graphics
                 _commandList.SetPipeline(_distortionPipeline);
                 foreach (var (mesh, uniform) in _pendingDistortions)
                 {
-                    var u = uniform;
-                    _commandList.UpdateBuffer(mesh.UniformBuffer, 0, ref u);
-                    _commandList.SetGraphicsResourceSet(0, mesh.ResourceSet);
+                    _commandList.SetGraphicsResourceSet(0, _uploads.PushUniform(_sceneLayout, uniform));
                     _commandList.SetGraphicsResourceSet(1, _distortionSceneSet!);
                     _commandList.SetVertexBuffer(0, mesh.VertexBuffer);
                     _commandList.SetIndexBuffer(mesh.IndexBuffer, IndexFormat.UInt16);
@@ -3535,31 +3532,26 @@ namespace Gordian.App.Graphics
                 center.X, center.Y, center.Z, 1f);
         }
 
-        /// <summary>One scene uniform buffer and set per sub-environment of the zone (this renderer's, rewritten each frame).</summary>
-        private Dictionary<string, (DeviceBuffer Buffer, ResourceSet Set)> CreateSubEnvironmentScenes(ZoneGeometry? zone)
+        /// <summary>
+        /// A sub-environment's scene uniform for the frame being drawn: a slice of the frame's upload ring (#695), written
+        /// each frame by <c>UpdateSubEnvironmentScenes</c>. Null until the first frame writes it.
+        /// </summary>
+        private sealed class SubEnvironmentScene
         {
-            var scenes = new Dictionary<string, (DeviceBuffer Buffer, ResourceSet Set)>(StringComparer.OrdinalIgnoreCase);
-            if (zone?.EnvironmentData == null) return scenes;
+            public ResourceSet? Set { get; set; }
+        }
 
-            var factory = _gd.ResourceFactory;
-            foreach (string id in zone.EnvironmentData.SubEnvironmentIds)
-            {
-                var buffer = factory.CreateBuffer(new BufferDescription(ZoneSceneUniform.SizeInBytes, BufferUsage.UniformBuffer | BufferUsage.Dynamic));
-                var set = factory.CreateResourceSet(new ResourceSetDescription(_sceneLayout, buffer));
-                scenes[id] = (buffer, set);
-            }
+        /// <summary>One scene entry per sub-environment of the zone (this renderer's, rewritten each frame).</summary>
+        private static Dictionary<string, SubEnvironmentScene> CreateSubEnvironmentScenes(ZoneGeometry? zone)
+        {
+            var scenes = new Dictionary<string, SubEnvironmentScene>(StringComparer.OrdinalIgnoreCase);
+            if (zone?.EnvironmentData == null) return scenes;
+            foreach (string id in zone.EnvironmentData.SubEnvironmentIds) scenes[id] = new SubEnvironmentScene();
             return scenes;
         }
 
-        private static void DisposeSubEnvironmentScenes(Dictionary<string, (DeviceBuffer Buffer, ResourceSet Set)> scenes)
-        {
-            foreach (var (buffer, set) in scenes.Values)
-            {
-                set.Dispose();
-                buffer.Dispose();
-            }
-            scenes.Clear();
-        }
+        /// <summary>Forgets the scene entries (their sets belong to the upload ring).</summary>
+        private static void DisposeSubEnvironmentScenes(Dictionary<string, SubEnvironmentScene> scenes) => scenes.Clear();
 
         /// <summary>
         /// Fills each sub-environment's scene uniform: the frame's camera and fog with that environment's own lights
@@ -3569,7 +3561,7 @@ namespace Gordian.App.Graphics
             UpdateSubEnvironmentScenes(LoadedZone?.EnvironmentData, _subEnvironmentScenes, _subEnvironmentUniforms, _subEnvironmentActorLights, sceneUniform, environment);
 
         /// <summary>Fills the scene uniforms of one set of sub-environments (the zone's, or a building interior's, #68).</summary>
-        private void UpdateSubEnvironmentScenes(ZoneEnvironmentData? data, Dictionary<string, (DeviceBuffer Buffer, ResourceSet Set)> scenes,
+        private void UpdateSubEnvironmentScenes(ZoneEnvironmentData? data, Dictionary<string, SubEnvironmentScene> scenes,
             Dictionary<string, ZoneSceneUniform> uniforms, Dictionary<string, ActorLighting>? actorLights, ZoneSceneUniform sceneUniform, ZoneEnvironmentSettings environment)
         {
             if (data == null) return;
@@ -3593,7 +3585,7 @@ namespace Gordian.App.Graphics
                     uniform.AmbientColor = new Vector4(lighting.AmbientColor, 1.0f);
                     uniform.MoonColor = new Vector4(lighting.MoonColor, 1.0f);
                 }
-                _commandList.UpdateBuffer(scene.Buffer, 0, ref uniform);
+                scene.Set = _uploads.PushUniform(_sceneLayout, uniform);
                 uniforms[id] = uniform;
             }
         }
@@ -3622,21 +3614,16 @@ namespace Gordian.App.Graphics
                     continue;
                 }
 
-                bool sub = submesh.EnvironmentId.Length > 0 && _subEnvironmentScenes.TryGetValue(submesh.EnvironmentId, out _);
-                var buffer = sub ? _subEnvironmentScenes[submesh.EnvironmentId].Buffer : _sceneUniformBuffer;
-                var baseUniform = sub && _subEnvironmentUniforms.TryGetValue(submesh.EnvironmentId, out var subUniform) ? subUniform : sceneUniform;
-                var moved = baseUniform;
+                var moved = SceneUniformFor(submesh, sceneUniform);
                 moved.World = Matrix4x4.CreateTranslation(shift) * _sceneryTransform;
-                _commandList.UpdateBuffer(buffer, 0, ref moved);
 
                 _commandList.SetPipeline(ForSubmesh(submesh.IsBlend ? _terrainBlendPipeline : submesh.IsFoliage ? _cutoutPipeline : _pipeline, submesh.NoCull));
-                _commandList.SetGraphicsResourceSet(0, SceneSetFor(submesh));
+                _commandList.SetGraphicsResourceSet(0, _uploads.PushUniform(_sceneLayout, moved));
                 _commandList.SetGraphicsResourceSet(1, _textureCache.GetOrCreateResourceSet(submesh.TextureName, _activeDecodedTextures));
                 _commandList.SetGraphicsResourceSet(2, submesh.LightSet ?? _noLightSet);
                 _commandList.SetVertexBuffer(0, submesh.VertexBuffer);
                 _commandList.SetIndexBuffer(submesh.IndexBuffer, IndexFormat.UInt16);
                 _commandList.DrawIndexed(submesh.IndexCount, 1, submesh.IndexStart, 0, 0);
-                _commandList.UpdateBuffer(buffer, 0, ref baseUniform);
                 draws++;
                 visible++;
             }
@@ -3669,21 +3656,16 @@ namespace Gordian.App.Graphics
                     continue;
                 }
 
-                bool sub = submesh.EnvironmentId.Length > 0 && _subEnvironmentScenes.TryGetValue(submesh.EnvironmentId, out _);
-                var buffer = sub ? _subEnvironmentScenes[submesh.EnvironmentId].Buffer : _sceneUniformBuffer;
-                var baseUniform = sub && _subEnvironmentUniforms.TryGetValue(submesh.EnvironmentId, out var subUniform) ? subUniform : sceneUniform;
-                var moved = baseUniform;
+                var moved = SceneUniformFor(submesh, sceneUniform);
                 moved.World = vesselDoor ? world : world * _sceneryTransform;
-                _commandList.UpdateBuffer(buffer, 0, ref moved);
 
                 _commandList.SetPipeline(ForSubmesh(submesh.IsBlend ? _terrainBlendPipeline : submesh.IsFoliage ? _cutoutPipeline : _pipeline, submesh.NoCull));
-                _commandList.SetGraphicsResourceSet(0, SceneSetFor(submesh));
+                _commandList.SetGraphicsResourceSet(0, _uploads.PushUniform(_sceneLayout, moved));
                 _commandList.SetGraphicsResourceSet(1, _textureCache.GetOrCreateResourceSet(submesh.TextureName, _activeDecodedTextures));
                 _commandList.SetGraphicsResourceSet(2, submesh.LightSet ?? _noLightSet);
                 _commandList.SetVertexBuffer(0, submesh.VertexBuffer);
                 _commandList.SetIndexBuffer(submesh.IndexBuffer, IndexFormat.UInt16);
                 _commandList.DrawIndexed(submesh.IndexCount, 1, submesh.IndexStart, 0, 0);
-                _commandList.UpdateBuffer(buffer, 0, ref baseUniform);
                 draws++;
                 visible++;
             }
@@ -3719,15 +3701,13 @@ namespace Gordian.App.Graphics
                     }
                     var moved = sceneUniform;
                     moved.World = piece.World;
-                    _commandList.UpdateBuffer(_sceneUniformBuffer, 0, ref moved);
                     _commandList.SetPipeline(ForSubmesh(submesh.IsBlend ? _terrainBlendPipeline : submesh.IsFoliage ? _cutoutPipeline : _pipeline, submesh.NoCull));
-                    _commandList.SetGraphicsResourceSet(0, SceneSetFor(submesh));
+                    _commandList.SetGraphicsResourceSet(0, _uploads.PushUniform(_sceneLayout, moved));
                     _commandList.SetGraphicsResourceSet(1, _textureCache.GetOrCreateResourceSet(submesh.TextureName, model.Textures));
                     _commandList.SetGraphicsResourceSet(2, submesh.LightSet ?? _noLightSet);
                     _commandList.SetVertexBuffer(0, submesh.VertexBuffer);
                     _commandList.SetIndexBuffer(submesh.IndexBuffer, IndexFormat.UInt16);
                     _commandList.DrawIndexed(submesh.IndexCount, 1, submesh.IndexStart, 0, 0);
-                    _commandList.UpdateBuffer(_sceneUniformBuffer, 0, ref sceneUniform);
                     draws++;
                     visible++;
                 }
@@ -3786,10 +3766,18 @@ namespace Gordian.App.Graphics
             }
         }
 
+        /// <summary>The frame's scene uniform set for a zone submesh: its sub-environment's, else the zone's.</summary>
         private ResourceSet SceneSetFor(GpuSubmesh submesh) =>
-            submesh.EnvironmentId.Length > 0 && _subEnvironmentScenes.TryGetValue(submesh.EnvironmentId, out var scene)
+            submesh.EnvironmentId.Length > 0 && _subEnvironmentScenes.TryGetValue(submesh.EnvironmentId, out var scene) && scene.Set != null
                 ? scene.Set
-                : _sceneResourceSet;
+                : _frameSceneSet;
+
+        /// <summary>The scene uniform a zone submesh is lit by this frame: its sub-environment's, else <paramref name="sceneUniform"/>.</summary>
+        private ZoneSceneUniform SceneUniformFor(GpuSubmesh submesh, in ZoneSceneUniform sceneUniform) =>
+            submesh.EnvironmentId.Length > 0 && _subEnvironmentScenes.ContainsKey(submesh.EnvironmentId) &&
+            _subEnvironmentUniforms.TryGetValue(submesh.EnvironmentId, out var subUniform)
+                ? subUniform
+                : sceneUniform;
 
         public void Dispose()
         {
@@ -3826,6 +3814,8 @@ namespace Gordian.App.Graphics
             _oceanWaterSubmesh = null;
 
             _entityRenderer?.Dispose();
+            // Waits for the frames still on the GPU before their buffers go.
+            _uploads?.Dispose();
             _skyDomeRenderer?.Dispose();
             _postProcess?.Dispose();
             _distortionPipeline?.Dispose();
@@ -3841,9 +3831,6 @@ namespace Gordian.App.Graphics
             foreach (var culled in _culledPipelines.Values) culled.Dispose();
             _culledPipelines.Clear();
             _zeroWindBuffer?.Dispose();
-            _batchIndexBuffer?.Dispose();
-            foreach (var retired in _retiredBatchBuffers) retired.Dispose();
-            _retiredBatchBuffers.Clear();
             foreach (var windy in _windPipelineSet) windy.Dispose();
             _windPipelineSet.Clear();
             _windPipelines.Clear();
@@ -3855,10 +3842,6 @@ namespace Gordian.App.Graphics
             foreach (var effectPipeline in _culledEffectPipelines) effectPipeline?.Dispose();
             _lensFlarePipeline?.Dispose();
             DisposeAoeGuideResources();
-            _sceneResourceSet?.Dispose();
-            _waterResourceSet?.Dispose();
-            _sceneUniformBuffer?.Dispose();
-            _waterUniformBuffer?.Dispose();
             // Layouts, the light table and the texture cache are the shared resources'.
             if (_ownsShared) _shared.Dispose();
         }

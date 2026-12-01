@@ -23,6 +23,7 @@ namespace Gordian.App.Graphics
         /// </summary>
         public ImGuiInputBridge ImGuiInput { get; } = new();
         private GpuPassTimer? _gpuTimer;
+        private Action? _markScenePass, _markStockUiPass, _markOverlayPass;
         private PerformanceOverlayMode _frameOverlayMode;
         private long _perfFrameStart;
         private long _perfLastFrameStart;
@@ -60,6 +61,11 @@ namespace Gordian.App.Graphics
                 }
                 _gpuTimer.BeginFrame();
             }
+            // Each pass's start mark goes right before its submission (#381), so its GPU time leaves out the CPU's recording.
+            var timer = _gpuTimer;
+            if (_renderer != null) _renderer.BeforeSubmit = timer != null ? _markScenePass ??= () => _gpuTimer?.BeginPass(ViewportPass.Scene) : null;
+            if (_stockUiRenderer != null) _stockUiRenderer.BeforeSubmit = timer != null ? _markStockUiPass ??= () => _gpuTimer?.BeginPass(ViewportPass.StockUi) : null;
+            if (_overlayLayer != null) _overlayLayer.BeforeSubmit = timer != null ? _markOverlayPass ??= () => _gpuTimer?.BeginPass(ViewportPass.Overlay) : null;
             else if (_gpuTimer != null)
             {
                 // Closing the detailed overlay stops the queries.
@@ -144,6 +150,9 @@ namespace Gordian.App.Graphics
             var info = new PerformanceOverlayInfo(_frameOverlayMode, _perfStats, _activeBackendName, _gpuDeviceName,
                 framebuffer.Width, framebuffer.Height, _swapchainVsync);
             var where = position ? PositionOverlayInfo.From(_activeSession) : default;
+            // The overlays follow the display's scale as the stock UI does (#696): the session's layout setting, else the default.
+            bool followsDisplay = _activeSession?.ActionService.UiLayout.FollowsDisplay ?? true;
+            _overlayLayer.UiScale = followsDisplay ? _displayScale : 1.0f;
             _overlayLayer.Render(framebuffer, _perfFrameSeconds, (info, where), DrawTier3, interactive ? ImGuiInput : null);
         }
 
