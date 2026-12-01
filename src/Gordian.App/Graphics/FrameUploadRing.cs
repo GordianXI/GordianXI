@@ -99,6 +99,9 @@ namespace Gordian.App.Graphics
                 _current = (_current + 1) % _slots.Length;
                 var fence = _slots[_current].Fence;
                 if (!fence.Signaled) _gd.WaitForFence(fence);
+                // The frame that last used this slot is finished, and with it every frame before: what was retired then
+                // is no longer read by the GPU.
+                _slots[_current].DisposeRetired();
                 _open = true;
             }
             _slots[_current].Rewind();
@@ -164,6 +167,36 @@ namespace Gordian.App.Graphics
             _open = false;
         }
 
+        /// <summary>
+        /// Disposes <paramref name="resource"/> once the GPU has finished every frame submitted so far and the one being
+        /// recorded (<see cref="FramesInFlight"/> frames on), for a texture, framebuffer or resource set replaced while
+        /// earlier frames may still use it. On Vulkan a framebuffer or resource set in flight keeps only its image views
+        /// alive, not the texture's image: disposing a render target the GPU is still drawing into or sampling frees its
+        /// memory under the GPU (an Xid 13 graphics exception and a device reset on NVIDIA, #410). Use for resources only
+        /// this ring's command lists use. After <see cref="Dispose"/> it disposes at once.
+        /// </summary>
+        public void DisposeLater(IDisposable? resource)
+        {
+            if (resource == null) return;
+            if (_disposed)
+            {
+                resource.Dispose();
+                return;
+            }
+            _slots[_current].Retired.Add(resource);
+        }
+
+        /// <summary>Resources waiting in <see cref="DisposeLater"/> (tests).</summary>
+        internal int RetiredCount
+        {
+            get
+            {
+                int count = 0;
+                foreach (var slot in _slots) count += slot.Retired.Count;
+                return count;
+            }
+        }
+
         /// <summary>Waits until the GPU has finished every frame submitted through this ring.</summary>
         public void WaitIdle()
         {
@@ -200,6 +233,14 @@ namespace Gordian.App.Graphics
             public Fence Fence { get; }
             public Dictionary<UniformKey, UniformPool> Uniforms { get; } = new();
             public GeometryPool Geometry { get; } = new();
+            /// <summary>Resources retired while this slot was current, disposed when it comes round again.</summary>
+            public List<IDisposable> Retired { get; } = new();
+
+            public void DisposeRetired()
+            {
+                foreach (var resource in Retired) resource.Dispose();
+                Retired.Clear();
+            }
 
             public void Rewind()
             {
@@ -209,6 +250,7 @@ namespace Gordian.App.Graphics
 
             public void Dispose()
             {
+                DisposeRetired();
                 foreach (var pool in Uniforms.Values) pool.Dispose();
                 Uniforms.Clear();
                 Geometry.Dispose();

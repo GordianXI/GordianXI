@@ -301,5 +301,32 @@ namespace Gordian.App.Tests.Graphics
             Assert.False(h.Renderer.HasSceneScaler, "back at Native the offscreen targets are freed");
             Assert.True(Difference(native.Color, back.Color) < 0.01, "back at 1.0 the frame is Native's again");
         }
+
+        /// <summary>
+        /// The slider (#410): a different render size every frame, recorded back to back with no wait for the GPU, as the
+        /// main viewport does while it is dragged. Each size replaces the scene targets while the frames before still draw
+        /// into the old ones; on Vulkan disposing them then freed their memory under the GPU (an NVIDIA Xid 13 and a device
+        /// reset in game). They wait for those frames instead, and are all freed once the scale settles.
+        /// </summary>
+        [Theory]
+        [MemberData(nameof(Backends))]
+        public void DraggingTheSlider_KeepsReplacedTargetsUntilTheGpuIsDone(GraphicsBackendPreference backend)
+        {
+            using var h = Open(backend);
+            if (h == null) return;
+            var native = Frame(h, 1.0f);
+            for (int i = 0; i < 40; i++)
+            {
+                h.Renderer.RenderScale = RenderScale.SnapSimple(0.5f + (i % 31) * 0.05f);
+                h.Run(1);
+            }
+            Assert.True(h.Renderer.RetiredGpuResources > 0, "the sizes replaced in the last frames wait for the GPU");
+            h.Renderer.RenderScale = 1.0f;
+            h.Run(FrameUploadRing.FramesInFlight + 1);
+            Assert.False(h.Renderer.HasSceneScaler);
+            Assert.Equal(0, h.Renderer.RetiredGpuResources);
+            var back = Frame(h, 1.0f);
+            Assert.True(Difference(native.Color, back.Color) < 0.01, "the device survives the sweep and draws Native's frame");
+        }
     }
 }

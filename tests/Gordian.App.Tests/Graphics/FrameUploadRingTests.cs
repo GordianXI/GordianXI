@@ -181,5 +181,56 @@ void main() { fsout_Color = fsin_Color; }";
             ring.Submit(cl);
             Assert.Equal(buffers, ring.UniformBuffers);
         }
+
+        private sealed class Tracked : IDisposable
+        {
+            public bool Disposed { get; private set; }
+            public void Dispose() => Disposed = true;
+        }
+
+        /// <summary>
+        /// <see cref="FrameUploadRing.DisposeLater"/> (#410): a resource retired while a frame is recorded, or between frames,
+        /// is disposed only when its slot comes round again, after the fence of the frame that may still use it.
+        /// </summary>
+        [Theory]
+        [MemberData(nameof(Backends))]
+        public void RetiredResourcesWaitForTheFramesThatMayUseThem(GraphicsBackend backend)
+        {
+            using var gd = TryCreateDevice(backend);
+            if (gd == null) return;
+            using var cl = gd.ResourceFactory.CreateCommandList();
+            var ring = new FrameUploadRing(gd);
+            void Frame(Action? during = null)
+            {
+                ring.BeginFrame();
+                during?.Invoke();
+                cl.Begin();
+                cl.End();
+                ring.Submit(cl);
+            }
+
+            Frame();
+            var duringFrame = new Tracked();
+            var betweenFrames = new Tracked();
+            Frame(() => ring.DisposeLater(duringFrame));
+            ring.DisposeLater(betweenFrames);
+            Assert.Equal(2, ring.RetiredCount);
+            for (int i = 0; i < FrameUploadRing.FramesInFlight - 1; i++)
+            {
+                Frame();
+                Assert.False(duringFrame.Disposed, $"frame +{i + 1}: the slot has not come round");
+            }
+            Frame();
+            Assert.True(duringFrame.Disposed && betweenFrames.Disposed);
+            Assert.Equal(0, ring.RetiredCount);
+
+            var atDispose = new Tracked();
+            ring.DisposeLater(atDispose);
+            ring.Dispose();
+            Assert.True(atDispose.Disposed, "disposing the ring waits for the GPU and frees what is left");
+            var afterDispose = new Tracked();
+            ring.DisposeLater(afterDispose);
+            Assert.True(afterDispose.Disposed);
+        }
     }
 }

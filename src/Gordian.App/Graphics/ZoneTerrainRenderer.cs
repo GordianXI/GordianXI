@@ -345,6 +345,9 @@ namespace Gordian.App.Graphics
 
         /// <summary>Whether the render scale's offscreen targets exist (only while the scene draws at another size).</summary>
         internal bool HasSceneScaler => _scaler != null;
+
+        /// <summary>Replaced GPU resources waiting for the frames that may still use them (tests).</summary>
+        internal int RetiredGpuResources => _uploads?.RetiredCount ?? 0;
         private bool _emittersWarm;
         private ResourceLayout _lightLayout = null!;
         private DeviceBuffer _lightTableBuffer = null!;
@@ -1824,10 +1827,11 @@ namespace Gordian.App.Graphics
                     _maxTextureSize ??= SceneScaler.MaxTextureSizeOf(_gd));
             bool scaled = !renderSize.IsNative;
             LastRenderSize = renderSize;
-            if (scaled) _scaler ??= new SceneScaler(_gd, finalTarget.OutputDescription);
+            if (scaled) _scaler ??= new SceneScaler(_gd, finalTarget.OutputDescription, _uploads.DisposeLater);
             else if (_scaler != null)
             {
-                // Back at Native nothing of the render scale stays: its targets (up to 265 MB at 2.0 of 4K) are freed.
+                // Back at Native nothing of the render scale stays: its targets (up to 265 MB at 2.0 of 4K) are freed once the
+                // frames still drawing into them are finished.
                 _scaler.Dispose();
                 _scaler = null;
             }
@@ -1844,7 +1848,7 @@ namespace Gordian.App.Graphics
             bool sampledScene = _entityRenderer is { DrewBlurAura: true, EnableAuraSmear: true } || (_drewDistortion && EnableHeatHaze);
             bool postProcess = EnablePostProcess && (cutscene || (sampledScene && !scaled));
             bool offscreen = postProcess || scaled;
-            if (postProcess) _postProcess ??= new ScenePostProcess(_gd, finalTarget.OutputDescription);
+            if (postProcess) _postProcess ??= new ScenePostProcess(_gd, finalTarget.OutputDescription, _uploads.DisposeLater);
             else _postProcess?.Invalidate();
 
             // Every uniform of the frame is a slice of the upload ring, copied to the GPU in one write per buffer just before

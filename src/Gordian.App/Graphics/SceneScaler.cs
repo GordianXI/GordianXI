@@ -129,6 +129,9 @@ void main()
         private readonly Shader[] _shaders;
         private readonly DeviceBuffer _params;
         private readonly bool _flipV;
+        // Disposes a replaced resource once the frames that may still use it are finished (FrameUploadRing.DisposeLater):
+        // the slider changes the render size every few frames, while earlier frames still draw into the old targets.
+        private readonly Action<IDisposable> _retire;
         // The scene colour sampled last (the scaler's own, or the cutscene post-process's history target): a few sets, kept
         // until a resize replaces the textures.
         private readonly List<(Texture Source, ResourceSet Set)> _sets = new(4);
@@ -142,10 +145,16 @@ void main()
             gd.GetPixelFormatSupport(PixelFormat.R8_G8_B8_A8_UNorm, TextureType.Texture2D, TextureUsage.RenderTarget, out var properties)
             && properties.MaxWidth > 0 ? Math.Min(properties.MaxWidth, properties.MaxHeight) : RenderScale.DefaultMaxTextureSize;
 
-        /// <summary>A scaler whose resample pass draws into targets of <paramref name="outputs"/> (the window's).</summary>
-        public SceneScaler(GraphicsDevice gd, OutputDescription outputs)
+        /// <summary>
+        /// A scaler whose resample pass draws into targets of <paramref name="outputs"/> (the window's). <paramref name="retire"/>
+        /// disposes what a size change or <see cref="Dispose"/> replaces once the GPU is done with it (the renderer's
+        /// <see cref="FrameUploadRing.DisposeLater"/>); without it they are disposed at once, for callers that wait for the
+        /// device between frames.
+        /// </summary>
+        public SceneScaler(GraphicsDevice gd, OutputDescription outputs, Action<IDisposable>? retire = null)
         {
             _gd = gd;
+            _retire = retire ?? (static resource => resource.Dispose());
             var factory = gd.ResourceFactory;
             _layout = factory.CreateResourceLayout(new ResourceLayoutDescription(
                 new ResourceLayoutElementDescription("ResampleParams", ResourceKind.UniformBuffer, ShaderStages.Vertex | ShaderStages.Fragment),
@@ -228,16 +237,16 @@ void main()
 
         private void ClearSets()
         {
-            foreach (var (_, set) in _sets) set.Dispose();
+            foreach (var (_, set) in _sets) _retire(set);
             _sets.Clear();
         }
 
         private void DisposeTargets()
         {
             ClearSets();
-            _framebuffer?.Dispose();
-            _color?.Dispose();
-            _depth?.Dispose();
+            if (_framebuffer != null) _retire(_framebuffer);
+            if (_color != null) _retire(_color);
+            if (_depth != null) _retire(_depth);
             _framebuffer = null;
             _color = null;
             _depth = null;
@@ -246,10 +255,10 @@ void main()
         public void Dispose()
         {
             DisposeTargets();
-            _pipeline.Dispose();
-            foreach (var shader in _shaders) shader.Dispose();
-            _layout.Dispose();
-            _params.Dispose();
+            _retire(_pipeline);
+            foreach (var shader in _shaders) _retire(shader);
+            _retire(_layout);
+            _retire(_params);
         }
     }
 }
