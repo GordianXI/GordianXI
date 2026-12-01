@@ -337,9 +337,6 @@ namespace Gordian.App.Graphics
         /// </summary>
         public float RenderScale { get; set; } = 1.0f;
 
-        /// <summary>The filter that upsamples a scene drawn below the target's size (<see cref="RenderScale"/> below 1.0).</summary>
-        public RenderScaleUpsampleFilter UpsampleFilter { get; set; } = RenderScaleUpsampleFilter.Sharp;
-
         /// <summary>The size the last frame's scene was drawn at, and the scale used after the clamps (the overlay shows it).</summary>
         public RenderSize LastRenderSize { get; private set; }
 
@@ -2307,7 +2304,7 @@ namespace Gordian.App.Graphics
             }
             if (scaled)
             {
-                _scaler!.Resample(_commandList, (postProcess ? _postProcess!.Result : null) ?? _scaler.Color!, finalTarget, UpsampleFilter);
+                _scaler!.Resample(_commandList, (postProcess ? _postProcess!.Result : null) ?? _scaler.Color!, finalTarget);
                 draws++;
             }
 

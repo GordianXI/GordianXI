@@ -2287,10 +2287,6 @@
                                                 SmallChange="0.05" LargeChange="0.25"
                                                 Value="{Binding Viewport.SimpleRenderScale, Mode=TwoWay}"/>
                                         <TextBlock Text="{Binding Viewport.RenderScaleReadout}" Foreground="#DCDCDC" FontSize="12" TextWrapping="Wrap"/>
-                                        <TextBlock Text="Upscale filter (below 1.0):" Foreground="#A0A0A0" FontSize="12"/>
-                                        <ComboBox ItemsSource="{Binding Viewport.AvailableRenderScaleUpsampleFilters}"
-                                                  SelectedItem="{Binding Viewport.RenderScaleUpsampleFilter, Mode=TwoWay}"
-                                                  HorizontalAlignment="Stretch"/>
                                     </StackPanel>
                                     <TextBlock Text="Native (default): the 3D scene draws at the window's size. Simple: the scene draws at the window's size times the scale, then is resized to the window. Below 1.0 it costs the graphics card less (for weak graphics or high-resolution displays) and looks softer; above 1.0 it is supersampled, with smoother edges, and costs more. The interface always draws at the window's size. Pop-out windows draw at Native."
                                                Foreground="#707585" FontSize="11" TextWrapping="Wrap"/>

@@ -16,16 +16,6 @@ namespace Gordian.App.Graphics
         Simple,
     }
 
-    /// <summary>The filter that upsamples a scene drawn below the window size (#410).</summary>
-    public enum RenderScaleUpsampleFilter
-    {
-        /// <summary>Catmull-Rom bicubic from nine bilinear taps: sharper (default).</summary>
-        Sharp,
-
-        /// <summary>One bilinear tap: the cheapest, softer.</summary>
-        Bilinear,
-    }
-
     /// <summary>A scene size worked out from a window size and a render scale: the scale actually used after the clamps.</summary>
     public readonly record struct RenderSize(uint Width, uint Height, float Scale)
     {

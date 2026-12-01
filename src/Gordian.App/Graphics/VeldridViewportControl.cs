@@ -1819,7 +1819,6 @@ namespace Gordian.App.Graphics
             if (_renderer is not { } renderer) return;
             bool main = IsMainViewport && !IsThumbnail;
             renderer.RenderScale = main ? ViewportRenderSettings.EffectiveRenderScale : 1.0f;
-            renderer.UpsampleFilter = ViewportRenderSettings.RenderScaleUpsampleFilter;
             if (main && renderer.LastRenderSize.Width != 0)
                 ViewportRenderSettings.ReportMainRenderSize(_deviceManager.CurrentWidth, _deviceManager.CurrentHeight, renderer.LastRenderSize);
         }

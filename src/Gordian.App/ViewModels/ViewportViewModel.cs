@@ -38,7 +38,6 @@ namespace Gordian.App.ViewModels
         private ZoneDrawPreset _drawDistancePreset = ZoneDrawPreset.Retail;
         private RenderScaleMode _renderScaleMode = RenderScaleMode.Native;
         private float _simpleRenderScale = 1.0f;
-        private RenderScaleUpsampleFilter _upsampleFilter = RenderScaleUpsampleFilter.Sharp;
         private readonly object _saveLock = new();
 
         /// <summary>Whether the notice for a saved OpenGL backend was logged (once per run, not once per view model).</summary>
@@ -80,7 +79,6 @@ namespace Gordian.App.ViewModels
                 _settings.DrawDistancePreset = _drawDistancePreset;
                 _settings.RenderScaleMode = _renderScaleMode;
                 _settings.SimpleRenderScale = _simpleRenderScale;
-                _settings.RenderScaleUpsampleFilter = _upsampleFilter;
                 // The overlay mode can change on a viewport's render or key thread (Ctrl+F12, /perf).
                 lock (_saveLock) _settings.SaveToFile(_settingsPath);
             }
@@ -134,7 +132,6 @@ namespace Gordian.App.ViewModels
             _drawDistancePreset = Enum.IsDefined(_settings.DrawDistancePreset) ? _settings.DrawDistancePreset : ZoneDrawPreset.Retail;
             _renderScaleMode = Enum.IsDefined(_settings.RenderScaleMode) ? _settings.RenderScaleMode : RenderScaleMode.Native;
             _simpleRenderScale = RenderScale.SnapSimple(_settings.SimpleRenderScale);
-            _upsampleFilter = Enum.IsDefined(_settings.RenderScaleUpsampleFilter) ? _settings.RenderScaleUpsampleFilter : RenderScaleUpsampleFilter.Sharp;
             // Every viewport window reads these each frame (#301, #322).
             ViewportRenderSettings.Apply(_settings);
             // Settings shows the main viewport's scene size next to the render scale (#410).
@@ -579,27 +576,6 @@ namespace Gordian.App.ViewModels
                 }
             }
         }
-
-        /// <summary>The filter a Simple scale below 1.0 upsamples with (#410).</summary>
-        public RenderScaleUpsampleFilter RenderScaleUpsampleFilter
-        {
-            get => _upsampleFilter;
-            set
-            {
-                if (SetProperty(ref _upsampleFilter, value))
-                {
-                    ViewportRenderSettings.RenderScaleUpsampleFilter = value;
-                    AutoSaveSettings();
-                }
-            }
-        }
-
-        /// <summary>The upsample filters offered in Settings.</summary>
-        public ObservableCollection<RenderScaleUpsampleFilter> AvailableRenderScaleUpsampleFilters { get; } = new()
-        {
-            RenderScaleUpsampleFilter.Sharp,
-            RenderScaleUpsampleFilter.Bilinear,
-        };
 
         /// <summary>Whether the Simple slider and its readout show.</summary>
         public bool IsSimpleRenderScale => _renderScaleMode == RenderScaleMode.Simple;

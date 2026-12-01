@@ -72,9 +72,6 @@ namespace Gordian.App.Graphics
         /// <summary>The Simple mode's scale, 0.5-2.0 in 0.05 steps (#410); 1.0 draws as Native.</summary>
         public float SimpleRenderScale { get; set; } = 1.0f;
 
-        /// <summary>The filter a Simple scale below 1.0 upsamples with (#410): Sharp (Catmull-Rom, default) or Bilinear.</summary>
-        public RenderScaleUpsampleFilter RenderScaleUpsampleFilter { get; set; } = RenderScaleUpsampleFilter.Sharp;
-
         public static string GetDefaultSettingsPath() => Path.Combine(GordianStorage.UserSettingsDirectory, "viewport_settings.json");
 
         public void SaveToFile(string filePath)

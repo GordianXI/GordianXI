@@ -606,7 +606,7 @@ A cache key must say what the data *is*, unique across the whole install, not wh
 
 ## Render scale (#410)
 
-One setting, Settings > Display > *Render scale (main viewport)*, saved in `viewport_settings.json` (`RenderScaleMode`, `SimpleRenderScale`, `RenderScaleUpsampleFilter`) and shared across characters like the draw distance. It applies on the next frame without a restart (`ViewportRenderSettings`, read by the render loop's `ApplyRenderScale` each frame).
+One setting, Settings > Display > *Render scale (main viewport)*, saved in `viewport_settings.json` (`RenderScaleMode`, `SimpleRenderScale`) and shared across characters like the draw distance. It applies on the next frame without a restart (`ViewportRenderSettings`, read by the render loop's `ApplyRenderScale` each frame).
 
 | Mode | Scale | What it does |
 |---|---|---|
@@ -619,7 +619,7 @@ One setting, Settings > Display > *Render scale (main viewport)*, saved in `view
 *Only the main viewport.* `VeldridViewportControl.IsMainViewport` (from `ViewportViewModel.IsPrimary`) is false for pop-out windows, and PiP thumbnails are excluded too: both draw at Native.
 
 *The resample pass* (`SceneScaler`, GLSL through NeoVeldrid.SPIRV, the same code on D3D11 and Vulkan): a full-screen triangle into the window's framebuffer.
-- Below 1.0, **Sharp** (default): Catmull-Rom bicubic from nine bilinear taps (the inner two taps per axis merged into one bilinear fetch), clamped to 0-1 against the negative lobes' overshoot. **Bilinear**: one tap, the fallback for the weakest GPUs.
+- Below 1.0: Catmull-Rom bicubic from nine bilinear taps (the inner two taps per axis merged into one bilinear fetch), clamped to 0-1 against the negative lobes' overshoot. A single-tap bilinear filter was offered as a setting until the 2026-12-01 in-game test and removed: it looked clearly softer, and its saving (about 0.1 ms on an RTX 3070 Ti, table below) only matters on a weak GPU on a high-density screen, where nobody has measured it. If such a user finds the upsample too costly, it can come back.
 - Above 1.0: an area filter, each window pixel the coverage-weighted average of every scene pixel under its footprint (up to 4 x 4 texel fetches at 2.0 with a fractional offset); at exactly 2.0 that is a 2 x 2 box. Every covered pixel counts, so fractional scales do not shimmer as a single bilinear tap would.
 - The same pass writes the scene's depth into the window's depth buffer (`gl_FragDepth`, point-sampled, depth test Always), so the name plates, which draw afterwards and test the scene's depth (`StockUiNamePlates`), are cut by walls and models at every scale. The scene's own depth buffer is `DepthStencil | Sampled` at the render size.
 
@@ -631,11 +631,11 @@ One setting, Settings > Display > *Render scale (main viewport)*, saved in `view
 
 *Not affected:* the stock UI (Tier 2) and ImGui (Tier 3) draw after the resample at the window's resolution.
 
-**Verification.** `SceneScalerRenderTests` (Bibiki Bay offscreen, D3D11 and Vulkan; `GORDIAN_SCALE_DUMP` saves the frames): every scale shows Native's view (mean colour difference 0.5-1.1 of 255) and leaves its depth in the target (identical outside silhouettes; 6-17 of 518,400 pixels of geometry a few pixels thin lose their depth); Sharp keeps more detail than Bilinear (neighbour contrast 0.54 against 0.43 at 0.5, Native 0.72); a held cutscene camera at 0.5 and 1.5 gives the same frame and depth as without; a scale change applies on the next frame and back at 1.0 the extra pass and targets are gone. `DraggingTheSlider_KeepsReplacedTargetsUntilTheGpuIsDone` records 40 frames at a new size each, back to back, on both backends. `RenderScaleTests`: the limits, render sizes and Settings readout. In game: pending.
+**Verification.** `SceneScalerRenderTests` (Bibiki Bay offscreen, D3D11 and Vulkan; `GORDIAN_SCALE_DUMP` saves the frames): every scale shows Native's view (mean colour difference 0.5-1.1 of 255) and leaves its depth in the target (identical outside silhouettes; 6-17 of 518,400 pixels of geometry a few pixels thin lose their depth); the Catmull-Rom upsample keeps most of Native's detail (neighbour contrast 0.54 at 0.5 against Native's 0.72; a bilinear tap kept 0.43); a held cutscene camera at 0.5 and 1.5 gives the same frame and depth as without; a scale change applies on the next frame and back at 1.0 the extra pass and targets are gone. `DraggingTheSlider_KeepsReplacedTargetsUntilTheGpuIsDone` records 40 frames at a new size each, back to back, on both backends. `RenderScaleTests`: the limits, render sizes, Settings readout, and a settings file that still has the removed filter loading. In game (2026-12-01, Vulkan): the slider works after the retirement fix; supersampling is subtle on a 1440p/4K monitor, visible mainly as less shimmer on thin geometry and cut-out foliage while the camera moves.
 
 **Cost by scale (2026-11-30, RTX 3070 Ti).** `RenderScaleBenchmarkTests` (opt-in: `GORDIAN_BENCH_SCALE=1`, Release; `GORDIAN_BENCH_OUT=file.csv` appends the rows) draws #618's Konschtat frame (Default draw distance, 30 characters) for a 2560 x 1440 and a 3840 x 2160 window at each scale, two ways: *scene*, the scene alone into a target of the render size, and *simple*, through `SceneScaler` into a window-size target. GPU times are Vulkan's (timestamp queries; D3D11's include the driver's replay of the deferred command list, so they track the CPU's recording and say nothing about pixels):
 
-| Window | Scale | Scene size | Scene alone (GPU ms) | Simple, Sharp | Simple, Bilinear |
+| Window | Scale | Scene size | Scene alone (GPU ms) | Simple | Simple, bilinear tap (removed) |
 |---|---|---|---|---|---|
 | 2560 x 1440 | 0.50 | 1280 x 720 | 0.53 | 0.84 | 0.84 |
 | | 0.75 | 1920 x 1080 | 0.77 | 0.94 | 0.86 |
@@ -650,7 +650,7 @@ One setting, Settings > Display > *Render scale (main viewport)*, saved in `view
 | | 1.50 | 5760 x 3240 | 0.90 | 1.08 | |
 | | 2.00 | 7680 x 4320 | 1.15 | 1.40 | |
 
-(Medians of 600 frames; rows vary by about 0.1 ms between runs.) The render thread's CPU time is the same in every row: D3D11 2.57-2.70 ms (370-390 fps), Vulkan 2.97-3.07 ms (326-337 fps). On this GPU: the frame stays bound by the render thread at every scale, so no scale changes the frame rate; the scene's GPU time barely follows its pixel count (0.57 ms at 1920 x 1080, 1.15 ms at 7680 x 4320: about 6,000 draws of low-poly geometry with little overdraw), so below 1.0 saves nothing here once the resample pass (0.1-0.4 ms, more at a 4K window, Bilinear about 0.1 ms cheaper) is counted; and supersampling costs little, 2.0 at 4K about 0.55 ms more than Native. What below 1.0 is for, a GPU bound by fill rate (the Apple M1 at 2880 x 1800, discussion #571, an integrated GPU at 4K), is not measured yet.
+(Medians of 600 frames; rows vary by about 0.1 ms between runs.) The render thread's CPU time is the same in every row: D3D11 2.57-2.70 ms (370-390 fps), Vulkan 2.97-3.07 ms (326-337 fps). On this GPU: the frame stays bound by the render thread at every scale, so no scale changes the frame rate; the scene's GPU time barely follows its pixel count (0.57 ms at 1920 x 1080, 1.15 ms at 7680 x 4320: about 6,000 draws of low-poly geometry with little overdraw), so below 1.0 saves nothing here once the resample pass (0.1-0.4 ms, more at a 4K window; the removed bilinear tap was about 0.1 ms cheaper) is counted; and supersampling costs little, 2.0 at 4K about 0.55 ms more than Native. What below 1.0 is for, a GPU bound by fill rate (the Apple M1 at 2880 x 1800, discussion #571, an integrated GPU at 4K), is not measured yet.
 
 The run before #410 (the *scene* rows only, same build otherwise) matches these within the run-to-run variation, as it should: Native's path is unchanged.
 

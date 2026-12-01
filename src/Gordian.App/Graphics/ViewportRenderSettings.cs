@@ -42,7 +42,6 @@ namespace Gordian.App.Graphics
 
         private static volatile int s_renderScaleMode = (int)RenderScaleMode.Native;
         private static volatile float s_simpleRenderScale = 1.0f;
-        private static volatile int s_upsampleFilter = (int)RenderScaleUpsampleFilter.Sharp;
 
         /// <summary>The main viewport's render scale mode (#410); Native by default. Pop-outs and PiP thumbnails draw at Native.</summary>
         public static RenderScaleMode RenderScaleMode
@@ -56,13 +55,6 @@ namespace Gordian.App.Graphics
         {
             get => s_simpleRenderScale;
             set => s_simpleRenderScale = RenderScale.SnapSimple(value);
-        }
-
-        /// <summary>The filter a Simple scale below 1.0 upsamples with (#410).</summary>
-        public static RenderScaleUpsampleFilter RenderScaleUpsampleFilter
-        {
-            get => (RenderScaleUpsampleFilter)s_upsampleFilter;
-            set => s_upsampleFilter = Enum.IsDefined(value) ? (int)value : (int)RenderScaleUpsampleFilter.Sharp;
         }
 
         /// <summary>The scale the main viewport draws at this frame: 1.0 for Native, the Simple scale otherwise.</summary>
@@ -207,7 +199,6 @@ namespace Gordian.App.Graphics
             DrawDistancePreset = settings.DrawDistancePreset;
             RenderScaleMode = settings.RenderScaleMode;
             SimpleRenderScale = settings.SimpleRenderScale;
-            RenderScaleUpsampleFilter = settings.RenderScaleUpsampleFilter;
         }
     }
 }

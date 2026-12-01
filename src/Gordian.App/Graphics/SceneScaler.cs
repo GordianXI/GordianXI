@@ -11,9 +11,8 @@ namespace Gordian.App.Graphics
 {
     /// <summary>
     /// The Simple render scale (#410): the 3D scene drawn offscreen at a render size other than the window's, then resampled
-    /// to the window in one pass. Below 1.0 the pass upsamples (Catmull-Rom bicubic from nine bilinear taps, or one bilinear
-    /// tap); above 1.0 it downsamples with an area filter, each window pixel the coverage-weighted average of every scene
-    /// pixel under it (at 2.0 exactly a 2 x 2 box), so fractional scales do not shimmer. The same pass writes the scene's
+    /// to the window in one pass. Below 1.0 the pass upsamples (Catmull-Rom bicubic from nine bilinear taps); above 1.0 it
+    /// downsamples with an area filter, each window pixel the coverage-weighted average of every scene pixel under it (at 2.0 exactly a 2 x 2 box), so fractional scales do not shimmer. The same pass writes the scene's
     /// depth to the window's depth buffer, point-sampled, so what draws afterwards and tests the scene's depth (the name
     /// plates, cut by walls and models in front) sees it at the window's size. The stock UI and ImGui then draw on top at
     /// the window's resolution. With the scale at 1.0 this class is never used and the scene draws into the window as before.
@@ -24,7 +23,7 @@ namespace Gordian.App.Graphics
         private struct ResampleParams
         {
             public Vector4 SourceSize; // xy: the scene's size in pixels, zw: 1 / size
-            public Vector4 Params;     // x: filter (0 bilinear, 1 Catmull-Rom, 2 area); y, z: scene pixels per window pixel; w: 1 = flip V
+            public Vector4 Params;     // x: filter (1 Catmull-Rom, 2 area); y, z: scene pixels per window pixel; w: 1 = flip V
             public const uint SizeInBytes = 32;
         }
 
@@ -118,7 +117,7 @@ vec3 Area(vec2 uv)
 
 void main()
 {
-    vec3 color = Params.x > 1.5 ? Area(fsin_Uv) : Params.x > 0.5 ? CatmullRom(fsin_Uv) : Bilinear(fsin_Uv);
+    vec3 color = Params.x > 1.5 ? Area(fsin_Uv) : CatmullRom(fsin_Uv);
     fsout_Color = vec4(color, 1.0);
     gl_FragDepth = texture(sampler2D(DepthTex, PointSampler), fsin_Uv).r;
 }";
@@ -207,12 +206,12 @@ void main()
         /// Records the resample of <paramref name="source"/> (the scene at the render size: <see cref="Color"/>, or the
         /// cutscene post-process's result) and of the scene's depth into <paramref name="target"/>.
         /// </summary>
-        public void Resample(CommandList commandList, Texture source, Framebuffer target, RenderScaleUpsampleFilter filter)
+        public void Resample(CommandList commandList, Texture source, Framebuffer target)
         {
             if (_depth == null) throw new InvalidOperationException("Resample before Begin.");
             float ratioX = source.Width / (float)Math.Max(target.Width, 1u);
             float ratioY = source.Height / (float)Math.Max(target.Height, 1u);
-            float mode = ratioX > 1.0f || ratioY > 1.0f ? 2f : filter == RenderScaleUpsampleFilter.Sharp ? 1f : 0f;
+            float mode = ratioX > 1.0f || ratioY > 1.0f ? 2f : 1f;
             var p = new ResampleParams
             {
                 SourceSize = new Vector4(source.Width, source.Height, 1f / source.Width, 1f / source.Height),

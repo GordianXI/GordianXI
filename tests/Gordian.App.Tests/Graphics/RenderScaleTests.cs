@@ -81,11 +81,16 @@ namespace Gordian.App.Tests.Graphics
             string path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"gordian_scale_{System.Guid.NewGuid():N}.json");
             try
             {
-                new ViewportSettings { RenderScaleMode = RenderScaleMode.Simple, SimpleRenderScale = 0.75f, RenderScaleUpsampleFilter = RenderScaleUpsampleFilter.Bilinear }.SaveToFile(path);
+                new ViewportSettings { RenderScaleMode = RenderScaleMode.Simple, SimpleRenderScale = 0.75f }.SaveToFile(path);
                 var loaded = ViewportSettings.LoadOrDefault(path);
                 Assert.Equal(RenderScaleMode.Simple, loaded.RenderScaleMode);
                 Assert.Equal(0.75f, loaded.SimpleRenderScale);
-                Assert.Equal(RenderScaleUpsampleFilter.Bilinear, loaded.RenderScaleUpsampleFilter);
+
+                // A file saved while the upsample filter was a setting (before the 2026-12-01 in-game test) still loads.
+                System.IO.File.WriteAllText(path, "{ \"RenderScaleMode\": \"Simple\", \"SimpleRenderScale\": 0.5, \"RenderScaleUpsampleFilter\": \"Bilinear\" }");
+                loaded = ViewportSettings.LoadOrDefault(path);
+                Assert.Equal(RenderScaleMode.Simple, loaded.RenderScaleMode);
+                Assert.Equal(0.5f, loaded.SimpleRenderScale);
             }
             finally
             {

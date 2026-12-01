@@ -173,10 +173,9 @@ namespace Gordian.App.Tests.Graphics
             StockUiRendererTests.SavePng(Path.Combine(dir, $"{h.Backend}_{name}.png"), rgba, Width, Height);
         }
 
-        private (byte[] Color, float[] Depth) Frame(Harness h, float scale, RenderScaleUpsampleFilter filter = RenderScaleUpsampleFilter.Sharp)
+        private (byte[] Color, float[] Depth) Frame(Harness h, float scale)
         {
             h.Renderer.RenderScale = scale;
-            h.Renderer.UpsampleFilter = filter;
             h.ClearTarget();
             h.Run(3);
             return (h.Capture(), h.CaptureDepth());
@@ -238,21 +237,24 @@ namespace Gordian.App.Tests.Graphics
             return sky;
         }
 
+        /// <summary>
+        /// The Catmull-Rom upsample keeps most of Native's detail below 1.0. A single bilinear tap, offered until the
+        /// 2026-12-01 in-game test, kept 0.43 of Native's 0.72 neighbour contrast at 0.5 (0.6 of it); Catmull-Rom 0.54 (0.75).
+        /// </summary>
         [Theory]
         [MemberData(nameof(Backends))]
-        public void SharpUpsample_IsSharperThanBilinear(GraphicsBackendPreference backend)
+        public void SharpUpsample_KeepsMostOfNativesDetail(GraphicsBackendPreference backend)
         {
             using var h = Open(backend);
             if (h == null) return;
             var native = Frame(h, 1.0f).Color;
             foreach (float scale in new[] { 0.5f, 0.75f })
             {
-                var sharp = Frame(h, scale, RenderScaleUpsampleFilter.Sharp).Color;
-                var bilinear = Frame(h, scale, RenderScaleUpsampleFilter.Bilinear).Color;
-                Dump(h, $"x{scale:0.00}_bilinear", bilinear);
-                _out.WriteLine($"{h.Backend} x{scale:0.00}: sharpness native {Sharpness(native):F2}, sharp {Sharpness(sharp):F2}, bilinear {Sharpness(bilinear):F2}; " +
-                               $"difference to native sharp {Difference(native, sharp):F2}, bilinear {Difference(native, bilinear):F2}");
-                Assert.True(Sharpness(sharp) > Sharpness(bilinear), $"x{scale}: Catmull-Rom should keep more detail than bilinear");
+                var sharp = Frame(h, scale).Color;
+                double ratio = Sharpness(sharp) / Sharpness(native);
+                _out.WriteLine($"{h.Backend} x{scale:0.00}: sharpness native {Sharpness(native):F2}, sharp {Sharpness(sharp):F2} ({ratio:F2} of Native); " +
+                               $"difference to native {Difference(native, sharp):F2}");
+                Assert.True(ratio > 0.68, $"x{scale}: Catmull-Rom should keep more of Native's detail than a bilinear tap, kept {ratio:F2}");
             }
         }
 

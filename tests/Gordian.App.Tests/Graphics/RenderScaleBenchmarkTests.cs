@@ -101,15 +101,7 @@ namespace Gordian.App.Tests.Graphics
                         scene.Renderer.RenderScale = scale;
                         using (var window = new Target(factory, w, h))
                         {
-                            scene.Renderer.UpsampleFilter = RenderScaleUpsampleFilter.Sharp;
                             rows.Add(Measure(gd, scene, timer, backend, window.Framebuffer, w, h, "simple", scale, size));
-                            if (scale < 1.0f)
-                            {
-                                // The cheaper upsample filter, for the weakest GPUs.
-                                scene.Renderer.UpsampleFilter = RenderScaleUpsampleFilter.Bilinear;
-                                rows.Add(Measure(gd, scene, timer, backend, window.Framebuffer, w, h, "bilin", scale, size));
-                                scene.Renderer.UpsampleFilter = RenderScaleUpsampleFilter.Sharp;
-                            }
                         }
                         scene.Renderer.RenderScale = 1.0f;
                     }
