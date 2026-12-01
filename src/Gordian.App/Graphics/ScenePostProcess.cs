@@ -163,11 +163,17 @@ void main()
         }
 
         /// <summary>
-        /// Records the composite of the scene drawn into <see cref="BeginScene"/>'s framebuffer, with the blur and the
-        /// dissolve, into <paramref name="target"/>. <paramref name="frames"/> (60 Hz frames since the last one) keeps the
-        /// blur's trail the same length at any frame rate.
+        /// The composited frame (this frame's history target) after <see cref="Composite"/>: the render scale's resample
+        /// reads it directly when the composite is not copied (#410), so a scaled cutscene costs one copy, not two.
         /// </summary>
-        public void Composite(CommandList commandList, Framebuffer target, Gordian.Engine.Events.SceneBlur blur, (int Sequence, float Opacity) dissolve, float frames)
+        public Texture? Result => _historyValid ? _history[_current] : null;
+
+        /// <summary>
+        /// Records the composite of the scene drawn into <see cref="BeginScene"/>'s framebuffer, with the blur and the
+        /// dissolve, and copies it into <paramref name="target"/>; with no target the result stays in <see cref="Result"/>.
+        /// <paramref name="frames"/> (60 Hz frames since the last one) keeps the blur's trail the same length at any frame rate.
+        /// </summary>
+        public void Composite(CommandList commandList, Framebuffer? target, Gordian.Engine.Events.SceneBlur blur, (int Sequence, float Opacity) dissolve, float frames)
         {
             int previous = _current;
             int next = 1 - _current;
@@ -197,9 +203,12 @@ void main()
             commandList.SetGraphicsResourceSet(0, _compositeSets[previous]!);
             commandList.Draw(3);
 
-            commandList.SetFramebuffer(target);
-            commandList.SetGraphicsResourceSet(0, _copySets[next]!);
-            commandList.Draw(3);
+            if (target != null)
+            {
+                commandList.SetFramebuffer(target);
+                commandList.SetGraphicsResourceSet(0, _copySets[next]!);
+                commandList.Draw(3);
+            }
 
             _current = next;
             _historyValid = true;

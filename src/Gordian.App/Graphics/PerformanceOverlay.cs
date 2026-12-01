@@ -13,7 +13,7 @@ namespace Gordian.App.Graphics
     /// Wayland frame callback (#694, #702), shown as <c>vsync paced</c>.
     /// </summary>
     public readonly record struct PerformanceOverlayInfo(PerformanceOverlayMode Mode, ViewportPerformanceStats Stats,
-        string Backend, string Device, uint Width, uint Height, bool Vsync, bool Paced);
+        string Backend, string Device, uint Width, uint Height, bool Vsync, bool Paced, RenderSize Scene = default);
 
     /// <summary>
     /// The viewport performance overlay (#30), drawn with ImGui in the top-right corner: in <see cref="PerformanceOverlayMode.Fps"/>
@@ -116,6 +116,9 @@ namespace Gordian.App.Graphics
             Line(buffer, Inv, $"Ships/interiors/furniture {shared.Count} on GPU ({shared.Bytes / (1024.0 * 1024.0):0.0} MB)   {shared.Uploads} uploads");
             ImGui.PushStyleColor(ImGuiCol.Text, Dim);
             Line(buffer, Inv, $"{info.Backend}  {info.Width}x{info.Height}  vsync {(info.Paced ? "paced" : info.Vsync ? "on" : "off")}");
+            // The render scale (#410): the scene's own size when it is not the window's.
+            if (info.Scene.Width != 0 && !info.Scene.IsNative)
+                Line(buffer, Inv, $"scene {info.Scene.Width}x{info.Scene.Height}  render scale {info.Scene.Scale:0.00}");
             Line(buffer, Inv, $"{info.Device}");
             ImGui.PopStyleColor();
         }

@@ -326,6 +326,25 @@ namespace Gordian.App.Graphics
         /// off, they are skipped and the scene draws straight to the target.
         /// </summary>
         public bool EnablePostProcess { get; set; } = true;
+
+        private SceneScaler? _scaler;
+        private uint? _maxTextureSize;
+
+        /// <summary>
+        /// The render scale (#410): the scene draws at the target's size times this, offscreen, and is resampled to the
+        /// target (<see cref="SceneScaler"/>). 1.0 (default) draws straight into the target with no extra target or pass.
+        /// Set by the main viewport from Settings; pop-outs, PiP thumbnails and the offscreen tests leave it at 1.0.
+        /// </summary>
+        public float RenderScale { get; set; } = 1.0f;
+
+        /// <summary>The filter that upsamples a scene drawn below the target's size (<see cref="RenderScale"/> below 1.0).</summary>
+        public RenderScaleUpsampleFilter UpsampleFilter { get; set; } = RenderScaleUpsampleFilter.Sharp;
+
+        /// <summary>The size the last frame's scene was drawn at, and the scale used after the clamps (the overlay shows it).</summary>
+        public RenderSize LastRenderSize { get; private set; }
+
+        /// <summary>Whether the render scale's offscreen targets exist (only while the scene draws at another size).</summary>
+        internal bool HasSceneScaler => _scaler != null;
         private bool _emittersWarm;
         private ResourceLayout _lightLayout = null!;
         private DeviceBuffer _lightTableBuffer = null!;
@@ -1798,15 +1817,33 @@ namespace Gordian.App.Graphics
             // A cutscene (the event holds the camera or plays a shot) draws the scene offscreen for its blur and
             // cross-dissolve (#205): both need the frame before.
             var finalTarget = targetFramebuffer ?? _gd.SwapchainFramebuffer;
+            // The render scale (#410): a scene of another size than the target draws offscreen and is resampled last.
+            var renderSize = RenderScale == 1.0f
+                ? new RenderSize(finalTarget.Width, finalTarget.Height, 1.0f)
+                : Gordian.App.Graphics.RenderScale.RenderSize(finalTarget.Width, finalTarget.Height, RenderScale,
+                    _maxTextureSize ??= SceneScaler.MaxTextureSizeOf(_gd));
+            bool scaled = !renderSize.IsNative;
+            LastRenderSize = renderSize;
+            if (scaled) _scaler ??= new SceneScaler(_gd, finalTarget.OutputDescription);
+            else if (_scaler != null)
+            {
+                // Back at Native nothing of the render scale stays: its targets (up to 265 MB at 2.0 of 4K) are freed.
+                _scaler.Dispose();
+                _scaler = null;
+            }
+            // Screen-space sizes in the scene (the heat haze's offsets) are in the scene's own pixels.
+            if (scaled) _renderHeight = renderSize.Height;
             var presentation = EventPresentation;
             var blur = presentation?.Blur ?? default;
             var dissolve = presentation?.CrossDissolve ?? default;
-            // A blur aura on screen (#82) draws offscreen too: its edge blur samples the avatar as drawn.
-            bool postProcess = EnablePostProcess && (presentation != null &&
-                               (blur.IsActive || dissolve.Sequence != 0 || presentation.IsCameraHeld || presentation.TryGetCamera(out _))
-                               || _entityRenderer is { DrewBlurAura: true, EnableAuraSmear: true }
-                               // Heat haze on screen last frame (#603): it refracts a copy of the scene, which needs it offscreen.
-                               || (_drewDistortion && EnableHeatHaze));
+            bool cutscene = presentation != null &&
+                            (blur.IsActive || dissolve.Sequence != 0 || presentation.IsCameraHeld || presentation.TryGetCamera(out _));
+            // A blur aura on screen (#82) draws offscreen too: its edge blur samples the avatar as drawn. Heat haze on screen
+            // last frame (#603): it refracts a copy of the scene, which needs it offscreen. A scaled scene is offscreen
+            // already, so only a cutscene's blur and dissolve need the post-process then.
+            bool sampledScene = _entityRenderer is { DrewBlurAura: true, EnableAuraSmear: true } || (_drewDistortion && EnableHeatHaze);
+            bool postProcess = EnablePostProcess && (cutscene || (sampledScene && !scaled));
+            bool offscreen = postProcess || scaled;
             if (postProcess) _postProcess ??= new ScenePostProcess(_gd, finalTarget.OutputDescription);
             else _postProcess?.Invalidate();
 
@@ -1815,7 +1852,8 @@ namespace Gordian.App.Graphics
             // the windows, is the one update left in the command list, before the pass begins.
             _uploads.BeginFrame();
             _commandList.Begin();
-            var sceneTarget = postProcess ? _postProcess!.BeginScene(finalTarget) : finalTarget;
+            var renderTarget = scaled ? _scaler!.Begin(finalTarget, renderSize) : finalTarget;
+            var sceneTarget = postProcess ? _postProcess!.BeginScene(renderTarget) : renderTarget;
 
             _frameSceneSet = _uploads.PushUniform(_sceneLayout, sceneUniform);
             UpdateSubEnvironmentScenes(sceneUniform, environment);
@@ -2039,7 +2077,7 @@ namespace Gordian.App.Graphics
             // Pass 2: Live 3D entity models & modular equipment (drawn on top of terrain/foliage, behind blended water)
             if (_entityRenderer != null && entities != null)
             {
-                _entityRenderer.SceneFramebuffer = postProcess ? sceneTarget : null;
+                _entityRenderer.SceneFramebuffer = offscreen ? sceneTarget : null;
                 _entityRenderer.RenderEntities(_commandList, camera, environment, entities, resourceManager, deltaSeconds, localPlayerServerId, isLocalPlayerEngaged, localPlayerDisplayPos, ActorCollision, _platformHeights, LoadedZone, _subEnvironmentActorLights, LocalPlayerRidingPlatformId, LocalPlayerDisplayHeading);
                 draws += _entityRenderer.DrawCalls;
                 visible += _entityRenderer.VisibleEntities;
@@ -2188,7 +2226,8 @@ namespace Gordian.App.Graphics
             if (_entityRenderer != null) draws += _entityRenderer.DrawQueuedShadows(_commandList);
 
             // The area-of-effect range guide (#356), over the shadows: retail's band lies on top of everything on the ground.
-            int guideDraws = DrawAoeGuide(activeSubmeshes, frustum, deltaSeconds, height);
+            // Its band's width is in pixels of the target it draws into: the scene's, when scaled (#410).
+            int guideDraws = DrawAoeGuide(activeSubmeshes, frustum, deltaSeconds, scaled ? renderSize.Height : height);
             if (guideDraws > 0)
             {
                 draws += guideDraws;
@@ -2237,7 +2276,7 @@ namespace Gordian.App.Graphics
             }
 
             // Pass 3b: Heat haze (#603) over everything drawn so far.
-            DistortionDraws = DrawDistortions(postProcess ? sceneTarget : null);
+            DistortionDraws = DrawDistortions(offscreen ? sceneTarget : null);
             draws += DistortionDraws;
 
             // Pass 4: Lens flares (sun and moon), screen-space over the finished scene
@@ -2258,8 +2297,14 @@ namespace Gordian.App.Graphics
 
             if (postProcess)
             {
-                _postProcess!.Composite(_commandList, finalTarget, blur, dissolve, Math.Clamp(deltaSeconds, 0.0f, 0.25f) * 60.0f);
-                draws += 2;
+                // Scaled, the resample reads the composite directly instead of a copy of it.
+                _postProcess!.Composite(_commandList, scaled ? null : finalTarget, blur, dissolve, Math.Clamp(deltaSeconds, 0.0f, 0.25f) * 60.0f);
+                draws += scaled ? 1 : 2;
+            }
+            if (scaled)
+            {
+                _scaler!.Resample(_commandList, (postProcess ? _postProcess!.Result : null) ?? _scaler.Color!, finalTarget, UpsampleFilter);
+                draws++;
             }
 
             _commandList.End();
@@ -3818,6 +3863,7 @@ namespace Gordian.App.Graphics
             _uploads?.Dispose();
             _skyDomeRenderer?.Dispose();
             _postProcess?.Dispose();
+            _scaler?.Dispose();
             _distortionPipeline?.Dispose();
             _distortionSceneSet?.Dispose();
             _distortionSceneCopy?.Dispose();

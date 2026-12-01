@@ -40,6 +40,54 @@ namespace Gordian.App.Graphics
             set => s_drawDistancePreset = Enum.IsDefined(value) ? (int)value : (int)Gordian.Engine.Graphics.ZoneDrawPreset.Retail;
         }
 
+        private static volatile int s_renderScaleMode = (int)RenderScaleMode.Native;
+        private static volatile float s_simpleRenderScale = 1.0f;
+        private static volatile int s_upsampleFilter = (int)RenderScaleUpsampleFilter.Sharp;
+
+        /// <summary>The main viewport's render scale mode (#410); Native by default. Pop-outs and PiP thumbnails draw at Native.</summary>
+        public static RenderScaleMode RenderScaleMode
+        {
+            get => (RenderScaleMode)s_renderScaleMode;
+            set => s_renderScaleMode = Enum.IsDefined(value) ? (int)value : (int)RenderScaleMode.Native;
+        }
+
+        /// <summary>The Simple mode's scale (#410), snapped to 0.5-2.0 in 0.05 steps.</summary>
+        public static float SimpleRenderScale
+        {
+            get => s_simpleRenderScale;
+            set => s_simpleRenderScale = RenderScale.SnapSimple(value);
+        }
+
+        /// <summary>The filter a Simple scale below 1.0 upsamples with (#410).</summary>
+        public static RenderScaleUpsampleFilter RenderScaleUpsampleFilter
+        {
+            get => (RenderScaleUpsampleFilter)s_upsampleFilter;
+            set => s_upsampleFilter = Enum.IsDefined(value) ? (int)value : (int)RenderScaleUpsampleFilter.Sharp;
+        }
+
+        /// <summary>The scale the main viewport draws at this frame: 1.0 for Native, the Simple scale otherwise.</summary>
+        public static float EffectiveRenderScale => RenderScale.For(RenderScaleMode, SimpleRenderScale);
+
+        private static long s_mainRenderSize;
+
+        /// <summary>
+        /// The main viewport's window size and the scene size it last drew at (#410), for Settings' readout; zero before the
+        /// first frame. Written by the main viewport's render thread when it changes, then <see cref="MainRenderSizeChanged"/>.
+        /// </summary>
+        public static (uint WindowWidth, uint WindowHeight, RenderSize Scene) MainRenderSize { get; private set; }
+
+        /// <summary>Raised on the render thread after <see cref="MainRenderSize"/> changes.</summary>
+        public static event Action? MainRenderSizeChanged;
+
+        /// <summary>Records the main viewport's sizes; raises <see cref="MainRenderSizeChanged"/> only on a change.</summary>
+        public static void ReportMainRenderSize(uint windowWidth, uint windowHeight, RenderSize scene)
+        {
+            long key = HashCode.Combine(windowWidth, windowHeight, scene.Width, scene.Height, scene.Scale);
+            if (System.Threading.Interlocked.Exchange(ref s_mainRenderSize, key) == key) return;
+            MainRenderSize = (windowWidth, windowHeight, scene);
+            MainRenderSizeChanged?.Invoke();
+        }
+
         /// <summary>
         /// What the performance overlay shows in every viewport window (#30); hidden by default. Setting a new value raises
         /// <see cref="PerformanceOverlayChanged"/> on the setting thread (the shortcut, <c>/perf</c> or Settings), which
@@ -157,6 +205,9 @@ namespace Gordian.App.Graphics
             SoftTerrainHighlights = settings.SoftTerrainHighlights;
             ZoneBackFaceCulling = settings.ZoneBackFaceCulling;
             DrawDistancePreset = settings.DrawDistancePreset;
+            RenderScaleMode = settings.RenderScaleMode;
+            SimpleRenderScale = settings.SimpleRenderScale;
+            RenderScaleUpsampleFilter = settings.RenderScaleUpsampleFilter;
         }
     }
 }

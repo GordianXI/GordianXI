@@ -83,6 +83,9 @@ namespace Gordian.App.Tests.Graphics
                 if (scene == null) return rows;
                 using var timer = GpuPassTimer.Create(gd);
                 scene.Renderer.BeforeSubmit = () => timer.BeginPass(ViewportPass.Scene);
+                // The first frames upload the zone's textures and entity models: out of every row.
+                for (int i = 0; i < 120; i++) Frame(scene, timer, probe.Framebuffer, w0, h0);
+                gd.WaitForIdle();
 
                 foreach (var (w, h) in Windows)
                 {
@@ -90,8 +93,25 @@ namespace Gordian.App.Tests.Graphics
                     {
                         var size = RenderScale.RenderSize(w, h, scale, RenderScale.DefaultMaxTextureSize);
                         // The scene alone at the render size: the window's size still decides the camera's aspect and the culling.
+                        scene.Renderer.RenderScale = 1.0f;
                         using (var direct = new Target(factory, size.Width, size.Height))
                             rows.Add(Measure(gd, scene, timer, backend, direct.Framebuffer, w, h, "scene", scale, size));
+                        if (scale == 1.0f) continue;
+                        // Through the Simple render scale into a window-size target: the scene, the resample and the depth copy.
+                        scene.Renderer.RenderScale = scale;
+                        using (var window = new Target(factory, w, h))
+                        {
+                            scene.Renderer.UpsampleFilter = RenderScaleUpsampleFilter.Sharp;
+                            rows.Add(Measure(gd, scene, timer, backend, window.Framebuffer, w, h, "simple", scale, size));
+                            if (scale < 1.0f)
+                            {
+                                // The cheaper upsample filter, for the weakest GPUs.
+                                scene.Renderer.UpsampleFilter = RenderScaleUpsampleFilter.Bilinear;
+                                rows.Add(Measure(gd, scene, timer, backend, window.Framebuffer, w, h, "bilin", scale, size));
+                                scene.Renderer.UpsampleFilter = RenderScaleUpsampleFilter.Sharp;
+                            }
+                        }
+                        scene.Renderer.RenderScale = 1.0f;
                     }
                 }
                 return rows;

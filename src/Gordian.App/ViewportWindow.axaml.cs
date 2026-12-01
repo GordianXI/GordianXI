@@ -311,6 +311,8 @@ namespace Gordian.App
             }
 
             _viewModel = DataContext as ViewportViewModel;
+            // Only the main viewport window draws at the render scale from Settings (#410).
+            if (_viewportControl != null) _viewportControl.IsMainViewport = _viewModel?.IsPrimary ?? true;
 
             if (_viewModel != null)
             {

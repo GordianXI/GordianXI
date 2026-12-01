@@ -604,6 +604,54 @@ A cache key must say what the data *is*, unique across the whole install, not wh
 
 - *Tier 1 (3D Scene):* NeoVeldrid terrain, skybox/celestial sky dome (`SkyDomeRenderer`), entity models, directional sun/moon lighting, and authentic FFXI distance fog pass. Clean-room DAT Section `0x2F` Environment decoder (`EnvironmentDecoder`, `ZoneEnvironmentData`) supporting time-of-day keyframe extraction, 8-slice sky dome gradients, and time-of-day cycling (`F10` shortcut / `CycleTimeOfDay`). Fog calibration overhaul with authentic clear visibility presets (Day, Dusk, Night), soft atmospheric haze (Overcast), distant horizon projection for retail `FogStart = 0` keyframes, shader `FogParams.y > 0.0` guards, and runtime fog toggle (`Ctrl+F10` shortcut / `ToggleFog`). Frame composition decoupled into a 3-tier presentation pipeline (`RenderTier1_Scene3D` -> `RenderTier2_StockUi` -> `RenderTier3_ImGuiOverlays`).
 
+## Render scale (#410)
+
+One setting, Settings > Display > *Render scale (main viewport)*, saved in `viewport_settings.json` (`RenderScaleMode`, `SimpleRenderScale`, `RenderScaleUpsampleFilter`) and shared across characters like the draw distance. It applies on the next frame without a restart (`ViewportRenderSettings`, read by the render loop's `ApplyRenderScale` each frame).
+
+| Mode | Scale | What it does |
+|---|---|---|
+| **Native** (default) | 1.0 | The scene draws straight into the swapchain as before: no extra target, no extra pass. `ZoneTerrainRenderer.RenderScale` stays 1.0 and the scaler's targets are freed. |
+| **Simple** | slider 0.5-2.0, 0.05 steps | The scene draws offscreen at the window's size times the scale (`SceneScaler`), then one pass resamples it into the swapchain. Simple at exactly 1.0 is Native. |
+| FSR | | #411, not built. |
+
+*The scale is per axis and derived from the window* (`RenderScale.RenderSize`), so it follows resizes, monitor moves and display-scale changes. The render size is capped at 7680 x 4320 (about 265 MB of colour and depth) and at the device's largest texture (`SceneScaler.MaxTextureSizeOf`), and floored at 320 x 240 (never above the window itself); a clamp applies to both axes alike, so the scene keeps the window's shape, and Settings shows the scale actually used ("limited to 1.50"). Settings shows the pixel multiple and, once the main viewport has drawn, the sizes ("2560x1440 window, 1280x720 scene"); the Detailed performance overlay adds a `scene WxH render scale x` line while it is not Native.
+
+*Only the main viewport.* `VeldridViewportControl.IsMainViewport` (from `ViewportViewModel.IsPrimary`) is false for pop-out windows, and PiP thumbnails are excluded too: both draw at Native.
+
+*The resample pass* (`SceneScaler`, GLSL through NeoVeldrid.SPIRV, the same code on D3D11 and Vulkan): a full-screen triangle into the window's framebuffer.
+- Below 1.0, **Sharp** (default): Catmull-Rom bicubic from nine bilinear taps (the inner two taps per axis merged into one bilinear fetch), clamped to 0-1 against the negative lobes' overshoot. **Bilinear**: one tap, the fallback for the weakest GPUs.
+- Above 1.0: an area filter, each window pixel the coverage-weighted average of every scene pixel under its footprint (up to 4 x 4 texel fetches at 2.0 with a fractional offset); at exactly 2.0 that is a 2 x 2 box. Every covered pixel counts, so fractional scales do not shimmer as a single bilinear tap would.
+- The same pass writes the scene's depth into the window's depth buffer (`gl_FragDepth`, point-sampled, depth test Always), so the name plates, which draw afterwards and test the scene's depth (`StockUiNamePlates`), are cut by walls and models at every scale. The scene's own depth buffer is `DepthStencil | Sampled` at the render size.
+
+*What uses which size.* The camera's projection keeps the window's aspect (`Render`'s `width` / `height` are the window's), so picking, the target cursor and the name plates (projected in window pixels) land where they did. The zone's sub-pixel cull takes the window's height, so the same meshes are drawn at every scale. Pixel sizes inside the scene take the render size, so they keep their share of the screen: the AoE guide's band width (#356), the heat haze's offsets (`_renderHeight`), the blur aura's blur (from its scene copy's height). Screenshots are the window's resolution with the UI, as before.
+
+*With the cutscene post-process* (`ScenePostProcess`, #205): a scaled scene is offscreen already, so the blur aura (#82) and heat haze (#603) sample it directly and no longer need the post-process; a cutscene's blur or dissolve still runs it, at the render size, and the resample reads its composite (`ScenePostProcess.Result`) instead of the post-process copying it to the window first: one copy, not two.
+
+*Not affected:* the stock UI (Tier 2) and ImGui (Tier 3) draw after the resample at the window's resolution.
+
+**Verification.** `SceneScalerRenderTests` (Bibiki Bay offscreen, D3D11 and Vulkan; `GORDIAN_SCALE_DUMP` saves the frames): every scale shows Native's view (mean colour difference 0.5-1.1 of 255) and leaves its depth in the target (identical outside silhouettes; 6-17 of 518,400 pixels of geometry a few pixels thin lose their depth); Sharp keeps more detail than Bilinear (neighbour contrast 0.54 against 0.43 at 0.5, Native 0.72); a held cutscene camera at 0.5 and 1.5 gives the same frame and depth as without; a scale change applies on the next frame and back at 1.0 the extra pass and targets are gone. `RenderScaleTests`: the limits, render sizes and Settings readout. In game: pending.
+
+**Cost by scale (2026-11-30, RTX 3070 Ti).** `RenderScaleBenchmarkTests` (opt-in: `GORDIAN_BENCH_SCALE=1`, Release; `GORDIAN_BENCH_OUT=file.csv` appends the rows) draws #618's Konschtat frame (Default draw distance, 30 characters) for a 2560 x 1440 and a 3840 x 2160 window at each scale, two ways: *scene*, the scene alone into a target of the render size, and *simple*, through `SceneScaler` into a window-size target. GPU times are Vulkan's (timestamp queries; D3D11's include the driver's replay of the deferred command list, so they track the CPU's recording and say nothing about pixels):
+
+| Window | Scale | Scene size | Scene alone (GPU ms) | Simple, Sharp | Simple, Bilinear |
+|---|---|---|---|---|---|
+| 2560 x 1440 | 0.50 | 1280 x 720 | 0.53 | 0.84 | 0.84 |
+| | 0.75 | 1920 x 1080 | 0.77 | 0.94 | 0.86 |
+| | 1.00 (Native) | 2560 x 1440 | 0.82 | | |
+| | 1.25 | 3200 x 1800 | 0.91 | 0.97 | |
+| | 1.50 | 3840 x 2160 | 0.87 | 0.99 | |
+| | 2.00 | 5120 x 2880 | 1.01 | 1.00 | |
+| 3840 x 2160 | 0.50 | 1920 x 1080 | 0.57 | 0.99 | 0.87 |
+| | 0.75 | 2880 x 1620 | 0.77 | 1.02 | 0.92 |
+| | 1.00 (Native) | 3840 x 2160 | 0.85 | | |
+| | 1.25 | 4800 x 2700 | 0.99 | 1.05 | |
+| | 1.50 | 5760 x 3240 | 0.90 | 1.08 | |
+| | 2.00 | 7680 x 4320 | 1.15 | 1.40 | |
+
+(Medians of 600 frames; rows vary by about 0.1 ms between runs.) The render thread's CPU time is the same in every row: D3D11 2.57-2.70 ms (370-390 fps), Vulkan 2.97-3.07 ms (326-337 fps). On this GPU: the frame stays bound by the render thread at every scale, so no scale changes the frame rate; the scene's GPU time barely follows its pixel count (0.57 ms at 1920 x 1080, 1.15 ms at 7680 x 4320: about 6,000 draws of low-poly geometry with little overdraw), so below 1.0 saves nothing here once the resample pass (0.1-0.4 ms, more at a 4K window, Bilinear about 0.1 ms cheaper) is counted; and supersampling costs little, 2.0 at 4K about 0.55 ms more than Native. What below 1.0 is for, a GPU bound by fill rate (the Apple M1 at 2880 x 1800, discussion #571, an integrated GPU at 4K), is not measured yet.
+
+The run before #410 (the *scene* rows only, same build otherwise) matches these within the run-to-run variation, as it should: Native's path is unchanged.
+
 ## Live PiP thumbnails (#302)
 
 Each PiP deck card holds a `PipThumbnailControl`: a `VeldridViewportControl` with `IsThumbnail` set, bound to that card's character (`ViewportCharacterTabViewModel.LiveSession`). It is a native child with its own swapchain on the shared device (#300), so it reuses the whole scene path (zone residency, entity models, the character's own camera) rather than a second renderer. The deck is a popup, so the controls exist only while it is open: a hidden deck, a minimised window, or `LivePipThumbnails` off costs nothing (with the setting off a card's control shows no character and draws no frames). `ViewportViewModel.RefreshPipThumbnails` applies only the difference to `PipThumbnails`, so a refresh does not restart the cards that stay.

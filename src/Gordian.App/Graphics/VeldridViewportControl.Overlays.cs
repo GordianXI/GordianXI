@@ -152,7 +152,7 @@ namespace Gordian.App.Graphics
             _perfStats.OverlayDrawCalls = _overlayLayer.LastDrawCalls;
 
             var info = new PerformanceOverlayInfo(_frameOverlayMode, _perfStats, _activeBackendName, _gpuDeviceName,
-                framebuffer.Width, framebuffer.Height, _swapchainVsync, _framePaced);
+                framebuffer.Width, framebuffer.Height, _swapchainVsync, _framePaced, _renderer?.LastRenderSize ?? default);
             var where = position ? PositionOverlayInfo.From(_activeSession) : default;
             // The overlays follow the display's scale as the stock UI does (#696): the session's layout setting, else the default.
             bool followsDisplay = _activeSession?.ActionService.UiLayout.FollowsDisplay ?? true;

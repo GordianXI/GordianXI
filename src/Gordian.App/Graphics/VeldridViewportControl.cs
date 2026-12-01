@@ -1137,6 +1137,7 @@ namespace Gordian.App.Graphics
                 }
                 UpdateSwapchainSync(mode);
                 RecordPerformanceFrame(frameStart, mode);
+                ApplyRenderScale();
 
                 // The character lobby takes the viewport while it is open (#32): its screens and the preview model.
                 if (Lobby is { } lobby)
@@ -1796,6 +1797,32 @@ namespace Gordian.App.Graphics
         /// its owner sets <see cref="RenderMode"/> to Background while it shows a character and Paused otherwise.
         /// </summary>
         public bool IsThumbnail { get; set; }
+
+        private volatile bool _isMainViewport = true;
+
+        /// <summary>
+        /// Whether this is the main viewport window (#410): only it draws at the render scale from Settings; pop-out windows
+        /// and PiP thumbnails draw at Native. Set by <c>ViewportWindow</c> from its view model.
+        /// </summary>
+        public bool IsMainViewport
+        {
+            get => _isMainViewport;
+            set => _isMainViewport = value;
+        }
+
+        /// <summary>
+        /// Gives the renderer this frame's render scale (#410), read from Settings each frame so a change applies on the next
+        /// frame, and reports the main viewport's window and scene sizes (from the last frame) for Settings' readout.
+        /// </summary>
+        private void ApplyRenderScale()
+        {
+            if (_renderer is not { } renderer) return;
+            bool main = IsMainViewport && !IsThumbnail;
+            renderer.RenderScale = main ? ViewportRenderSettings.EffectiveRenderScale : 1.0f;
+            renderer.UpsampleFilter = ViewportRenderSettings.RenderScaleUpsampleFilter;
+            if (main && renderer.LastRenderSize.Width != 0)
+                ViewportRenderSettings.ReportMainRenderSize(_deviceManager.CurrentWidth, _deviceManager.CurrentHeight, renderer.LastRenderSize);
+        }
 
         /// <summary>
         /// How often this viewport draws (#301), set by its window from focus and window state

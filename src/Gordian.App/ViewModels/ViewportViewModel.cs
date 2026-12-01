@@ -36,6 +36,9 @@ namespace Gordian.App.ViewModels
         private PerformanceOverlayMode _performanceOverlay = PerformanceOverlayMode.Hidden;
         private bool _zoneBackFaceCulling = true;
         private ZoneDrawPreset _drawDistancePreset = ZoneDrawPreset.Retail;
+        private RenderScaleMode _renderScaleMode = RenderScaleMode.Native;
+        private float _simpleRenderScale = 1.0f;
+        private RenderScaleUpsampleFilter _upsampleFilter = RenderScaleUpsampleFilter.Sharp;
         private readonly object _saveLock = new();
 
         /// <summary>Whether the notice for a saved OpenGL backend was logged (once per run, not once per view model).</summary>
@@ -75,6 +78,9 @@ namespace Gordian.App.ViewModels
                 _settings.PerformanceOverlay = _performanceOverlay;
                 _settings.ZoneBackFaceCulling = _zoneBackFaceCulling;
                 _settings.DrawDistancePreset = _drawDistancePreset;
+                _settings.RenderScaleMode = _renderScaleMode;
+                _settings.SimpleRenderScale = _simpleRenderScale;
+                _settings.RenderScaleUpsampleFilter = _upsampleFilter;
                 // The overlay mode can change on a viewport's render or key thread (Ctrl+F12, /perf).
                 lock (_saveLock) _settings.SaveToFile(_settingsPath);
             }
@@ -126,8 +132,13 @@ namespace Gordian.App.ViewModels
             _performanceOverlay = _settings.PerformanceOverlay;
             _zoneBackFaceCulling = _settings.ZoneBackFaceCulling;
             _drawDistancePreset = Enum.IsDefined(_settings.DrawDistancePreset) ? _settings.DrawDistancePreset : ZoneDrawPreset.Retail;
+            _renderScaleMode = Enum.IsDefined(_settings.RenderScaleMode) ? _settings.RenderScaleMode : RenderScaleMode.Native;
+            _simpleRenderScale = RenderScale.SnapSimple(_settings.SimpleRenderScale);
+            _upsampleFilter = Enum.IsDefined(_settings.RenderScaleUpsampleFilter) ? _settings.RenderScaleUpsampleFilter : RenderScaleUpsampleFilter.Sharp;
             // Every viewport window reads these each frame (#301, #322).
             ViewportRenderSettings.Apply(_settings);
+            // Settings shows the main viewport's scene size next to the render scale (#410).
+            if (_enableAutoSave) ViewportRenderSettings.MainRenderSizeChanged += OnMainRenderSizeChanged;
             if (_enableAutoSave)
             {
                 // The shortcut and /perf set the overlay mode directly (#30); the saving view model keeps the file current.
@@ -531,6 +542,96 @@ namespace Gordian.App.ViewModels
             ZoneDrawPreset.Low,
             ZoneDrawPreset.Minimum,
         };
+
+        /// <summary>
+        /// The main viewport's render scale mode (#410): Native (default, the scene at the window's size) or Simple (the
+        /// scene at the window's size times <see cref="SimpleRenderScale"/>, resampled). Applies on the next frame.
+        /// </summary>
+        public RenderScaleMode RenderScaleMode
+        {
+            get => _renderScaleMode;
+            set
+            {
+                if (SetProperty(ref _renderScaleMode, value))
+                {
+                    ViewportRenderSettings.RenderScaleMode = value;
+                    AutoSaveSettings();
+                    OnRenderScaleChanged();
+                }
+            }
+        }
+
+        /// <summary>The render scale modes offered in Settings (FSR comes with #411).</summary>
+        public ObservableCollection<RenderScaleMode> AvailableRenderScaleModes { get; } = new() { RenderScaleMode.Native, RenderScaleMode.Simple };
+
+        /// <summary>The Simple scale, 0.5-2.0 in 0.05 steps (#410): below 1.0 faster and softer, above 1.0 supersampled.</summary>
+        public double SimpleRenderScale
+        {
+            get => _simpleRenderScale;
+            set
+            {
+                float snapped = RenderScale.SnapSimple((float)value);
+                if (SetProperty(ref _simpleRenderScale, snapped))
+                {
+                    ViewportRenderSettings.SimpleRenderScale = snapped;
+                    AutoSaveSettings();
+                    OnRenderScaleChanged();
+                }
+            }
+        }
+
+        /// <summary>The filter a Simple scale below 1.0 upsamples with (#410).</summary>
+        public RenderScaleUpsampleFilter RenderScaleUpsampleFilter
+        {
+            get => _upsampleFilter;
+            set
+            {
+                if (SetProperty(ref _upsampleFilter, value))
+                {
+                    ViewportRenderSettings.RenderScaleUpsampleFilter = value;
+                    AutoSaveSettings();
+                }
+            }
+        }
+
+        /// <summary>The upsample filters offered in Settings.</summary>
+        public ObservableCollection<RenderScaleUpsampleFilter> AvailableRenderScaleUpsampleFilters { get; } = new()
+        {
+            RenderScaleUpsampleFilter.Sharp,
+            RenderScaleUpsampleFilter.Bilinear,
+        };
+
+        /// <summary>Whether the Simple slider and its readout show.</summary>
+        public bool IsSimpleRenderScale => _renderScaleMode == RenderScaleMode.Simple;
+
+        /// <summary>
+        /// The Simple scale with its pixel multiple ("0.50 (0.25x the pixels)"), and the resulting sizes once the main viewport
+        /// has drawn ("2880x1800 window, 1440x900 scene"), with the scale actually used when a clamp applies.
+        /// </summary>
+        public string RenderScaleReadout => FormatRenderScaleReadout(_renderScaleMode, _simpleRenderScale, ViewportRenderSettings.MainRenderSize);
+
+        /// <summary>The text of <see cref="RenderScaleReadout"/>.</summary>
+        public static string FormatRenderScaleReadout(RenderScaleMode mode, float simpleScale, (uint WindowWidth, uint WindowHeight, RenderSize Scene) main)
+        {
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            float scale = RenderScale.For(mode, simpleScale);
+            string text = string.Format(inv, "{0:0.00} ({1:0.##}x the pixels)", scale, RenderScale.PixelMultiple(scale));
+            if (main.WindowWidth == 0) return text;
+            // The window may have changed since the main viewport's last frame; the sizes are worked out from it here.
+            var scene = RenderScale.RenderSize(main.WindowWidth, main.WindowHeight, scale, RenderScale.DefaultMaxTextureSize);
+            text += string.Format(inv, ": {0}x{1} window, {2}x{3} scene", main.WindowWidth, main.WindowHeight, scene.Width, scene.Height);
+            if (MathF.Abs(scene.Scale - scale) > 0.001f) text += string.Format(inv, " (limited to {0:0.00})", scene.Scale);
+            return text;
+        }
+
+        private void OnRenderScaleChanged()
+        {
+            OnPropertyChanged(nameof(IsSimpleRenderScale));
+            OnPropertyChanged(nameof(RenderScaleReadout));
+        }
+
+        private void OnMainRenderSizeChanged() =>
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => OnPropertyChanged(nameof(RenderScaleReadout)));
 
         /// <summary>The background frame rates offered in Settings.</summary>
         public ObservableCollection<int> AvailableBackgroundFrameRates { get; } = new() { 10, 15, 20, 30, 60 };
