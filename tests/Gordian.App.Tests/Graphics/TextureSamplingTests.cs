@@ -70,6 +70,9 @@ namespace Gordian.App.Tests.Graphics
             Assert.Equal(0f, FoliageSofteningBias.Of(FoliageSoftening.Retail));
             Assert.Equal(0.5f, FoliageSofteningBias.Of(FoliageSoftening.Soft));
             Assert.Equal(1.0f, FoliageSofteningBias.Of(FoliageSoftening.Softer));
+            // Mip mapping off (the default): one level, so no bias and no extra pipelines.
+            Assert.Equal(0f, FoliageSofteningBias.Effective(FoliageSoftening.Softer, mipLevels: 0));
+            Assert.Equal(1.0f, FoliageSofteningBias.Effective(FoliageSoftening.Softer, mipLevels: 6));
             Assert.Same(TerrainShaders.FragmentShaderCutoutGlsl, TerrainShaders.CutoutWithLodBias(0f));
             Assert.Contains("fsin_TexCoord, 0.5)", TerrainShaders.CutoutWithLodBias(0.5f));
             Assert.Contains("fsin_TexCoord, 1.0)", TerrainShaders.CutoutWithLodBias(1f));

@@ -586,6 +586,7 @@ namespace Gordian.App.ViewModels
                 if (level == _mipLevels) return;
                 _mipLevels = level;
                 OnPropertyChanged();
+                OnPropertyChanged(nameof(IsFoliageSofteningAvailable));
                 ViewportRenderSettings.MipLevels = level;
                 AutoSaveSettings();
             }
@@ -608,6 +609,12 @@ namespace Gordian.App.ViewModels
                 }
             }
         }
+
+        /// <summary>
+        /// Whether Distant foliage can be changed: only with mip mapping on (#518). With it off there is one texture level
+        /// and the bias does nothing; the saved choice is kept and applies again once mip mapping is on.
+        /// </summary>
+        public bool IsFoliageSofteningAvailable => _mipLevels > 0;
 
         /// <summary>The foliage softening levels offered in Settings.</summary>
         public ObservableCollection<FoliageSoftening> AvailableFoliageSoftening { get; } = new()

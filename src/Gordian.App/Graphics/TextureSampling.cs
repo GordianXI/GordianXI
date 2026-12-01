@@ -22,6 +22,12 @@ namespace Gordian.App.Graphics
     /// <summary>The LOD bias each <see cref="FoliageSoftening"/> adds.</summary>
     public static class FoliageSofteningBias
     {
+        /// <summary>
+        /// The bias the zone cutout shader draws with: <see cref="Of"/>, or none while mip mapping is off (one level only:
+        /// a bias has nothing to pick, so Settings disables the option then).
+        /// </summary>
+        public static float Effective(FoliageSoftening softening, int mipLevels) => mipLevels > 0 ? Of(softening) : 0f;
+
         public static float Of(FoliageSoftening softening) => softening switch
         {
             FoliageSoftening.Soft => 0.5f,

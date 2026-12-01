@@ -1215,7 +1215,7 @@ namespace Gordian.App.Graphics
                         _renderer.SharedResources.SweepEntityModels(ResourceManager, LiveEntities);
                         // Texture sampling from Settings and the main viewport's render scale (#743): rebinds only on a change.
                         _renderer.SharedResources.ApplyTextureSampling(ViewportRenderSettings.TextureSampling);
-                        _renderer.FoliageLodBias = FoliageSofteningBias.Of(ViewportRenderSettings.FoliageSoftening);
+                        _renderer.FoliageLodBias = FoliageSofteningBias.Effective(ViewportRenderSettings.FoliageSoftening, ViewportRenderSettings.MipLevels);
                         _renderer.World = _activeSession?.World ?? WorldState;
                         _renderer.EventPresentation = _activeSession?.Events.Presentation;
                         _renderer.LocalPlayerRidingPlatformId = _activeSession?.Locomotion?.RidingPlatformId ?? string.Empty;
