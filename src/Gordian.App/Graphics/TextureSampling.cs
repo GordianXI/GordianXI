@@ -25,8 +25,8 @@ namespace Gordian.App.Graphics
         /// <summary>Every level of the chain (down to 1x1): the "Full" choice, beyond retail's range.</summary>
         public const int FullMipChain = 16;
 
-        /// <summary>The default mip level (on by default, #743; see docs/rendering/viewport-and-terrain.md, Mipmaps).</summary>
-        public const int DefaultMipLevels = MaxRetailMipLevel;
+        /// <summary>The default mip level: Off, as the maintainer's retail config (registry 0000 = 0; #743, 2026-12-01).</summary>
+        public const int DefaultMipLevels = 0;
 
         /// <summary>
         /// How much of <c>log2(scale)</c> the LOD bias follows while Simple render scale is below 1.0 (#743), gentler than

@@ -548,9 +548,8 @@ namespace Gordian.App.ViewModels
         {
             public override string ToString() => Level switch
             {
-                0 => "Off",
+                0 => "Off (default)",
                 TextureSampling.FullMipChain => "Full",
-                TextureSampling.DefaultMipLevels => $"{Level} (default)",
                 _ => Level.ToString(System.Globalization.CultureInfo.InvariantCulture),
             };
         }

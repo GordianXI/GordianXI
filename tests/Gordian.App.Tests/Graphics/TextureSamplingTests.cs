@@ -11,11 +11,11 @@ namespace Gordian.App.Tests.Graphics
     public class TextureSamplingTests
     {
         [Fact]
-        public void Defaults_MipmapsOn_At4xAnisotropic()
+        public void Defaults_MipmapsOff_At4xAnisotropic()
         {
             var sampling = TextureSampling.Default;
             Assert.Equal(4, sampling.Anisotropy);
-            Assert.True(sampling.MipLevels > 0);
+            Assert.Equal(0, sampling.MipLevels); // the maintainer's retail config (0000 = 0)
             Assert.Equal(0, sampling.LodBias);
             var settings = new ViewportSettings();
             Assert.Equal(TextureSampling.DefaultAnisotropy, settings.Anisotropy);
