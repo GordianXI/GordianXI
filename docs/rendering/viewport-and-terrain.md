@@ -675,6 +675,28 @@ Zone and entity textures can be sampled with mipmaps, and are sampled with aniso
 
 **Verification.** Offscreen, zone 1 from above the barge, three headings, D3D11 and Vulkan (2026-12-01): the mean neighbour difference of the upper half (the distance) drops from 12.4-13.0 with mipmapping off to 10.8-11.0 at level 1 and 9.5-10.0 at 3, 6 and Full (the same at these distances), and the difference between frames 0.1 degree of yaw apart falls with it (12.2-12.7 to 9.3-9.7): less shimmer. 16x anisotropic matches 4x within 1 %; 1x (trilinear) is softer still (7.8-8.1). D3D11 and Vulkan agree. Unit tests: `TextureMipChainTests` (Core), `TextureSamplingTests` (App).
 
+### Distant tree shimmer (#518)
+
+Distant trees in Phanauet Channel (zone 1) looked jittery as the camera moved (the maintainer's round 3 test, 2026-11-07). **Cause, confirmed offscreen (2026-12-01):** sampling every texture at its full size (mip 0) with no smaller levels. At range a leaf texture's texels are much smaller than a pixel, so each frame picks a different texel and the alpha test cuts a different set of holes: the trees and the bushes in front of the cliffs sparkle, and the cliff rock too. Mipmaps (above) remove most of it; what remains is the staircase of the cut-out edges.
+
+*How it was measured.* Zone 1 from 25 yalms above the barge looking along the bank (yaw 90, pitch 8, distance 10), the voyage clock held (`VoyageClockOverride` = 1000, or the banks scroll past by the real clock), no wind or clouds; eight frames with the camera stepped 0.03 yalm, 960 x 540, measured over the distant tree band (x 440-960, y 180-340). *Flicker* is each frame against the mean of the frames before and after it (what smooth motion does not explain), mean absolute difference per pixel over RGB, 0-765; *detail* is the mean neighbour difference. D3D11 and Vulkan:
+
+| Option | Flicker D3D11 / Vulkan | Detail | Look |
+|---|---|---|---|
+| Mipmaps off (before #743) | 2.56 / 2.55 | 21.8 | speckled leaves and rock, holes that move |
+| Mipmaps, level 6 (the #743 default) | 1.06 / 0.96 | 14.0 / 12.8 | solid crowns; the pine silhouettes keep jagged edges |
+| + coverage-preserving alpha (each level's alpha scaled so the share of texels passing the test matches the base, Castaño) | 1.23 / 1.10 | 15.2 / 13.9 | thinner crowns, more holes: worse |
+| + foliage LOD bias +0.5 | 0.91 / 0.83 | 12.8 / 11.8 | a little softer leaves |
+| + foliage LOD bias +1 | 0.80 / 0.74 | 12.0 / 11.1 | softer, blockier crowns |
+| + SSAA (Simple 1.5) | 1.18 / 1.10 | 12.0 / 11.5 | |
+| + SSAA (Simple 2.0) | 1.31 / 1.22 | 13.6 / 13.3 | the smoothest pine edges by eye; finer mips at 2x keep more leaf detail, which the metric counts as flicker |
+| SSAA 2.0, mipmaps off | 1.91 / 1.91 | 14.5 | |
+| + bias +0.5 and SSAA 2.0 | 1.15 / 1.08 | 13.4 / 13.0 | smooth edges, slightly softer leaves |
+
+*Why coverage-preserving alpha does not help here.* FFXI's alpha test is low: a texel is cut when 4 x vertex alpha x texel alpha is under 0.375, and foliage vertex alpha is 0x80 (0.502, the median over zone 1's cutout meshes), so a texel stays when its alpha is above about 0.19. Averaging toward that low reference keeps more texels, not fewer, so foliage gets fuller at range rather than thinning out (the usual problem coverage-preserving mips fix, at a test near 0.5). Rescaling it back to the base's coverage brings the holes back. `TextureMipChain.Build` keeps the option (`alphaTestReference`, unit-tested) but nothing uses it. MSAA with alpha-to-coverage stays in #195.
+
+**The opt-in.** Settings > Display > *Distant foliage*: Retail (default, no extra bias), Soft (+0.5 level) or Softer (+1 level), saved as `FoliageSoftening` in `viewport_settings.json`. It adds the bias to the texture fetch of the zone cutout shader only (`TerrainShaders.CutoutWithLodBias`; NeoVeldrid's sampler bias is whole levels, so the half level is in the shader); entity textures and opaque, blended and water meshes are unchanged. Each value's pipelines (plain, back-face culled, and their wind variants) are built the first time it is chosen (`ZoneTerrainRenderer.ApplyFoliageLodBias`, a short stall) and kept until the renderer goes, so switching back is free and no pipeline a recent frame used is freed. For the smoothest edges, Simple render scale 2.0 (#410) on top; it costs the 2x scene (the table under Render scale). Not yet compared with retail at the same spot (retail is parity: its trees shimmer too, per #518).
+
 ## Live PiP thumbnails (#302)
 
 Each PiP deck card holds a `PipThumbnailControl`: a `VeldridViewportControl` with `IsThumbnail` set, bound to that card's character (`ViewportCharacterTabViewModel.LiveSession`). It is a native child with its own swapchain on the shared device (#300), so it reuses the whole scene path (zone residency, entity models, the character's own camera) rather than a second renderer. The deck is a popup, so the controls exist only while it is open: a hidden deck, a minimised window, or `LivePipThumbnails` off costs nothing (with the setting off a card's control shows no character and draws no frames). `ViewportViewModel.RefreshPipThumbnails` applies only the difference to `PipThumbnails`, so a refresh does not restart the cards that stay.

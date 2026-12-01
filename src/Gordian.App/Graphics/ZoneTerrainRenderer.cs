@@ -112,6 +112,20 @@ namespace Gordian.App.Graphics
         private Pipeline _pipeline = null!;
         private Pipeline _terrainBlendPipeline = null!;
         private Pipeline _cutoutPipeline = null!;
+
+        /// <summary>The cutout pipelines by foliage LOD bias (#518): 0 (retail) built with the others, the rest on first use.</summary>
+        private readonly Dictionary<float, Pipeline> _cutoutPipelines = new();
+        private GraphicsPipelineDescription _cutoutPipelineDesc;
+        private (ShaderDescription Plain, ShaderDescription Wind) _cutoutVertexShaders;
+        private VertexLayoutDescription[] _windVertexLayouts = Array.Empty<VertexLayoutDescription>();
+
+        /// <summary>
+        /// Opt-in (#518): extra LOD bias for alpha-tested foliage (zone cutout meshes), in mip levels; 0 is retail's look.
+        /// A positive bias samples the leaves' smoother mips sooner, so far trees flicker less as the camera moves, at the
+        /// cost of softer leaves. Set from <see cref="ViewportRenderSettings.FoliageSoftening"/> each frame; a new value
+        /// builds its pipelines once (a short stall on the change).
+        /// </summary>
+        public float FoliageLodBias { get; set; }
         private Pipeline _blendPipeline = null!;
 
         // Back-face-culled variants of the terrain pipelines, for zone meshes without the double-sided flag.
@@ -863,6 +877,10 @@ namespace Gordian.App.Graphics
             _cutoutPipeline = factory.CreateGraphicsPipeline(cutoutPipelineDesc);
             _culledPipelines[_cutoutPipeline] = factory.CreateGraphicsPipeline(WithBackFaceCulling(cutoutPipelineDesc));
             AddWindVariants(factory, _cutoutPipeline, cutoutPipelineDesc, new ShaderSetDescription(new[] { vertexLayout, windLayout }, windCutoutShaders));
+            _cutoutPipelineDesc = cutoutPipelineDesc;
+            _cutoutVertexShaders = (vsDesc, vsWindDesc);
+            _windVertexLayouts = new[] { vertexLayout, windLayout };
+            _cutoutPipelines[0f] = _cutoutPipeline;
 
             // 7. Alpha-Blended Graphics Pipeline (for translucent water foam, decals, fog, surf)
             var blendPipelineDesc = new GraphicsPipelineDescription
@@ -1770,6 +1788,7 @@ namespace Gordian.App.Graphics
         {
             _renderHeight = Math.Max(height, 1u);
             if (_disposed || _gd == null || (targetFramebuffer == null && _gd.MainSwapchain == null)) return;
+            ApplyFoliageLodBias();
 
             // 1. Update Uniform Buffer
             float aspect = Math.Max(0.1f, (float)width / Math.Max(1, height));
@@ -2469,6 +2488,36 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>Creates the swaying variants of a zone mesh pipeline and of its back-face-culled copy (#606).</summary>
+        /// <summary>
+        /// Puts the cutout pipeline on <see cref="FoliageLodBias"/> (#518), building that bias's pipelines (plain, back-face
+        /// culled, and their wind variants) the first time it is asked for. The pipelines of every bias used stay until the
+        /// renderer is disposed, so switching back costs nothing and no pipeline a recent frame used is freed.
+        /// </summary>
+        private void ApplyFoliageLodBias()
+        {
+            float bias = Math.Clamp(FoliageLodBias, 0f, 4f);
+            if (_cutoutPipelines.TryGetValue(bias, out var known))
+            {
+                _cutoutPipeline = known;
+                return;
+            }
+            if (_cutoutPipelines.Count == 0) return; // before the pipelines are built
+            var factory = _gd.ResourceFactory;
+            var fs = new ShaderDescription(ShaderStages.Fragment, Encoding.UTF8.GetBytes(TerrainShaders.CutoutWithLodBias(bias)), "main");
+            Shader[] shaders = factory.CreateFromSpirv(_cutoutVertexShaders.Plain, fs);
+            _ownedShaders.AddRange(shaders);
+            Shader[] windShaders = factory.CreateFromSpirv(_cutoutVertexShaders.Wind, fs);
+            _ownedShaders.AddRange(windShaders);
+            var description = _cutoutPipelineDesc;
+            description.ShaderSet = new ShaderSetDescription(new[] { _windVertexLayouts[0] }, shaders);
+            var pipeline = factory.CreateGraphicsPipeline(description);
+            _culledPipelines[pipeline] = factory.CreateGraphicsPipeline(WithBackFaceCulling(description));
+            AddWindVariants(factory, pipeline, description, new ShaderSetDescription(_windVertexLayouts, windShaders));
+            _cutoutPipelines[bias] = pipeline;
+            _cutoutPipeline = pipeline;
+            GordianLog.Info(LogCategories.Graphics, $"Foliage LOD bias {bias:0.0}: cutout pipelines built.");
+        }
+
         private void AddWindVariants(ResourceFactory factory, Pipeline basePipeline, GraphicsPipelineDescription description, ShaderSetDescription windShaders)
         {
             description.ShaderSet = windShaders;
@@ -3873,7 +3922,8 @@ namespace Gordian.App.Graphics
             foreach (var shader in _ownedShaders) shader.Dispose();
             _ownedShaders.Clear();
             _terrainBlendPipeline?.Dispose();
-            _cutoutPipeline?.Dispose();
+            foreach (var cutout in _cutoutPipelines.Values) cutout.Dispose();
+            _cutoutPipelines.Clear();
             _blendPipeline?.Dispose();
             foreach (var culled in _culledPipelines.Values) culled.Dispose();
             _culledPipelines.Clear();

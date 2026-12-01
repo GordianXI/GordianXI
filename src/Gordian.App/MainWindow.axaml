@@ -2295,6 +2295,15 @@
                                                Foreground="#707585" FontSize="11" TextWrapping="Wrap"/>
                                 </StackPanel>
 
+                                <StackPanel Spacing="6">
+                                    <TextBlock Text="Distant foliage:" Foreground="#A0A0A0" FontSize="12"/>
+                                    <ComboBox ItemsSource="{Binding Viewport.AvailableFoliageSoftening}"
+                                              SelectedItem="{Binding Viewport.FoliageSoftening, Mode=TwoWay}"
+                                              HorizontalAlignment="Stretch"/>
+                                    <TextBlock Text="Retail (default) draws leaves and trees as the retail client does. Soft and Softer blur cut-out foliage a little sooner, so far trees flicker less as the camera moves (Softer: about a quarter less) but look softer. For the smoothest edges, combine with Render scale Simple 2.0."
+                                               Foreground="#707585" FontSize="11" TextWrapping="Wrap"/>
+                                </StackPanel>
+
                                 <!-- Render scale (#410) -->
                                 <StackPanel Spacing="6">
                                     <TextBlock Text="Render scale (main viewport):" Foreground="#A0A0A0" FontSize="12"/>

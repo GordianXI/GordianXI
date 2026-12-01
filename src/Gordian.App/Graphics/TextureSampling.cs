@@ -4,6 +4,33 @@ using System;
 namespace Gordian.App.Graphics
 {
     /// <summary>
+    /// Opt-in softening of distant alpha-tested foliage (#518): an extra LOD bias on the zone cutout meshes' textures, so
+    /// far trees flicker less as the camera moves. Retail (default) adds none.
+    /// </summary>
+    public enum FoliageSoftening
+    {
+        /// <summary>Retail's look: no extra bias (default).</summary>
+        Retail,
+
+        /// <summary>Half a mip level softer.</summary>
+        Soft,
+
+        /// <summary>A whole mip level softer.</summary>
+        Softer,
+    }
+
+    /// <summary>The LOD bias each <see cref="FoliageSoftening"/> adds.</summary>
+    public static class FoliageSofteningBias
+    {
+        public static float Of(FoliageSoftening softening) => softening switch
+        {
+            FoliageSoftening.Soft => 0.5f,
+            FoliageSoftening.Softer => 1.0f,
+            _ => 0f,
+        };
+    }
+
+    /// <summary>
     /// How zone and entity textures are sampled (#743): the anisotropic level, how many mip levels below the base may be
     /// used, and the LOD bias. The stock UI, ImGui and the post passes keep their own samplers.
     /// </summary>

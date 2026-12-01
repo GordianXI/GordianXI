@@ -62,6 +62,14 @@ namespace Gordian.App.Graphics
 
         private static volatile int s_anisotropy = TextureSampling.DefaultAnisotropy;
         private static volatile int s_mipLevels = TextureSampling.DefaultMipLevels;
+        private static volatile int s_foliageSoftening = (int)FoliageSoftening.Retail;
+
+        /// <summary>Opt-in softening of distant foliage (#518); Retail (none) by default.</summary>
+        public static FoliageSoftening FoliageSoftening
+        {
+            get => (FoliageSoftening)s_foliageSoftening;
+            set => s_foliageSoftening = Enum.IsDefined(value) ? (int)value : (int)FoliageSoftening.Retail;
+        }
 
         /// <summary>The anisotropic filtering level of zone and entity textures (#743): 1, 2, 4 (default), 8 or 16.</summary>
         public static int Anisotropy
@@ -228,6 +236,7 @@ namespace Gordian.App.Graphics
             SimpleRenderScale = settings.SimpleRenderScale;
             Anisotropy = settings.Anisotropy;
             MipLevels = settings.MipLevels;
+            FoliageSoftening = settings.FoliageSoftening;
         }
     }
 }

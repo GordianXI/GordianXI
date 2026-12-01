@@ -80,6 +80,9 @@ namespace Gordian.App.Graphics
         /// </summary>
         public int MipLevels { get; set; } = TextureSampling.DefaultMipLevels;
 
+        /// <summary>Opt-in softening of distant foliage (#518): Retail (default, none), Soft or Softer.</summary>
+        public FoliageSoftening FoliageSoftening { get; set; } = FoliageSoftening.Retail;
+
         public static string GetDefaultSettingsPath() => Path.Combine(GordianStorage.UserSettingsDirectory, "viewport_settings.json");
 
         public void SaveToFile(string filePath)
