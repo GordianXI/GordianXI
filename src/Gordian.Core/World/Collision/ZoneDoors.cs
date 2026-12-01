@@ -71,29 +71,53 @@ namespace Gordian.Core.World.Collision
         public static byte StatusOf(WorldEntity door) => door.EventStatus != 0 ? door.EventStatus : door.AnimationState;
 
         /// <summary>The spawned door entities of the world by door id (their 0x00E door FourCC).</summary>
-        public static Dictionary<string, WorldEntity> DoorEntities(WorldState world)
+        public static Dictionary<string, WorldEntity> DoorEntities(WorldState world) =>
+            DoorEntities(world, new Dictionary<string, WorldEntity>(StringComparer.Ordinal));
+
+        /// <summary>
+        /// The spawned door entities of the world by door id, written to <paramref name="into"/> (cleared first; give it an
+        /// ordinal comparer): for callers that look every frame or tick, so nothing is allocated (#724).
+        /// </summary>
+        public static Dictionary<string, WorldEntity> DoorEntities(WorldState world, Dictionary<string, WorldEntity> into)
         {
-            var doors = new Dictionary<string, WorldEntity>(StringComparer.Ordinal);
-            foreach (var entity in world.Entities)
+            ArgumentNullException.ThrowIfNull(world);
+            ArgumentNullException.ThrowIfNull(into);
+            into.Clear();
+            var entities = t_entities ??= new List<WorldEntity>();
+            world.GetAllEntities(entities);
+            for (int i = 0; i < entities.Count; i++)
             {
-                if (entity.IsSpawned && entity.Type == EntityType.Door && entity.TransportId.Length > 0) doors[entity.TransportId] = entity;
+                var entity = entities[i];
+                if (entity.IsSpawned && entity.Type == EntityType.Door && entity.TransportId.Length > 0) into[entity.TransportId] = entity;
             }
-            return doors;
+            entities.Clear();
+            return into;
         }
+
+        [ThreadStatic] private static List<WorldEntity>? t_entities;
+        [ThreadStatic] private static Dictionary<string, WorldEntity>? t_doors;
 
         /// <summary>The zone's doors that block now, for one tick.</summary>
         public static DoorBlocker[] EvaluateClosed(ZoneCollisionMesh? collision, WorldState world)
         {
-            if (collision == null || collision.Doors.Count == 0) return Array.Empty<DoorBlocker>();
-            var entities = DoorEntities(world);
-            if (entities.Count == 0) return Array.Empty<DoorBlocker>();
-
             var closed = new List<DoorBlocker>();
-            foreach (var door in collision.Doors)
+            EvaluateClosed(collision, world, closed);
+            return closed.Count == 0 ? Array.Empty<DoorBlocker>() : closed.ToArray();
+        }
+
+        /// <summary>The zone's doors that block now, written to <paramref name="into"/> (cleared first; nothing allocated, #724).</summary>
+        public static void EvaluateClosed(ZoneCollisionMesh? collision, WorldState world, List<DoorBlocker> into)
+        {
+            ArgumentNullException.ThrowIfNull(into);
+            into.Clear();
+            if (collision == null || collision.Doors.Count == 0) return;
+            var entities = DoorEntities(world, t_doors ??= new Dictionary<string, WorldEntity>(StringComparer.Ordinal));
+            for (int i = 0; i < collision.Doors.Count && entities.Count > 0; i++)
             {
-                if (entities.TryGetValue(door.Id, out var entity) && StatusOf(entity) != StatusOpen) closed.Add(door);
+                var door = collision.Doors[i];
+                if (entities.TryGetValue(door.Id, out var entity) && StatusOf(entity) != StatusOpen) into.Add(door);
             }
-            return closed.ToArray();
+            entities.Clear();
         }
 
         /// <summary>

@@ -135,7 +135,7 @@ namespace Gordian.Engine.Ui
                     foreach (var part in image.Parts) parts.Add(Offset(part, offset));
                 }
             }
-            frameImage = new UiImage { Parts = parts };
+            frameImage = new UiImage { Parts = [.. parts] };
             var frame = new UiMenuFrame
             {
                 X = ctrl.Frame.X,

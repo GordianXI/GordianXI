@@ -269,7 +269,7 @@ void main()
 
         public void DrawPart(UiSpritePart part, float x, float y, float scale, UiColor? tint = null, UiStretch stretch = default)
         {
-            if (_library == null || !TryGetTextureSet(part.TextureName, out var set, out float texWidth, out float texHeight)) return;
+            if (_library == null || !TryGetTrimmedTextureSet(part.TrimmedTextureName, out var set, out float texWidth, out float texHeight)) return;
 
             // A part that spans the stretch pivot grows and samples proportionally more of its (wrapping) texture,
             // so tiled backgrounds keep their texel density instead of smearing.
@@ -316,7 +316,7 @@ void main()
         public void DrawPart(UiSpritePart part, Matrix3x2 transform, UiColor? tint = null)
         {
             if (_library == null) return;
-            if (!TryGetTextureSet(part.TextureName, out var set, out float texWidth, out float texHeight)) return;
+            if (!TryGetTrimmedTextureSet(part.TrimmedTextureName, out var set, out float texWidth, out float texHeight)) return;
             float u0 = part.SourceX / texWidth, v0 = part.SourceY / texHeight;
             float u1 = (part.SourceX + part.SourceWidth) / texWidth, v1 = (part.SourceY + part.SourceHeight) / texHeight;
             ApplyFlips(part, ref u0, ref v0, ref u1, ref v1);
@@ -509,8 +509,9 @@ void main()
             float fade = Math.Min(fadeLength ?? BorderFade, width / 2);
             float row = sourceRow;
             bool top = true;
-            foreach (float edgeY in new[] { y, y + (height - BorderThickness) * scale })
+            for (int edge = 0; edge < 2; edge++)
             {
+                float edgeY = edge == 0 ? y : y + (height - BorderThickness) * scale;
                 float h = BorderThickness * scale;
                 DrawTextureRect(BorderTexture, 0, row, fade, BorderThickness, x, edgeY, fade * scale, h, BorderClear, BorderColor, UiBlendMode.Add);
                 float from = fade, to = width - fade;
@@ -567,17 +568,24 @@ void main()
             }
             else
             {
-                foreach (var shape in menu.Frame.Shapes)
+                // Index loops: a foreach over the list interfaces boxes an enumerator per window per frame (#724).
+                var frameShapes = menu.Frame.Shapes;
+                for (int i = 0; i < frameShapes.Count; i++)
                 {
+                    var shape = frameShapes[i];
                     if (shape.Kind == 0 && _library.TryGetImage(shape, out var image)) DrawFrameImage(image);
                 }
             }
             if (!includeButtons) return;
-            foreach (var button in menu.Buttons)
+            var buttons = menu.Buttons;
+            for (int b = 0; b < buttons.Count; b++)
             {
+                var button = buttons[b];
                 float bx = placement.X + button.X * placement.Scale, by = placement.Y + button.Y * placement.Scale;
-                foreach (var shape in button.Shapes)
+                var shapes = button.Shapes;
+                for (int i = 0; i < shapes.Count; i++)
                 {
+                    var shape = shapes[i];
                     if (shape.Kind == 0 && _library.TryGetImage(shape, out var image)) DrawImage(image, bx, by, placement.Scale);
                 }
             }
@@ -754,14 +762,14 @@ void main()
         }
 
         private static bool IsBackground(UiSpritePart part) =>
-            UiResourceLibrary.TrimResourceName(part.TextureName).Equals("newtex", StringComparison.OrdinalIgnoreCase);
+            part.TrimmedTextureName.Equals("newtex", StringComparison.OrdinalIgnoreCase);
 
         /// <summary>
         /// Draws a window background part again opaque, keeping the part's authored colour gradient.
         /// </summary>
         private void DrawBodyPlate(UiSpritePart part, float x, float y, float scale, UiStretch stretch)
         {
-            if (_library == null || !TryGetTextureSet(part.TextureName, out var set, out float texWidth, out float texHeight)) return;
+            if (_library == null || !TryGetTrimmedTextureSet(part.TrimmedTextureName, out var set, out float texWidth, out float texHeight)) return;
             float quadWidth = part.TopRight.X - part.TopLeft.X, quadHeight = part.BottomLeft.Y - part.TopLeft.Y;
             if (quadHeight <= 0 || quadWidth <= 0) return;
             float srcWidth = part.SourceWidth, srcHeight = part.SourceHeight;
@@ -859,11 +867,14 @@ void main()
                 new UiVertex { Position = new Vector2(width, height), TexCoord = Vector2.Zero, Color = c });
         }
 
-        private bool TryGetTextureSet(string textureName, out ResourceSet set, out float width, out float height)
+        private bool TryGetTextureSet(string textureName, out ResourceSet set, out float width, out float height) =>
+            TryGetTrimmedTextureSet(UiResourceLibrary.TrimResourceName(textureName), out set, out width, out height);
+
+        /// <summary>The texture of an already trimmed name (a part's <see cref="UiSpritePart.TrimmedTextureName"/>, #724).</summary>
+        private bool TryGetTrimmedTextureSet(string name, out ResourceSet set, out float width, out float height)
         {
             set = null!;
             width = height = 0;
-            string name = UiResourceLibrary.TrimResourceName(textureName);
             if (!_textures.TryGetValue(name, out var entry))
             {
                 entry = _library != null && _library.TryGetTexture(name, out var decoded) ? Upload(decoded) : null;

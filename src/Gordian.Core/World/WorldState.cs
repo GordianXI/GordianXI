@@ -657,6 +657,20 @@ namespace Gordian.Core.World
         }
 
         /// <summary>
+        /// Copies every active entity into <paramref name="into"/> (cleared first): the snapshot of <see cref="GetAllEntities()"/>
+        /// in a caller-owned list, for callers that take it every frame or tick (#724).
+        /// </summary>
+        public void GetAllEntities(List<WorldEntity> into)
+        {
+            ArgumentNullException.ThrowIfNull(into);
+            into.Clear();
+            lock (_syncRoot)
+            {
+                foreach (var entity in _byServerId.Values) into.Add(entity);
+            }
+        }
+
+        /// <summary>
         /// Gets an enumerable sequence of all active entities.
         /// </summary>
         public IEnumerable<WorldEntity> Entities => GetAllEntities();

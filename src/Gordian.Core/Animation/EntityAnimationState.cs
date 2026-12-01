@@ -710,6 +710,19 @@ namespace Gordian.Core.Animation
             ClearLayers();
         }
 
+        /// <summary>
+        /// Drops the queued event gestures named <paramref name="routine"/> (null: every one). A loop, not a lambda: a lambda
+        /// capturing the dequeued request made <see cref="AcceptIncoming"/> allocate a closure every frame (#724).
+        /// </summary>
+        private void RemoveQueuedEventMotions(string? routine)
+        {
+            for (int i = _queuedActions.Count - 1; i >= 0; i--)
+            {
+                var queued = _queuedActions[i];
+                if (queued.Motion == ActionMotion.EventMotion && (routine == null || queued.Routine == routine)) _queuedActions.RemoveAt(i);
+            }
+        }
+
         private void AcceptIncoming(long now)
         {
             while (_incomingActions.TryDequeue(out var request))
@@ -731,7 +744,7 @@ namespace Gordian.Core.Animation
                     {
                         EndAction(_lastModel, blend: true);
                     }
-                    _queuedActions.RemoveAll(q => q.Motion == ActionMotion.EventMotion && (any || q.Routine == request.Routine));
+                    RemoveQueuedEventMotions(any ? null : request.Routine);
                     continue;
                 }
 
@@ -1024,18 +1037,25 @@ namespace Gordian.Core.Animation
         /// the hit flinch or guard flash over it, and under a moving swing the walk or run on the lower body
         /// (<see cref="LocomotionLayering.Combine"/>). The renderer draws exactly this, so tests can check what is shown.
         /// </summary>
-        public SkeletonPoseEvaluator.EvaluatedPose EvaluatePose(Skeleton skeleton, IReadOnlyDictionary<int, int>? parentOverrides = null)
+        /// <param name="buffers">
+        /// Caller-owned arrays to evaluate into (#724; the renderer keeps one set per character): the returned pose wraps them
+        /// and is overwritten by the next evaluation into the same set. Null allocates a new pose.
+        /// </param>
+        public SkeletonPoseEvaluator.EvaluatedPose EvaluatePose(Skeleton skeleton, IReadOnlyDictionary<int, int>? parentOverrides = null,
+            AnimationPoseBuffers? buffers = null)
         {
             ArgumentNullException.ThrowIfNull(skeleton);
             var layers = OverlayLayers;
             var pose = IsBlending && PreviousClip != null
                 ? SkeletonPoseEvaluator.EvaluateBlendedPose(skeleton, PreviousClip, PreviousElapsedSeconds, PreviousClipLoops,
-                    CurrentClip, ElapsedSeconds, LoopsCurrentClip, BlendWeight, parentOverrides, layers: layers)
-                : SkeletonPoseEvaluator.EvaluatePose(skeleton, CurrentClip, ElapsedSeconds, LoopsCurrentClip, parentOverrides, layers: layers);
+                    CurrentClip, ElapsedSeconds, LoopsCurrentClip, BlendWeight, parentOverrides, layers: layers, into: buffers?.Main)
+                : SkeletonPoseEvaluator.EvaluatePose(skeleton, CurrentClip, ElapsedSeconds, LoopsCurrentClip, parentOverrides, layers: layers,
+                    into: buffers?.Main);
             if (LowerBodyClip is { } lowerBody)
             {
-                var lowerPose = SkeletonPoseEvaluator.EvaluatePose(skeleton, lowerBody, LowerBodyElapsedSeconds, true, parentOverrides);
-                pose = LocomotionLayering.Combine(skeleton, pose, lowerPose, parentOverrides);
+                var lowerPose = SkeletonPoseEvaluator.EvaluatePose(skeleton, lowerBody, LowerBodyElapsedSeconds, true, parentOverrides,
+                    into: buffers?.LowerBody);
+                pose = LocomotionLayering.Combine(skeleton, pose, lowerPose, parentOverrides, buffers?.Combined);
             }
             return pose;
         }

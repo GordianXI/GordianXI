@@ -63,7 +63,7 @@ namespace Gordian.App.Graphics
         {
             if (SeekPartyIconIndex >= font.Group.Images.Count) return;
             var image = font.Group.Images[SeekPartyIconIndex];
-            if (image.Parts.Count == 0) return;
+            if (image.Parts.Length == 0) return;
             float s = placement.Scale;
             renderer.DrawImage(image, placement.X + InviteIconX * s, placement.Y + InviteIconY * s, s * InviteIconScale);
         }

@@ -51,6 +51,11 @@ namespace Gordian.Core.Resources.Models
         public float KeyFrameDuration { get; init; }
         public IReadOnlyDictionary<int, BoneAnimationTrack> Tracks { get; init; } = new Dictionary<int, BoneAnimationTrack>();
 
+        private int[]? _trackJoints;
+
+        /// <summary>The joints <see cref="Tracks"/> has a track for, as an array (no boxed enumerator per frame, #724).</summary>
+        public int[] TrackJoints => _trackJoints ??= [.. Tracks.Keys];
+
         /// <summary>
         /// Total clip duration in seconds.
         /// Matches xi-model-viewer (Math.max(numFrames - 1, 1) / keyFrameDuration / 30).

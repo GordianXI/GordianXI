@@ -465,6 +465,8 @@ namespace Gordian.App.Audio
         /// its spawn duration runs out, or the event ends.
         /// </summary>
         private readonly Dictionary<uint, bool> _doorStatuses = new();
+        /// <summary>Refilled by <c>ZoneDoors.DoorEntities</c> on each update (#724).</summary>
+        private readonly Dictionary<string, WorldEntity> _doorScratch = new(StringComparer.Ordinal);
 
         /// <summary>
         /// Plays a door's own open / close sound when its entity's status turns to open (8) or leaves it, at the door, as
@@ -475,7 +477,7 @@ namespace Gordian.App.Audio
         {
             var sounds = _zoneSounds.DoorRoutineSounds;
             if (sounds.Count == 0) return;
-            foreach (var (doorId, door) in Gordian.Core.World.Collision.ZoneDoors.DoorEntities(world))
+            foreach (var (doorId, door) in Gordian.Core.World.Collision.ZoneDoors.DoorEntities(world, _doorScratch))
             {
                 bool open = Gordian.Core.World.Collision.ZoneDoors.StatusOf(door) == Gordian.Core.World.Collision.ZoneDoors.StatusOpen;
                 bool seen = _doorStatuses.TryGetValue(door.ServerId, out bool wasOpen);

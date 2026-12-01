@@ -141,15 +141,15 @@ namespace Gordian.App.Graphics
                         foreach (var shape in menu.Frame.Shapes)
                         {
                             if (shape.Kind != 0 || !library.TryGetImage(shape, out var whole)) continue;
-                            renderer.DrawImage(new UiImage { Parts = whole.Parts.Select(p => IsFill(p) ? FlipColours(p) : p).ToList() }, licenceStretch);
+                            renderer.DrawImage(new UiImage { Parts = whole.Parts.Select(p => IsFill(p) ? FlipColours(p) : p).ToArray() }, licenceStretch);
                         }
                         return;
                     }
                     foreach (var shape in menu.Frame.Shapes)
                     {
                         if (overScene || shape.Kind != 0 || !library.TryGetImage(shape, out var image)) continue;
-                        var fills = new UiImage { Parts = image.Parts.Where(IsFill).ToList() };
-                        if (fills.Parts.Count > 0) renderer.DrawImage(fills, stretch);
+                        var fills = new UiImage { Parts = image.Parts.Where(IsFill).ToArray() };
+                        if (fills.Parts.Length > 0) renderer.DrawImage(fills, stretch);
                     }
                     bool title = InTitleSpace(menu.Name);
                     var titleTransform = TitleTransform(width, height);
@@ -214,10 +214,10 @@ namespace Gordian.App.Graphics
         };
 
         private static bool IsLogo(UiSpritePart part) =>
-            UiResourceLibrary.TrimResourceName(part.TextureName).Equals("titlwin", StringComparison.OrdinalIgnoreCase);
+            part.TrimmedTextureName.Equals("titlwin", StringComparison.OrdinalIgnoreCase);
 
         private static bool IsFill(UiSpritePart part) =>
-            UiResourceLibrary.TrimResourceName(part.TextureName).Equals("newtex", StringComparison.OrdinalIgnoreCase);
+            part.TrimmedTextureName.Equals("newtex", StringComparison.OrdinalIgnoreCase);
 
         /// <summary>The windows, their text, the prompt on top and the cursor.</summary>
         public static void DrawForeground(StockUiRenderer renderer, LobbyController lobby, UiFont? font, uint width, uint height, long timestamp,

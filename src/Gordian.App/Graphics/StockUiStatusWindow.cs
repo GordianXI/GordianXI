@@ -253,7 +253,7 @@ namespace Gordian.App.Graphics
         {
             if (nation < 0 || !library.TryGetGroup(EmblemGroup, out var names) || FirstEmblemImage + nation >= names.Images.Count) return false;
             var emblem = names.Images[FirstEmblemImage + nation];
-            if (emblem.Parts.Count == 0) return false;
+            if (emblem.Parts.Length == 0) return false;
             var part = emblem.Parts[0];
             float size = Math.Max(1f, part.TopRight.X - part.TopLeft.X), k = box / size;
             renderer.DrawImage(emblem, x - part.TopLeft.X * k * s, y - part.TopLeft.Y * k * s, s * k);
@@ -276,7 +276,7 @@ namespace Gordian.App.Graphics
             {
                 // The flag is the image's first part; the rest is its number.
                 var flag = flags.Images[flagImage];
-                if (flag.Parts.Count > 0) renderer.DrawPart(flag.Parts[0], p.X + FlagX * s, p.Y + FlagY * s, s);
+                if (flag.Parts.Length > 0) renderer.DrawPart(flag.Parts[0], p.X + FlagX * s, p.Y + FlagY * s, s);
             }
             Text(renderer, font, logFont, info.GladiatorRank, p.X + GladiatorX * s, CentredY(p, GladiatorRow), s, White);
             Text(renderer, font, logFont, info.Prestige.ToString(inv), p.X + PrestigeX * s, CentredY(p, PrestigeRow), s, White);

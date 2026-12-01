@@ -33,6 +33,8 @@ namespace Gordian.Engine.Graphics
     {
         private readonly IReadOnlyDictionary<string, string> _directories;
         private readonly Dictionary<string, bool> _open = new(StringComparer.Ordinal);
+        /// <summary>Refilled by <c>ZoneDoors.DoorEntities</c> on each update (#724).</summary>
+        private readonly Dictionary<string, WorldEntity> _doorScratch = new(StringComparer.Ordinal);
 
         public DoorEffectTrigger(IReadOnlyDictionary<string, string> doorDirectories)
         {
@@ -51,7 +53,7 @@ namespace Gordian.Engine.Graphics
             ArgumentNullException.ThrowIfNull(world);
             ArgumentNullException.ThrowIfNull(player);
             if (_directories.Count == 0) return;
-            foreach (var (id, entity) in ZoneDoors.DoorEntities(world))
+            foreach (var (id, entity) in ZoneDoors.DoorEntities(world, _doorScratch))
             {
                 Observe(id, entity.ServerId, ZoneDoors.StatusOf(entity) == ZoneDoors.StatusOpen, player);
             }

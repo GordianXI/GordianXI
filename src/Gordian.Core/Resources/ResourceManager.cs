@@ -870,6 +870,8 @@ namespace Gordian.Core.Resources
         public Gordian.Core.Resources.Graphics.ActorEffectSet? GetActorEffects(uint modelId)
         {
             if (modelId == 0) return null;
+            // The cached lookup first: the factory below captures this, so GetOrAdd alone allocated a delegate per call (#724).
+            if (_actorEffectCache.TryGetValue(modelId, out var cachedActor)) return cachedActor;
             return _actorEffectCache.GetOrAdd(modelId, id =>
             {
                 int fileId = CharacterEquipmentResolver.GetMonsterFileId(id);
@@ -891,6 +893,7 @@ namespace Gordian.Core.Resources
             {
                 return null;
             }
+            if (_gearEffectCache.TryGetValue(fileId, out var cachedGear)) return cachedGear; // no factory delegate per call (#724)
             return _gearEffectCache.GetOrAdd(fileId, id =>
             {
                 var bytes = LoadDatBytesByFileId(id);
@@ -907,6 +910,7 @@ namespace Gordian.Core.Resources
         public Gordian.Core.Resources.Graphics.ActorEffectSet? GetSceneEffects(int fileId)
         {
             if (fileId <= 0) return null;
+            if (_sceneEffectCache.TryGetValue(fileId, out var cachedScene)) return cachedScene; // no factory delegate per call (#724)
             return _sceneEffectCache.GetOrAdd(fileId, id =>
             {
                 var bytes = LoadDatBytesByFileId(id);

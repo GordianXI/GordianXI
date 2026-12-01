@@ -153,7 +153,7 @@ namespace Gordian.Core.Tests.Resources
                     foreach (var shape in frame.Shapes.Concat(menu.Buttons.SelectMany(b => b.Shapes)))
                     {
                         if (shape.Kind != 0 || !listed.Add($"{shape.GroupName}#{shape.ImageIndex}") || !ui.TryGetImage(shape, out var image)) continue;
-                        text.AppendLine($"  image {shape.GroupName}#{shape.ImageIndex}: {image.Parts.Count} parts");
+                        text.AppendLine($"  image {shape.GroupName}#{shape.ImageIndex}: {image.Parts.Length} parts");
                         foreach (var part in image.Parts)
                         {
                             text.AppendLine($"    {part.TextureName.Trim(),-16} dst=({part.TopLeft.X},{part.TopLeft.Y})-({part.BottomRight.X},{part.BottomRight.Y}) src=({part.SourceX},{part.SourceY} {part.SourceWidth}x{part.SourceHeight}) blend={part.BlendMode} flags={part.Flags} colours TL={part.ColorTopLeft} BL={part.ColorBottomLeft}");
@@ -222,7 +222,7 @@ namespace Gordian.Core.Tests.Resources
                         for (int i = from; i <= to && i < group.Images.Count; i++)
                         {
                             var image = group.Images[i];
-                            text.AppendLine($"{group.Name}#{i}: {image.Parts.Count} parts");
+                            text.AppendLine($"{group.Name}#{i}: {image.Parts.Length} parts");
                             foreach (var part in image.Parts)
                             {
                                 text.AppendLine($"    {part.TextureName.Trim(),-16} dst=({part.TopLeft.X},{part.TopLeft.Y})-({part.BottomRight.X},{part.BottomRight.Y}) src=({part.SourceX},{part.SourceY} {part.SourceWidth}x{part.SourceHeight}) blend={part.BlendMode} flags={part.Flags} TL={part.ColorTopLeft} TR={part.ColorTopRight} BL={part.ColorBottomLeft} BR={part.ColorBottomRight}");
@@ -330,7 +330,7 @@ namespace Gordian.Core.Tests.Resources
 
             public static (int MinX, int MinY, int MaxX, int MaxY) Bounds(UiImage image)
             {
-                if (image.Parts.Count == 0) return (0, 0, 0, 0);
+                if (image.Parts.Length == 0) return (0, 0, 0, 0);
                 return (image.Parts.Min(p => (int)p.TopLeft.X), image.Parts.Min(p => (int)p.TopLeft.Y),
                         image.Parts.Max(p => (int)p.BottomRight.X), image.Parts.Max(p => (int)p.BottomRight.Y));
             }

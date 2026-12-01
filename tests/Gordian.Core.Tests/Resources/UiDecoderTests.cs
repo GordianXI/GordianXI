@@ -55,7 +55,7 @@ namespace Gordian.Core.Tests.Resources
             Assert.Equal("buff", group.Name);
             Assert.Equal(new[] { "menu    hfr1    ", "menu    corner  " }, group.TextureNames);
             Assert.Equal(2, group.Images.Count);
-            Assert.Equal(2, group.Images[0].Parts.Count);
+            Assert.Equal(2, group.Images[0].Parts.Length);
             Assert.Empty(group.Images[1].Parts);
 
             var part = group.Images[0].Parts[1];
