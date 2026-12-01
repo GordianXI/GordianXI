@@ -116,7 +116,7 @@ namespace Gordian.Engine.Ui
             if (entity is PlayerEntity) return true;
             if (entity.Type is EntityType.Door or EntityType.Elevator or EntityType.Ship) return false;
             if ((flags & NamePlateFlags.NameHidden) != 0) return false;
-            return !ModelHidesName(entity.Appearance.ModelId);
+            return !ModelHidesName(entity.DrawnAppearance.ModelId);
         }
 
         /// <summary>

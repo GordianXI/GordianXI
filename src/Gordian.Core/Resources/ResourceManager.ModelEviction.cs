@@ -136,10 +136,10 @@ namespace Gordian.Core.Resources
         internal readonly record struct CharacterLookKey(
             CharacterRace Race, byte Face, ushort Head, ushort Body, ushort Hands, ushort Legs, ushort Feet, ushort Main, ushort Sub, ushort Ranged)
         {
-            /// <summary>The look of <paramref name="entity"/>, or null for an entity without a race.</summary>
-            public static CharacterLookKey? Of(WorldEntity entity)
+            /// <summary>The look of <paramref name="appearance"/>, or null for a look without a race.</summary>
+            public static CharacterLookKey? Of(EntityAppearance appearance)
             {
-                var grap = entity.Appearance.GrapIdTable;
+                var grap = appearance.GrapIdTable;
                 if (grap == null || grap.Length == 0) return null;
                 var race = (CharacterRace)(byte)(grap[0] >> 8);
                 if (race == CharacterRace.Unknown) return null;
@@ -258,8 +258,9 @@ namespace Gordian.Core.Resources
         {
             model = null;
             if (entity == null) return false;
-            uint modelId = entity.Appearance.ModelId;
-            var look = CharacterLookKey.Of(entity);
+            var appearance = entity.DrawnAppearance;
+            uint modelId = appearance.ModelId;
+            var look = CharacterLookKey.Of(appearance);
             if (CurrentBinding(entity, modelId, look) is { } binding)
             {
                 if (binding.Entry is not { } bound) return false;
@@ -286,8 +287,9 @@ namespace Gordian.Core.Resources
         {
             model = null;
             if (entity == null) return EntityModelRequest.None;
-            uint modelId = entity.Appearance.ModelId;
-            var look = CharacterLookKey.Of(entity);
+            var appearance = entity.DrawnAppearance;
+            uint modelId = appearance.ModelId;
+            var look = CharacterLookKey.Of(appearance);
             if (CurrentBinding(entity, modelId, look) is { } binding)
             {
                 if (binding.Entry is not { } bound) return EntityModelRequest.None;
@@ -361,8 +363,9 @@ namespace Gordian.Core.Resources
             var live = new HashSet<CachedEntityModel>(ReferenceEqualityComparer.Instance);
             foreach (var entity in liveEntities)
             {
-                uint modelId = entity.Appearance.ModelId;
-                var look = CharacterLookKey.Of(entity);
+                var appearance = entity.DrawnAppearance;
+                uint modelId = appearance.ModelId;
+                var look = CharacterLookKey.Of(appearance);
                 if (CurrentBinding(entity, modelId, look)?.Entry is { } bound) MarkLive(bound);
                 if (modelId > 0 && _monsterModels.TryGetValue(modelId, out var monster)) MarkLive(monster);
                 if (look is { } key && _characterModels.TryGetValue(key, out var character)) MarkLive(character);

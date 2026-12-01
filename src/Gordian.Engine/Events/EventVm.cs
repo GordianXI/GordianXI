@@ -269,6 +269,52 @@ namespace Gordian.Engine.Events
             _pc += length;
         }
 
+        /// <summary>
+        /// 0xB6: changes the look of the event's own entity for the event (XiEvents OpCodes/0x00B6, #704). Sub 0x01 sets
+        /// its race, 0x00 and 0x02-0x0A one look field (0x00 and 0x02 both the hair, then head to ranged), 0x0B the race
+        /// and the fields hair to sub from nine work values, 0x0F its model size (the value / 100). Every case yields once.
+        /// The other subs are stepped over: 0x0C (entity type 7 and an unknown look field), 0x0D / 0x0E (looks of race + 32,
+        /// which GordianXI cannot draw), 0x10 (waits on a flag of the player's), 0x11 (an unknown actor call), 0x12-0x15
+        /// (<c>Render.Flags2</c> bit 4).
+        /// </summary>
+        private void ExecLook()
+        {
+            byte sub = Code8(1);
+            switch (sub)
+            {
+                case 0x00:
+                    _host.SetEntityAppearance(EntityServerId, new EventAppearanceChange(null, 0, new[] { GetWork(2) }));
+                    break;
+                case 0x01:
+                    _host.SetEntityAppearance(EntityServerId, new EventAppearanceChange(GetWork(2), 0, Array.Empty<int>()));
+                    break;
+                case >= 0x02 and <= 0x0A:
+                    _host.SetEntityAppearance(EntityServerId, new EventAppearanceChange(null, sub - 2, new[] { GetWork(2) }));
+                    break;
+                case 0x0B:
+                {
+                    var fields = new int[EventAppearanceChange.SlotCount - 1];
+                    for (int i = 0; i < fields.Length; i++) fields[i] = GetWork(4 + 2 * i);
+                    _host.SetEntityAppearance(EntityServerId, new EventAppearanceChange(GetWork(2), 0, fields));
+                    break;
+                }
+                case 0x0F:
+                    _host.SetEntityModelSize(EntityServerId, GetWork(2));
+                    break;
+                default:
+                    _host.OnSkippedOpcode(0xB6, _pc);
+                    break;
+            }
+            int length = EventOpcodeTable.GetLength(_code, _pc);
+            if (length <= 0)
+            {
+                EndRequest();
+                return;
+            }
+            _pc += length;
+            _retFlag = true;
+        }
+
         /// <summary>0x59 sub 0 / 1: an entity's body turn speed, for its event turns here and for its drawing.</summary>
         private void SetTurnSpeed(uint serverId, int speed)
         {
@@ -1386,6 +1432,9 @@ namespace Gordian.Engine.Events
                 case 0xAB:
                     ExecRenderFlags();
                     return;
+                case 0xB6:
+                    ExecLook();
+                    return;
                 case 0x4C:
                 case 0x4D:
                     // Open (8) or close (9) the event's own entity as a door, unless its Render.Flags0 bit 2 (0xAB sub 3)
@@ -1427,7 +1476,7 @@ namespace Gordian.Engine.Events
                     return;
                 case 0x38:
                     // Sets the low word of CliEventModeLocal (XiEvents OpCodes/0x0038: the operand's low byte with 0x20 in
-                    // the high byte); recorded only, its bits are not mapped yet.
+                    // the high byte). The controller hides the entities outside the event by its NO_PCS / NO_NPCS bits (#704).
                     Scene.EventModeLocal = (GetWork(1) & 0xFF) | 0x2000;
                     _pc += 3;
                     return;

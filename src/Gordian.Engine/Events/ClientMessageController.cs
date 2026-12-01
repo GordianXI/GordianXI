@@ -153,8 +153,9 @@ namespace Gordian.Engine.Events
         {
             var entity = FindEntity(emote.CasterId, emote.CasterIndex);
             if (entity == null) return false;
-            var race = (CharacterRace)((entity.Appearance.FaceModel >> 8) & 0xFF);
-            if (entity.Appearance.ModelId > 0 || race == CharacterRace.Unknown) return false;
+            var appearance = entity.DrawnAppearance;
+            var race = (CharacterRace)((appearance.FaceModel >> 8) & 0xFF);
+            if (appearance.ModelId > 0 || race == CharacterRace.Unknown) return false;
             int variant = emote.EmoteId == (ushort)EmoteId.Salute ? emote.Param : 0;
             var bank = EmoteBank(race, emote.EmoteId, variant);
             if (bank == null) return false;

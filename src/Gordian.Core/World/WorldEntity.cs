@@ -52,6 +52,14 @@ namespace Gordian.Core.World
                 GrapIdTable[i] = grapTable[i];
             }
         }
+
+        /// <summary>A copy of the look with its own grap table, which can be changed without touching this one.</summary>
+        public EntityAppearance Copy() => new EntityAppearance
+        {
+            ModelId = ModelId,
+            CostumeId = CostumeId,
+            GrapIdTable = (ushort[])GrapIdTable.Clone(),
+        };
     }
 
     public enum LocomotionDirection : byte
@@ -851,7 +859,40 @@ namespace Gordian.Core.World
         /// <summary>Counts a jump of the entity.</summary>
         public void NotifyJump() => Interlocked.Increment(ref _jumpCount);
 
+        /// <summary>The look the server gives the entity (S2C 0x00D / 0x00E, 0x051 for the local player).</summary>
         public EntityAppearance Appearance { get; } = new EntityAppearance();
+
+        private volatile EntityAppearance? _eventAppearance;
+
+        /// <summary>
+        /// The look a running event dressed the entity in (opcode 0xB6, which writes retail's <c>Race</c> and <c>Look</c>
+        /// fields), or null when no event changed it. Replaced whole on each change, so a reader never sees half of one.
+        /// Cleared when the event ends, so the server's <see cref="Appearance"/>, which its packets keep writing meanwhile,
+        /// comes back (#704).
+        /// </summary>
+        public EntityAppearance? EventAppearance
+        {
+            get => _eventAppearance;
+            set => _eventAppearance = value;
+        }
+
+        /// <summary>
+        /// The look the entity is drawn and animated with: the running event's (<see cref="EventAppearance"/>) while one
+        /// dresses it, else the server's. Read it once per use, as an event can replace it between two reads.
+        /// </summary>
+        public EntityAppearance DrawnAppearance => _eventAppearance ?? Appearance;
+
+        private volatile float _eventModelScale;
+
+        /// <summary>
+        /// The model size a running event set (opcode 0xB6 sub 0x0F: retail <c>ModelSize</c>, the work value / 100), drawn in
+        /// place of the entity's own scale (<see cref="EntityDrawScale"/>), or 0 for none. Cleared when the event ends.
+        /// </summary>
+        public float EventModelScale
+        {
+            get => _eventModelScale;
+            set => _eventModelScale = value;
+        }
 
         /// <summary>
         /// The model the resource manager last gave the entity (#573), so a frame finds it again without building a key or

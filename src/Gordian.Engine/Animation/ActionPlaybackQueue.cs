@@ -166,8 +166,9 @@ namespace Gordian.Engine.Animation
             var race = CharacterRace.Unknown;
             if (kind == ActionAssetKind.WeaponSkill)
             {
-                if (actor == null || actor.Appearance.ModelId > 0) return null;
-                race = (CharacterRace)((actor.Appearance.FaceModel >> 8) & 0xFF);
+                var appearance = actor?.DrawnAppearance;
+                if (appearance == null || appearance.ModelId > 0) return null;
+                race = (CharacterRace)((appearance.FaceModel >> 8) & 0xFF);
             }
             try
             {

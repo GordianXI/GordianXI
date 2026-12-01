@@ -189,7 +189,7 @@ These are not wire fields. They are the retail client's per-entity `Render.Flags
 
 | Bit | Mask | Set / cleared by | Tested by | Reading | GordianXI |
 |---|---|---|---|---|---|
-| 0 | 0x1 | 0xB6 when a look sub-case changes the race | | look must be rebuilt (*inference*) | 0xB6 not run |
+| 0 | 0x1 | 0xB6 when a look sub-case changes the race | | look must be rebuilt (*inference*) | no flag: the renderer rebuilds the model from `WorldEntity.DrawnAppearance` when the look changes ([#704](https://github.com/jimmy58663/GordianXI/issues/704)) |
 | 1 | 0x2 | 0xAB sub 1 sets, sub 2 clears (own) | | unknown | kept as `EventRenderFlags.Flags0Bit1` (#198), nothing reads it |
 | 2 | 0x4 | 0xAB sub 3 sets, sub 4 clears (own; sub 4 waits until the entity is in an event status or not animating) | 0x4C / 0x4D (door open / close status) and 0x4F, 0x8E, 0x8F (event status 45 / 46) act only while clear; 0x7E chocobo cases; XiEventInit sets up the event status only while clear | the event status is locked (*inference*) | kept as `EventRenderFlags.Flags0Bit2` (#198); 0x4C / 0x4D set the door status only while it is clear (#200); sub 4 waits while the entity plays an event action. 0x4F / 0x8E / 0x8F are not run |
 | 3 | 0x8 | 0xAB sub 5 sets, sub 6 clears | | unknown | kept as `EventRenderFlags.Flags0Bit3` (#198), nothing reads it |
@@ -248,7 +248,7 @@ These are not wire fields. They are the retail client's per-entity `Render.Flags
 | Word | Bit | Set / cleared by | GordianXI |
 |---|---|---|---|
 | Flags4 | 1 | 0xAB sub 0x0D sets, 0x0E clears | kept as `EventRenderFlags.Flags4Bit1` (#198), nothing reads it |
-| Flags4 | 17 | 0xB6 look sub-cases set it after changing a look field | not run |
+| Flags4 | 17 | 0xB6 look sub-cases set it after changing a look field | not kept; 0xB6 subs 0x00-0x0B and 0x0F run ([#704](https://github.com/jimmy58663/GordianXI/issues/704)) |
 | Flags5 | (unspecified) | 0x95's attachment clean-up | not run |
 | Flags6 | 31 | 0xAC sub 2 sets, sub 3 clears; while clear and the actor is missing, the client asks for it (C2S 0x016) and yields | not run |
 | Flags7 | 0-1 | 0xAC sub 4 ORs in a work value's low 2 bits | not run |

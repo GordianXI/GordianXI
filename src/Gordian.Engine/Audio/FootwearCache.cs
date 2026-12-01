@@ -46,20 +46,21 @@ namespace Gordian.Engine.Audio
 
             int fileId;
             bool character = false;
-            ushort face = entity.Appearance.FaceModel;
+            var appearance = entity.DrawnAppearance;
+            ushort face = appearance.FaceModel;
             var race = (CharacterRace)((face >> 8) & 0xFF);
             if (race != CharacterRace.Unknown)
             {
                 character = true;
-                ushort feet = (ushort)(entity.Appearance.Feet & 0x0FFF);
+                ushort feet = (ushort)(appearance.Feet & 0x0FFF);
                 if (!CharacterEquipmentResolver.TryResolveGearFileId(race, CharacterSlot.Feet, feet, out fileId))
                 {
                     return FootwearInfo.Default;
                 }
             }
-            else if (entity.Appearance.ModelId != 0)
+            else if (appearance.ModelId != 0)
             {
-                fileId = CharacterEquipmentResolver.GetMonsterFileId(entity.Appearance.ModelId);
+                fileId = CharacterEquipmentResolver.GetMonsterFileId(appearance.ModelId);
                 if (fileId <= 0)
                 {
                     return Unread;

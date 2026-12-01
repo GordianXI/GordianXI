@@ -247,6 +247,12 @@ namespace Gordian.Engine.Events
         private readonly Dictionary<uint, bool> _pendingHidesName = new();
         private readonly Dictionary<uint, (EventRenderFlags Set, EventRenderFlags Clear)> _pendingRenderFlags = new();
 
+        /// <summary>The 0xB6 look changes of participants not in the zone yet, in order, applied when each arrives (#704).</summary>
+        private readonly Dictionary<uint, List<EventAppearanceChange>> _pendingAppearance = new();
+
+        /// <summary>The 0xB6 sub 0x0F model sizes (hundredths) of participants not in the zone yet.</summary>
+        private readonly Dictionary<uint, int> _pendingModelSize = new();
+
         /// <summary>The speaker of the line the player has not closed yet (retail's <c>MouthIndex</c>), or null.</summary>
         private WorldEntity? _talker;
 
@@ -259,8 +265,26 @@ namespace Gordian.Engine.Events
         /// <summary>The running event's cutscene flags, for entities that arrive after its start.</summary>
         private CutsceneFlags _flags;
 
+        /// <summary>The hide bits (NO_PCS / NO_NPCS) of the mode mask the running event's script last set with 0x38 (#704).</summary>
+        private CutsceneFlags _modeFlags;
+
+        /// <summary>
+        /// Which entities outside the event are hidden: those the server's flags hide, and those the script's 0x38 mask
+        /// hides. A later 0x38 replaces only the script's part (#704; how retail combines the two is not known).
+        /// </summary>
+        private CutsceneFlags HidingFlags => _flags | _modeFlags;
+
         /// <summary>The entities the running event has already sorted (taking part, or hidden by its flags).</summary>
         private readonly HashSet<uint> _sorted = new();
+
+        /// <summary>The entities outside the event that its flags hid, which a 0x38 dropping the bit shows again.</summary>
+        private readonly HashSet<uint> _flagHidden = new();
+
+        /// <summary>
+        /// The entities the script itself hid or showed (0x22 / 0x4E / 0x90): a later 0x38 leaves them as the script set
+        /// them.
+        /// </summary>
+        private readonly HashSet<uint> _scriptHides = new();
 
         /// <summary>
         /// The running event's camera shots and screen fades (#165), which the viewport follows; reset when the event
@@ -502,6 +526,7 @@ namespace Gordian.Engine.Events
             SortArrivals(scene);
             bool wasWaiting = scene.IsWaitingForConfirm;
             if (!scene.IsFinished) scene.Tick(elapsed);
+            ApplyEventMode(scene);
             StartDueSceneMotions(elapsed.TotalSeconds);
             if (wasWaiting && !scene.IsWaitingForConfirm) StopTalker();
             if (scene.IsFinished) FinishEvent(scene);
@@ -623,7 +648,8 @@ namespace Gordian.Engine.Events
 
         /// <summary>
         /// NO_PCS / NO_NPCS: the other players, or the NPCs and monsters, that take no part in the event are not drawn
-        /// while it runs (entities that arrive during the event are not hidden).
+        /// while it runs (those that arrive later are sorted as they come, <see cref="SortArrivals"/>). The script's own
+        /// mode mask (0x38) can hide more, <see cref="ApplyEventMode"/>.
         /// </summary>
         private void ApplyCutsceneFlags(EventScene scene, CutsceneFlags flags)
         {
@@ -633,9 +659,10 @@ namespace Gordian.Engine.Events
         }
 
         /// <summary>
-        /// Sorts the entities not seen yet since the event started: one taking part is marked as such and gets the pose
-        /// and hide flag its script gave it before it arrived (a zone-in intro's NPCs arrive seconds after its start);
-        /// any other is hidden when the cutscene flags say so (NO_PCS / NO_NPCS). Returns how many it hid.
+        /// Sorts the entities not seen yet since the event started: one taking part is marked as such and gets the pose,
+        /// hide flag, look and size its script gave it before it arrived (a zone-in intro's NPCs arrive seconds after its
+        /// start); any other is hidden when the server's cutscene flags or the script's 0x38 mask say so (NO_PCS /
+        /// NO_NPCS, <see cref="HidingFlags"/>). Returns how many it hid.
         /// </summary>
         private int SortArrivals(EventScene scene)
         {
@@ -674,15 +701,84 @@ namespace Gordian.Engine.Events
                         entity.EventRenderFlags = (entity.EventRenderFlags | renderFlags.Set) & ~renderFlags.Clear;
                         _staged.Add(entity.ServerId);
                     }
+                    if (_pendingAppearance.Remove(entity.ServerId, out var changes))
+                    {
+                        foreach (var change in changes) Dress(entity, change);
+                    }
+                    if (_pendingModelSize.Remove(entity.ServerId, out int size)) Resize(entity, size);
                     continue;
                 }
-                bool isPlayer = entity.Type == EntityType.Player;
-                if (isPlayer ? (_flags & CutsceneFlags.NoPcs) == 0 : (_flags & CutsceneFlags.NoNpcs) == 0) continue;
-                entity.IsEventHidden = true;
-                _staged.Add(entity.ServerId);
+                if (!IsHiddenBy(entity, HidingFlags)) continue;
+                HideOutsider(entity);
                 hidden++;
             }
             return hidden;
+        }
+
+        /// <summary>Whether the flags hide an entity outside the event: NO_PCS another player, NO_NPCS anything else.</summary>
+        private static bool IsHiddenBy(WorldEntity entity, CutsceneFlags flags) =>
+            (flags & (entity.Type == EntityType.Player ? CutsceneFlags.NoPcs : CutsceneFlags.NoNpcs)) != 0;
+
+        private void HideOutsider(WorldEntity entity)
+        {
+            entity.IsEventHidden = true;
+            _staged.Add(entity.ServerId);
+            _flagHidden.Add(entity.ServerId);
+        }
+
+        /// <summary>
+        /// Follows the mode mask the script set with 0x38 (<see cref="EventScene.EventModeLocal"/>): when its NO_PCS /
+        /// NO_NPCS bits change, the entities outside the event that the flags now hide are hidden, and the ones they hid
+        /// and no longer hide are shown again (the Southern San d'Oria intro sets 0x13 for its aerial shots and 0x03 when
+        /// the player walks in). Rabao event 155 sets 0x13 and so hides the in-zone Jourdenaux, who has no part in it,
+        /// while his stand-in plays the scene; the maintainer's retail check shows one Jourdenaux (2026-11-29, #704).
+        /// The bits are LandSandBoat's <c>cutscene_flag</c> ones, as the server's start flags.
+        /// </summary>
+        private void ApplyEventMode(EventScene scene)
+        {
+            var mode = (CutsceneFlags)scene.EventModeLocal & (CutsceneFlags.NoPcs | CutsceneFlags.NoNpcs);
+            if (mode == _modeFlags) return;
+            _modeFlags = mode;
+            var world = _world;
+            if (world == null) return;
+            uint self = _player?.ServerId ?? 0;
+            var flags = HidingFlags;
+            int hidden = 0, shown = 0;
+            foreach (var entity in world.GetAllEntities())
+            {
+                if (entity.ServerId == self || scene.FindActor(entity.ServerId) != null || _scriptHides.Contains(entity.ServerId)) continue;
+                _sorted.Add(entity.ServerId);
+                bool hides = IsHiddenBy(entity, flags);
+                if (hides && !_flagHidden.Contains(entity.ServerId))
+                {
+                    HideOutsider(entity);
+                    hidden++;
+                }
+                else if (!hides && _flagHidden.Remove(entity.ServerId))
+                {
+                    entity.IsEventHidden = false;
+                    shown++;
+                }
+            }
+            GordianLog.Info(LogCategories.Event, $"Event mode 0x{scene.EventModeLocal:X4} (flags 0x{(uint)flags:X}): {hidden} entities outside the event hidden, {shown} shown.");
+        }
+
+        /// <summary>Gives an entity the 0xB6 sub 0x0F model size for the event, in hundredths (<see cref="WorldEntity.EventModelScale"/>).</summary>
+        private void Resize(WorldEntity entity, int percent)
+        {
+            entity.EventModelScale = percent * 0.01f;
+            _staged.Add(entity.ServerId);
+            GordianLog.Debug(LogCategories.Event, $"Event size of 0x{entity.ServerId:X8} ({entity.Name}): {percent}%.");
+        }
+
+        /// <summary>Puts a 0xB6 look change on an entity for the event (<see cref="WorldEntity.EventAppearance"/>).</summary>
+        private void Dress(WorldEntity entity, EventAppearanceChange change)
+        {
+            var look = change.ApplyTo(entity.DrawnAppearance);
+            entity.EventAppearance = look;
+            _staged.Add(entity.ServerId);
+            GordianLog.Debug(LogCategories.Event, $"Event look of 0x{entity.ServerId:X8} ({entity.Name}): " +
+                (look.ModelId > 0 ? $"model {look.ModelId}" : $"race look 0x{look.FaceModel:X4}, gear {string.Join(" ", Array.ConvertAll(look.GrapIdTable, g => g.ToString("X4")), 1, look.GrapIdTable.Length - 1)}") + ".");
         }
 
         /// <summary>
@@ -701,8 +797,13 @@ namespace Gordian.Engine.Events
             _pendingKeepHeight.Clear();
             _pendingHidesName.Clear();
             _pendingRenderFlags.Clear();
+            _pendingAppearance.Clear();
+            _pendingModelSize.Clear();
             _sorted.Clear();
+            _flagHidden.Clear();
+            _scriptHides.Clear();
             _flags = 0;
+            _modeFlags = 0;
             UnlockEnvironment();
             if (_world != null)
             {
@@ -752,6 +853,8 @@ namespace Gordian.Engine.Events
                     entity.HidesEventName = false;
                     entity.EventRenderFlags = EventRenderFlags.None;
                     entity.EventStatus = 0;
+                    entity.EventAppearance = null;
+                    entity.EventModelScale = 0;
                 }
             }
             _staged.Clear();
@@ -1288,7 +1391,7 @@ namespace Gordian.Engine.Events
                 case 0x0A: return unchecked((int)(isPlayer ? player?.ServerId ?? 0 : serverId));
                 case 0x07:
                     if (_world != null && _world.TryGetByServerId(isPlayer ? player?.ServerId ?? 0 : serverId, out var entity))
-                        return (entity.Appearance.FaceModel >> 8) & 0xFF; // the look's race byte rides above the face model
+                        return (entity.DrawnAppearance.FaceModel >> 8) & 0xFF; // the look's race byte (an event's 0xB6 look included) rides above the face model
                     return 0;
                 default: return 0;
             }
@@ -1735,6 +1838,29 @@ namespace Gordian.Engine.Events
             _staged.Add(serverId);
         }
 
+        void IEventVmHost.SetEntityAppearance(uint serverId, EventAppearanceChange change)
+        {
+            if (serverId == 0) serverId = _player?.ServerId ?? 0;
+            if (_world == null || !_world.TryGetByServerId(serverId, out var entity))
+            {
+                if (!_pendingAppearance.TryGetValue(serverId, out var changes)) _pendingAppearance[serverId] = changes = new List<EventAppearanceChange>();
+                changes.Add(change);
+                return;
+            }
+            Dress(entity, change);
+        }
+
+        void IEventVmHost.SetEntityModelSize(uint serverId, int percent)
+        {
+            if (serverId == 0) serverId = _player?.ServerId ?? 0;
+            if (_world == null || !_world.TryGetByServerId(serverId, out var entity))
+            {
+                _pendingModelSize[serverId] = percent;
+                return;
+            }
+            Resize(entity, percent);
+        }
+
         void IEventVmHost.SetEntityHidden(uint serverId, bool hidden)
         {
             if (serverId == 0) serverId = _player?.ServerId ?? 0;
@@ -1744,6 +1870,9 @@ namespace Gordian.Engine.Events
                 return;
             }
             entity.IsEventHidden = hidden;
+            // The script's word, not the flags', from here.
+            _flagHidden.Remove(serverId);
+            _scriptHides.Add(serverId);
             _staged.Add(serverId);
             if (serverId == (_player?.ServerId ?? 0)) _playerStageHidden = false; // the script decides from here
             GordianLog.Debug(LogCategories.Event, $"Event {(hidden ? "hides" : "shows")} 0x{serverId:X8} ({entity.Name}).");
@@ -1957,8 +2086,9 @@ namespace Gordian.Engine.Events
             if (serverId == 0) serverId = _player?.ServerId ?? 0;
             if (_world == null || !_world.TryGetByServerId(serverId, out var entity)) return 0;
             // Emotes are the player races' motions: an entity with a race look plays its race's (fixed models have none).
-            var race = (CharacterRace)((entity.Appearance.FaceModel >> 8) & 0xFF);
-            if (entity.Appearance.ModelId > 0 || race == CharacterRace.Unknown) return 0;
+            var appearance = entity.DrawnAppearance;
+            var race = (CharacterRace)((appearance.FaceModel >> 8) & 0xFF);
+            if (appearance.ModelId > 0 || race == CharacterRace.Unknown) return 0;
             if (!_emoteBanks.TryGetValue((race, emote, variant), out var bank))
             {
                 try

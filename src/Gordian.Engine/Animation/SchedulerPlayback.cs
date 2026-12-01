@@ -86,8 +86,9 @@ namespace Gordian.Engine.Animation
                 GordianLog.Debug(LogCategories.Anim, $"Magic scheduler {request.FileNumber} type {request.TypeId} on {caster.ServerId:X8}: type not played.");
                 return;
             }
-            var race = category == ActionCategory.SkillFinish && caster.Appearance.ModelId == 0
-                ? (CharacterRace)((caster.Appearance.FaceModel >> 8) & 0xFF)
+            var appearance = caster.DrawnAppearance;
+            var race = category == ActionCategory.SkillFinish && appearance.ModelId == 0
+                ? (CharacterRace)((appearance.FaceModel >> 8) & 0xFF)
                 : CharacterRace.Unknown;
             var asset = _library.Resolve(category, request.FileNumber, race);
             if (asset == null)

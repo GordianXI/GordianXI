@@ -207,6 +207,12 @@ namespace Gordian.Engine.Tests.Events
 
         public List<(uint Id, bool Keep)> KeepsHeight { get; } = new();
         public void SetEntityKeepsHeight(uint serverId, bool keep) => KeepsHeight.Add((serverId, keep));
+        /// <summary>The 0xB6 look changes the VM asked for, in order (#704).</summary>
+        public List<(uint Id, EventAppearanceChange Change)> Appearances { get; } = new();
+        public void SetEntityAppearance(uint serverId, EventAppearanceChange change) => Appearances.Add((serverId, change));
+        /// <summary>The 0xB6 sub 0x0F model sizes (hundredths) the VM asked for, in order.</summary>
+        public List<(uint Id, int Percent)> ModelSizes { get; } = new();
+        public void SetEntityModelSize(uint serverId, int percent) => ModelSizes.Add((serverId, percent));
         public List<(uint Id, bool Hide)> HidesName { get; } = new();
         public void SetEntityHidesName(uint serverId, bool hide) => HidesName.Add((serverId, hide));
         public List<(uint Id, EventRenderFlags Flag, bool Set)> RenderFlags { get; } = new();

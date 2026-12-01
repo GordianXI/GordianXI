@@ -19,7 +19,7 @@ namespace Gordian.App.Graphics
         /// <summary>The mount's joint palette key: the rider's server id with the top bit set (no entity id uses it).</summary>
         private static uint MountPaletteKey(uint serverId) => MountModels.ActorKey(serverId);
 
-        private static CharacterRace RaceOf(WorldEntity entity) => (CharacterRace)((entity.Appearance.FaceModel >> 8) & 0xFF);
+        private static CharacterRace RaceOf(WorldEntity entity) => (CharacterRace)((entity.DrawnAppearance.FaceModel >> 8) & 0xFF);
 
         /// <summary>
         /// The model a mounted character is animated with (same meshes and GPU copy): on a chocobo its race's chocobo riding
@@ -29,7 +29,7 @@ namespace Gordian.App.Graphics
         /// </summary>
         private static EntityModel RiderOrSelf(WorldEntity entity, in MountFrame frame, EntityModel character, ResourceManager? resources)
         {
-            if (!frame.RiderSeated || resources == null || !character.IsCharacter || entity.Appearance.ModelId != 0) return character;
+            if (!frame.RiderSeated || resources == null || !character.IsCharacter || entity.DrawnAppearance.ModelId != 0) return character;
             var race = RaceOf(entity);
             if (!frame.Mount.RidesChocobo)
             {

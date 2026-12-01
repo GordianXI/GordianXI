@@ -39,10 +39,11 @@ namespace Gordian.App.Graphics
                 foreach (var entity in entities)
                 {
                     // A character drawn from its grap table (a costume draws a fixed model and no gear).
-                    var grap = entity.Appearance.GrapIdTable;
-                    if (!entity.IsSpawned || !_entityRenderer.Draws(entity) || entity.Appearance.ModelId != 0 || grap == null || grap.Length <= (int)CharacterSlot.Ranged ||
+                    var appearance = entity.DrawnAppearance;
+                    var grap = appearance.GrapIdTable;
+                    if (!entity.IsSpawned || !_entityRenderer.Draws(entity) || appearance.ModelId != 0 || grap == null || grap.Length <= (int)CharacterSlot.Ranged ||
                         !_entityRenderer.ActorAnchors.TryGetValue(entity.ServerId, out var anchor)) continue;
-                    var race = (CharacterRace)(entity.Appearance.FaceModel >> 8);
+                    var race = (CharacterRace)(appearance.FaceModel >> 8);
                     if (race == CharacterRace.Unknown) continue;
 
                     ZoneParticleFrame? frame = null;

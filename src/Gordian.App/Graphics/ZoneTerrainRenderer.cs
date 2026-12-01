@@ -2954,7 +2954,7 @@ namespace Gordian.App.Graphics
                 int moonPhase = CurrentMoonPhaseIndex();
                 foreach (var entity in entities)
                 {
-                    uint modelId = entity.Appearance.ModelId;
+                    uint modelId = entity.DrawnAppearance.ModelId;
                     if (!entity.IsSpawned || !_entityRenderer.Draws(entity) || modelId == 0 || !_entityRenderer.ActorAnchors.TryGetValue(entity.ServerId, out var anchor)) continue;
                     var effects = resourceManager.GetActorEffects(modelId);
                     if (effects == null) continue;

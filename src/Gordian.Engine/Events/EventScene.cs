@@ -49,8 +49,9 @@ namespace Gordian.Engine.Events
         /// <summary>
         /// The low word of retail's <c>CliEventModeLocal</c> as 0x38 set it (operand | 0x2000; 0 before), the mask of what the
         /// event takes from the player: the Southern San d'Oria intro sets 0x13 for its aerial shots and 0x03 when the
-        /// player walks in, Bastok Markets 0x12, Ailevia's tour 0x03 (XiEvents OpCodes/0x0038 gives 0x2003). Which bit does
-        /// what is not known yet, so nothing reads it (#176).
+        /// player walks in, Bastok Markets 0x12, Ailevia's tour 0x03 (XiEvents OpCodes/0x0038 gives 0x2003). The dialog
+        /// controller reads its NO_PCS (0x02) and NO_NPCS (0x10) bits to hide the entities outside the event (#704); the other
+        /// bits are not read (#176).
         /// </summary>
         public int EventModeLocal { get; internal set; }
 

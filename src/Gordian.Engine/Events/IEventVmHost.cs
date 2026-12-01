@@ -144,6 +144,22 @@ namespace Gordian.Engine.Events
         {
         }
 
+        /// <summary>
+        /// 0xB6 (the event's own entity): changes the look it is drawn with while the event runs, its race, face and gear
+        /// (<see cref="EventAppearanceChange"/>; XiEvents OpCodes/0x00B6, #704).
+        /// </summary>
+        void SetEntityAppearance(uint serverId, EventAppearanceChange change)
+        {
+        }
+
+        /// <summary>
+        /// 0xB6 sub 0x0F (the event's own entity): the size it is drawn at while the event runs, in hundredths (retail
+        /// <c>ModelSize</c> = the work value * 0.01, XiEvents OpCodes/0x00B6).
+        /// </summary>
+        void SetEntityModelSize(uint serverId, int percent)
+        {
+        }
+
         /// <summary>Sets an entity's event hide flag (opcodes 0x22 / 0x4E / 0x90).</summary>
         void SetEntityHidden(uint serverId, bool hidden)
         {

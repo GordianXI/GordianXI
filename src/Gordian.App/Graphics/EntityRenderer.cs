@@ -720,8 +720,9 @@ namespace Gordian.App.Graphics
                                   ReferenceEquals(gpuModel, _fallbackNpcProxy) ||
                                   ReferenceEquals(gpuModel, _fallbackMonsterProxy);
                 var rotMatrix = isFallback ? Matrix4x4.Identity : EntityRotMatrix;
-                // The scale the character is drawn at (EntityDrawScale): a player's build, already in sizeScale, or a fixed model's
-                // info scale for its size class (#82 round 5: Fenrir at 0.75, Garuda at 0.9; EntityModel.SizeScaleFor).
+                // The scale the character is drawn at (EntityDrawScale): a running event's model size (0xB6 sub 0x0F, #704), a
+                // player's build (both already in sizeScale), or a fixed model's info scale for its size class (#82 round 5:
+                // Fenrir at 0.75, Garuda at 0.9; EntityModel.SizeScaleFor).
                 float drawScale = isFallback ? 1f : EntityDrawScale.Of(entity, entityModel);
                 if (entity.Type != EntityType.Player && drawScale != 1f)
                 {
@@ -1302,13 +1303,14 @@ namespace Gordian.App.Graphics
         private static bool HasOwnModelReference(WorldEntity entity)
         {
             if (entity.Type is EntityType.Door or EntityType.Elevator or EntityType.Ship) return false;
-            if (entity.Appearance.ModelId != 0)
+            var appearance = entity.DrawnAppearance;
+            if (appearance.ModelId != 0)
             {
                 // An unregistered model id (3193-3499) draws nothing, not a placeholder.
-                return Gordian.Core.Resources.Tables.CharacterEquipmentResolver.GetMonsterFileId(entity.Appearance.ModelId)
+                return Gordian.Core.Resources.Tables.CharacterEquipmentResolver.GetMonsterFileId(appearance.ModelId)
                     != Gordian.Core.Resources.Tables.CharacterEquipmentResolver.NoModelFileId;
             }
-            return entity.Appearance.GrapIdTable is { Length: > 0 };
+            return appearance.GrapIdTable is { Length: > 0 };
         }
 
         private void BuildFallbackProxies()
