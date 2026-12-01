@@ -20,7 +20,7 @@ namespace Gordian.App.Tests.Graphics
     /// </summary>
     public class BackendFrameTimeBenchmarkTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private const string GameDirectory = KonschtatBenchScene.GameDirectory;
         private const uint Width = 2560, Height = 1369;
         // GORDIAN_BENCH_FRAMES overrides the frames per run, and GORDIAN_BENCH_ONLY=Vulkan|Direct3D11 runs one backend (Extended
         // only), for attaching a profiler (dotnet-trace collect --name testhost).
@@ -61,44 +61,17 @@ namespace Gordian.App.Tests.Graphics
             }
             try
             {
-                var rm = new Gordian.Core.Resources.ResourceManager(GameDirectory);
-                rm.InitializeFileTable();
-                if (!rm.TryLoadZone(108, out var zone, out var textures)) return null;
                 var factory = gd.ResourceFactory;
                 using var color = factory.CreateTexture(TextureDescription.Texture2D(Width, Height, 1, 1, PixelFormat.B8_G8_R8_A8_UNorm, TextureUsage.RenderTarget | TextureUsage.Sampled));
                 using var depth = factory.CreateTexture(TextureDescription.Texture2D(Width, Height, 1, 1, PixelFormat.R32_Float, TextureUsage.DepthStencil));
                 using var framebuffer = factory.CreateFramebuffer(new FramebufferDescription(depth, color));
-                var shared = new GpuSharedResources(gd);
-                var renderer = new ZoneTerrainRenderer(shared, framebuffer.OutputDescription) { World = new WorldState { CurrentZoneId = 108 } };
-                renderer.LoadZone(zone, textures);
-                var env = Gordian.Engine.Graphics.ZoneEnvironmentSettings.CreateDay();
-                if (extended) Gordian.Engine.Graphics.ZoneDrawPolicy.Extended.ApplyTo(env);
-                if (zone.EnvironmentData?.Interpolate(12.0f, "fine") is { } keyframe) env.ApplyKeyframe(keyframe);
-                env.SetTimeOfDay(12.0f);
-                env.WeatherId = "fine";
-                var camera = new Gordian.Engine.Graphics.ViewportCamera();
-                camera.Update(new Vector3(227.63f, -70.98f, 769.83f), 10f, 46f, 6f, (float)Width / Height);
-                camera.FarClip = Gordian.Engine.Graphics.ZoneVisibility.GlobalDrawDistance(env.DrawDistance, env.DrawDistanceMultiplier);
-
-                // 30 characters in front of the camera, at the height of what it looks at (display space is (-x, -y, z)).
-                var forward = Vector3.Normalize(camera.Forward with { Y = 0f });
-                var right = Vector3.Normalize(Vector3.Cross(forward, Vector3.UnitY));
-                var entities = new WorldEntity[30];
-                for (int i = 0; i < entities.Length; i++)
-                {
-                    var player = new PlayerEntity(0x01000001u + (uint)i, (ushort)(i + 1)) { Hpp = 100, KeepsEventHeight = true };
-                    player.Appearance.GrapIdTable[0] = (ushort)(((1 + i % 8) << 8) | 1);
-                    var display = camera.Target + forward * (4f + (i / 6) * 2f) + right * ((i % 6) - 2.5f) * 1.5f;
-                    player.EventPose = new EventPose(new Vector3(-display.X, -display.Y, display.Z), 0f, 0f);
-                    player.Position = player.EventPose.Position;
-                    player.TargetPosition = player.Position;
-                    entities[i] = player;
-                    rm.TryLoadEntityModel(player, out _);
-                }
+                using var scene = KonschtatBenchScene.Create(gd, framebuffer.OutputDescription, extended, (float)Width / Height);
+                if (scene == null) return null;
+                var renderer = scene.Renderer;
 
                 using var timer = GpuPassTimer.Create(gd);
                 renderer.BeforeSubmit = () => timer.BeginPass(ViewportPass.Scene);
-                for (int i = 0; i < 30; i++) renderer.Render(camera, env, 0f, Width, Height, entities: entities, resourceManager: rm, present: false, targetFramebuffer: framebuffer);
+                for (int i = 0; i < 30; i++) scene.Render(framebuffer, Width, Height);
                 gd.WaitForIdle();
 
                 var cpu = new double[Frames];
@@ -111,7 +84,7 @@ namespace Gordian.App.Tests.Graphics
                 {
                     long start = Stopwatch.GetTimestamp();
                     timer.BeginFrame();
-                    renderer.Render(camera, env, 0f, Width, Height, entities: entities, resourceManager: rm, present: false, targetFramebuffer: framebuffer);
+                    scene.Render(framebuffer, Width, Height);
                     timer.EndPass(ViewportPass.Scene);
                     timer.EndPass(ViewportPass.StockUi);
                     timer.EndPass(ViewportPass.Overlay);
@@ -129,8 +102,6 @@ namespace Gordian.App.Tests.Graphics
                     $"wall {wallMs:F2} ms/frame ({1000 / wallMs:F0} fps); CPU record+submit avg {cpu.Average():F2} p50 {cpu[Frames / 2]:F2} p99 {cpu[Frames * 99 / 100]:F2} max {cpu[^1]:F2} ms; " +
                     (gpu.Count > 0 ? $"GPU scene avg {gpu.Average():F2} p99 {gpu[gpu.Count * 99 / 100]:F2} ms" : $"GPU n/a ({timer.Description})") +
                     $"; gen0 GCs {gcs}, {allocatedKb:F0} KB allocated per frame";
-                renderer.Dispose();
-                shared.Dispose();
                 return line;
             }
             finally
