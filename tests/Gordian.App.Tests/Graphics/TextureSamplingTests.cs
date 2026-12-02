@@ -62,33 +62,16 @@ namespace Gordian.App.Tests.Graphics
             Assert.Equal(SamplerFilter.Anisotropic, GpuTextureCache.SamplerFor(new TextureSampling(8, 6, 0)).Filter);
         }
 
-        /// <summary>The foliage softening opt-in (#518): off by default, and its shader adds the bias to the leaf texture only.</summary>
-        [Fact]
-        public void FoliageSoftening_OffByDefault_AndBiasesTheCutoutFetch()
-        {
-            Assert.Equal(FoliageSoftening.Retail, new ViewportSettings().FoliageSoftening);
-            Assert.Equal(0f, FoliageSofteningBias.Of(FoliageSoftening.Retail));
-            Assert.Equal(0.5f, FoliageSofteningBias.Of(FoliageSoftening.Soft));
-            Assert.Equal(1.0f, FoliageSofteningBias.Of(FoliageSoftening.Softer));
-            // Mip mapping off (the default): one level, so no bias and no extra pipelines.
-            Assert.Equal(0f, FoliageSofteningBias.Effective(FoliageSoftening.Softer, mipLevels: 0));
-            Assert.Equal(1.0f, FoliageSofteningBias.Effective(FoliageSoftening.Softer, mipLevels: 6));
-            Assert.Same(TerrainShaders.FragmentShaderCutoutGlsl, TerrainShaders.CutoutWithLodBias(0f));
-            Assert.Contains("fsin_TexCoord, 0.5)", TerrainShaders.CutoutWithLodBias(0.5f));
-            Assert.Contains("fsin_TexCoord, 1.0)", TerrainShaders.CutoutWithLodBias(1f));
-        }
-
         [Fact]
         public void Settings_RoundTripThroughTheFile()
         {
             string path = Path.Combine(Path.GetTempPath(), $"gordian_sampling_{Guid.NewGuid():N}.json");
             try
             {
-                new ViewportSettings { Anisotropy = 16, MipLevels = 2, FoliageSoftening = FoliageSoftening.Softer }.SaveToFile(path);
+                new ViewportSettings { Anisotropy = 16, MipLevels = 2 }.SaveToFile(path);
                 var loaded = ViewportSettings.LoadOrDefault(path);
                 Assert.Equal(16, loaded.Anisotropy);
                 Assert.Equal(2, loaded.MipLevels);
-                Assert.Equal(FoliageSoftening.Softer, loaded.FoliageSoftening);
             }
             finally
             {

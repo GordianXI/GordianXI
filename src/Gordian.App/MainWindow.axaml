@@ -2295,19 +2295,6 @@
                                                Foreground="#707585" FontSize="11" TextWrapping="Wrap"/>
                                 </StackPanel>
 
-                                <StackPanel Spacing="6">
-                                    <TextBlock Text="Distant foliage:" Foreground="#A0A0A0" FontSize="12"/>
-                                    <ComboBox ItemsSource="{Binding Viewport.AvailableFoliageSoftening}"
-                                              SelectedItem="{Binding Viewport.FoliageSoftening, Mode=TwoWay}"
-                                              IsEnabled="{Binding Viewport.IsFoliageSofteningAvailable}"
-                                              HorizontalAlignment="Stretch"/>
-                                    <TextBlock Text="Needs Mip mapping on (any level): with it off there are no softer texture levels to use."
-                                               IsVisible="{Binding !Viewport.IsFoliageSofteningAvailable}"
-                                               Foreground="#C0A060" FontSize="11" TextWrapping="Wrap"/>
-                                    <TextBlock Text="Retail (default) draws leaves and trees as the retail client does. Soft and Softer blur cut-out foliage a little sooner, so far trees flicker less as the camera moves (Softer: about a quarter less than mip mapping alone) but look softer. Mip mapping itself removes most of the flicker. For the smoothest edges, combine with Render scale Simple 2.0."
-                                               Foreground="#707585" FontSize="11" TextWrapping="Wrap"/>
-                                </StackPanel>
-
                                 <!-- Render scale (#410) -->
                                 <StackPanel Spacing="6">
                                     <TextBlock Text="Render scale (main viewport):" Foreground="#A0A0A0" FontSize="12"/>

@@ -40,7 +40,6 @@ namespace Gordian.App.ViewModels
         private float _simpleRenderScale = 1.0f;
         private int _anisotropy = TextureSampling.DefaultAnisotropy;
         private int _mipLevels = TextureSampling.DefaultMipLevels;
-        private FoliageSoftening _foliageSoftening = FoliageSoftening.Retail;
         private readonly object _saveLock = new();
 
         /// <summary>Whether the notice for a saved OpenGL backend was logged (once per run, not once per view model).</summary>
@@ -84,7 +83,6 @@ namespace Gordian.App.ViewModels
                 _settings.SimpleRenderScale = _simpleRenderScale;
                 _settings.Anisotropy = _anisotropy;
                 _settings.MipLevels = _mipLevels;
-                _settings.FoliageSoftening = _foliageSoftening;
                 // The overlay mode can change on a viewport's render or key thread (Ctrl+F12, /perf).
                 lock (_saveLock) _settings.SaveToFile(_settingsPath);
             }
@@ -140,7 +138,6 @@ namespace Gordian.App.ViewModels
             _simpleRenderScale = RenderScale.SnapSimple(_settings.SimpleRenderScale);
             _anisotropy = TextureSampling.SnapAnisotropy(_settings.Anisotropy);
             _mipLevels = TextureSampling.ClampMipLevels(_settings.MipLevels);
-            _foliageSoftening = Enum.IsDefined(_settings.FoliageSoftening) ? _settings.FoliageSoftening : FoliageSoftening.Retail;
             // Every viewport window reads these each frame (#301, #322).
             ViewportRenderSettings.Apply(_settings);
             // Settings shows the main viewport's scene size next to the render scale (#410).
@@ -586,7 +583,6 @@ namespace Gordian.App.ViewModels
                 if (level == _mipLevels) return;
                 _mipLevels = level;
                 OnPropertyChanged();
-                OnPropertyChanged(nameof(IsFoliageSofteningAvailable));
                 ViewportRenderSettings.MipLevels = level;
                 AutoSaveSettings();
             }
@@ -595,34 +591,6 @@ namespace Gordian.App.ViewModels
         /// <summary>The mip mapping levels offered in Settings.</summary>
         public ObservableCollection<MipLevelOption> AvailableMipLevels { get; } =
             new(Enumerable.Range(0, TextureSampling.MaxRetailMipLevel + 1).Append(TextureSampling.FullMipChain).Select(level => new MipLevelOption(level)));
-
-        /// <summary>Opt-in softening of distant foliage (#518): Retail (default), Soft or Softer; every window at once.</summary>
-        public FoliageSoftening FoliageSoftening
-        {
-            get => _foliageSoftening;
-            set
-            {
-                if (SetProperty(ref _foliageSoftening, value))
-                {
-                    ViewportRenderSettings.FoliageSoftening = value;
-                    AutoSaveSettings();
-                }
-            }
-        }
-
-        /// <summary>
-        /// Whether Distant foliage can be changed: only with mip mapping on (#518). With it off there is one texture level
-        /// and the bias does nothing; the saved choice is kept and applies again once mip mapping is on.
-        /// </summary>
-        public bool IsFoliageSofteningAvailable => _mipLevels > 0;
-
-        /// <summary>The foliage softening levels offered in Settings.</summary>
-        public ObservableCollection<FoliageSoftening> AvailableFoliageSoftening { get; } = new()
-        {
-            FoliageSoftening.Retail,
-            FoliageSoftening.Soft,
-            FoliageSoftening.Softer,
-        };
 
         /// <summary>The draw-distance presets offered in Settings.</summary>
         public ObservableCollection<ZoneDrawPreset> AvailableDrawDistancePresets { get; } = new()

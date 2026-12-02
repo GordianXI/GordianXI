@@ -178,16 +178,6 @@ void main()
 }
 " + FragmentFooter;
 
-        /// <summary>
-        /// The cutout shader with an extra LOD bias of <paramref name="bias"/> mip levels on its texture fetch (the opt-in
-        /// foliage softening, #518); 0 is <see cref="FragmentShaderCutoutGlsl"/> itself.
-        /// </summary>
-        public static string CutoutWithLodBias(float bias) => bias == 0f
-            ? FragmentShaderCutoutGlsl
-            : FragmentShaderCutoutGlsl.Replace(
-                "texture(sampler2D(uTexture, uSampler), fsin_TexCoord)",
-                $"texture(sampler2D(uTexture, uSampler), fsin_TexCoord, {bias.ToString("0.0###", System.Globalization.CultureInfo.InvariantCulture)})");
-
         /// <summary>Blended meshes (0x8000), decals and water: alpha = 4 x vertex alpha x texel alpha.</summary>
         public const string FragmentShaderBlendGlsl = FragmentHeader + @"
 void main()
