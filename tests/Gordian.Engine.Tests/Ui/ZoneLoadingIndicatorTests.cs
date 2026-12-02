@@ -52,7 +52,7 @@ namespace Gordian.Engine.Tests.Ui
             for (int i = 0; i <= ZoneLoadingIndicator.DimmedImageCount; i++)
             {
                 var image = group.Images[ZoneLoadingIndicator.AllLitImage + i];
-                Assert.Equal(24, image.Parts.Count);
+                Assert.Equal(24, image.Parts.Length);
                 Assert.Equal(16, image.Parts.Count(p => p.TextureName.Trim().EndsWith("font", System.StringComparison.OrdinalIgnoreCase) && !p.TextureName.Contains("menu2fon")));
                 var dots = image.Parts.Where(p => p.TextureName.Contains("menu2fon")).ToList();
                 Assert.Equal(8, dots.Count);

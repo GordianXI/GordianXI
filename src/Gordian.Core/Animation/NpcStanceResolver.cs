@@ -23,9 +23,13 @@ namespace Gordian.Core.Animation
         public static bool IsStateDriven(EntityModel model) => model.RawMotionRoutines.ContainsKey(Gordian.Core.Resources.Graphics.ActorEffectSet.IdleStateRoutine);
 
         /// <summary>
-        /// Bit 2 of the sub-animation (MonStat 4-7): the state is set without its transition. LandSandBoat's spawn update
-        /// writes 4 into packet byte 0x2A whenever the entity has a sub-animation, then ORs the sub-animation in
-        /// (entity_update.cpp), so an entity that appears in a state carries the bit; a later change of state does not.
+        /// Bit 2 of the sub-animation (MonStat 4-7), the spawn bit: the state is set without its transition. LandSandBoat's
+        /// spawn update writes 4 into packet byte 0x2A whenever the entity has a sub-animation, then ORs the sub-animation in
+        /// (entity_update.cpp), so an entity that appears in a state carries the bit. It is honoured only there: an entity
+        /// first seen in a state rests in it (<c>EntityAnimationState</c>'s new-model path plays no routine). On an entity
+        /// already in view the bit says nothing, and a change of state plays its routine with or without it: the maintainer's
+        /// local LandSandBoat log (2026-12-01, Treasure Casket 0x0107428D) shows 4, 5 as it is opened and 6, and the retail
+        /// log of #582 round 3 carries the bit on every casket update (#707).
         /// </summary>
         public const byte StateWithoutTransitionBit = 0x04;
 
@@ -42,8 +46,11 @@ namespace Gordian.Core.Animation
         /// through <c>sp00</c>, which plays the 15-key opening clip <c>op0</c> for 93 ticks with the glow <c>ef00</c>, while
         /// <c>mse2</c> goes straight to <c>ids2</c>. Retail (the maintainer's log, 2026-11-15, Valkurm casket 0x01073201) sends
         /// 4 as the casket appears, 5 as it is first opened and 6 once that event ends, and the casket stays open for the
-        /// next event. LandSandBoat (scripts/globals/caskets.lua) sends 4, then 1 when it is opened and 0 as it despawns: its
-        /// casket never reaches state 2. The first rule (state 2 without a <c>2dl</c> rests closed) shut the lid at 6.
+        /// next event. LandSandBoat's script (scripts/globals/caskets.lua) sets 4, then 1 when it is opened and 0 as it
+        /// despawns, yet on the wire the maintainer's local LandSandBoat log (2026-12-01, Treasure Casket 0x0107428D) shows
+        /// the same 4, 5, 6 as retail. The first rule (state 2 without a <c>2dl</c> rests closed) shut the lid at 6. The
+        /// casket is in view when it opens, so 5 plays <c>sp00</c> although it carries <see cref="StateWithoutTransitionBit"/>
+        /// (#707); one that comes into range already open rests open without it.
         /// </para>
         /// <para>
         /// The Synergy Furnace (model 2348, file 52643) rests with its cap raised in retail (the maintainer's Whitegate capture,
@@ -67,15 +74,17 @@ namespace Gordian.Core.Animation
         }
 
         /// <summary>
-        /// The clip a state-driven model plays going from state <paramref name="fromStance"/> to <paramref name="toStance"/>:
-        /// the first clip of the transition routine its <c>mse&lt;to&gt;</c> links (op 0x57). The furnace names one per
-        /// previous state (<c>mse1</c> links <c>sp01</c>, <c>sp21</c>, <c>sp31</c>), so <c>sp&lt;from&gt;&lt;to&gt;</c> is taken
-        /// first; a casket's <c>mse1</c> links only <c>sp00</c>, taken when it is the only one. Null when the sub-animation
-        /// carries <see cref="StateWithoutTransitionBit"/> or the model has no such routine.
+        /// The routine a state-driven model plays going from state <paramref name="fromStance"/> to <paramref name="toStance"/>:
+        /// the transition routine its <c>mse&lt;to&gt;</c> links (op 0x57). The furnace names one per previous state (<c>mse1</c>
+        /// links <c>sp01</c>, <c>sp21</c>, <c>sp31</c>), so <c>sp&lt;from&gt;&lt;to&gt;</c> is taken first; a casket's <c>mse1</c>
+        /// links only <c>sp00</c>, taken when it is the only one. It plays as a routine, so its sounds and linked effects come
+        /// with it: the casket's <c>sp00</c> plays sound 8245 at tick 0 and the glow <c>ef00</c> at tick 24 (#710, #707). Null
+        /// when the model has no such routine. Only a change on an entity already in view asks for it, whatever
+        /// <see cref="StateWithoutTransitionBit"/> says.
         /// </summary>
-        internal static AnimationClip? ResolveStateTransitionClip(EntityModel model, byte fromStance, byte toStance, byte animationSub)
+        internal static MotionRoutine? ResolveStateTransitionRoutine(EntityModel model, byte fromStance, byte toStance)
         {
-            if ((animationSub & StateWithoutTransitionBit) != 0) return null;
+            if (fromStance == toStance) return null;
             if (!model.RawMotionRoutines.TryGetValue($"mse{toStance}", out var select)) return null;
 
             var links = new List<string>();
@@ -100,9 +109,33 @@ namespace Gordian.Core.Animation
                 int index = fromStance < toStance ? fromStance : fromStance - 1;
                 chosen = index >= 0 && index < links.Count ? links[index] : null;
             }
-            if (chosen == null || !model.MotionRoutines.TryGetValue(chosen, out var routine) || routine.Segments.Count == 0) return null;
-            return model.Animations.TryGetValue(routine.Segments[0].ClipName, out var clip) ? clip : null;
+            return chosen != null && model.MotionRoutines.TryGetValue(chosen, out var routine) && routine.Segments.Count > 0 ? routine : null;
         }
+
+        /// <summary>
+        /// The routine a model that is not state-driven plays as it enters <paramref name="state"/> (the sub-animation's low two
+        /// bits): <c>ini&lt;state&gt;</c> for states 1-3, <c>init</c> for state 0; null when the model has none or it plays no clip.
+        /// <para>
+        /// Worms (models 424-427, #710): <c>ini1</c> sinks into the ground (<c>sp1</c> for 100 ticks, sound 7025 at tick 16) and
+        /// <c>init</c> comes back up (<c>sp0</c> from tick 36 for 150 ticks, sound 7024 at tick 30). Retail on LandSandBoat (West
+        /// Ronfaure's Tunnel Worms, 2026-12-01, with Ashita's packet log): a worm burrows with sub-animation 1 and TargetOff, roams
+        /// hidden (status 3 in its position updates), is shown again with TargetOff cleared while still on 1, and gets 0 about
+        /// 2.1 s later. Retail sinks it on 1 and brings it up about 0.8 s after it is shown again, not on the later 0.
+        /// </para>
+        /// <para>
+        /// 282 monster models carry <c>ini1</c>-<c>ini3</c> (scan of model ids 1-3999, 2026-12-01), the caskets among them, whose
+        /// <c>ini1</c> links <c>mse1</c> and so <c>sp00</c>. That the client plays <c>ini&lt;n&gt;</c> as the state becomes n is an
+        /// *Inference* from the worms and the caskets; the maintainer chose to apply it to every model (#710).
+        /// </para>
+        /// </summary>
+        internal static MotionRoutine? ResolveStateEntryRoutine(EntityModel model, int state)
+        {
+            if (state is < 0 or > 3) return null;
+            return model.MotionRoutines.TryGetValue(StateEntryRoutines[state], out var routine) && routine.Segments.Count > 0 ? routine : null;
+        }
+
+        /// <summary>The state routines by state, so the names are not built on each state change.</summary>
+        private static readonly string[] StateEntryRoutines = { "init", "ini1", "ini2", "ini3" };
 
         /// <summary>
         /// Resolves the effective stance index (0 = default, 1 = alternate/standing/defense, 2 = submerged/specialized)
@@ -266,12 +299,12 @@ namespace Gordian.Core.Animation
 
         /// <summary>
         /// Resolves an explicit one-shot stance transition clip (e.g. sp00 stand-up, sp10 drop-down)
-        /// when shifting from fromStance to toStance, or null if no dedicated transition clip exists.
+        /// when shifting from fromStance to toStance, or null if no dedicated transition clip exists. A state-driven model
+        /// changes state through its transition routine instead (<see cref="ResolveStateTransitionRoutine"/>).
         /// </summary>
-        public static AnimationClip? ResolveTransitionClip(EntityModel model, byte fromStance, byte toStance, byte animationSub = 0)
+        public static AnimationClip? ResolveTransitionClip(EntityModel model, byte fromStance, byte toStance)
         {
             if (model == null || model.Animations.Count == 0 || fromStance == toStance) return null;
-            if (IsStateDriven(model)) return ResolveStateTransitionClip(model, fromStance, toStance, animationSub);
             var anims = model.Animations;
 
             // Transition 0 -> 1 (e.g. Quadruped to Biped, Out to In Shell, Normal to Open Mouth)

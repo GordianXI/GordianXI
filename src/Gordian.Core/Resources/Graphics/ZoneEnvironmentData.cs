@@ -77,35 +77,38 @@ namespace Gordian.Core.Resources.Graphics
         /// Interpolation as xim's computeInterpolatedEnvResource, referenced from xi-model-viewer
         /// (https://github.com/vekien/xi-model-viewer, ui/js/environment.js resolveEnvironment / lerpEnv).
         /// </summary>
-        public static EnvironmentKeyframe Lerp(EnvironmentKeyframe a, EnvironmentKeyframe b, float t, int hour)
+        /// <param name="into">
+        /// A keyframe to write the blend to (not <paramref name="a"/> or <paramref name="b"/>), reused frame to frame so a blend
+        /// allocates nothing (#724); null makes a new one.
+        /// </param>
+        public static EnvironmentKeyframe Lerp(EnvironmentKeyframe a, EnvironmentKeyframe b, float t, int hour, EnvironmentKeyframe? into = null)
         {
-            var result = new EnvironmentKeyframe
-            {
-                Hour = hour,
-                Indoors = a.Indoors,
-                ClearColor = Vector4.Lerp(a.ClearColor, b.ClearColor, t),
-                DrawDistance = MathF.Max(10f, float.Lerp(a.DrawDistance, b.DrawDistance, t)),
-                Spokes = a.Spokes > 0 ? a.Spokes : (ushort)16,
-                Radius = float.Lerp(a.Radius, b.Radius, t),
+            var result = into ?? new EnvironmentKeyframe();
+            result.Hour = hour;
+            result.Indoors = a.Indoors;
+            result.ClearColor = Vector4.Lerp(a.ClearColor, b.ClearColor, t);
+            result.DrawDistance = MathF.Max(10f, float.Lerp(a.DrawDistance, b.DrawDistance, t));
+            result.Spokes = a.Spokes > 0 ? a.Spokes : (ushort)16;
+            result.Radius = float.Lerp(a.Radius, b.Radius, t);
 
-                TerrainSunColor = Vector4.Lerp(a.TerrainSunColor, b.TerrainSunColor, t),
-                TerrainMoonColor = Vector4.Lerp(a.TerrainMoonColor, b.TerrainMoonColor, t),
-                TerrainAmbientColor = Vector4.Lerp(a.TerrainAmbientColor, b.TerrainAmbientColor, t),
-                TerrainFogColor = Vector4.Lerp(a.TerrainFogColor, b.TerrainFogColor, t),
-                TerrainFogStart = float.Lerp(a.TerrainFogStart, b.TerrainFogStart, t),
-                TerrainFogEnd = float.Lerp(a.TerrainFogEnd, b.TerrainFogEnd, t),
-                TerrainDiffuseMult = float.Lerp(a.TerrainDiffuseMult, b.TerrainDiffuseMult, t),
+            result.TerrainSunColor = Vector4.Lerp(a.TerrainSunColor, b.TerrainSunColor, t);
+            result.TerrainMoonColor = Vector4.Lerp(a.TerrainMoonColor, b.TerrainMoonColor, t);
+            result.TerrainAmbientColor = Vector4.Lerp(a.TerrainAmbientColor, b.TerrainAmbientColor, t);
+            result.TerrainFogColor = Vector4.Lerp(a.TerrainFogColor, b.TerrainFogColor, t);
+            result.TerrainFogStart = float.Lerp(a.TerrainFogStart, b.TerrainFogStart, t);
+            result.TerrainFogEnd = float.Lerp(a.TerrainFogEnd, b.TerrainFogEnd, t);
+            result.TerrainDiffuseMult = float.Lerp(a.TerrainDiffuseMult, b.TerrainDiffuseMult, t);
 
-                ModelSunColor = Vector4.Lerp(a.ModelSunColor, b.ModelSunColor, t),
-                ModelMoonColor = Vector4.Lerp(a.ModelMoonColor, b.ModelMoonColor, t),
-                ModelAmbientColor = Vector4.Lerp(a.ModelAmbientColor, b.ModelAmbientColor, t),
-                ModelFogColor = Vector4.Lerp(a.ModelFogColor, b.ModelFogColor, t),
-                ModelFogStart = float.Lerp(a.ModelFogStart, b.ModelFogStart, t),
-                ModelFogEnd = float.Lerp(a.ModelFogEnd, b.ModelFogEnd, t),
-                ModelDiffuseMult = float.Lerp(a.ModelDiffuseMult, b.ModelDiffuseMult, t)
-            };
+            result.ModelSunColor = Vector4.Lerp(a.ModelSunColor, b.ModelSunColor, t);
+            result.ModelMoonColor = Vector4.Lerp(a.ModelMoonColor, b.ModelMoonColor, t);
+            result.ModelAmbientColor = Vector4.Lerp(a.ModelAmbientColor, b.ModelAmbientColor, t);
+            result.ModelFogColor = Vector4.Lerp(a.ModelFogColor, b.ModelFogColor, t);
+            result.ModelFogStart = float.Lerp(a.ModelFogStart, b.ModelFogStart, t);
+            result.ModelFogEnd = float.Lerp(a.ModelFogEnd, b.ModelFogEnd, t);
+            result.ModelDiffuseMult = float.Lerp(a.ModelDiffuseMult, b.ModelDiffuseMult, t);
 
             // Interpolate sky slices
+            result.Slices.Clear();
             int sliceCount = Math.Min(a.Slices.Count, b.Slices.Count);
             for (int i = 0; i < sliceCount; i++)
             {
@@ -174,8 +177,13 @@ namespace Gordian.Core.Resources.Graphics
         /// Interpolates sub-environment <paramref name="environmentId"/>'s lighting for the time and weather, or null when
         /// the zone has no such sub-environment.
         /// </summary>
-        public EnvironmentKeyframe? InterpolateSubEnvironment(string environmentId, float timeOfDayHours, string? weather = null) =>
-            _subEnvironments.TryGetValue(environmentId, out var byWeather) ? Interpolate(byWeather, timeOfDayHours, weather) : null;
+        /// <param name="into">
+        /// A keyframe to write a blend between two hours to, reused frame to frame (#724); null makes a new one. The result may
+        /// also be one of the stored keyframes (an exact hour), so it is read, never changed.
+        /// </param>
+        public EnvironmentKeyframe? InterpolateSubEnvironment(string environmentId, float timeOfDayHours, string? weather = null,
+            EnvironmentKeyframe? into = null) =>
+            _subEnvironments.TryGetValue(environmentId, out var byWeather) ? Interpolate(byWeather, timeOfDayHours, weather, into) : null;
 
         private static void Add(Dictionary<string, List<EnvironmentKeyframe>> source, string weather, EnvironmentKeyframe keyframe)
         {
@@ -218,7 +226,7 @@ namespace Gordian.Core.Resources.Graphics
         /// An indoor zone (see <see cref="IsIndoorOnly"/>) ignores the weather and keeps its fair-weather keyframes.
         /// </summary>
         public EnvironmentKeyframe? Interpolate(float timeOfDayHours, string? weather = null) =>
-            Interpolate(_weatherKeyframes, timeOfDayHours, IsIndoorOnly ? null : weather);
+            Interpolate(_weatherKeyframes, timeOfDayHours, IsIndoorOnly ? null : weather, null);
 
         /// <summary>
         /// True when every weather keyframe carries the indoor flag (a dungeon, a Mog House room, a stage zone). Such a
@@ -241,7 +249,12 @@ namespace Gordian.Core.Resources.Graphics
             }
         }
 
-        private static EnvironmentKeyframe? Interpolate(Dictionary<string, List<EnvironmentKeyframe>> source, float timeOfDayHours, string? weather)
+        private static readonly string[] CloudyFallback = ["clod", "mist", "fine", "suny", "weat", "default"];
+        private static readonly string[] MistyFallback = ["mist", "clod", "fine", "suny", "weat", "default"];
+        private static readonly string[] FairFallback = ["fine", "suny", "clod", "mist", "weat", "default"];
+
+        private static EnvironmentKeyframe? Interpolate(Dictionary<string, List<EnvironmentKeyframe>> source, float timeOfDayHours, string? weather,
+            EnvironmentKeyframe? into)
         {
             if (source.Count == 0) return null;
 
@@ -265,10 +278,10 @@ namespace Gordian.Core.Resources.Graphics
                 // before "fine" so stormy weathers receive dark overcast lighting and fog instead of sunny daylight.
                 string canonical = VanaTime.GetCanonicalWeatherCategory(weather);
                 string[] fallbackOrder = string.Equals(canonical, "clod", StringComparison.OrdinalIgnoreCase)
-                    ? new[] { "clod", "mist", "fine", "suny", "weat", "default" }
+                    ? CloudyFallback
                     : string.Equals(canonical, "mist", StringComparison.OrdinalIgnoreCase)
-                        ? new[] { "mist", "clod", "fine", "suny", "weat", "default" }
-                        : new[] { "fine", "suny", "clod", "mist", "weat", "default" };
+                        ? MistyFallback
+                        : FairFallback;
 
                 foreach (var pref in fallbackOrder)
                 {
@@ -319,7 +332,7 @@ namespace Gordian.Core.Resources.Graphics
             float currentT = tHours < floor.Hour ? tHours + 24f : tHours;
             float factor = Math.Clamp((currentT - t0) / (t1 - t0), 0.0f, 1.0f);
 
-            return EnvironmentKeyframe.Lerp(floor, ceil, factor, (int)tHours);
+            return EnvironmentKeyframe.Lerp(floor, ceil, factor, (int)tHours, into);
         }
     }
 }

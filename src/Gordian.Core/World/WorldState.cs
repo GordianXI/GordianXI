@@ -657,6 +657,20 @@ namespace Gordian.Core.World
         }
 
         /// <summary>
+        /// Copies every active entity into <paramref name="into"/> (cleared first): the snapshot of <see cref="GetAllEntities()"/>
+        /// in a caller-owned list, for callers that take it every frame or tick (#724).
+        /// </summary>
+        public void GetAllEntities(List<WorldEntity> into)
+        {
+            ArgumentNullException.ThrowIfNull(into);
+            into.Clear();
+            lock (_syncRoot)
+            {
+                foreach (var entity in _byServerId.Values) into.Add(entity);
+            }
+        }
+
+        /// <summary>
         /// Gets an enumerable sequence of all active entities.
         /// </summary>
         public IEnumerable<WorldEntity> Entities => GetAllEntities();
@@ -927,5 +941,13 @@ namespace Gordian.Core.World
 
         /// <summary>When it was queued (<see cref="ActorColorTrack.Now"/> seconds, set by <see cref="WorldState.PostActorEffect"/>).</summary>
         public double PostedAt { get; init; }
+
+        /// <summary>
+        /// Whether the actor plays its model's own <see cref="Routine"/> as a motion as well (not an event motion bank's of
+        /// that name): its model's own generators then come with the motion, on the routine's clock and with those of the
+        /// routines it links (<c>ActionEffectTracker</c>, #710 round 5), so the viewport plays only the shared <c>ROM/0/0</c>
+        /// routine of that name. Started twice, a one-burst generator would emit twice.
+        /// </summary>
+        public bool PlaysAsMotion { get; init; }
     }
 }

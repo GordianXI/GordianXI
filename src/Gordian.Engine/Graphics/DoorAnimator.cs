@@ -41,6 +41,8 @@ namespace Gordian.Engine.Graphics
         }
 
         private readonly Dictionary<string, DoorState> _doors = new(StringComparer.Ordinal);
+        /// <summary>Refilled by <c>ZoneDoors.DoorEntities</c> on each update (#724).</summary>
+        private readonly Dictionary<string, WorldEntity> _doorScratch = new(StringComparer.Ordinal);
 
         public DoorAnimator(IReadOnlyDictionary<string, ZoneDoorRoutines> routines)
         {
@@ -59,7 +61,7 @@ namespace Gordian.Engine.Graphics
         public void Update(WorldState world, double nowSeconds)
         {
             if (_doors.Count == 0) return;
-            foreach (var (id, entity) in ZoneDoors.DoorEntities(world))
+            foreach (var (id, entity) in ZoneDoors.DoorEntities(world, _doorScratch))
             {
                 if (_doors.TryGetValue(id, out var state)) Observe(state, ZoneDoors.StatusOf(entity) == ZoneDoors.StatusOpen, nowSeconds);
             }

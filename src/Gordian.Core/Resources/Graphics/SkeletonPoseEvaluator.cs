@@ -28,6 +28,30 @@ namespace Gordian.Core.Resources.Graphics
         }
 
         /// <summary>
+        /// Arrays a pose is evaluated into and reused from frame to frame (#724), so posing an animated character allocates
+        /// nothing per frame. A pose evaluated into a buffer wraps its arrays and is overwritten by the next evaluation into it:
+        /// keep one buffer per character (and per pose a frame needs at once), and read the pose before evaluating again.
+        /// </summary>
+        public sealed class PoseBuffer
+        {
+            public Quaternion[] Rotations { get; private set; } = Array.Empty<Quaternion>();
+            public Vector3[] Translations { get; private set; } = Array.Empty<Vector3>();
+            public Vector3[] Scales { get; private set; } = Array.Empty<Vector3>();
+
+            /// <summary>The pose last written to the buffer.</summary>
+            public EvaluatedPose Pose => new(Rotations, Translations, Scales);
+
+            /// <summary>Sizes the arrays to exactly <paramref name="joints"/> (readers take the joint count from their length).</summary>
+            public void EnsureSize(int joints)
+            {
+                if (Rotations.Length == joints) return;
+                Rotations = new Quaternion[joints];
+                Translations = new Vector3[joints];
+                Scales = new Vector3[joints];
+            }
+        }
+
+        /// <summary>
         /// A single-frame pose blended over whatever the clips produce, per joint in local space (rotation only): the
         /// transient hit flinch toward the model's damage pose (<c>dfm</c> / <c>dbm</c>) or the guard / parry pose flash.
         /// With a <paramref name="Reference"/> pose the overlay is additive: each joint turns by the pose's offset from the
@@ -90,8 +114,12 @@ namespace Gordian.Core.Resources.Graphics
         /// Joints without a track in the clip (or when clip is null) retain their static bind-pose transform.
         /// Reference: xi-model-viewer (https://github.com/vekien/xi-model-viewer) pose.js.
         /// </summary>
+        /// <param name="into">
+        /// Caller-owned arrays to evaluate into (#724): the returned pose wraps them, so it is only valid until the next
+        /// evaluation into the same buffer. Null allocates new arrays for the pose.
+        /// </param>
         public static EvaluatedPose EvaluatePose(Skeleton skeleton, AnimationClip? clip, float timeSeconds, bool loop, IReadOnlyDictionary<int, int>? parentOverrides = null, PoseOverlay? overlay = null,
-            ReadOnlySpan<PoseOverlay> layers = default)
+            ReadOnlySpan<PoseOverlay> layers = default, PoseBuffer? into = null)
         {
             int n = skeleton.Count;
             if (n == 0)
@@ -99,10 +127,8 @@ namespace Gordian.Core.Resources.Graphics
                 return new EvaluatedPose(Array.Empty<Quaternion>(), Array.Empty<Vector3>(), Array.Empty<Vector3>());
             }
 
-            var rot = new Quaternion[n];
-            var trans = new Vector3[n];
-            var scale = new Vector3[n];
-            var computed = new bool[n];
+            var (rot, trans, scale) = Arrays(n, into);
+            Span<bool> computed = n <= MaxStackJoints ? stackalloc bool[n] : new bool[n];
 
             bool isResting = clip != null && IsRestingClip(clip);
 
@@ -252,15 +278,16 @@ namespace Gordian.Core.Resources.Graphics
             float blendWeight,
             IReadOnlyDictionary<int, int>? parentOverrides = null,
             PoseOverlay? overlay = null,
-            ReadOnlySpan<PoseOverlay> layers = default)
+            ReadOnlySpan<PoseOverlay> layers = default,
+            PoseBuffer? into = null)
         {
             if (blendWeight <= 0f || clipB == null)
             {
-                return EvaluatePose(skeleton, clipA, timeA, loopA, parentOverrides, overlay, layers);
+                return EvaluatePose(skeleton, clipA, timeA, loopA, parentOverrides, overlay, layers, into);
             }
             if (blendWeight >= 1f || clipA == null)
             {
-                return EvaluatePose(skeleton, clipB, timeB, loopB, parentOverrides, overlay, layers);
+                return EvaluatePose(skeleton, clipB, timeB, loopB, parentOverrides, overlay, layers, into);
             }
 
             int n = skeleton.Count;
@@ -269,10 +296,8 @@ namespace Gordian.Core.Resources.Graphics
                 return new EvaluatedPose(Array.Empty<Quaternion>(), Array.Empty<Vector3>(), Array.Empty<Vector3>());
             }
 
-            var rot = new Quaternion[n];
-            var trans = new Vector3[n];
-            var scale = new Vector3[n];
-            var computed = new bool[n];
+            var (rot, trans, scale) = Arrays(n, into);
+            Span<bool> computed = n <= MaxStackJoints ? stackalloc bool[n] : new bool[n];
 
             float w = Math.Clamp(blendWeight, 0f, 1f);
             bool isResting = (clipA == null || IsRestingClip(clipA)) && (clipB == null || IsRestingClip(clipB));
@@ -445,6 +470,17 @@ namespace Gordian.Core.Resources.Graphics
             } while (missing && passes < n + 2);
 
             return new EvaluatedPose(rot, trans, scale);
+        }
+
+        /// <summary>Skeletons up to this many joints take their per-joint "computed" flags from the stack (PC skeletons have about 130).</summary>
+        private const int MaxStackJoints = 512;
+
+        /// <summary>The arrays a pose of <paramref name="n"/> joints is written to: the buffer's, or new ones.</summary>
+        private static (Quaternion[] Rotations, Vector3[] Translations, Vector3[] Scales) Arrays(int n, PoseBuffer? into)
+        {
+            if (into == null) return (new Quaternion[n], new Vector3[n], new Vector3[n]);
+            into.EnsureSize(n);
+            return (into.Rotations, into.Translations, into.Scales);
         }
 
         /// <summary>The overlay, then each of <paramref name="layers"/> in order (each with its own joint mask, weight and mode).</summary>

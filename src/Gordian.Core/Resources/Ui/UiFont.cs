@@ -31,7 +31,18 @@ namespace Gordian.Core.Resources.Ui
                 foreach (var part in group.Images[i].Parts) lineHeight = Math.Max(lineHeight, part.BottomRight.Y);
             }
             LineHeight = lineHeight;
+
+            _advances = new int[group.Images.Count];
+            for (int i = 0; i < _advances.Length; i++)
+            {
+                int advance = 0;
+                foreach (var part in group.Images[i].Parts) advance = Math.Max(advance, part.TopRight.X);
+                _advances[i] = advance;
+            }
         }
+
+        /// <summary>Each glyph's pen advance, measured once (#724: name plates measure every character each frame).</summary>
+        private readonly int[] _advances;
 
         /// <summary>Loads the stock UI font from a library, or null when the group is missing.</summary>
         public static UiFont? FromLibrary(UiResourceLibrary library) =>
@@ -40,7 +51,7 @@ namespace Gordian.Core.Resources.Ui
         public bool TryGetGlyph(char c, out UiImage glyph)
         {
             int index = c - FirstCharacter;
-            if (index >= 0 && index < Group.Images.Count && Group.Images[index].Parts.Count > 0)
+            if (index >= 0 && index < Group.Images.Count && Group.Images[index].Parts.Length > 0)
             {
                 glyph = Group.Images[index];
                 return true;
@@ -52,10 +63,8 @@ namespace Gordian.Core.Resources.Ui
         /// <summary>Pen advance of one glyph in layout pixels (0 when the character has no glyph).</summary>
         public int GetAdvance(char c)
         {
-            if (!TryGetGlyph(c, out var glyph)) return 0;
-            int advance = 0;
-            foreach (var part in glyph.Parts) advance = Math.Max(advance, part.TopRight.X);
-            return advance;
+            int index = c - FirstCharacter;
+            return index >= 0 && index < _advances.Length ? _advances[index] : 0;
         }
 
         /// <summary>Width of a single line of text in layout pixels.</summary>

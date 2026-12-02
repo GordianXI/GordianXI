@@ -146,6 +146,8 @@ namespace Gordian.App.Graphics
             public ResourceSet SceneSet = null!;
             public readonly List<GpuSubmesh> Members = new();
             public uint IndexCount;
+            // The static key the batch was found by (#735), or -1 when found by its state.
+            public int StaticKey = -1;
         }
 
         /// <summary>
@@ -446,6 +448,18 @@ namespace Gordian.App.Graphics
         public int DrawCalls { get; private set; }
         public int CulledMeshes { get; private set; }
         public int VisibleMeshes { get; private set; }
+
+        /// <summary>
+        /// Pipeline changes pass 1 made last frame (#735): the zone's depth-writing submeshes and decals, its batches, and
+        /// the platforms, doors, furniture, vessels and interiors drawn with them. On Vulkan each one drops every bound
+        /// resource set in NeoVeldrid, so the next draw binds all three again (#618).
+        /// </summary>
+        public int Pass1PipelineSwitches { get; private set; }
+
+        /// <summary>The part of <see cref="Pass1PipelineSwitches"/> made by placed submeshes (vessels and interiors), platforms, doors and furniture.</summary>
+        public int Pass1PlacedPipelineSwitches { get; private set; }
+
+        private int _pass1Switches, _pass1PlacedSwitches;
         public int TotalVertices { get; private set; }
         public int LoadedZoneSubmeshCount => _zoneSubmeshes.Count;
         public int WeatherSkySubmeshCount => _weatherSkySubmeshes.Count;
@@ -489,8 +503,8 @@ namespace Gordian.App.Graphics
 
             /// <summary>
             /// The per-vertex wind offsets (#606, <see cref="MeshGroup.WindDeltas"/>), vertex stream 1 of the swaying
-            /// pipelines, from <see cref="WindOffset"/>; null for a submesh that does not sway. A zone's submeshes share
-            /// their zone's <see cref="WindPool"/> buffers (<see cref="OwnsWindBuffer"/> false).
+            /// pipelines, from <see cref="WindOffset"/>; null for a submesh that does not sway. A zone's swaying submeshes
+            /// share their <see cref="ZoneVertexPool"/> chunk's wind buffer (<see cref="OwnsWindBuffer"/> false).
             /// </summary>
             public DeviceBuffer? WindBuffer { get; init; }
 
@@ -501,8 +515,9 @@ namespace Gordian.App.Graphics
             public bool OwnsWindBuffer { get; init; } = true;
 
             /// <summary>
-            /// Whether <see cref="VertexBuffer"/> is this submesh's own rather than a <see cref="BatchVertexPool"/> chunk shared
-            /// with other small still submeshes; a pooled submesh's indices are rebased into its chunk.
+            /// Whether <see cref="VertexBuffer"/> is this submesh's own rather than a chunk shared with other submeshes of its
+            /// zone (<see cref="BatchVertexPool"/>, <see cref="ZoneVertexPool"/>); a pooled submesh's indices are rebased into
+            /// its chunk.
             /// </summary>
             public bool OwnsVertexBuffer { get; init; } = true;
 
@@ -513,7 +528,16 @@ namespace Gordian.App.Graphics
             public ushort[]? BatchIndices { get; init; }
 
             /// <summary>The pass and render state this submesh draws with (#251).</summary>
-            public ZoneSubmeshPass Pass => ZoneSubmeshPasses.Classify(IsBlend, IsFoliage, IsWater);
+            public ZoneSubmeshPass Pass => _pass ??= ZoneSubmeshPasses.Classify(IsBlend, IsFoliage, IsWater);
+
+            // Worked out once: the draw loops read it for every submesh every frame (#735).
+            private ZoneSubmeshPass? _pass;
+
+            /// <summary>
+            /// Which of pass 1's six pipelines this submesh draws with (<see cref="Pass1Group"/>): opaque, cut-out or decal,
+            /// each single- or double-sided (#735).
+            /// </summary>
+            public int Pass1Group => Pass1Groups.Of(Pass, NoCull);
 
             /// <summary>
             /// Point-light binding (set 2) for a placement lit by zone lights; null uses the renderer's unlit set.
@@ -886,8 +910,8 @@ namespace Gordian.App.Graphics
             _blendPipeline = factory.CreateGraphicsPipeline(blendPipelineDesc);
             _culledPipelines[_blendPipeline] = factory.CreateGraphicsPipeline(WithBackFaceCulling(blendPipelineDesc));
             AddWindVariants(factory, _blendPipeline, blendPipelineDesc, new ShaderSetDescription(new[] { vertexLayout, windLayout }, windBlendShaders));
-            _zeroWindBuffer = factory.CreateBuffer(new BufferDescription((uint)(ZeroWindVertices * WindPool.BytesPerVertex), BufferUsage.VertexBuffer));
-            _gd.UpdateBuffer(_zeroWindBuffer, 0, new byte[ZeroWindVertices * WindPool.BytesPerVertex]);
+            _zeroWindBuffer = factory.CreateBuffer(new BufferDescription((uint)(ZeroWindVertices * ZoneVertexPool.WindBytesPerVertex), BufferUsage.VertexBuffer));
+            _gd.UpdateBuffer(_zeroWindBuffer, 0, new byte[ZeroWindVertices * ZoneVertexPool.WindBytesPerVertex]);
             
             // 8. Alpha-Blended Water Graphics Pipeline (translucent water surfaces with linear W-scaled depth bias)
             // Authored with VertexShaderWaterGlsl (z - 0.00025 * w) to cleanly win depth testing over shallow seabed
@@ -1234,6 +1258,9 @@ namespace Gordian.App.Graphics
             internal List<GpuWeatherSkySubmesh> EffectSubmeshes { get; } = new();
             public int TotalVertices { get; private set; }
 
+            /// <summary>The <see cref="ZoneVertexPool"/> chunks the zone's submeshes share (#735).</summary>
+            public int SharedVertexChunks => _vertexPool?.ChunkCount ?? 0;
+
             /// <summary>GPU memory held: buffers and the textures uploaded with the zone.</summary>
             public long Bytes { get; private set; }
 
@@ -1266,7 +1293,7 @@ namespace Gordian.App.Graphics
                     throw;
                 }
                 resident.BuildMilliseconds = watch.Elapsed.TotalMilliseconds;
-                GordianLog.Info(LogCategories.Graphics, $"Uploaded Zone {zone.ZoneId} to the GPU in {resident.BuildMilliseconds:F0} ms: {resident.ZoneSubmeshes.Count} zone submeshes, {resident.WeatherSkySubmeshes.Count} weather sky submeshes, {resident.EffectSubmeshes.Count} zone effect submeshes ({resident.TotalVertices} vertices), {textures?.Count ?? 0} textures, {resident.Bytes >> 20} MB.");
+                GordianLog.Info(LogCategories.Graphics, $"Uploaded Zone {zone.ZoneId} to the GPU in {resident.BuildMilliseconds:F0} ms: {resident.ZoneSubmeshes.Count} zone submeshes, {resident.WeatherSkySubmeshes.Count} weather sky submeshes, {resident.EffectSubmeshes.Count} zone effect submeshes ({resident.TotalVertices} vertices, {resident.SharedVertexChunks} shared vertex chunks), {textures?.Count ?? 0} textures, {resident.Bytes >> 20} MB.");
                 return resident;
             }
 
@@ -1297,13 +1324,6 @@ namespace Gordian.App.Graphics
                     foreach (var group in vesselData.MeshGroups) allGroups.Add((group, string.Empty, string.Empty, null, true));
                 }
 
-                // The swaying submeshes' wind offsets (#606) go in a few shared buffers, not one each (#606 round 1).
-                long windBytes = 0;
-                foreach (var (group, _, _, _, _) in allGroups)
-                {
-                    if (group.Indices.Length > 0 && group.WindDeltas is { } wind && wind.Length == group.Vertices.Length) windBytes += wind.Length * WindPool.BytesPerVertex;
-                }
-                if (windBytes > 0) lock (shared.GpuLock) { shared.ThrowIfDisposed(); _windPool = new WindPool(gd, windBytes); }
                 _batchPool = new BatchVertexPool(gd);
                 _indexPool = new IndexPool(gd);
 
@@ -1317,6 +1337,19 @@ namespace Gordian.App.Graphics
                         decalRecords.Add(group.Visibility.Record);
                 }
 
+                // Every submesh the batch pool does not take shares a vertex chunk with its neighbours in authored order
+                // (ZoneVertexPool, #735), so a run of draws binds its vertex buffer once: planned first, so each chunk is
+                // created at its exact size.
+                _vertexPool = new ZoneVertexPool();
+                var slots = new ZoneVertexPool.Slot[allGroups.Count];
+                for (int i = 0; i < allGroups.Count; i++)
+                {
+                    var (group, platformId, doorId, _, vessel) = allGroups[i];
+                    if (group.Vertices.Length == 0 || group.Indices.Length == 0) continue;
+                    if (IsBatchPooled(group, IsBatchable(group, platformId, doorId, vessel, decalRecords))) continue;
+                    slots[i] = _vertexPool.Reserve(group.Vertices.Length, HasWind(group));
+                }
+
                 for (int start = 0; start < allGroups.Count; start += GroupsPerChunk)
                 {
                     lock (shared.GpuLock)
@@ -1328,11 +1361,9 @@ namespace Gordian.App.Graphics
                             var (group, platformId, doorId, leaf, vessel) = allGroups[i];
                             if (group.Vertices.Length == 0 || group.Indices.Length == 0) continue;
 
-                            // Only the static scenery batches (platforms, doors and a voyage's vessel move with their own
-                            // transforms), and only placements without a decal.
-                            bool batchable = !vessel && doorId.Length == 0 && platformId.Length == 0
-                                             && group.Visibility.Record >= 0 && !decalRecords.Contains(group.Visibility.Record);
-                            var submesh = UploadSubmesh(shared, group, platformId, doorId, leaf, windPool: _windPool, batchPool: batchable ? _batchPool : null, indexPool: _indexPool);
+                            bool batchable = IsBatchable(group, platformId, doorId, vessel, decalRecords);
+                            var submesh = UploadSubmesh(shared, group, platformId, doorId, leaf, batchPool: batchable ? _batchPool : null, indexPool: _indexPool,
+                                vertexPool: _vertexPool, vertexSlot: slots[i]);
                             (vessel ? VesselSubmeshes : doorId.Length > 0 ? DoorSubmeshes : platformId.Length > 0 ? PlatformSubmeshes : ZoneSubmeshes).Add(submesh);
                             vertCount += group.Vertices.Length;
                             bytes += (submesh.OwnsVertexBuffer ? submesh.VertexBuffer.SizeInBytes : 0) + (submesh.OwnsIndexBuffer ? submesh.IndexBuffer.SizeInBytes : 0);
@@ -1382,8 +1413,15 @@ namespace Gordian.App.Graphics
                 }
 
                 TotalVertices = vertCount;
-                Bytes = bytes + windBytes + _batchPool.Bytes + _indexPool.Bytes;
+                Bytes = bytes + _vertexPool.Bytes + _batchPool.Bytes + _indexPool.Bytes;
             }
+
+            /// <summary>
+            /// Whether a submesh may join a static batch: only the scenery (platforms, doors and a voyage's vessel move with
+            /// their own transforms), and only placements without a decal.
+            /// </summary>
+            private static bool IsBatchable(MeshGroup group, string platformId, string doorId, bool vessel, HashSet<int> decalRecords) =>
+                !vessel && doorId.Length == 0 && platformId.Length == 0 && group.Visibility.Record >= 0 && !decalRecords.Contains(group.Visibility.Record);
 
             /// <summary>Frees the buffers (call under the device lock); the textures are the cache's to evict.</summary>
             public void Dispose()
@@ -1396,69 +1434,95 @@ namespace Gordian.App.Graphics
                 foreach (var submesh in VesselSubmeshes) submesh.Dispose();
                 foreach (var mesh in WeatherSkySubmeshes) mesh.Dispose();
                 foreach (var mesh in EffectSubmeshes) mesh.Dispose();
-                _windPool?.Dispose();
+                _vertexPool?.Dispose();
                 _batchPool?.Dispose();
                 _indexPool?.Dispose();
             }
 
-            private WindPool? _windPool;
+            private ZoneVertexPool? _vertexPool;
             private BatchVertexPool? _batchPool;
             private IndexPool? _indexPool;
         }
 
         /// <summary>
-        /// A zone's wind offsets (#606) in a few large vertex buffers that its swaying submeshes bind at their own offsets.
-        /// One buffer per submesh (16,114 in La Theine Plateau) cost about 0.8 ms of CPU a frame in the D3D11 driver
-        /// whether or not they were drawn (#606 round 1: 233 FPS against main's 283 at the La Theine grass spot, Release,
-        /// 2560 x 1369; with the per-submesh buffers gone, the same frame rate as main). Buffers are capped at
-        /// <see cref="MaxBufferBytes"/>.
+        /// The vertices of a zone's submeshes that <see cref="BatchVertexPool"/> does not take (#735): the big terrain pieces,
+        /// decals, swaying meshes, platforms, doors and a voyage's vessel, in shared chunks of up to
+        /// <see cref="BatchVertexPool.ChunkVertices"/> vertices filled in authored order, each submesh's indices rebased into
+        /// its chunk. A run of draws then binds one vertex buffer instead of one per submesh: with a buffer each, binding
+        /// them was 16 % of the Vulkan render thread and 10 % of D3D11's looking down Konschtat's valley at the Extended
+        /// distance (#735 round 2 profile). Swaying meshes fill chunks of their own, each with a parallel wind buffer holding
+        /// a vertex's wind offsets at the same vertex index, so the chunk's members bind it at offset 0 too (it replaces
+        /// #606 round 1's wind pool: one wind buffer per submesh, 16,114 in La Theine Plateau, had cost about 0.8 ms of CPU
+        /// a frame in the D3D11 driver whether or not they were drawn). Chunks are
+        /// planned (<see cref="Reserve"/>) before any is created, so each is made at its exact size and the pool holds the
+        /// same bytes the per-submesh buffers did.
         /// </summary>
-        internal sealed class WindPool : IDisposable
+        internal sealed class ZoneVertexPool : IDisposable
         {
             /// <summary>One wind offset (three 32-bit floats) and the placement's cycle offset (one).</summary>
-            public const int BytesPerVertex = 16;
+            public const int WindBytesPerVertex = 16;
 
-            /// <summary>The largest pool buffer: 64 MB, well inside D3D11's and Vulkan's buffer limits.</summary>
-            public const long MaxBufferBytes = 64L << 20;
+            /// <summary>Where a submesh's vertices go: its chunk and first vertex; the default is no place (<see cref="Reserved"/> false).</summary>
+            public readonly record struct Slot(int Chunk, int FirstVertex, bool Reserved);
 
-            private readonly GraphicsDevice _gd;
-            private readonly List<DeviceBuffer> _buffers = new();
-            private long _remaining;
-            private DeviceBuffer? _current;
-            private uint _used;
+            private readonly List<(int Vertices, bool Sway)> _plan = new();
+            private readonly List<(DeviceBuffer Vertices, DeviceBuffer? Wind)?> _chunks = new();
+            private int _openStill = -1, _openSway = -1;
 
-            /// <summary>A pool for <paramref name="totalBytes"/> of wind offsets. Call under the device lock.</summary>
-            public WindPool(GraphicsDevice gd, long totalBytes)
+            /// <summary>Bytes held by the chunks created so far.</summary>
+            public long Bytes { get; private set; }
+
+            /// <summary>Chunks planned.</summary>
+            public int ChunkCount => _plan.Count;
+
+            /// <summary>
+            /// Plans a place for a submesh of <paramref name="vertices"/> vertices, after the last one of its kind (still or
+            /// swaying); a new chunk when it does not fit. Call for every submesh before the first <see cref="Write"/>.
+            /// </summary>
+            public Slot Reserve(int vertices, bool sway)
             {
-                _gd = gd;
-                _remaining = totalBytes;
-            }
-
-            /// <summary>Copies one submesh's wind offsets into the pool: the buffer and byte offset to bind. Call under the device lock.</summary>
-            public (DeviceBuffer Buffer, uint Offset) Add(Vector4[] wind)
-            {
-                uint size = (uint)(wind.Length * BytesPerVertex);
-                if (_current == null || _used + size > _current.SizeInBytes)
+                ref int open = ref sway ? ref _openSway : ref _openStill;
+                if (open < 0 || _plan[open].Vertices + vertices > BatchVertexPool.ChunkVertices)
                 {
-                    long next = Math.Max(size, Math.Min(_remaining, MaxBufferBytes));
-                    _current = _gd.ResourceFactory.CreateBuffer(new BufferDescription((uint)next, BufferUsage.VertexBuffer));
-                    _buffers.Add(_current);
-                    _used = 0;
+                    open = _plan.Count;
+                    _plan.Add((0, sway));
+                    _chunks.Add(null);
                 }
-                uint offset = _used;
-                _gd.UpdateBuffer(_current, offset, wind);
-                _used += size;
-                _remaining -= size;
-                return (_current, offset);
+                int first = _plan[open].Vertices;
+                _plan[open] = (first + vertices, sway);
+                return new Slot(open, first, true);
             }
 
-            /// <summary>Buffers in the pool.</summary>
-            public int BufferCount => _buffers.Count;
+            /// <summary>
+            /// Copies a submesh's vertices (and wind offsets, for a swaying chunk) to its planned place: the chunk's vertex
+            /// and wind buffers. Call under the device lock.
+            /// </summary>
+            public (DeviceBuffer Vertices, DeviceBuffer? Wind) Write(GraphicsDevice gd, Slot slot, MeshVertex[] vertices, Vector4[]? wind)
+            {
+                var chunk = _chunks[slot.Chunk] ??= Create(gd, _plan[slot.Chunk]);
+                gd.UpdateBuffer(chunk.Vertices, (uint)(slot.FirstVertex * 36), vertices);
+                if (wind != null) gd.UpdateBuffer(chunk.Wind!, (uint)(slot.FirstVertex * WindBytesPerVertex), wind);
+                return chunk;
+            }
+
+            private (DeviceBuffer, DeviceBuffer?) Create(GraphicsDevice gd, (int Vertices, bool Sway) plan)
+            {
+                var factory = gd.ResourceFactory;
+                var vertices = factory.CreateBuffer(new BufferDescription((uint)(plan.Vertices * 36), BufferUsage.VertexBuffer));
+                var wind = plan.Sway ? factory.CreateBuffer(new BufferDescription((uint)(plan.Vertices * WindBytesPerVertex), BufferUsage.VertexBuffer)) : null;
+                Bytes += vertices.SizeInBytes + (wind?.SizeInBytes ?? 0);
+                return (vertices, wind);
+            }
 
             public void Dispose()
             {
-                foreach (var buffer in _buffers) buffer.Dispose();
-                _buffers.Clear();
+                foreach (var chunk in _chunks)
+                {
+                    if (chunk is not { } created) continue;
+                    created.Vertices.Dispose();
+                    created.Wind?.Dispose();
+                }
+                _chunks.Clear();
             }
         }
 
@@ -1561,25 +1625,43 @@ namespace Gordian.App.Graphics
         /// device lock.
         /// </summary>
         internal static GpuSubmesh UploadSubmesh(GpuSharedResources shared, MeshGroup group, string platformId = "", string doorId = "", DoorLeaf? leaf = null,
-            int[]? pointLightSlots = null, WindPool? windPool = null, BatchVertexPool? batchPool = null, IndexPool? indexPool = null)
+            int[]? pointLightSlots = null, BatchVertexPool? batchPool = null, IndexPool? indexPool = null,
+            ZoneVertexPool? vertexPool = null, ZoneVertexPool.Slot vertexSlot = default)
         {
             pointLightSlots ??= group.PointLightSlots;
             var gd = shared.Device;
             var factory = gd.ResourceFactory;
-            bool isFoliage = group.IsFoliage || group.Name.StartsWith("_");
-            bool isWater = group.IsWater || ZoneDefDecoder.IsWaterSurface(group.IsBlend, group.Name, group.TextureName);
-            bool hasWind = group.WindDeltas is { } windData && windData.Length == group.Vertices.Length;
+            bool isFoliage = IsFoliageGroup(group);
+            bool isWater = IsWaterGroup(group);
+            bool hasWind = HasWind(group);
+
+            // A swaying mesh (#606) carries its wind offsets in a second stream, each vertex's with the placement's point of
+            // the gust: every mesh of a placement sways together, placements each at their own point.
+            Vector4[]? wind = null;
+            if (hasWind)
+            {
+                var windDeltas = group.WindDeltas!;
+                float phase = ZoneWind.PlacementPhase(group.Visibility.IsUnplaced ? (group.MinBounds + group.MaxBounds) * 0.5f : group.Visibility.Origin);
+                wind = new Vector4[windDeltas.Length];
+                for (int w = 0; w < wind.Length; w++) wind[w] = new Vector4(windDeltas[w], phase);
+            }
 
             // A small still opaque or alpha-tested submesh shares a vertex chunk with others like it, its indices rebased
-            // into the chunk, so pass 1 can draw it with them in one call (#606 round 2).
+            // into the chunk, so pass 1 can draw it with them in one call (#606 round 2). The zone's others share chunks
+            // of the zone's vertex pool, swaying ones with their wind offsets alongside (#735).
             DeviceBuffer vb;
+            DeviceBuffer? windBuffer = null;
             int firstVertex = 0;
-            bool pooled = batchPool != null && !hasWind && group.UVScroll == Vector2.Zero && group.Indices.Length <= BatchVertexPool.MaxIndices
-                          && group.Vertices.Length <= BatchVertexPool.ChunkVertices
-                          && ZoneSubmeshPasses.Classify(group.IsBlend, isFoliage, isWater) is ZoneSubmeshPass.Opaque or ZoneSubmeshPass.Cutout;
+            bool pooled = batchPool != null && IsBatchPooled(group, batchable: true);
+            bool zonePooled = !pooled && vertexPool != null && vertexSlot.Reserved;
             if (pooled)
             {
                 (vb, firstVertex) = batchPool!.Add(group.Vertices);
+            }
+            else if (zonePooled)
+            {
+                (vb, windBuffer) = vertexPool!.Write(gd, vertexSlot, group.Vertices, wind);
+                firstVertex = vertexSlot.FirstVertex;
             }
             else
             {
@@ -1610,29 +1692,19 @@ namespace Gordian.App.Graphics
                 gd.UpdateBuffer(ib, 0, ushortIndices);
             }
 
-            // A swaying mesh (#606) carries its wind offsets in a second stream; its bounds grow by the largest offset so
-            // frustum culling never drops a leaf leaning out of the authored box.
-            // A zone's are packed in its pool (WindPool); a submesh uploaded on its own gets its own buffer.
-            DeviceBuffer? windBuffer = null;
-            uint windOffset = 0;
+            // A swaying mesh's bounds grow by its largest wind offset, so frustum culling never drops a leaf leaning out of
+            // the authored box. A zone-pooled one reads its chunk's wind buffer at its rebased vertex index (offset 0); a
+            // submesh uploaded on its own gets a buffer of its own.
             Vector3 minBounds = group.MinBounds, maxBounds = group.MaxBounds;
-            if (group.WindDeltas is { } windDeltas && windDeltas.Length == group.Vertices.Length)
+            if (wind != null)
             {
-                // Every mesh of a placement sways together; placements each at their own point of the gust.
-                float phase = ZoneWind.PlacementPhase(group.Visibility.IsUnplaced ? (group.MinBounds + group.MaxBounds) * 0.5f : group.Visibility.Origin);
-                var wind = new Vector4[windDeltas.Length];
-                for (int w = 0; w < wind.Length; w++) wind[w] = new Vector4(windDeltas[w], phase);
-                if (windPool != null)
+                if (!zonePooled)
                 {
-                    (windBuffer, windOffset) = windPool.Add(wind);
-                }
-                else
-                {
-                    windBuffer = factory.CreateBuffer(new BufferDescription((uint)(wind.Length * WindPool.BytesPerVertex), BufferUsage.VertexBuffer));
+                    windBuffer = factory.CreateBuffer(new BufferDescription((uint)(wind.Length * ZoneVertexPool.WindBytesPerVertex), BufferUsage.VertexBuffer));
                     gd.UpdateBuffer(windBuffer, 0, wind);
                 }
                 var reach = Vector3.Zero;
-                foreach (var d in windDeltas) reach = Vector3.Max(reach, Vector3.Abs(d));
+                foreach (var d in group.WindDeltas!) reach = Vector3.Max(reach, Vector3.Abs(d));
                 minBounds -= reach;
                 maxBounds += reach;
             }
@@ -1656,7 +1728,7 @@ namespace Gordian.App.Graphics
                 Name = group.Name,
                 TextureName = group.TextureName,
                 VertexBuffer = vb,
-                OwnsVertexBuffer = !pooled,
+                OwnsVertexBuffer = !pooled && !zonePooled,
                 BatchIndices = pooled ? ushortIndices : null,
                 IndexBuffer = ib,
                 IndexCount = (uint)ushortIndices.Length,
@@ -1665,8 +1737,8 @@ namespace Gordian.App.Graphics
                 MinBounds = minBounds,
                 MaxBounds = maxBounds,
                 WindBuffer = windBuffer,
-                WindOffset = windOffset,
-                OwnsWindBuffer = windPool == null,
+                WindOffset = 0,
+                OwnsWindBuffer = !zonePooled,
                 IsBlend = group.IsBlend,
                 NoCull = group.NoCull,
                 IsFoliage = isFoliage,
@@ -1677,6 +1749,22 @@ namespace Gordian.App.Graphics
                 Visibility = group.Visibility
             };
         }
+
+        private static bool IsFoliageGroup(MeshGroup group) => group.IsFoliage || group.Name.StartsWith("_");
+
+        private static bool IsWaterGroup(MeshGroup group) => group.IsWater || ZoneDefDecoder.IsWaterSurface(group.IsBlend, group.Name, group.TextureName);
+
+        /// <summary>Whether a mesh carries wind offsets for every vertex (#606).</summary>
+        private static bool HasWind(MeshGroup group) => group.WindDeltas is { } wind && wind.Length == group.Vertices.Length;
+
+        /// <summary>
+        /// Whether a submesh goes in <see cref="BatchVertexPool"/>: a small still opaque or alpha-tested one of a placement
+        /// that may batch (<paramref name="batchable"/>).
+        /// </summary>
+        private static bool IsBatchPooled(MeshGroup group, bool batchable) =>
+            batchable && !HasWind(group) && group.UVScroll == Vector2.Zero && group.Indices.Length <= BatchVertexPool.MaxIndices
+            && group.Vertices.Length <= BatchVertexPool.ChunkVertices
+            && ZoneSubmeshPasses.Classify(group.IsBlend, IsFoliageGroup(group), IsWaterGroup(group)) is ZoneSubmeshPass.Opaque or ZoneSubmeshPass.Cutout;
 
         /// <summary>
         /// Uploads a Section 0x05 generator layer's meshes (sky layer or world effect), one GPU submesh with its own
@@ -1971,56 +2059,42 @@ namespace Gordian.App.Graphics
             // in authored DAT order. Decals composite over the surfaces drawn before them with depth writing
             // DISABLED. Placed structures and props render after decals, writing authoritative depth and
             // permanently preventing decals from creeping over props or corrupting depth buffers at any distance.
+            // The depth-writing submeshes of each run between two decals draw sorted by state (#735, ZoneTerrainRenderer.DrawOrder),
+            // which gives the same picture: order among them only shows where two meet at exactly the same depth, and those
+            // keep their authored order. Blended water and the blended parts of alpha-tested meshes are not in the order:
+            // they draw in the translucent pass (Pass 3). A submesh without the 0x8000 blend flag is solid and draws here
+            // whatever its name (#251).
+            EnsurePass1Order(activeSubmeshes);
             Pipeline? currentBoundPipeline = null;
-            ResourceSet? currentSceneSet = null;
+            ResourceSet? currentSceneSet = null, currentTextureSet = null, currentLightSet = null;
             // The zone's submeshes share a few index buffers (IndexPool): bind one only when it changes (#606 round 4).
             DeviceBuffer? boundIndexBuffer = null;
             ForgetVertexBindings();
-            for (int i = 0; i < activeSubmeshes.Count; i++)
+            _pass1Switches = 0;
+            _pass1PlacedSwitches = 0;
+            bool batching = EnableStaticBatching;
+            // Batches by their static key (EnsurePass1Order) unless two keys could share a batch this frame: two groups on one
+            // pipeline (back-face culling off) or a sub-environment without a scene of its own.
+            bool keyedBatches = ResolvePass1Pipelines() & BatchScenesAreDistinct();
+            var pass1Order = _pass1Order;
+            for (int i = 0; i < pass1Order.Length; i++)
             {
-                var submesh = activeSubmeshes[i];
-                // Blended water and the blended parts of alpha-tested meshes are deferred to the translucent pass
-                // (Pass 3). A submesh without the 0x8000 blend flag is solid and draws here whatever its name (#251).
-                var pass = submesh.Pass;
-                if (pass.IsDeferred()) continue;
-                if (submesh.SubAreaLink != 0 && IsInteriorShown(submesh.SubAreaLink)) continue;
-                if (!PassesZoneVisibility(submesh)) continue;
-
-                // Frustum Culling
-                if (!frustum.IntersectsBox(submesh.MinBounds, submesh.MaxBounds))
-                {
-                    culled++;
-                    continue;
-                }
-
-                Pipeline targetPipeline = pass switch
-                {
-                    // Blended terrain decals (sand/grass/cliff transitions, path overlays)
-                    ZoneSubmeshPass.BlendDecal => _terrainBlendPipeline,
-                    // Cutout foliage (palm trees, vines, grates) with alpha-test discard and depth write
-                    ZoneSubmeshPass.Cutout => _cutoutPipeline,
-                    // Solid opaque terrain, rocks, placed structures, dock posts, palisades
-                    _ => _pipeline
-                };
-                targetPipeline = ForSubmesh(targetPipeline, submesh);
-
-                var sceneSet = SceneSetFor(submesh);
-
+                var submesh = pass1Order[i];
                 // Small still submeshes wait to be drawn with the others of their chunk and state at the end of the pass
-                // (#606 round 2). They write depth and none shares a placement with a blended decal, so drawing them after
-                // the decals instead of in authored order gives the same picture.
-                if (EnableStaticBatching && submesh.BatchIndices != null)
-                {
-                    QueueBatch(submesh, targetPipeline, sceneSet);
-                    visible++;
-                    continue;
-                }
+                // (#606 round 2), queued below in their own order. They write depth and none shares a placement with a
+                // blended decal, so drawing them after the decals instead of in authored order gives the same picture.
+                if (batching && submesh.BatchIndices != null) continue;
+                if (!IsPass1Visible(submesh, frustum, ref culled)) continue;
 
+                var targetPipeline = Pass1Pipeline(submesh);
+                var sceneSet = SceneSetFor(submesh);
                 if (currentBoundPipeline != targetPipeline)
                 {
+                    // On Vulkan a pipeline change drops every bound resource set (#618): bind all three again.
                     _commandList.SetPipeline(targetPipeline);
+                    _pass1Switches++;
                     currentBoundPipeline = targetPipeline;
-                    currentSceneSet = null;
+                    currentSceneSet = currentTextureSet = currentLightSet = null;
                 }
                 if (!ReferenceEquals(currentSceneSet, sceneSet))
                 {
@@ -2030,17 +2104,39 @@ namespace Gordian.App.Graphics
 
                 visible++;
 
-                // Bind Texture Resource Set
                 var texSet = _textureCache.GetOrCreateResourceSet(submesh.TextureName, _activeDecodedTextures);
-                _commandList.SetGraphicsResourceSet(1, texSet);
-                _commandList.SetGraphicsResourceSet(2, submesh.LightSet ?? _noLightSet);
+                if (!ReferenceEquals(currentTextureSet, texSet))
+                {
+                    _commandList.SetGraphicsResourceSet(1, texSet);
+                    currentTextureSet = texSet;
+                }
+                var lightSet = submesh.LightSet ?? _noLightSet;
+                if (!ReferenceEquals(currentLightSet, lightSet))
+                {
+                    _commandList.SetGraphicsResourceSet(2, lightSet);
+                    currentLightSet = lightSet;
+                }
 
                 BindVertexBuffers(submesh, targetPipeline);
                 if (!ReferenceEquals(boundIndexBuffer, submesh.IndexBuffer)) { _commandList.SetIndexBuffer(submesh.IndexBuffer, IndexFormat.UInt16); boundIndexBuffer = submesh.IndexBuffer; }
                 _commandList.DrawIndexed(submesh.IndexCount, 1, submesh.IndexStart, 0, 0);
                 draws++;
             }
+            if (batching)
+            {
+                // In authored order, as before #735, so the batches (and any tie between their members) come out the same.
+                var batchOrder = _pass1BatchOrder;
+                var batchKeys = _pass1BatchKeys;
+                for (int i = 0; i < batchOrder.Length; i++)
+                {
+                    var submesh = batchOrder[i];
+                    if (!IsPass1Visible(submesh, frustum, ref culled)) continue;
+                    QueueBatch(submesh, Pass1Pipeline(submesh), SceneSetFor(submesh), keyedBatches ? batchKeys[i] : -1);
+                    visible++;
+                }
+            }
             FlushBatches(ref draws);
+            _placedPipeline = null;
 
             DrawMovingPlatforms(sceneUniform, frustum, ref draws, ref visible, ref culled);
             DrawDoors(sceneUniform, frustum, ref draws, ref visible, ref culled);
@@ -2048,6 +2144,10 @@ namespace Gordian.App.Graphics
             DrawPlacedSubmeshes(_vesselSubmeshes, Matrix4x4.Identity, _activeDecodedTextures, sceneUniform, camera.Frustum, deferred: false, ref draws, ref visible, ref culled);
             DrawSubAreaInteriors(resourceManager, sceneUniform, environment, frustum, deferred: false, ref draws, ref visible, ref culled);
             DrawTransportVessels(entities, resourceManager, sceneUniform, camera.Frustum, deferred: false, ref draws, ref visible, ref culled);
+            Pass1PipelineSwitches = _pass1Switches + _pass1PlacedSwitches;
+            Pass1PlacedPipelineSwitches = _pass1PlacedSwitches;
+            // The batches and placed submeshes above bound pipelines of their own.
+            currentBoundPipeline = null;
 
             // If no terrain geometry was drawn (e.g. unplaced zone submeshes or out-of-bounds),
             // render the adaptive ground plane centered under the player so character stands on solid ground.
@@ -2103,10 +2203,11 @@ namespace Gordian.App.Graphics
             ResourceSet? currentBlendSceneSet = null;
             DeviceBuffer? boundBlendIndexBuffer = null;
             ForgetVertexBindings();
-            for (int i = 0; i < activeSubmeshes.Count; i++)
+            // Only the deferred submeshes, in authored order (built with pass 1's order, #735).
+            var pass3Order = _pass3Order;
+            for (int i = 0; i < pass3Order.Length; i++)
             {
-                var submesh = activeSubmeshes[i];
-                if (!submesh.Pass.IsDeferred()) continue;
+                var submesh = pass3Order[i];
                 if (submesh.SubAreaLink != 0 && IsInteriorShown(submesh.SubAreaLink)) continue;
                 if (!PassesZoneVisibility(submesh)) continue;
 
@@ -2325,6 +2426,69 @@ namespace Gordian.App.Graphics
             SubPixelCulledMeshes = _subPixelCulled;
         }
 
+        // The pipeline the placed draws after pass 1's zone submeshes (platforms, doors, furniture, vessels, interiors) bound
+        // last; each of those binds all three resource sets per draw, so only the pipeline needs tracking.
+        private Pipeline? _placedPipeline;
+
+        /// <summary>Binds a placed draw's pipeline unless it is bound already (#735), and counts the change.</summary>
+        private void SetPlacedPipeline(Pipeline pipeline)
+        {
+            if (ReferenceEquals(_placedPipeline, pipeline)) return;
+            _commandList.SetPipeline(pipeline);
+            _placedPipeline = pipeline;
+            _pass1PlacedSwitches++;
+        }
+
+        /// <summary>
+        /// Whether a pass 1 zone submesh draws this frame: its interior is not shown instead, it passes the zone's visibility
+        /// rules, and the frustum (<paramref name="culled"/> counts those it leaves out).
+        /// </summary>
+        private bool IsPass1Visible(GpuSubmesh submesh, BoundingFrustum frustum, ref int culled)
+        {
+            if (submesh.SubAreaLink != 0 && IsInteriorShown(submesh.SubAreaLink)) return false;
+            if (!PassesZoneVisibility(submesh)) return false;
+            if (frustum.IntersectsBox(submesh.MinBounds, submesh.MaxBounds)) return true;
+            culled++;
+            return false;
+        }
+
+        /// <summary>The pipeline a pass 1 zone submesh draws with: this frame's choice for its group (<see cref="ResolvePass1Pipelines"/>).</summary>
+        private Pipeline Pass1Pipeline(GpuSubmesh submesh) => _pass1Pipelines[submesh.Pass1Group];
+
+        // Pass 1's six pipelines this frame, by Pass1Groups group: the toggles (back-face culling, wind sway) apply to all
+        // alike, so they are resolved once a frame instead of looked up per draw (#735).
+        private readonly Pipeline[] _pass1Pipelines = new Pipeline[Pass1Groups.Count];
+
+        /// <summary>
+        /// Works out <see cref="_pass1Pipelines"/> for this frame (<see cref="ForSubmesh(Pipeline, bool)"/> and the sway
+        /// variant), and whether every group has a pipeline of its own.
+        /// </summary>
+        private bool ResolvePass1Pipelines()
+        {
+            for (int group = 0; group < Pass1Groups.Count; group++)
+            {
+                var basePipeline = Pass1Groups.PassOf(group) switch
+                {
+                    // Blended terrain decals (sand/grass/cliff transitions, path overlays)
+                    ZoneSubmeshPass.BlendDecal => _terrainBlendPipeline,
+                    // Cutout foliage (palm trees, vines, grates) with alpha-test discard and depth write
+                    ZoneSubmeshPass.Cutout => _cutoutPipeline,
+                    // Solid opaque terrain, rocks, placed structures, dock posts, palisades
+                    _ => _pipeline
+                };
+                var chosen = ForSubmesh(basePipeline, Pass1Groups.NoCullOf(group));
+                _pass1Pipelines[group] = EnableWindSway && _windPipelines.TryGetValue(chosen, out var windy) ? windy : chosen;
+            }
+            for (int a = 0; a < Pass1Groups.Count; a++)
+            {
+                for (int b = a + 1; b < Pass1Groups.Count; b++)
+                {
+                    if (ReferenceEquals(_pass1Pipelines[a], _pass1Pipelines[b])) return false;
+                }
+            }
+            return true;
+        }
+
         private static GraphicsPipelineDescription WithBackFaceCulling(GraphicsPipelineDescription description)
         {
             var raster = description.RasterizerState;
@@ -2389,22 +2553,43 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>Adds a visible pooled submesh to the batch of its chunk and state (<see cref="EnableStaticBatching"/>).</summary>
-        private void QueueBatch(GpuSubmesh submesh, Pipeline pipeline, ResourceSet sceneSet)
+        /// <remarks>
+        /// <paramref name="staticKey"/> is the submesh's batch key from <see cref="EnsurePass1Order"/> (#735): an array index
+        /// instead of hashing five references per submesh. -1 looks the batch up by its state, as before.
+        /// </remarks>
+        private void QueueBatch(GpuSubmesh submesh, Pipeline pipeline, ResourceSet sceneSet, int staticKey = -1)
         {
-            var key = (pipeline, sceneSet, submesh.TextureName, submesh.LightSet, submesh.VertexBuffer);
-            if (!_batchIndex.TryGetValue(key, out int slot))
+            int slot;
+            if (staticKey >= 0)
             {
-                slot = _batchCount++;
-                if (slot == _batches.Count) _batches.Add(new PendingBatch());
-                _batchIndex[key] = slot;
-                var fresh = _batches[slot];
-                fresh.Pipeline = pipeline;
-                fresh.SceneSet = sceneSet;
-                fresh.IndexCount = 0;
+                slot = _batchSlotOfKey[staticKey];
+                if (slot < 0) _batchSlotOfKey[staticKey] = slot = NewBatch(pipeline, sceneSet, staticKey);
+            }
+            else
+            {
+                var key = (pipeline, sceneSet, submesh.TextureName, submesh.LightSet, submesh.VertexBuffer);
+                if (!_batchIndex.TryGetValue(key, out slot))
+                {
+                    slot = NewBatch(pipeline, sceneSet, -1);
+                    _batchIndex[key] = slot;
+                }
             }
             var batch = _batches[slot];
             batch.Members.Add(submesh);
             batch.IndexCount += submesh.IndexCount;
+        }
+
+        /// <summary>Starts this frame's next batch.</summary>
+        private int NewBatch(Pipeline pipeline, ResourceSet sceneSet, int staticKey)
+        {
+            int slot = _batchCount++;
+            if (slot == _batches.Count) _batches.Add(new PendingBatch());
+            var fresh = _batches[slot];
+            fresh.Pipeline = pipeline;
+            fresh.SceneSet = sceneSet;
+            fresh.IndexCount = 0;
+            fresh.StaticKey = staticKey;
+            return slot;
         }
 
         /// <summary>
@@ -2441,14 +2626,25 @@ namespace Gordian.App.Graphics
             }
 
             uint first = 0;
+            Pipeline? boundPipeline = null;
+            ResourceSet? boundScene = null, boundTexture = null, boundLights = null;
             for (int b = 0; b < _batchCount; b++)
             {
                 var batch = _batches[b];
                 var lead = batch.Members[0];
-                _commandList.SetPipeline(batch.Pipeline);
-                _commandList.SetGraphicsResourceSet(0, batch.SceneSet);
-                _commandList.SetGraphicsResourceSet(1, _textureCache.GetOrCreateResourceSet(lead.TextureName, _activeDecodedTextures));
-                _commandList.SetGraphicsResourceSet(2, lead.LightSet ?? _noLightSet);
+                // Bind only what changes (#735), and all three sets after a pipeline change.
+                if (!ReferenceEquals(boundPipeline, batch.Pipeline))
+                {
+                    _commandList.SetPipeline(batch.Pipeline);
+                    _pass1Switches++;
+                    boundPipeline = batch.Pipeline;
+                    boundScene = boundTexture = boundLights = null;
+                }
+                if (!ReferenceEquals(boundScene, batch.SceneSet)) _commandList.SetGraphicsResourceSet(0, boundScene = batch.SceneSet);
+                var texture = _textureCache.GetOrCreateResourceSet(lead.TextureName, _activeDecodedTextures);
+                if (!ReferenceEquals(boundTexture, texture)) _commandList.SetGraphicsResourceSet(1, boundTexture = texture);
+                var lights = lead.LightSet ?? _noLightSet;
+                if (!ReferenceEquals(boundLights, lights)) _commandList.SetGraphicsResourceSet(2, boundLights = lights);
                 BindVertexBuffers(lead, batch.Pipeline);
                 if (batch.Members.Count == 1)
                 {
@@ -2463,9 +2659,10 @@ namespace Gordian.App.Graphics
                 }
                 draws++;
                 batch.Members.Clear();
+                if (batch.StaticKey >= 0) _batchSlotOfKey[batch.StaticKey] = -1;
             }
             _batchCount = 0;
-            _batchIndex.Clear();
+            if (_batchIndex.Count > 0) _batchIndex.Clear();
         }
 
         /// <summary>Creates the swaying variants of a zone mesh pipeline and of its back-face-culled copy (#606).</summary>
@@ -3585,6 +3782,14 @@ namespace Gordian.App.Graphics
         private sealed class SubEnvironmentScene
         {
             public ResourceSet? Set { get; set; }
+
+            // Reused every frame so lighting a sub-environment allocates nothing (#724).
+            public EnvironmentKeyframe Current { get; } = new();
+            public EnvironmentKeyframe Previous { get; } = new();
+            public EnvironmentKeyframe Blend { get; } = new();
+            public ZoneEnvironmentSettings Lighting { get; } = new();
+
+            public static readonly Vector3 DefaultSunDirection = new ZoneEnvironmentSettings().SunDirection;
         }
 
         /// <summary>One scene entry per sub-environment of the zone (this renderer's, rewritten each frame).</summary>
@@ -3614,16 +3819,19 @@ namespace Gordian.App.Graphics
             foreach (var (id, scene) in scenes)
             {
                 var uniform = sceneUniform;
-                var keyframe = data.InterpolateSubEnvironment(id, environment.TimeOfDayHours, environment.WeatherId);
+                var keyframe = data.InterpolateSubEnvironment(id, environment.TimeOfDayHours, environment.WeatherId, scene.Current);
                 // Across a weather change the sub-environment's lights fade as the zone's do (WeatherCrossFade).
                 if (keyframe != null && environment.PreviousWeatherId is { } previousWeather &&
-                    data.InterpolateSubEnvironment(id, environment.TimeOfDayHours, previousWeather) is { } previous)
+                    data.InterpolateSubEnvironment(id, environment.TimeOfDayHours, previousWeather, scene.Previous) is { } previous)
                 {
-                    keyframe = EnvironmentKeyframe.Lerp(previous, keyframe, Math.Clamp(environment.WeatherBlend, 0.0f, 1.0f), keyframe.Hour);
+                    keyframe = EnvironmentKeyframe.Lerp(previous, keyframe, Math.Clamp(environment.WeatherBlend, 0.0f, 1.0f), keyframe.Hour, scene.Blend);
                 }
                 if (keyframe != null)
                 {
-                    var lighting = new ZoneEnvironmentSettings();
+                    var lighting = scene.Lighting;
+                    // A keyframe sets the light direction only indoors; outdoors it stays the settings' default, as on the
+                    // fresh settings each frame made before the reuse.
+                    if (!keyframe.Indoors) lighting.SunDirection = SubEnvironmentScene.DefaultSunDirection;
                     lighting.ApplyKeyframe(keyframe);
                     if (actorLights != null) actorLights[id] = ActorLighting.From(lighting);
                     uniform.SunDirection = new Vector4(lighting.SunDirection, 0.0f);
@@ -3663,7 +3871,7 @@ namespace Gordian.App.Graphics
                 var moved = SceneUniformFor(submesh, sceneUniform);
                 moved.World = Matrix4x4.CreateTranslation(shift) * _sceneryTransform;
 
-                _commandList.SetPipeline(ForSubmesh(submesh.IsBlend ? _terrainBlendPipeline : submesh.IsFoliage ? _cutoutPipeline : _pipeline, submesh.NoCull));
+                SetPlacedPipeline(ForSubmesh(submesh.IsBlend ? _terrainBlendPipeline : submesh.IsFoliage ? _cutoutPipeline : _pipeline, submesh.NoCull));
                 _commandList.SetGraphicsResourceSet(0, _uploads.PushUniform(_sceneLayout, moved));
                 _commandList.SetGraphicsResourceSet(1, _textureCache.GetOrCreateResourceSet(submesh.TextureName, _activeDecodedTextures));
                 _commandList.SetGraphicsResourceSet(2, submesh.LightSet ?? _noLightSet);
@@ -3705,7 +3913,7 @@ namespace Gordian.App.Graphics
                 var moved = SceneUniformFor(submesh, sceneUniform);
                 moved.World = vesselDoor ? world : world * _sceneryTransform;
 
-                _commandList.SetPipeline(ForSubmesh(submesh.IsBlend ? _terrainBlendPipeline : submesh.IsFoliage ? _cutoutPipeline : _pipeline, submesh.NoCull));
+                SetPlacedPipeline(ForSubmesh(submesh.IsBlend ? _terrainBlendPipeline : submesh.IsFoliage ? _cutoutPipeline : _pipeline, submesh.NoCull));
                 _commandList.SetGraphicsResourceSet(0, _uploads.PushUniform(_sceneLayout, moved));
                 _commandList.SetGraphicsResourceSet(1, _textureCache.GetOrCreateResourceSet(submesh.TextureName, _activeDecodedTextures));
                 _commandList.SetGraphicsResourceSet(2, submesh.LightSet ?? _noLightSet);
@@ -3747,7 +3955,7 @@ namespace Gordian.App.Graphics
                     }
                     var moved = sceneUniform;
                     moved.World = piece.World;
-                    _commandList.SetPipeline(ForSubmesh(submesh.IsBlend ? _terrainBlendPipeline : submesh.IsFoliage ? _cutoutPipeline : _pipeline, submesh.NoCull));
+                    SetPlacedPipeline(ForSubmesh(submesh.IsBlend ? _terrainBlendPipeline : submesh.IsFoliage ? _cutoutPipeline : _pipeline, submesh.NoCull));
                     _commandList.SetGraphicsResourceSet(0, _uploads.PushUniform(_sceneLayout, moved));
                     _commandList.SetGraphicsResourceSet(1, _textureCache.GetOrCreateResourceSet(submesh.TextureName, model.Textures));
                     _commandList.SetGraphicsResourceSet(2, submesh.LightSet ?? _noLightSet);

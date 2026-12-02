@@ -479,21 +479,78 @@ namespace Gordian.Engine.Actions
         }
 
         /// <summary>
-        /// The engaged target died: end the engagement and drop it as the target. A selected target the server's state no
-        /// longer lets be targeted (a dead monster, TargetOff, SleepFlag, auto-target only; #327, #334) is dropped too, as
-        /// retail does; one taking part in the running event is kept.
+        /// The engaged target died: end the engagement and drop it as the target. A selected target that died is dropped too
+        /// (#327). A selected or engaged target the server no longer lets be targeted (TargetOff, HideFlag, SleepFlag,
+        /// auto-target only; #334) is let go (#710, <see cref="LetGoOfUntargetableTarget"/>), and a sub-target cursor on it is
+        /// cancelled as on a despawn, so the target window goes back to the main target (#710 round 5: a Thunder cursor on a
+        /// burrowing Tunnel Worm stayed open). One taking part in the running event is kept.
         /// </summary>
         private void OnEntityUpdated(WorldEntity entity)
         {
             if (entity.Type == EntityType.Player && entity.ServerId == _localPlayer.ServerId) return;
-            if (entity.Hpp == 0 || entity.AnimationState is StatusDead or StatusDespawning)
+            bool engagedOnIt = Combat is { IsEngaged: true } engaged && engaged.TargetServerId == entity.ServerId;
+            if (engagedOnIt && (entity.Hpp == 0 || entity.AnimationState is StatusDead or StatusDespawning))
             {
-                if (Combat is { IsEngaged: true } combat && combat.TargetServerId == entity.ServerId) EndEngagement();
+                EndEngagement();
+                return;
             }
-            if (CurrentTarget != null && CurrentTarget.ServerId == entity.ServerId && !entity.IsInEvent
-                && (entity.IsDeadBattleEntity || entity.IsTargetOff || entity.IsSleeping || entity.IsAutoTargetOnly))
+            if (entity.IsInEvent) return;
+            // WorldEntity.IsServerTargetable's flags without InvisFlag: a party member under the Invisible spell can still be
+            // targeted (for a cure), and retail keeps such a target (the maintainer's check, 2026-12-01).
+            bool untargetable = entity.IsTargetOff || entity.IsHidden || entity.IsSleeping || entity.IsAutoTargetOnly;
+            bool selected = CurrentTarget?.ServerId == entity.ServerId;
+            if (entity.IsDeadBattleEntity)
             {
-                ClearTarget();
+                if (selected) ClearTarget();
+            }
+            else if (untargetable && (engagedOnIt || selected))
+            {
+                LetGoOfUntargetableTarget(entity, engagedOnIt);
+            }
+            // After the let-go, so the lock-on the cursor set aside does not come back on a target just dropped.
+            if (untargetable && _subTarget is { } picking && picking.Current.ServerId == entity.ServerId)
+            {
+                GordianLog.Info(LogCategories.Action, $"Sub-target 0x{entity.ServerId:X8} can no longer be targeted, cancelling the {picking.Name} cursor.");
+                CancelSubTarget();
+            }
+        }
+
+        /// <summary>
+        /// The selected or engaged target can no longer be targeted (a worm burrowing turns TargetOff, then hidden; #710): the
+        /// target is dropped, and C2S 0x01A attack-off is sent only where retail was seen to need it, when engaged on the target
+        /// or when it is a monster. Retail on LandSandBoat (West Ronfaure, 2026-12-01, Ashita's packet log): 0.37 s after the
+        /// TargetOff update of a worm it was engaged on from range, the client sent attack-off (action 4) naming itself,
+        /// sheathed and dropped the target; it sent the same attack-off for a worm it only had selected. The server answered
+        /// with an empty S2C 0x058. Without it the client stayed engaged on a target the server never fought, and every new
+        /// target became a target switch the server ignored.
+        /// <para>
+        /// A selected NPC or player is only dropped, without a packet (round 5: the attack-off went out for a Treasure Casket
+        /// turning TargetOff while selected). The maintainer's retail check with a second character (2026-12-01): under the
+        /// Invisible spell the target stays (InvisFlag is not read), under a GM <c>!hide</c> it goes away. While fighting
+        /// another monster a selected monster is only dropped too: an attack-off would end that fight (no retail capture of
+        /// this case). Only TargetOff was captured; that HideFlag, SleepFlag and auto-target only do the same is an
+        /// *Inference* from their taking the entity out of targeting too (#334).
+        /// </para>
+        /// </summary>
+        private void LetGoOfUntargetableTarget(WorldEntity entity, bool engagedOnIt)
+        {
+            bool sendsAttackOff = engagedOnIt || (entity.Type == EntityType.Monster && Combat is not { IsEngaged: true });
+            GordianLog.Info(LogCategories.Action, $"Target 0x{entity.ServerId:X8} can no longer be targeted (targetOff={entity.IsTargetOff} hidden={entity.IsHidden} sleeping={entity.IsSleeping} autoTargetOnly={entity.IsAutoTargetOnly}){(sendsAttackOff ? ", sending C2S 0x01A attack-off." : ", dropping it.")}");
+            if (CurrentTarget?.ServerId == entity.ServerId) ClearTarget();
+            if (sendsAttackOff) _ = SendAttackOffAsync();
+        }
+
+        /// <summary>Sends C2S 0x01A attack-off naming the local player, as retail does when it lets go of a target (#710).</summary>
+        private async Task SendAttackOffAsync()
+        {
+            try
+            {
+                // Ends the engagement too (RequestAttackOffAsync), before its first await.
+                await _combatModule.RequestAttackOffAsync(_localPlayer.ServerId, SelfIndex).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                GordianLog.Error(LogCategories.Action, $"Attack-off after losing the target failed: {ex.Message}", ex);
             }
         }
 
@@ -553,6 +610,7 @@ namespace Gordian.Engine.Actions
                 // The command menu is about the target it was opened on; it closes with it.
                 if (Menus.CommandMenuTarget is { } open && open.TargetServerId != target?.ServerId) Menus.CloseCommandMenu();
                 CurrentTarget = target;
+                _localPlayer.MainTargetIndex = target?.TargetIndex ?? 0; // C2S 0x015 facetarget (#723)
                 if (target == null)
                 {
                     SetLockOn(false);
@@ -1394,7 +1452,6 @@ namespace Gordian.Engine.Actions
             }
 
             byte dir = 0;
-            ushort targetIndex = 0;
             float dist = 0f;
 
             // Update local entity coordinates in WorldState if present
@@ -1439,14 +1496,7 @@ namespace Gordian.Engine.Actions
 
             try
             {
-                byte[] posPacket = LifecycleOutboundPackets.BuildPos(
-                    sequenceId: 0,
-                    x: targetPos.X,
-                    y: targetPos.Y,
-                    z: targetPos.Z,
-                    dir: dir,
-                    targetIndex: targetIndex,
-                    moveFrame: slideFrames);
+                byte[] posPacket = LifecycleOutboundPackets.BuildPos(sequenceId: 0, targetPos.X, targetPos.Y, targetPos.Z, dir, slideFrames, _localPlayer);
 
                 await _sendChunkCallback(posPacket, false).ConfigureAwait(false);
                 return PlayerActionResult.Ok(

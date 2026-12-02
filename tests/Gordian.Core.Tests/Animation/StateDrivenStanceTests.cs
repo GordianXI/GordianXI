@@ -33,9 +33,8 @@ namespace Gordian.Core.Tests.Animation
         }
 
         /// <summary>
-        /// #582: a dropped casket (blue 965, brown 966) spawns with sub-animation 4 and rests closed on <c>idl</c>; LandSandBoat's
-        /// 1 once opened plays <c>sp00</c>'s opening clip <c>op0</c> into the open <c>1dl</c>; 5 (state 1 with the spawn bit, a
-        /// casket already open when it comes into range) rests open without the opening.
+        /// #582: a dropped casket (blue 965, brown 966) spawns with sub-animation 4 and rests closed on <c>idl</c>; first seen
+        /// on 5 (a casket already open when it comes into range) it rests open without its opening.
         /// </summary>
         [Theory]
         [InlineData(965u)]
@@ -55,20 +54,15 @@ namespace Gordian.Core.Tests.Animation
             Assert.Equal(1, NpcStanceResolver.ResolveEffectiveStance(casket, 5));
             Assert.Same(casket.Animations["1dl0"], NpcStanceResolver.ResolveTargetClip(casket, AnimationCategory.Idle, 1));
 
-            var opening = NpcStanceResolver.ResolveTransitionClip(casket, 0, 1, 1);
+            var opening = NpcStanceResolver.ResolveStateTransitionRoutine(casket, 0, 1);
             Assert.NotNull(opening);
-            Assert.StartsWith("op0", opening!.Name);
-            Assert.Null(NpcStanceResolver.ResolveTransitionClip(casket, 0, 1, 5));
+            Assert.Equal("sp00", opening!.Name);
+            Assert.StartsWith("op0", opening.Segments[0].ClipName);
 
-            // Played through the animation state: closed at spawn, the opening clip on 1, then open.
+            // First seen open on 5: open at once, without the opening.
             var state = new EntityAnimationState();
-            state.Advance(1f / 60f, AnimationCategory.Idle, 4, casket);
-            Assert.Equal(0, state.CurrentStance);
-            state.Advance(1f / 60f, AnimationCategory.Idle, 1, casket);
-            Assert.True(state.IsPlayingTransition);
-            Assert.Same(opening, state.TransitionClip);
-            for (int i = 0; i < 120; i++) state.Advance(1f / 60f, AnimationCategory.Idle, 1, casket);
-            Assert.False(state.IsPlayingTransition);
+            state.Advance(1f / 60f, AnimationCategory.Idle, 5, casket);
+            Assert.Null(state.ActiveRoutine);
             Assert.Equal(1, state.CurrentStance);
             Assert.Same(casket.Animations["1dl0"], state.CurrentClip);
 
@@ -76,15 +70,44 @@ namespace Gordian.Core.Tests.Animation
             // categories fall back to idl, the closed lid (#582 round 1: "it closed and never opened again").
             foreach (var category in new[] { AnimationCategory.Combat, AnimationCategory.Walk, AnimationCategory.Run, AnimationCategory.Idle })
             {
-                for (int i = 0; i < 30; i++) state.Advance(1f / 60f, category, 1, casket);
+                for (int i = 0; i < 30; i++) state.Advance(1f / 60f, category, 5, casket);
                 Assert.Same(casket.Animations["1dl0"], state.CurrentClip);
                 Assert.Equal(AnimationCategory.Idle, state.Current);
             }
         }
 
         /// <summary>
+        /// Opened in view (1, or 5 as the maintainer's local LandSandBoat sends it, 2026-12-01, #707), a casket plays the
+        /// routine <c>sp00</c> (the opening clip <c>op0</c>, with its sound and glow since #710) into the open <c>1dl</c>.
+        /// </summary>
+        [Theory]
+        [InlineData(965u, (byte)1)]
+        [InlineData(965u, (byte)5)]
+        [InlineData(966u, (byte)1)]
+        [InlineData(966u, (byte)5)]
+        public void Casket_OpenedInView_PlaysItsOpeningIntoTheOpenStance(uint modelId, byte opened)
+        {
+            if (!Directory.Exists(GameDirectory)) return;
+            var rm = new ResourceManager(GameDirectory);
+            rm.InitializeFileTable();
+            var casket = EntityModelLoader.LoadMonsterModel(modelId, rm.LoadDatBytesByFileId)!;
+            var opening = NpcStanceResolver.ResolveStateTransitionRoutine(casket, 0, 1)!;
+
+            var state = new EntityAnimationState();
+            state.Advance(1f / 60f, AnimationCategory.Idle, 4, casket);
+            Assert.Equal(0, state.CurrentStance);
+            state.Advance(1f / 60f, AnimationCategory.Idle, opened, casket);
+            Assert.Same(opening, state.ActiveRoutine);
+            for (int i = 0; i < opening.TotalTicks + 60; i++) state.Advance(1f / 60f, AnimationCategory.Idle, opened, casket);
+            Assert.Null(state.ActiveRoutine);
+            Assert.Equal(1, state.CurrentStance);
+            Assert.Same(casket.Animations["1dl0"], state.CurrentClip);
+        }
+
+        /// <summary>
         /// #582 round 3: retail sends a casket 4 as it appears, 5 as it is opened and 6 once that event ends. The casket's
-        /// <c>ids2</c> sets the open stance like <c>ids1</c>, so it stays open on 6 (the first rule shut the lid there).
+        /// <c>ids2</c> sets the open stance like <c>ids1</c>, so it stays open on 6 (the first rule shut the lid there). In view,
+        /// 5 plays the opening <c>sp00</c> (#707), whose held <c>op1</c> keeps the lid open until it rests on <c>1dl</c>.
         /// </summary>
         [Theory]
         [InlineData(965u)]
@@ -102,15 +125,22 @@ namespace Gordian.Core.Tests.Animation
             Assert.Equal(1, NpcStanceResolver.ResolveEffectiveStance(casket, 2));
 
             var state = new EntityAnimationState();
-            foreach (byte sub in new byte[] { 4, 5, 6 })
-            {
-                for (int i = 0; i < 120; i++) state.Advance(1f / 60f, AnimationCategory.Idle, sub, casket);
-            }
+            for (int i = 0; i < 120; i++) state.Advance(1f / 60f, AnimationCategory.Idle, 4, casket);
+            for (int i = 0; i < 120; i++) state.Advance(1f / 60f, AnimationCategory.Idle, 5, casket);
+            Assert.Equal("sp00", state.ActiveRoutine?.Name);
+            Assert.NotSame(casket.Animations["idl0"], state.CurrentClip);
+
+            // 6 arrives while the opening plays: it plays on, and the lid stays open.
+            for (int i = 0; i < 120; i++) state.Advance(1f / 60f, AnimationCategory.Idle, 6, casket);
+            Assert.Equal("sp00", state.ActiveRoutine?.Name);
+            Assert.NotSame(casket.Animations["idl0"], state.CurrentClip);
+            for (int i = 0; i < 600; i++) state.Advance(1f / 60f, AnimationCategory.Idle, 6, casket);
+            Assert.Null(state.ActiveRoutine);
             Assert.Equal(1, state.CurrentStance);
             Assert.Same(casket.Animations["1dl0"], state.CurrentClip);
         }
 
-        /// <summary>The furnace names its transitions by previous and new state: 0 to 1 is <c>sp01</c>, its appearance clip <c>pop</c>.</summary>
+        /// <summary>The furnace names its transitions by previous and new state: 0 to 1 is <c>sp01</c>, which plays its appearance clip <c>pop</c>.</summary>
         [Fact]
         public void SynergyFurnace_TransitionIsNamedByBothStates()
         {
@@ -118,8 +148,9 @@ namespace Gordian.Core.Tests.Animation
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var furnace = EntityModelLoader.LoadMonsterModel(2348, rm.LoadDatBytesByFileId)!;
-            Assert.StartsWith("pop", NpcStanceResolver.ResolveTransitionClip(furnace, 0, 1, 1)!.Name);
-            Assert.Null(NpcStanceResolver.ResolveTransitionClip(furnace, 0, 1, 5));
+            var routine = NpcStanceResolver.ResolveStateTransitionRoutine(furnace, 0, 1)!;
+            Assert.Equal("sp01", routine.Name);
+            Assert.StartsWith("pop", routine.Segments[0].ClipName);
         }
     }
 }

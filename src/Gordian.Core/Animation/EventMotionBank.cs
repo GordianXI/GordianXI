@@ -1,6 +1,7 @@
 // src/Gordian.Core/Animation/EventMotionBank.cs
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Gordian.Core.Resources;
 using Gordian.Core.Resources.Graphics;
 using Gordian.Core.Resources.Models;
@@ -153,13 +154,15 @@ namespace Gordian.Core.Animation
         /// <summary>
         /// The shared effect routines and spell effects routine <see cref="ActionAsset.MainRoutine"/> starts on an actor,
         /// through the bank's routines and then the actor's (a weapon skill's <c>eis1</c>, a spell's release <c>shwh</c> with
-        /// its <c>stwh</c> / <c>eis4</c>); cached per model. The bank's own generators are played from its effect routines.
+        /// its <c>stwh</c> / <c>eis4</c>), and the actor's own effect routines they reach (<see cref="RoutineEffectCue.IsModelRoutine"/>);
+        /// cached per model. The bank's own generators are played from its effect routines, so its routines are left out.
         /// </summary>
         public IReadOnlyList<RoutineEffectCue> GetEffectsOnModel(EntityModel model, string name)
         {
             ArgumentNullException.ThrowIfNull(model);
             if (name == ActionAsset.MainRoutine && _effectsOnModel.TryGetValue(model, out var cached)) return cached;
-            var cues = RoutineEffectCollector.Collect(new LayeredRoutines(_raw, model.RawMotionRoutines), name);
+            IReadOnlyList<RoutineEffectCue> cues = RoutineEffectCollector.Collect(new LayeredRoutines(_raw, model.RawMotionRoutines), name)
+                .Where(cue => !(cue.IsModelRoutine && _raw.ContainsKey(cue.Routine))).ToArray();
             if (name == ActionAsset.MainRoutine) _effectsOnModel.AddOrUpdate(model, cues);
             return cues;
         }

@@ -303,6 +303,8 @@ namespace Gordian.Core.Network.Packets
             }
             // facetarget is written with the position (LandSandBoat char_update.cpp); the local player's own head is left alone.
             if (pc.HasPosition) player.FaceTargetIndex = pc.UniqueNo == _localPlayer.ServerId ? (ushort)0 : pc.FaceTargetIndex;
+            // The mode bits the client reflects back in C2S 0x015 come with the position too (#723).
+            if (pc.HasPosition && pc.UniqueNo == _localPlayer.ServerId) _localPlayer.ApplyPositionModes(pc);
             if (pc.HasPosition) player.IgnoresWorldCollision = pc.IgnoresWorldCollision;
 
             player.PetActorIndex = pc.PetActorIndex;

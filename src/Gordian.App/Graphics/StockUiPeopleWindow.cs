@@ -200,7 +200,7 @@ namespace Gordian.App.Graphics
         {
             if (StockUiPartyWindow.SeekPartyIconIndex >= font.Group.Images.Count) return;
             var image = font.Group.Images[StockUiPartyWindow.SeekPartyIconIndex];
-            if (image.Parts.Count > 0) renderer.DrawImage(image, x, y, s);
+            if (image.Parts.Length > 0) renderer.DrawImage(image, x, y, s);
         }
 
         /// <summary>The jobs column's scale for the whole list: <see cref="JobsScale"/>, or less if the widest row would run past the emblem.</summary>

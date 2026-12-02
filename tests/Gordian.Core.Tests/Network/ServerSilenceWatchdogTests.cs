@@ -196,7 +196,7 @@ namespace Gordian.Core.Tests.Network
             Assert.Equal(SessionState.Disconnected, f.Net.CurrentState);
 
             // Nothing more is sent, and the session ends once.
-            await f.Net.QueueChunkAsync(LifecycleOutboundPackets.BuildPos(sequenceId: 0, x: 1f, y: 2f, z: 3f, dir: 0, targetIndex: 0, moveFrame: 1));
+            await f.Net.QueueChunkAsync(LifecycleOutboundPackets.BuildPos(sequenceId: 0, x: 1f, y: 2f, z: 3f, dir: 0, moveFrame: 1));
             Assert.Empty(f.Sent);
             f.Wait(60);
             Assert.Single(f.Logouts);

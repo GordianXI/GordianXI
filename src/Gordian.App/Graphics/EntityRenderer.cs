@@ -169,6 +169,9 @@ namespace Gordian.App.Graphics
 
         private readonly Dictionary<uint, ActorAnchor> _actorAnchors = new();
 
+        /// <summary>The entities handed to <see cref="RenderEntities"/>, copied once per frame (render thread only, #724).</summary>
+        private readonly List<WorldEntity> _frameEntities = new();
+
         /// <summary>Where each event-posed entity is drawn (render thread only; see <see cref="EventPoseSmoother"/>).</summary>
         private readonly Dictionary<uint, EventPoseSmoother> _eventPoses = new();
 
@@ -278,7 +281,13 @@ namespace Gordian.App.Graphics
         private sealed class JointPaletteEntry
         {
             public ResourceSet Set { get; set; } = null!;
+
+            /// <summary>The arrays the character is posed into each frame (#724).</summary>
+            public AnimationPoseBuffers Poses { get; } = new();
         }
+
+        /// <summary>The palette factory, one delegate for every lookup (#724).</summary>
+        private static readonly Func<uint, JointPaletteEntry> NewJointPalette = static _ => new JointPaletteEntry();
 
         [StructLayout(LayoutKind.Sequential)]
         private struct SkinnedGpuVertex
@@ -550,12 +559,20 @@ namespace Gordian.App.Graphics
             var frustum = camera.Frustum;
             var outdoorLights = ActorLighting.From(environment);
 
+            // One copy into a reused list, then struct-enumerated loops: a foreach over the interface boxed an enumerator
+            // per loop per frame (#724).
+            var frameEntities = _frameEntities;
+            frameEntities.Clear();
+            if (entities is List<WorldEntity> entityList) frameEntities.AddRange(entityList);
+            else if (entities is IReadOnlyList<WorldEntity> indexed) { for (int i = 0; i < indexed.Count; i++) frameEntities.Add(indexed[i]); }
+            else frameEntities.AddRange(entities);
+
             _lookTargets.Clear();
             _lookTargetsByIndex.Clear();
-            foreach (var entity in entities)
+            foreach (var entity in frameEntities)
             {
                 if (entity.EventLook == null && entity.FaceTargetIndex == 0) continue;
-                foreach (var other in entities)
+                foreach (var other in frameEntities)
                 {
                     _lookTargets[other.ServerId] = other;
                     if (other.IsSpawned && other.TargetIndex != 0) _lookTargetsByIndex[other.TargetIndex] = other;
@@ -564,11 +581,11 @@ namespace Gordian.App.Graphics
             }
 
             _drawOrder.Clear();
-            foreach (var entity in entities)
+            foreach (var entity in frameEntities)
             {
                 if (!IsFaded(entity, localPlayerServerId, fadeIn, now)) _drawOrder.Add(entity);
             }
-            foreach (var entity in entities)
+            foreach (var entity in frameEntities)
             {
                 if (IsFaded(entity, localPlayerServerId, fadeIn, now)) _drawOrder.Add(entity);
             }
@@ -888,10 +905,10 @@ namespace Gordian.App.Graphics
 
                     // Weapons sit in the hands while engaged; the draw and sheathe move them partway through.
                     bool weaponsInHands = entity.Animation.WeaponGripOverride ?? engaged;
-                    var palette = _jointPaletteByEntity.GetOrAdd(entity.ServerId, _ => new JointPaletteEntry());
+                    var palette = _jointPaletteByEntity.GetOrAdd(entity.ServerId, NewJointPalette);
                     var headTurn = HeadTurn(entity, eventPose?.Position ?? shownPosition, headingRad, deltaSeconds);
                     var face = Face(entity, skinnedModel, category, deltaSeconds);
-                    palette.Set = UpdateJointPalette(skinnedModel, entity.Animation, weaponsInHands ? skinnedModel.ParentOverrides : null, headTurn, face, out var pose);
+                    palette.Set = UpdateJointPalette(skinnedModel, entity.Animation, weaponsInHands ? skinnedModel.ParentOverrides : null, headTurn, face, palette.Poses, out var pose);
                     _actorAnchors[entity.ServerId] = _actorAnchors[entity.ServerId] with { Skeleton = skinnedModel.Skeleton, Pose = pose };
                     cl.SetGraphicsResourceSet(2, palette.Set);
                     paletteSet = palette.Set;
@@ -1210,10 +1227,16 @@ namespace Gordian.App.Graphics
         /// Poses a skeleton and writes its joint palette (vec4 uRot[N], uTrans[N], uScale[N]) to the frame's upload ring;
         /// returns the set to bind at slot 2.
         /// </summary>
-        private ResourceSet UpdateJointPalette(EntityModel model, EntityAnimationState animState, IReadOnlyDictionary<int, int>? parentOverrides, Vector2 headTurn, FaceMotion? face, out SkeletonPoseEvaluator.EvaluatedPose pose)
+        /// <remarks>
+        /// The pose is evaluated into <paramref name="poses"/>, the character's own buffers (#724), so it stays valid (and is
+        /// kept in <see cref="ActorAnchors"/>) until the character is posed again next frame. Every reader of an anchor's pose
+        /// (head look, look points, actor and weapon effects, foot effects, blur auras) runs on the render thread.
+        /// </remarks>
+        private ResourceSet UpdateJointPalette(EntityModel model, EntityAnimationState animState, IReadOnlyDictionary<int, int>? parentOverrides, Vector2 headTurn, FaceMotion? face,
+            AnimationPoseBuffers poses, out SkeletonPoseEvaluator.EvaluatedPose pose)
         {
             var skeleton = model.Skeleton!;
-            pose = animState.EvaluatePose(skeleton, parentOverrides);
+            pose = animState.EvaluatePose(skeleton, parentOverrides, poses);
             // The talking mouth and the blink move the face joints, then an event's head look (0x1E / 0x4A / 0x79) turns
             // the head joint and what hangs from it.
             face?.Apply(model, pose);

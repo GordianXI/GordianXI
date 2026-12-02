@@ -781,7 +781,7 @@ namespace Gordian.App.Graphics
         internal static bool IsGlyph(UiSpritePart part)
         {
             if (part.BlendMode != UiBlendMode.Alpha) return false;
-            string texture = UiResourceLibrary.TrimResourceName(part.TextureName);
+            string texture = part.TrimmedTextureName;
             return texture.Contains("fon", StringComparison.OrdinalIgnoreCase) || texture.StartsWith("keytop", StringComparison.OrdinalIgnoreCase);
         }
 

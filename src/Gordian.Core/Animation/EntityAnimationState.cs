@@ -81,6 +81,7 @@ namespace Gordian.Core.Animation
         internal long Now => Clock?.Invoke() ?? Stopwatch.GetTimestamp();
 
         public AnimationCategory Current { get; private set; } = AnimationCategory.Idle;
+        /// <summary>The sub-animation the last <c>Advance</c> was given: the server's state, whose changes start state routines (#710).</summary>
         public byte SubAnimation { get; private set; }
         public byte CurrentStance { get; private set; }
 
@@ -172,7 +173,8 @@ namespace Gordian.Core.Animation
 
         /// <summary>
         /// Whether the renderer should loop <see cref="CurrentClip"/>: stance and locomotion clips loop, stance transitions and
-        /// one-shot action clips play once and hold, a looping action step (a chant) loops.
+        /// one-shot action clips play once and hold, a looping action step (a chant) loops, and the held end of a state routine
+        /// (a worm underground, #710) holds.
         /// </summary>
         public bool LoopsCurrentClip
         {
@@ -180,7 +182,7 @@ namespace Gordian.Core.Animation
             {
                 if (IsPlayingTransition) return false;
                 if (ActiveRoutine != null) return _segmentIndex >= 0 && ActiveRoutine.Segments[_segmentIndex].Loops != 1;
-                return Current != AnimationCategory.Death;
+                return _statePhase == StateRoutinePhase.Resting ? _restLoops : Current != AnimationCategory.Death;
             }
         }
 
@@ -289,6 +291,52 @@ namespace Gordian.Core.Animation
         /// <summary>Whether the playing action is the model's work schedule (<see cref="WorkScheduleRoutine"/>), which loops.</summary>
         private bool _isWorkSchedule;
 
+        /// <summary>Where the body is with a state routine (#710).</summary>
+        private enum StateRoutinePhase : byte
+        {
+            /// <summary>No state routine plays or holds.</summary>
+            None,
+
+            /// <summary>
+            /// A state routine plays. It keeps the body while the entity moves: a worm shown again where it stopped under the
+            /// ground reads as walking while its drawn position catches up, and came up in 0.3 s through the walk instead of
+            /// its <c>init</c> (round 1).
+            /// </summary>
+            Playing,
+
+            /// <summary>
+            /// A state routine for a state with no stance of its own plays (<c>ini1</c> of a worm): it ends on its last pose
+            /// instead of returning to the stance.
+            /// </summary>
+            PlayingToHold,
+
+            /// <summary>The body rests on the held end of a state routine (a worm under the ground), until something else plays.</summary>
+            Resting,
+        }
+
+        private StateRoutinePhase _statePhase;
+
+        /// <summary>
+        /// Whether the clip the body rests on loops: the routine loops its last clip (282's <c>ini3</c> into <c>3tl</c>), where
+        /// the worm's sink plays once and holds (#710 round 4: a looping rest froze on one frame).
+        /// </summary>
+        private bool _restLoops;
+
+        /// <summary>
+        /// Whether the entity already came back up (<c>init</c>) when it was shown again, so its return to state 0 plays
+        /// nothing more (#710: a worm is shown again on 1 and gets 0 about 2.1 s later).
+        /// </summary>
+        private bool _resurfaced;
+
+        /// <summary>When the entity was last shown again after being hidden (<see cref="NoteShownAgain"/>, on <see cref="Clock"/>), or 0.</summary>
+        private long _shownAgainAt;
+
+        /// <summary>
+        /// When the server first changed the sub-animation since the last <c>Advance</c> (<see cref="NoteStateChanged"/>, on
+        /// <see cref="Clock"/>), or 0.
+        /// </summary>
+        private long _stateChangedAt;
+
         /// <summary>
         /// The routine an idle fixed-model NPC loops while the server sends it <see cref="WorkScheduleSubAnimation"/> (#455): the
         /// guild crafters at work (Orechiniel, model 202, and Tek Lengyon, 217, in Southern San d'Oria's Leathercraft guild).
@@ -363,6 +411,37 @@ namespace Gordian.Core.Animation
             ArgumentNullException.ThrowIfNull(request);
             _incomingActions.Enqueue(request);
             while (_incomingActions.Count > MaxIncoming && _incomingActions.TryDequeue(out _)) { }
+        }
+
+        /// <summary>
+        /// Notes that the entity is shown again after being hidden (its HideFlag cleared; called from any thread). An entity
+        /// resting on the held end of a state routine (a worm that burrowed) comes back up with its <c>init</c> on the next
+        /// <c>Advance</c>, as retail does when a worm is shown again (#710). A note older than <see cref="StaleActionSeconds"/>
+        /// by then (the entity was off screen) is dropped.
+        /// </summary>
+        public void NoteShownAgain() => Interlocked.Exchange(ref _shownAgainAt, Now);
+
+        /// <summary>Whether the entity was shown again since the last call, recently enough to come up now.</summary>
+        private bool TakeShownAgain(long now)
+        {
+            long at = Interlocked.Exchange(ref _shownAgainAt, 0);
+            return at != 0 && Seconds(at, now) <= StaleActionSeconds;
+        }
+
+        /// <summary>
+        /// Notes that the server changed the sub-animation (called from any thread; the first change since the last
+        /// <c>Advance</c> counts). The renderer advances only the entities it draws, so a change the next <c>Advance</c> sees
+        /// more than <see cref="StaleActionSeconds"/> later happened off screen: it is followed without its state routine, as
+        /// on first sight. A casket opened behind the camera is open when the player turns to it, without playing its
+        /// opening, chime and glow then, and a worm that burrowed out of view is under (#710 round 6).
+        /// </summary>
+        public void NoteStateChanged() => Interlocked.CompareExchange(ref _stateChangedAt, Now, 0);
+
+        /// <summary>Whether a change of state noted since the last call is too old to play its routine now.</summary>
+        private bool TakeStaleStateChange(long now)
+        {
+            long at = Interlocked.Exchange(ref _stateChangedAt, 0);
+            return at != 0 && Seconds(at, now) > StaleActionSeconds;
         }
 
         /// <summary>Actions waiting for the next <c>Advance</c> (at most <see cref="MaxIncoming"/>).</summary>
@@ -519,6 +598,16 @@ namespace Gordian.Core.Animation
                 TransitionClip = null;
             }
 
+            // A change of state plays its state routine (#710), which replaces the playing action.
+            byte previousSub = SubAnimation;
+            SubAnimation = subAnimation;
+            bool shownAgain = TakeShownAgain(now);
+            bool staleChange = TakeStaleStateChange(now);
+            if (!modelChanged && newCategory != AnimationCategory.Death)
+            {
+                FollowStateChange(model, newCategory, previousSub, subAnimation, targetStance, stanceChanged, shownAgain, staleChange, now);
+            }
+
             AdvanceReactions(dt, model, now);
 
             // An action keeps the body until it ends. Death and a new model end it at once; moving ends a standing swing,
@@ -539,7 +628,6 @@ namespace Gordian.Core.Animation
                 {
                     // The stance the action returns to follows the entity meanwhile.
                     Current = newCategory;
-                    SubAnimation = subAnimation;
                     CurrentStance = targetStance;
                     AdvanceUnderlay(dt, model);
                     AdvanceAction(dt, model);
@@ -553,7 +641,6 @@ namespace Gordian.Core.Animation
             {
                 _lastModel = model;
                 Current = newCategory;
-                SubAnimation = subAnimation;
                 CurrentStance = targetStance;
                 AnimationClip? targetClip = NpcStanceResolver.ResolveTargetClip(model, newCategory, targetStance);
                 CurrentClip = targetClip;
@@ -562,6 +649,28 @@ namespace Gordian.Core.Animation
                 ElapsedSeconds = 0f;
                 IsPlayingTransition = false;
                 TransitionClip = null;
+                _statePhase = StateRoutinePhase.None;
+                _resurfaced = false;
+                // First sight: the entity rests in the state it was sent, without its routine. This is the only place the spawn
+                // bit (NpcStanceResolver.StateWithoutTransitionBit) holds: a casket that comes into range open on 5 rests open,
+                // a worm on 5 rests under (#707, #710).
+                if (newCategory != AnimationCategory.Death && RestingStateRoutine(model, subAnimation) is { } under)
+                {
+                    // First seen in a state with no stance of its own: shown again just now, it comes up; else it is under.
+                    if (shownAgain && TryComeUp(model, now))
+                    {
+                        AdvanceAction(dt, model);
+                        return;
+                    }
+                    RestOnStateRoutineEnd(model, under);
+                }
+            }
+            else if (stanceChanged && !categoryChanged && _statePhase == StateRoutinePhase.Resting && RestingStateRoutine(model, subAnimation) != null)
+            {
+                // Still under the ground: the spawn bit alone changes the stance the Uragnite rule reads off the worms' guard
+                // pose gud0 (5 is stance 1, 1 is 0), which played the sink or rise clip as a transition and stood the worm up
+                // (#710 round 4).
+                CurrentStance = targetStance;
             }
             else if (categoryChanged || stanceChanged)
             {
@@ -571,14 +680,13 @@ namespace Gordian.Core.Animation
                 // Said before the category changes, so a reader on another thread never sees neither seated nor standing up.
                 if (standingUp) _standingUp = true;
                 Current = newCategory;
-                SubAnimation = subAnimation;
                 CurrentStance = targetStance;
 
                 // Check for dedicated stance transition clip if not interrupted by locomotion/death
                 AnimationClip? transClip = null;
-                if (stanceChanged && !isLocomotionOrDeath)
+                if (stanceChanged && !isLocomotionOrDeath && !NpcStanceResolver.IsStateDriven(model))
                 {
-                    transClip = NpcStanceResolver.ResolveTransitionClip(model, fromStance, targetStance, subAnimation);
+                    transClip = NpcStanceResolver.ResolveTransitionClip(model, fromStance, targetStance);
                 }
 
                 // Sitting down into /heal or /sit, or standing up out of it (#343), plays once, then the new stance.
@@ -705,9 +813,23 @@ namespace Gordian.Core.Animation
             _isPresentation = false;
             _holdsLastClip = false;
             _isWorkSchedule = false;
+            _statePhase = StateRoutinePhase.None;
             _weaponMotion = WeaponMotion.None;
             _actionSpeed = 1f;
             ClearLayers();
+        }
+
+        /// <summary>
+        /// Drops the queued event gestures named <paramref name="routine"/> (null: every one). A loop, not a lambda: a lambda
+        /// capturing the dequeued request made <see cref="AcceptIncoming"/> allocate a closure every frame (#724).
+        /// </summary>
+        private void RemoveQueuedEventMotions(string? routine)
+        {
+            for (int i = _queuedActions.Count - 1; i >= 0; i--)
+            {
+                var queued = _queuedActions[i];
+                if (queued.Motion == ActionMotion.EventMotion && (routine == null || queued.Routine == routine)) _queuedActions.RemoveAt(i);
+            }
         }
 
         private void AcceptIncoming(long now)
@@ -731,7 +853,7 @@ namespace Gordian.Core.Animation
                     {
                         EndAction(_lastModel, blend: true);
                     }
-                    _queuedActions.RemoveAll(q => q.Motion == ActionMotion.EventMotion && (any || q.Routine == request.Routine));
+                    RemoveQueuedEventMotions(any ? null : request.Routine);
                     continue;
                 }
 
@@ -873,14 +995,15 @@ namespace Gordian.Core.Animation
         /// <summary>
         /// Whether the playing action keeps the body while the entity moves (#511 round 1): a weapon draw or sheathe, an
         /// action presentation's <c>main</c>, a finish routine (a release, an item use's finish, a job ability stand-in), or an
-        /// action that asks for it (<see cref="ActionRequest.KeepsBodyWhileMoving"/>, the chocobo dig). Swings (which pick their moving variants), start routines and chants (moving interrupts them, server-side),
+        /// action that asks for it (<see cref="ActionRequest.KeepsBodyWhileMoving"/>, the chocobo dig), or a state routine (#710: a worm
+        /// coming up). Swings (which pick their moving variants), start routines and chants (moving interrupts them, server-side),
         /// sustained routines and event gestures give way to the walk or run.
         /// </summary>
         private bool SlidesWhileMoving
         {
             get
             {
-                if (_weaponMotion != WeaponMotion.None || _isPresentation) return true;
+                if (_weaponMotion != WeaponMotion.None || _isPresentation || _statePhase is StateRoutinePhase.Playing or StateRoutinePhase.PlayingToHold) return true;
                 if (_actionRequest is not { } request || ActiveRoutine is not { } routine) return false;
                 if (request.KeepsBodyWhileMoving) return true;
                 if (request.Motion is ActionMotion.Swing or ActionMotion.EventMotion or ActionMotion.None) return false;
@@ -932,6 +1055,7 @@ namespace Gordian.Core.Animation
             EventMotionBank? bank = null)
         {
             _isWorkSchedule = false;
+            _statePhase = StateRoutinePhase.None;
             _blendingOutOfUnderlay = false;
             _actionBank = bank;
             _isPresentation = request?.Asset?.Motion is { } motion && ReferenceEquals(motion, bank);
@@ -1024,18 +1148,25 @@ namespace Gordian.Core.Animation
         /// the hit flinch or guard flash over it, and under a moving swing the walk or run on the lower body
         /// (<see cref="LocomotionLayering.Combine"/>). The renderer draws exactly this, so tests can check what is shown.
         /// </summary>
-        public SkeletonPoseEvaluator.EvaluatedPose EvaluatePose(Skeleton skeleton, IReadOnlyDictionary<int, int>? parentOverrides = null)
+        /// <param name="buffers">
+        /// Caller-owned arrays to evaluate into (#724; the renderer keeps one set per character): the returned pose wraps them
+        /// and is overwritten by the next evaluation into the same set. Null allocates a new pose.
+        /// </param>
+        public SkeletonPoseEvaluator.EvaluatedPose EvaluatePose(Skeleton skeleton, IReadOnlyDictionary<int, int>? parentOverrides = null,
+            AnimationPoseBuffers? buffers = null)
         {
             ArgumentNullException.ThrowIfNull(skeleton);
             var layers = OverlayLayers;
             var pose = IsBlending && PreviousClip != null
                 ? SkeletonPoseEvaluator.EvaluateBlendedPose(skeleton, PreviousClip, PreviousElapsedSeconds, PreviousClipLoops,
-                    CurrentClip, ElapsedSeconds, LoopsCurrentClip, BlendWeight, parentOverrides, layers: layers)
-                : SkeletonPoseEvaluator.EvaluatePose(skeleton, CurrentClip, ElapsedSeconds, LoopsCurrentClip, parentOverrides, layers: layers);
+                    CurrentClip, ElapsedSeconds, LoopsCurrentClip, BlendWeight, parentOverrides, layers: layers, into: buffers?.Main)
+                : SkeletonPoseEvaluator.EvaluatePose(skeleton, CurrentClip, ElapsedSeconds, LoopsCurrentClip, parentOverrides, layers: layers,
+                    into: buffers?.Main);
             if (LowerBodyClip is { } lowerBody)
             {
-                var lowerPose = SkeletonPoseEvaluator.EvaluatePose(skeleton, lowerBody, LowerBodyElapsedSeconds, true, parentOverrides);
-                pose = LocomotionLayering.Combine(skeleton, pose, lowerPose, parentOverrides);
+                var lowerPose = SkeletonPoseEvaluator.EvaluatePose(skeleton, lowerBody, LowerBodyElapsedSeconds, true, parentOverrides,
+                    into: buffers?.LowerBody);
+                pose = LocomotionLayering.Combine(skeleton, pose, lowerPose, parentOverrides, buffers?.Combined);
             }
             return pose;
         }
@@ -1115,6 +1246,13 @@ namespace Gordian.Core.Animation
             {
                 // The work schedule starts over at once, without a pass through the idle stance.
                 if (_isWorkSchedule) TryStartWorkSchedule(model, Now);
+                else if (_statePhase == StateRoutinePhase.PlayingToHold)
+                {
+                    // A state with no stance of its own rests on the routine's last pose (a worm stays under, #710).
+                    _restLoops = routine.Segments[^1].Loops != 1;
+                    EndAction(model, blend: true, keepPose: true);
+                    _statePhase = StateRoutinePhase.Resting;
+                }
                 else EndAction(model, blend: true);
             }
         }
@@ -1148,6 +1286,7 @@ namespace Gordian.Core.Animation
             _isPresentation = false;
             _holdsLastClip = false;
             _isWorkSchedule = false;
+            _statePhase = StateRoutinePhase.None;
             _segmentIndex = -1;
             _weaponMotion = WeaponMotion.None;
             if (request != null && hitStillAhead && request.Sink != null && !request.HitsDelivered)
@@ -1641,8 +1780,118 @@ namespace Gordian.Core.Animation
 
         #endregion
 
+        /// <summary>
+        /// Follows a change of the server's state (#710) on a model seen before. A state-driven model (caskets, furnaces) plays
+        /// its <c>sp&lt;from&gt;&lt;to&gt;</c> as its stance changes. Any other model plays <c>ini&lt;n&gt;</c> as its state (the
+        /// low two bits) becomes n and <c>init</c> as it returns to 0; in a state with no stance of its own (a worm on 1) it
+        /// rests on the routine's last pose. Shown again in such a state (<paramref name="shownAgain"/>), it comes up with
+        /// <c>init</c> at once, and its later return to 0 plays nothing. A change that happened off screen
+        /// (<paramref name="staleChange"/>, <see cref="NoteStateChanged"/>) plays no routine: the entity is in its new state.
+        /// <para>
+        /// <see cref="NpcStanceResolver.StateWithoutTransitionBit"/> is not read here: it is honoured only on first sight, where
+        /// the new-model path rests in the state without a routine. On an entity already in view it says nothing, so a change
+        /// of state with it still plays its routine (#707: a casket in view sent 4, then 5 as it is opened, played no opening
+        /// and no sound). A change of the bit alone is no change of state.
+        /// </para>
+        /// </summary>
+        private void FollowStateChange(EntityModel model, AnimationCategory newCategory, byte previousSub, byte subAnimation, byte targetStance,
+            bool stanceChanged, bool shownAgain, bool staleChange, long now)
+        {
+            if (NpcStanceResolver.IsStateDriven(model))
+            {
+                if (stanceChanged && !staleChange && NpcStanceResolver.ResolveStateTransitionRoutine(model, CurrentStance, targetStance) is { } transition)
+                {
+                    StartStateRoutine(model, transition, holdsEnd: false, now);
+                }
+                return;
+            }
+
+            int state = subAnimation & 0x03;
+            if (!shownAgain && (previousSub & 0x03) == state) return;
+            var restingEntry = RestingStateRoutine(model, subAnimation);
+            if (shownAgain && restingEntry != null)
+            {
+                TryComeUp(model, now);
+                return;
+            }
+            if ((previousSub & 0x03) == state) return;
+
+            bool resurfaced = _resurfaced;
+            _resurfaced = false;
+            var routine = staleChange || (state == 0 && resurfaced) ? null : NpcStanceResolver.ResolveStateEntryRoutine(model, state);
+            if (routine != null)
+            {
+                StartStateRoutine(model, routine, holdsEnd: restingEntry != null, now);
+                return;
+            }
+
+            // No routine to play. Into a state with no stance it is there at once; back in a state with a stance, the body
+            // returns to it, also when the last state's routine is still playing.
+            if (ActiveRoutine != null)
+            {
+                if (restingEntry == null && _statePhase == StateRoutinePhase.PlayingToHold) _statePhase = StateRoutinePhase.Playing;
+            }
+            else if (restingEntry != null)
+            {
+                RestOnStateRoutineEnd(model, restingEntry);
+            }
+            else if (_statePhase == StateRoutinePhase.Resting)
+            {
+                SwitchToClip(NpcStanceResolver.ResolveTargetClip(model, newCategory, targetStance), BlendDuration, previousLoops: false);
+            }
+        }
+
+        /// <summary>
+        /// The routine whose last pose a model that is not state-driven rests on in a state with no stance of its own (a worm
+        /// on 1, under the ground; #710), or null. The state's stance is judged without
+        /// <see cref="NpcStanceResolver.StateWithoutTransitionBit"/>: the worms' guard pose <c>gud0</c> makes the Uragnite
+        /// rule read 5 as a stance, and a worm first seen on 5 stood in it where retail draws it under (round 3).
+        /// </summary>
+        private static MotionRoutine? RestingStateRoutine(EntityModel model, byte subAnimation)
+        {
+            byte state = (byte)(subAnimation & 0x03);
+            if (state == 0 || NpcStanceResolver.IsStateDriven(model) || NpcStanceResolver.ResolveEffectiveStance(model, state) != 0) return null;
+            return NpcStanceResolver.ResolveStateEntryRoutine(model, state);
+        }
+
+        /// <summary>Brings the entity up with its <c>init</c> (#710: a worm shown again); false when the model has none.</summary>
+        private bool TryComeUp(EntityModel model, long now)
+        {
+            if (NpcStanceResolver.ResolveStateEntryRoutine(model, 0) is not { } comingUp) return false;
+            _resurfaced = true;
+            StartStateRoutine(model, comingUp, holdsEnd: false, now);
+            return true;
+        }
+
+        /// <summary>Starts a state routine (#710), ending the playing action where its pose is.</summary>
+        private void StartStateRoutine(EntityModel model, MotionRoutine routine, bool holdsEnd, long now)
+        {
+            if (ActiveRoutine != null) EndAction(model, blend: true, keepPose: true);
+            StartAction(model, null, routine, allowsLocomotion: false, WeaponMotion.None, now);
+            _statePhase = holdsEnd ? StateRoutinePhase.PlayingToHold : StateRoutinePhase.Playing;
+        }
+
+        /// <summary>
+        /// Puts the body on the last clip of <paramref name="routine"/>: its last pose held (a worm already under, #710), or
+        /// looping from the start when the routine loops it.
+        /// </summary>
+        private void RestOnStateRoutineEnd(EntityModel model, MotionRoutine routine)
+        {
+            var last = routine.Segments[^1];
+            if (!model.Animations.TryGetValue(last.ClipName, out var clip)) return;
+            IsPlayingTransition = false;
+            TransitionClip = null;
+            PreviousClip = null;
+            BlendWeight = 1.0f;
+            CurrentClip = clip;
+            _restLoops = last.Loops != 1;
+            ElapsedSeconds = _restLoops ? 0f : clip.DurationSeconds;
+            _statePhase = StateRoutinePhase.Resting;
+        }
+
         private void StartTransition(AnimationClip transClip)
         {
+            if (_statePhase == StateRoutinePhase.Resting) _statePhase = StateRoutinePhase.None;
             IsPlayingTransition = true;
             TransitionClip = transClip;
             _transitionIsStandUp = false;
@@ -1669,6 +1918,7 @@ namespace Gordian.Core.Animation
         private void SwitchToClip(AnimationClip? targetClip, float blendSeconds, bool previousLoops, bool restart = false)
         {
             if (targetClip == null) return;
+            if (_statePhase == StateRoutinePhase.Resting) _statePhase = StateRoutinePhase.None;
 
             if (CurrentClip != null && (CurrentClip != targetClip || restart) && blendSeconds > 0.001f)
             {

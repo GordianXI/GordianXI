@@ -76,7 +76,8 @@ namespace Gordian.App.Graphics
                     _ => _pipeline
                 };
                 pipeline = ForSubmesh(pipeline, submesh);
-                _commandList.SetPipeline(pipeline);
+                if (deferred) _commandList.SetPipeline(pipeline);
+                else SetPlacedPipeline(pipeline);
                 _commandList.SetGraphicsResourceSet(0, _uploads.PushUniform(_sceneLayout, moved));
                 _commandList.SetGraphicsResourceSet(1, _textureCache.GetOrCreateResourceSet(submesh.TextureName, textures));
                 _commandList.SetGraphicsResourceSet(2, submesh.LightSet ?? _noLightSet);

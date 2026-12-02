@@ -99,6 +99,53 @@ namespace Gordian.Engine.Tests.Graphics
             Assert.False(instance.Play("aper"));
         }
 
+        /// <summary>
+        /// A state-driven model DAT (it has <c>ids0</c>) whose routine <c>ef00</c> starts three generators: <c>end0</c>, which
+        /// ends by itself; <c>lop0</c>, auto-running and so one of its state generators, which emits until killed; and
+        /// <c>fix0</c>, whose particles never expire (life span 0).
+        /// </summary>
+        private static byte[] BuildStateModelDat() => ZoneWaterGeneratorTests.Concat(
+            ZoneWaterGeneratorTests.BuildChunk(DatSectionType.ParticleMesh, ParticleMeshBuilder.BuildParticleMeshPayload("effect  umi1", 0x40), "umi1"),
+            ZoneWaterGeneratorTests.BuildChunk(DatSectionType.ParticleGenerator,
+                ZoneWaterGeneratorTests.BuildSyntheticWaterGeneratorPayload("end0", "umi1", Vector3.Zero, Vector2.Zero,
+                    maxLifeSpan: 30, attach: ParticleAttachType.SourceActor), "end0"),
+            ZoneWaterGeneratorTests.BuildChunk(DatSectionType.ParticleGenerator,
+                ZoneWaterGeneratorTests.BuildSyntheticWaterGeneratorPayload("lop0", "umi1", Vector3.Zero, Vector2.Zero,
+                    maxLifeSpan: 30, autoRun: true, attach: ParticleAttachType.SourceActor), "lop0"),
+            ZoneWaterGeneratorTests.BuildChunk(DatSectionType.ParticleGenerator,
+                ZoneWaterGeneratorTests.BuildSyntheticWaterGeneratorPayload("fix0", "umi1", Vector3.Zero, Vector2.Zero,
+                    maxLifeSpan: 0, attach: ParticleAttachType.SourceActor), "fix0"),
+            ZoneWaterGeneratorTests.BuildChunk(DatSectionType.EffectRoutine,
+                EffectRoutineBuilder.BuildRoutinePayload(40, ("end0", 0, 5), ("lop0", 0, 0), ("fix0", 0, 5)), "ef00"),
+            ZoneWaterGeneratorTests.BuildChunk(DatSectionType.EffectRoutine, EffectRoutineBuilder.BuildRoutinePayload(2), "ids0"));
+
+        /// <summary>
+        /// #710 round 6: a routine a motion reaches starts only the generators that end by themselves. No kill routine is
+        /// played on actors, so a state generator would emit for good and a never-expiring particle would stay
+        /// (model 1796's <c>rlop</c>, model 1056's <c>pstr</c>); <see cref="ActorEffectInstance.Play"/> still starts them all.
+        /// </summary>
+        [Fact]
+        public void PlayEnding_StartsOnlyTheGeneratorsThatEndByThemselves()
+        {
+            var effects = ActorEffectLoader.Load(BuildStateModelDat())!;
+            var frame = new ZoneParticleFrame(new Vector3(0f, -1f, 5f), 0.5f, Vector3.One);
+            ZoneParticleEmitter Emitter(ActorEffectInstance instance, string name) => instance.Emitters.Single(e => e.Layer.Name == name).Emitter;
+
+            var ending = new ActorEffectInstance(effects);
+            Assert.True(ending.PlayEnding("ef00"));
+            ending.Update(2f, frame);
+            Assert.NotEmpty(Emitter(ending, "end0").Particles);
+            Assert.Empty(Emitter(ending, "lop0").Particles);
+            Assert.Empty(Emitter(ending, "fix0").Particles);
+            Assert.False(ending.PlayEnding("aper"));
+
+            var all = new ActorEffectInstance(effects);
+            Assert.True(all.Play("ef00"));
+            all.Update(2f, frame);
+            Assert.NotEmpty(Emitter(all, "lop0").Particles);
+            Assert.NotEmpty(Emitter(all, "fix0").Particles);
+        }
+
         [Theory]
         [InlineData(ParticleAttachType.SourceActor, 5)]
         [InlineData(ParticleAttachType.SourceActorWeapon, 5)]

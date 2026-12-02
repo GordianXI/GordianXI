@@ -171,8 +171,8 @@ namespace Gordian.Core.Resources.Models
         };
     }
 
-    /// <summary>A Section 0x07 routine's commands, before links are followed.</summary>
-    public sealed class RawMotionRoutine
+    /// <summary>A Section 0x07 routine's commands, before links are followed. A copy (<c>with</c>) keeps every property.</summary>
+    public sealed record RawMotionRoutine
     {
         public string Name { get; init; } = string.Empty;
         public int TotalTicks { get; init; }
@@ -199,6 +199,13 @@ namespace Gordian.Core.Resources.Models
         /// (#582 round 3, 2026-11-15); the op's meaning (set the stance) is *inferred* from which clip each stance plays.
         /// </summary>
         public int? Stance { get; init; }
+
+        /// <summary>
+        /// Whether the routine starts a generator of its own DAT (op 0x02 naming a Section 0x05 generator): an effect routine
+        /// of the model, which the motion routines link like any other. The treasure casket's (file 2265) <c>ef00</c>, the
+        /// opening glow <c>sp00</c> links at tick 24, starts six (#710 round 5). Op meaning as <see cref="Graphics.EffectRoutineDecoder"/>.
+        /// </summary>
+        public bool StartsGenerators { get; init; }
     }
 
     /// <summary>One op 0x19 of a routine: at <paramref name="StartTick"/>, play spell animation <paramref name="Animation"/>'s effects.</summary>
@@ -206,11 +213,12 @@ namespace Gordian.Core.Resources.Models
 
     /// <summary>
     /// An effect a motion routine starts on its actor (#132), flattened through the actor's own links: at <see cref="Tick"/>,
-    /// either the shared effect routine <see cref="Routine"/> (a routine of <c>ROM/0/0</c> such as the chant circles
-    /// <c>ner1</c> / <c>ner2</c>, the release flash <c>eis4</c>, the stop <c>stwh</c>) or, when <see cref="SpellAnimation"/>
-    /// is 0 or more, a spell presentation's effects.
+    /// the shared effect routine <see cref="Routine"/> (a routine of <c>ROM/0/0</c> such as the chant circles
+    /// <c>ner1</c> / <c>ner2</c>, the release flash <c>eis4</c>, the stop <c>stwh</c>); with <see cref="IsModelRoutine"/>, the
+    /// actor's own effect routine of that name (<see cref="RawMotionRoutine.StartsGenerators"/>: the casket's glow
+    /// <c>ef00</c>, #710 round 5); or, when <see cref="SpellAnimation"/> is 0 or more, a spell presentation's effects.
     /// </summary>
-    public readonly record struct RoutineEffectCue(int Tick, string Routine, int SpellAnimation = -1)
+    public readonly record struct RoutineEffectCue(int Tick, string Routine, int SpellAnimation = -1, bool IsModelRoutine = false)
     {
         public bool IsSpellEffect => SpellAnimation >= 0;
     }

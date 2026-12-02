@@ -29,6 +29,18 @@ namespace Gordian.Engine.Tests.Network
             return payload;
         }
 
+        /// <summary>
+        /// #710: a burrowing worm (LandSandBoat's <c>hide_name</c>, flags3 bit 27, with the monster flag) hides its name, as
+        /// retail does; on an NPC the bit stays unapplied (not checked against retail).
+        /// </summary>
+        [Fact]
+        public void CharNpc_Bit27HidesAMonstersName_NotAnNpcs()
+        {
+            Assert.Equal(NamePlateFlags.MonsterNameHidden, new S2C_0x00E_CharNpc(NpcPayload(flags1: 1u, flags3: 0x08010000u)).NamePlate);
+            Assert.Equal(NamePlateFlags.None, new S2C_0x00E_CharNpc(NpcPayload(flags1: 1u, flags3: 0x00010000u)).NamePlate);
+            Assert.Equal(NamePlateFlags.None, new S2C_0x00E_CharNpc(NpcPayload(flags3: 0x08000000u)).NamePlate);
+        }
+
         [Fact]
         public void CharNpc_DecodesEachFlagBit()
         {

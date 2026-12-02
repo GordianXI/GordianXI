@@ -526,7 +526,7 @@ namespace Gordian.Engine.Graphics
         /// Semantics referenced from xi-model-viewer (https://github.com/vekien/xi-model-viewer,
         /// ui/js/particle/ops/initializers.js StandardParticleSetup, after xim).
         /// </summary>
-        private bool LivesForever => Def.Setup is { } lifeSetup &&
+        internal bool LivesForever => Def.Setup is { } lifeSetup &&
             (lifeSetup.MaxLifeSpan == 0 || (lifeSetup.MaxLifeSpan == 1 && lifeSetup.LinkedDataType == ParticleLinkedDataType.PointLight));
 
         private bool IsCameraAttachedWeather =>

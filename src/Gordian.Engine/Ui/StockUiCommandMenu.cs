@@ -311,7 +311,7 @@ namespace Gordian.Engine.Ui
             {
                 foreach (var part in rowParts) parts.Add(Clone(part, 0, i * RowPitch));
             }
-            return new UiImage { Parts = parts };
+            return new UiImage { Parts = [.. parts] };
         }
 
         private static UiSpritePart Clone(UiSpritePart part, int dx, int dy, int? bottom = null, ushort? sourceHeight = null)

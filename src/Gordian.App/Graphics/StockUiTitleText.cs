@@ -70,7 +70,7 @@ namespace Gordian.App.Graphics
             float left = float.MaxValue, right = float.MinValue;
             foreach (var part in image.Parts)
             {
-                if (!UiResourceLibrary.TrimResourceName(part.TextureName).Equals(AtlasName, StringComparison.OrdinalIgnoreCase)) continue;
+                if (!part.TrimmedTextureName.Equals(AtlasName, StringComparison.OrdinalIgnoreCase)) continue;
                 glyphs.Add(new LabelGlyph(part.TopLeft.X, part.TopLeft.Y, part.TopRight.X - part.TopLeft.X, part.BottomLeft.Y - part.TopLeft.Y,
                     part.SourceX, part.SourceY, part.SourceWidth, part.SourceHeight));
                 left = Math.Min(left, part.TopLeft.X);

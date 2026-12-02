@@ -62,7 +62,7 @@ namespace Gordian.Engine.Tests.Network
             }
 
             public Task QueuePositionAsync()
-                => Net.QueueChunkAsync(LifecycleOutboundPackets.BuildPos(sequenceId: 0, x: 1f, y: 2f, z: 3f, dir: 0, targetIndex: 0, moveFrame: 1));
+                => Net.QueueChunkAsync(LifecycleOutboundPackets.BuildPos(sequenceId: 0, x: 1f, y: 2f, z: 3f, dir: 0, moveFrame: 1));
         }
 
         // ---- C2S 0x0E7 request tracking ----

@@ -27,6 +27,9 @@ namespace Gordian.Engine.Tests.Actions
         private readonly EntityPacketModule _entityModule;
         private readonly LifecyclePacketModule _lifecycleModule;
         private readonly List<byte[]> _sentChunks = new List<byte[]>();
+
+        /// <summary>When set, every send fails as on a lost connection.</summary>
+        private bool _sendFails;
         private readonly PlayerActionService _actionService;
 
         public PlayerActionServiceTests()
@@ -39,6 +42,7 @@ namespace Gordian.Engine.Tests.Actions
 
             Task CaptureChunk(ReadOnlyMemory<byte> mem, bool urgent)
             {
+                if (_sendFails) return Task.FromException(new InvalidOperationException("Disconnected."));
                 _sentChunks.Add(mem.ToArray());
                 return Task.CompletedTask;
             }
@@ -279,6 +283,43 @@ namespace Gordian.Engine.Tests.Actions
             Assert.NotEmpty(_sentChunks);
             // Pos packet (0x015) is 32 bytes
             Assert.Equal(32, _sentChunks[0].Length);
+        }
+
+        /// <summary>
+        /// #723: the main target's index is what C2S 0x015 sends as facetarget, so the server sees the target, not the player.
+        /// </summary>
+        [Fact]
+        public void SetTarget_RecordsTheTargetIndexForThePositionPacket_AndClearingResetsIt()
+        {
+            Assert.Equal(0, _localPlayer.MainTargetIndex);
+
+            _actionService.SetTargetByName("Forest_Hare");
+            Assert.Equal(25, _localPlayer.MainTargetIndex);
+
+            _actionService.ClearTarget();
+            Assert.Equal(0, _localPlayer.MainTargetIndex);
+        }
+
+        [Fact]
+        public void TargetDespawning_ResetsTheTargetIndexForThePositionPacket()
+        {
+            _actionService.SetTargetByName("Forest_Hare");
+            _world.RemoveEntity(0x02020202);
+
+            Assert.Equal(0, _localPlayer.MainTargetIndex);
+        }
+
+        [Fact]
+        public async Task ExecuteCommand_MoveTo_SendsTheMainTargetAsFaceTarget()
+        {
+            _actionService.SetTargetByName("Forest_Hare");
+
+            var res = await _actionService.ExecuteCommandAsync("/moveto 55.5 12.3 88.0");
+
+            Assert.True(res.Success);
+            byte[] pos = _sentChunks.Find(c => (System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(c) & 0x1FF) == 0x015)!;
+            Assert.Equal(0, pos[21]);
+            Assert.Equal(25, System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(pos.AsSpan(22, 2)));
         }
 
         [Fact]
@@ -601,6 +642,257 @@ namespace Gordian.Engine.Tests.Actions
             Assert.False(_combatState.IsEngaged);
             Assert.Null(_actionService.CurrentTarget);
             Assert.Empty(_sentChunks); // the server already ended it: no disengage request
+        }
+
+        /// <summary>
+        /// #710: the engaged worm burrows (TargetOff). Retail sends C2S 0x01A attack-off naming itself, sheathes and drops the
+        /// target, so the next target is a fresh engage rather than a switch the server ignores.
+        /// </summary>
+        [Fact]
+        public async Task EngagedTargetTurnsTargetOff_SendsAttackOffNamingSelf_EndsEngagementAndDropsTarget()
+        {
+            EngageHare();
+            Assert.True(_world.TryGetByServerId(0x02020202, out var worm));
+
+            worm!.IsTargetOff = true;
+            _world.UpsertEntity(worm);
+
+            Assert.False(_combatState.IsEngaged);
+            Assert.Null(_actionService.CurrentTarget);
+            Assert.False(_actionService.IsLockedOn);
+            byte[] packet = Assert.Single(_sentChunks);
+            Assert.Equal((ushort)CliActionId.AttackOff, ActionIdOf(packet));
+            Assert.Equal(0x01020304u, System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(packet.AsSpan(4, 4)));
+            Assert.Equal(10, System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(packet.AsSpan(8, 2)));
+
+            // Further updates of the burrowed worm send nothing more; a new monster is engaged afresh.
+            worm.IsHidden = true;
+            _world.UpsertEntity(worm);
+            Assert.Single(_sentChunks);
+            _world.UpsertEntity(new WorldEntity(0x02020203, 26, EntityType.Monster) { Name = "Wild_Rabbit", Hpp = 100 });
+            await _actionService.ExecuteCommandAsync("/attack Wild_Rabbit");
+            Assert.Equal((ushort)CliActionId.Attack, ActionIdOf(_sentChunks[^1]));
+        }
+
+        /// <summary>
+        /// #710: retail lets go of a merely selected target that turns untargetable or hidden with the same attack-off; the
+        /// client does the same for SleepFlag and auto-target only, which take it out of targeting too (#334).
+        /// </summary>
+        [Theory]
+        [InlineData("targetOff")]
+        [InlineData("hidden")]
+        [InlineData("sleeping")]
+        [InlineData("autoTargetOnly")]
+        public void SelectedTargetTurnsUntargetable_SendsAttackOffAndDropsTarget(string flag)
+        {
+            _actionService.SetTargetByServerId(0x02020202);
+            Assert.True(_world.TryGetByServerId(0x02020202, out var worm));
+
+            worm!.IsTargetOff = flag == "targetOff";
+            worm.IsHidden = flag == "hidden";
+            worm.IsSleeping = flag == "sleeping";
+            worm.IsAutoTargetOnly = flag == "autoTargetOnly";
+            _world.UpsertEntity(worm);
+
+            Assert.Null(_actionService.CurrentTarget);
+            Assert.Equal((ushort)CliActionId.AttackOff, ActionIdOf(Assert.Single(_sentChunks)));
+        }
+
+        /// <summary>An engaged target taking part in the running event that turns TargetOff is kept, and nothing is sent.</summary>
+        [Fact]
+        public void EngagedTargetInTheRunningEventTurnsTargetOff_IsKept()
+        {
+            EngageHare();
+            Assert.True(_world.TryGetByServerId(0x02020202, out var hare));
+
+            hare!.IsInEvent = true;
+            hare.IsTargetOff = true;
+            _world.UpsertEntity(hare);
+
+            Assert.True(_combatState.IsEngaged);
+            Assert.NotNull(_actionService.CurrentTarget);
+            Assert.Empty(_sentChunks);
+        }
+
+        /// <summary>
+        /// Fighting one monster with another selected: the selected one turning untargetable drops only the selection; an
+        /// attack-off would end the fight too.
+        /// </summary>
+        [Fact]
+        public void SelectedTargetTurnsTargetOffWhileFightingAnother_DropsOnlyTheSelection()
+        {
+            var worm = new WorldEntity(0x02020203, 26, EntityType.Monster) { Name = "Tunnel_Worm", Hpp = 100 };
+            _world.UpsertEntity(worm);
+            EngageHare();
+            _actionService.SetTargetByServerId(0x02020203);
+
+            worm.IsTargetOff = true;
+            _world.UpsertEntity(worm);
+
+            Assert.Null(_actionService.CurrentTarget);
+            Assert.True(_combatState.IsEngaged);
+            Assert.Equal(0x02020202u, _combatState.TargetServerId);
+            Assert.Empty(_sentChunks);
+        }
+
+        /// <summary>The engaged monster burrowing ends the fight but keeps another selected target.</summary>
+        [Fact]
+        public void EngagedTargetTurnsTargetOffWithAnotherSelected_KeepsTheSelection()
+        {
+            var rabbit = new WorldEntity(0x02020203, 26, EntityType.Monster) { Name = "Wild_Rabbit", Hpp = 100 };
+            _world.UpsertEntity(rabbit);
+            EngageHare();
+            _actionService.SetTargetByServerId(0x02020203);
+            Assert.True(_world.TryGetByServerId(0x02020202, out var worm));
+
+            worm!.IsTargetOff = true;
+            _world.UpsertEntity(worm);
+
+            Assert.False(_combatState.IsEngaged);
+            Assert.Same(rabbit, _actionService.CurrentTarget);
+            Assert.Equal((ushort)CliActionId.AttackOff, ActionIdOf(Assert.Single(_sentChunks)));
+        }
+
+        /// <summary>A selected entity whose updates carry 0 % HP (an NPC) and that turns TargetOff is still let go.</summary>
+        [Fact]
+        public void SelectedNpcWithZeroHpTurnsTargetOff_IsDropped()
+        {
+            var npc = new WorldEntity(0x01064100, 256, EntityType.Npc) { Name = "Door", Hpp = 0 };
+            _world.UpsertEntity(npc);
+            _actionService.SetTargetByServerId(0x01064100);
+
+            npc.IsTargetOff = true;
+            _world.UpsertEntity(npc);
+
+            Assert.Null(_actionService.CurrentTarget);
+            Assert.Empty(_sentChunks);
+        }
+
+        /// <summary>
+        /// #710 round 5: a selected Treasure Casket (an NPC) turning TargetOff is dropped without an attack-off; the client sent
+        /// one, though it was neither engaged nor on a monster.
+        /// </summary>
+        [Fact]
+        public void SelectedNpcTurnsTargetOff_IsDroppedWithoutAttackOff()
+        {
+            var casket = new WorldEntity(0x0107428D, 653, EntityType.Npc) { Name = "Treasure_Casket", Hpp = 100 };
+            _world.UpsertEntity(casket);
+            _actionService.SetTargetByServerId(0x0107428D);
+
+            casket.IsTargetOff = true;
+            _world.UpsertEntity(casket);
+
+            Assert.Null(_actionService.CurrentTarget);
+            Assert.Empty(_sentChunks);
+        }
+
+        /// <summary>
+        /// The maintainer's retail check with a second character (2026-12-01): a selected player under a GM <c>!hide</c>
+        /// (HideFlag) is dropped, and nothing is sent; under the Invisible spell (InvisFlag) the target stays.
+        /// </summary>
+        [Fact]
+        public void SelectedPlayerUnderHide_IsDroppedWithoutAttackOff_UnderInvisible_IsKept()
+        {
+            var friend = new WorldEntity(0x01030303, 11, EntityType.Player) { Name = "Tarudrake", Hpp = 100 };
+            _world.UpsertEntity(friend);
+            _actionService.SetTargetByServerId(0x01030303);
+
+            friend.IsInvisible = true;
+            _world.UpsertEntity(friend);
+            Assert.Same(friend, _actionService.CurrentTarget);
+
+            friend.IsHidden = true;
+            _world.UpsertEntity(friend);
+            Assert.Null(_actionService.CurrentTarget);
+            Assert.Empty(_sentChunks);
+        }
+
+        /// <summary>
+        /// #710 round 5: fighting a monster with a spell's sub-target cursor moved onto a Tunnel Worm, the worm burrows. The
+        /// cursor is cancelled and the target window goes back to the main target; the fight goes on and nothing is sent.
+        /// </summary>
+        [Fact]
+        public void SubTargetOnAnotherMonsterThatBurrows_IsCancelled_BackToTheMainTarget()
+        {
+            var worm = new WorldEntity(0x02020203, 26, EntityType.Monster) { Name = "Tunnel_Worm", Position = new Vector3(14.0f, 5.0f, 21.0f), Hpp = 100 };
+            _world.UpsertEntity(worm);
+            EngageHare();
+            Assert.True(_actionService.BeginSubTarget("Thunder", ActionTargetFlags.Enemy, _ => Task.FromResult(PlayerActionResult.Ok("cast"))).Success);
+            Assert.True(_actionService.MoveSubTarget(0x02020203));
+            Assert.Same(worm, _actionService.DisplayedTarget);
+
+            worm.IsTargetOff = true;
+            _world.UpsertEntity(worm);
+
+            Assert.Null(_actionService.SubTargeting);
+            Assert.Equal(0x02020202u, _actionService.DisplayedTarget?.ServerId);
+            Assert.True(_combatState.IsEngaged);
+            Assert.Empty(_sentChunks);
+        }
+
+        /// <summary>
+        /// The sub-target cursor on the selected monster itself: the monster burrowing cancels the cursor and lets go of the
+        /// target, with the attack-off retail sends for a selected worm.
+        /// </summary>
+        [Fact]
+        public void SubTargetOnTheSelectedMonsterThatBurrows_IsCancelled_AndTheTargetLetGo()
+        {
+            _actionService.SetTargetByServerId(0x02020202);
+            Assert.True(_actionService.BeginSubTarget("Thunder", ActionTargetFlags.Enemy, _ => Task.FromResult(PlayerActionResult.Ok("cast"))).Success);
+            Assert.True(_world.TryGetByServerId(0x02020202, out var worm));
+            Assert.Same(worm, _actionService.SubTargeting?.Current);
+
+            worm!.IsHidden = true;
+            _world.UpsertEntity(worm);
+
+            Assert.Null(_actionService.SubTargeting);
+            Assert.Null(_actionService.CurrentTarget);
+            Assert.Null(_actionService.DisplayedTarget);
+            Assert.False(_actionService.IsLockedOn);
+            Assert.Equal((ushort)CliActionId.AttackOff, ActionIdOf(Assert.Single(_sentChunks)));
+        }
+
+        /// <summary>Another entity turning untargetable, or the one under the cursor turning invisible, keeps the cursor.</summary>
+        [Fact]
+        public void SubTarget_KeptWhenAnotherEntityOrInvisibilityChanges()
+        {
+            var worm = new WorldEntity(0x02020203, 26, EntityType.Monster) { Name = "Tunnel_Worm", Hpp = 100 };
+            _world.UpsertEntity(worm);
+            _actionService.SetTargetByServerId(0x02020202);
+            Assert.True(_actionService.BeginSubTarget("Thunder", ActionTargetFlags.Enemy, _ => Task.FromResult(PlayerActionResult.Ok("cast"))).Success);
+
+            worm.IsTargetOff = true;
+            _world.UpsertEntity(worm);
+            Assert.True(_world.TryGetByServerId(0x02020202, out var hare));
+            hare!.IsInvisible = true;
+            _world.UpsertEntity(hare);
+
+            Assert.Same(hare, _actionService.SubTargeting?.Current);
+            Assert.Empty(_sentChunks);
+        }
+
+        /// <summary>#710: the attack-off failing to send (a lost connection) still ends the engagement and drops the target.</summary>
+        [Fact]
+        public void EngagedTargetTurnsTargetOff_WhenTheSendFails_StillLetsGo()
+        {
+            EngageHare();
+            Assert.True(_world.TryGetByServerId(0x02020202, out var worm));
+            _sendFails = true;
+
+            worm!.IsTargetOff = true;
+            _world.UpsertEntity(worm);
+
+            Assert.False(_combatState.IsEngaged);
+            Assert.Null(_actionService.CurrentTarget);
+            Assert.Empty(_sentChunks);
+        }
+
+        /// <summary>An unrelated monster turning untargetable sends nothing.</summary>
+        [Fact]
+        public void OtherMonsterTurnsTargetOff_SendsNothing()
+        {
+            _world.UpsertEntity(new WorldEntity(0x02020203, 26, EntityType.Monster) { Name = "Tunnel_Worm", Hpp = 100, IsTargetOff = true });
+            Assert.Empty(_sentChunks);
         }
 
         [Fact]

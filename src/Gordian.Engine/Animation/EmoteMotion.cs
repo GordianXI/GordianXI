@@ -77,7 +77,7 @@ namespace Gordian.Engine.Animation
             {
                 clips.AddRange(EntityModelLoader.ParseDatContainer(waist, $"Emote_{file + 6}").Animations);
             }
-            var renamed = new RawMotionRoutine { Name = RoutineName(emote), TotalTicks = routine.TotalTicks, Commands = routine.Commands, SoundCommands = routine.SoundCommands, SpellEffects = routine.SpellEffects };
+            var renamed = routine with { Name = RoutineName(emote) };
             return new EventMotionBank(file, clips, new[] { renamed });
         }
     }
