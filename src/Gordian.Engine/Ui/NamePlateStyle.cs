@@ -100,7 +100,7 @@ namespace Gordian.Engine.Ui
             if (inStageZone && entity is not PlayerEntity) return false;
             if (!entity.IsSpawned || ((entity.IsHidden || entity.IsSleeping || entity.IsAutoTargetOnly) && !entity.IsInEvent)
                 || entity.IsInvisible || string.IsNullOrWhiteSpace(entity.Name)) return false;
-            if (entity.HidesEventName) return false;
+            if (entity.HidesEventName || (flags & NamePlateFlags.MonsterNameHidden) != 0) return false;
             return HasNamePlate(entity, flags);
         }
 

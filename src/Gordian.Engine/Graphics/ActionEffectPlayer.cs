@@ -167,6 +167,12 @@ namespace Gordian.Engine.Graphics
         SpellEffect,
 
         /// <summary>
+        /// Start the actor's own effect routine <see cref="ActionEffectEvent.Routine"/>, the generators of its model DAT
+        /// (<see cref="RoutineEffectCue.IsModelRoutine"/>: the casket's opening glow <c>ef00</c>, #710 round 5).
+        /// </summary>
+        ModelRoutine,
+
+        /// <summary>
         /// The action that started shared routine <see cref="ActionEffectEvent.Routine"/> is over: a routine that would run on
         /// (a chant's 1800-frame circle) stops, as the release's <c>stwh</c> does; an interrupted or replaced chant has none.
         /// </summary>
@@ -180,8 +186,9 @@ namespace Gordian.Engine.Graphics
     /// <summary>
     /// Follows each drawn entity's motion routine on its clock (as <c>ActionSoundTracker</c> does for the sounds) and reports
     /// the effects it starts (#132): a presentation DAT's own effect routines when its action begins, the shared effect
-    /// routines and spell effects the playing routine links as its clock passes them (<see cref="RoutineEffectCollector"/>:
-    /// the chant's circle, the release's flash, a weapon skill's <c>eis1</c>), the end of the action (so a chant's circle
+    /// routines, the model's own effect routines and the spell effects the playing routine links as its clock passes them
+    /// (<see cref="RoutineEffectCollector"/>: the chant's circle, the release's flash, a weapon skill's <c>eis1</c>, a
+    /// casket's opening glow), the end of the action (so a chant's circle
     /// stops), a summoned pet's or Trust's appearance (its model's <c>spop</c> when first seen with the PetNewFlag), and a
     /// melee or ranged hit's sparks when a reaction lands on the entity (#699, <see cref="StepReaction"/>).
     /// </summary>
@@ -314,7 +321,7 @@ namespace Gordian.Engine.Graphics
                     {
                         // A link the model does not resolve is a cue too (chit's se h when no weapon DAT carries it: 5 of
                         // 1,493 monster models): only ROM/0/0's own routines are effects.
-                        if (cue.IsSpellEffect || hits.HasRoutine(cue.Routine)) Emit(attackerId, targetId, cue, into, null);
+                        if (cue.IsSpellEffect || !cue.IsModelRoutine && hits.HasRoutine(cue.Routine)) Emit(attackerId, targetId, cue, into, null);
                     }
                 }
             }
@@ -332,6 +339,11 @@ namespace Gordian.Engine.Graphics
             if (cue.IsSpellEffect)
             {
                 into.Add(new ActionEffectEvent(ActionEffectEventKind.SpellEffect, actor, target, SpellAnimation: cue.SpellAnimation));
+                return;
+            }
+            if (cue.IsModelRoutine)
+            {
+                into.Add(new ActionEffectEvent(ActionEffectEventKind.ModelRoutine, actor, target, cue.Routine));
                 return;
             }
             into.Add(new ActionEffectEvent(ActionEffectEventKind.SharedRoutine, actor, target, cue.Routine));

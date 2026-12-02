@@ -1,6 +1,7 @@
 // src/Gordian.Engine/Animation/SchedulerPlayback.cs
 using System;
 using System.Diagnostics;
+using System.Linq;
 using Gordian.Core.Animation;
 using Gordian.Core.Diagnostics;
 using Gordian.Core.Network.Packets;
@@ -15,9 +16,10 @@ namespace Gordian.Engine.Animation
     /// <item><b>S2C 0x038</b> (<see cref="ActorSchedulerRequest"/>): the caster plays the named routine of its own motion
     /// DATs as an event gesture does (<see cref="ActionMotion.EventMotion"/>), when it has one, and the viewport plays the
     /// routine's effects on it (<see cref="WorldState.PostActorEffect"/>): the model's own generators of that routine (the
-    /// Home Point's <c>bind</c>) and the shared <c>ROM/0/0</c> routine of that name, whose colour commands fade the entity
-    /// (<c>kesu</c>: 0x29 to alpha 0 over 90 frames, sent by LandSandBoat when an entity despawns) and whose actor links
-    /// run its own routines (<c>hitl</c>, the fishing sweat: <c>eflg</c>, <c>selg</c>).</item>
+    /// Home Point's <c>bind</c>; with the motion, when the model's own routine moves the body:
+    /// <see cref="ActorEffectRequest.PlaysAsMotion"/>) and the shared <c>ROM/0/0</c> routine of that name, whose colour
+    /// commands fade the entity (<c>kesu</c>: 0x29 to alpha 0 over 90 frames, sent by LandSandBoat when an entity
+    /// despawns) and whose actor links run its own routines (<c>hitl</c>, the fishing sweat: <c>eflg</c>, <c>selg</c>).</item>
     /// <item><b>S2C 0x03A</b> (<see cref="MagicSchedulerRequest"/>): the presentation file of <c>fileNum</c> in the family
     /// its <c>type</c> names plays on the caster toward the target like an action's (#132): type 0 a spell
     /// (2800 + n), 2 a job ability (4412 + n), 6 a weapon skill (the caster's race bank), 9 a monster skill (3900 + n /
@@ -71,7 +73,10 @@ namespace Gordian.Engine.Animation
                     ReceivedTimestamp = Stopwatch.GetTimestamp(),
                 });
             }
-            _world.PostActorEffect(new ActorEffectRequest(caster.ServerId, target, request.Routine));
+            // The tracker brings the model's generators with the motion only for the model's own routine: one of an event
+            // motion bank (which GetRoutineFrames looks in first) brings none, so the viewport starts them.
+            bool modelMoves = moves && !caster.Animation.EventMotionBanks.Any(bank => bank.Routines.ContainsKey(request.Routine));
+            _world.PostActorEffect(new ActorEffectRequest(caster.ServerId, target, request.Routine) { PlaysAsMotion = modelMoves });
             GordianLog.Debug(LogCategories.Anim, $"Actor scheduler '{request.Routine}' on {caster.ServerId:X8} toward {target:X8}{(moves ? string.Empty : " (no motion of that name)")}.");
         }
 

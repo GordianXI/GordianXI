@@ -70,7 +70,7 @@ GordianXI type: `CliActionId`; every request goes through `CombatPacketBuilder.B
 | 0x00 | Talk | Confirm on an NPC (`PlayerActionService.TalkToTargetAsync`); `/refa` releases Trusts with it |
 | 0x02 | Attack | `/attack`, command menu Attack |
 | 0x03 | CastMagic | `/magic` (adds the ground-target offset) |
-| 0x04 | AttackOff | `/attackoff` |
+| 0x04 | AttackOff | `/attackoff`; the let-go of an engaged target, or a selected monster, that turns untargetable, naming the character itself (`PlayerActionService.LetGoOfUntargetableTarget`, [#710](https://github.com/jimmy58663/GordianXI/issues/710)) |
 | 0x05 | Help | `/callforhelp` (`/cfh`) |
 | 0x07 | Weaponskill | `/ws` |
 | 0x09 | JobAbility | `/ja` |
@@ -222,7 +222,7 @@ Values not listed (the fishing family 38-62, numbered unknowns) are not read.
 | Hpemde (`hebi`, or `2dl0` / `2tl0` with `sp20` / `sp30`) | 0 or 6 surfaced → 0, 3 open mouth → 1, 5 diving → 2 | `mixins/families/hpemde.lua` |
 | Omega (`omeg`, or `1dl0` / `1lk0` / `1un0`) | 0 quadruped → 0, 1 biped → 1 | LandSandBoat Apollyon / Proto-Omega skill lists |
 | Any model with mode-1 / mode-2 clips | 1 → 1, 2 → 2 | GordianXI convention, not from a reference |
-| State-driven models (the routine `ids0`: treasure caskets 965 / 966, the furnaces, gates, crates) | low two bits: 1 → `1dl`, 2 → `2dl`, else `idl`; bit 2 (4-7) sets the state without its transition (LandSandBoat's spawn update), otherwise the `sp??` routine `mse<state>` links plays first. Casket: 4 closed at spawn, 1 opened, 0 at despawn ([#582](https://github.com/jimmy58663/GordianXI/issues/582)) | LandSandBoat `caskets.lua`, `nyzul/armoury_crate.lua`, `entity_update.cpp`; *inference* |
+| State-driven models (the routine `ids0`: treasure caskets 965 / 966, the furnaces, gates, crates) | low two bits: 1 → `1dl`, 2 → `2dl`, else `idl`; bit 2 (4-7), the spawn bit, sets the state without its transition only when the entity is first seen; a change on an entity in view plays the `sp??` routine `mse<state>` links first, with or without the bit. Casket on the wire: 4 at spawn, 5 opened, 6 after the event (retail and local LandSandBoat, [#582](https://github.com/jimmy58663/GordianXI/issues/582), [#707](https://github.com/jimmy58663/GordianXI/issues/707); see [entities-and-animation.md](../world/entities-and-animation.md)) | LandSandBoat `caskets.lua`, `nyzul/armoury_crate.lua`, `entity_update.cpp`; *inference* |
 | Any fixed model with the routine `@scd` | 3 (7 in LandSandBoat's spawn packet, which sets bit 2 under any non-zero value) while idle → loops `@scd`, the NPC at work ([#455](https://github.com/jimmy58663/GordianXI/issues/455)); the stance is unchanged | LandSandBoat `npcs.yaml` (85 of its 86 sub-animation-3 fixed-model NPCs); *inference* |
 
 ## Entity kinds and looks

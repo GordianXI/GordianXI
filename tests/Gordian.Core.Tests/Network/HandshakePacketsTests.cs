@@ -134,97 +134,58 @@ namespace Gordian.Core.Tests.Network
         }
 
         [Fact]
-        public void BuildPosPingPongSubPacket_HasCorrectHeaderAndSize()
+        public void BuildPos_HasHeaderPositionAndHeading()
         {
-            byte[] packet = HandshakePackets.BuildPosPingPongSubPacket(sequenceId: 7, x: 10.5f, y: -2.0f, z: 100.25f, dir: 128);
-            Assert.Equal(HandshakePackets.PosSubPacketSize, packet.Length);
+            byte[] packet = LifecycleOutboundPackets.BuildPos(sequenceId: 7, x: 10.5f, y: -2.0f, z: 100.25f, dir: 128);
+            Assert.Equal(LifecycleOutboundPackets.PosSubPacketSize, packet.Length);
             Assert.Equal(32, packet.Length);
 
             ushort headerWord = BinaryPrimitives.ReadUInt16LittleEndian(packet.AsSpan(0, 2));
-            ushort packetId = (ushort)(headerWord & 0x1FF);
-            int sizeDwords = (headerWord >> 9) & 0x7F;
-            ushort seq = BinaryPrimitives.ReadUInt16LittleEndian(packet.AsSpan(2, 2));
+            Assert.Equal(0x015, headerWord & 0x1FF);
+            Assert.Equal(8, (headerWord >> 9) & 0x7F);
+            Assert.Equal(7, BinaryPrimitives.ReadUInt16LittleEndian(packet.AsSpan(2, 2)));
 
-            Assert.Equal(0x015, packetId);
-            Assert.Equal(8, sizeDwords);
-            Assert.Equal(7, seq);
-
-            float x = BinaryPrimitives.ReadSingleLittleEndian(packet.AsSpan(4, 4));
-            float elev = BinaryPrimitives.ReadSingleLittleEndian(packet.AsSpan(8, 4)); // Wire offset 8 is Elevation (3D Y)
-            float ns = BinaryPrimitives.ReadSingleLittleEndian(packet.AsSpan(12, 4)); // Wire offset 12 is North/South (3D Z)
-            Assert.Equal(10.5f, x);
-            Assert.Equal(-2.0f, elev);
-            Assert.Equal(100.25f, ns);
-            Assert.Equal(128, (byte)packet[20]);
-
-            // When default (stationary), MovTime and MoveFlame are 0, Mode flags are 0
-            Assert.Equal(0, BinaryPrimitives.ReadUInt16LittleEndian(packet.AsSpan(16, 2)));
-            Assert.Equal(0, BinaryPrimitives.ReadUInt16LittleEndian(packet.AsSpan(18, 2)));
-            Assert.Equal(0, packet[21]);
-            Assert.Equal(0, BinaryPrimitives.ReadUInt16LittleEndian(packet.AsSpan(22, 2)));
+            Assert.Equal(10.5f, BinaryPrimitives.ReadSingleLittleEndian(packet.AsSpan(4, 4)));
+            Assert.Equal(-2.0f, BinaryPrimitives.ReadSingleLittleEndian(packet.AsSpan(8, 4))); // Wire offset 8 is Elevation (3D Y)
+            Assert.Equal(100.25f, BinaryPrimitives.ReadSingleLittleEndian(packet.AsSpan(12, 4))); // Wire offset 12 is North/South (3D Z)
+            Assert.Equal(128, packet[20]);
         }
 
         [Fact]
-        public void BuildPosPingPongSubPacket_EncodesMoveFrameAndModesAccurately()
+        public void BuildPos_WritesMoveFrameWithMovTimeZero()
         {
-            // Moving running towards target 42
-            byte[] packetRunning = HandshakePackets.BuildPosPingPongSubPacket(
-                sequenceId: 10,
-                x: 1.0f,
-                y: 2.0f,
-                z: 3.0f,
-                dir: 64,
-                moveFrame: 0x0123,
-                isWalking: false,
-                targetIndex: 42
-            );
+            byte[] packet = LifecycleOutboundPackets.BuildPos(moveFrame: 0x0123);
 
-            Assert.Equal(0, BinaryPrimitives.ReadUInt16LittleEndian(packetRunning.AsSpan(16, 2))); // MovTime (always 0 on retail)
-            Assert.Equal(0x0123, BinaryPrimitives.ReadUInt16LittleEndian(packetRunning.AsSpan(18, 2))); // MoveFlame / Run Count
-            Assert.Equal(0x01, packetRunning[21]); // Bit 0 TargetMode set, Bit 1 RunMode not set
-            Assert.Equal(42, BinaryPrimitives.ReadUInt16LittleEndian(packetRunning.AsSpan(22, 2))); // facetarget
-
-            // Moving walking without target
-            byte[] packetWalking = HandshakePackets.BuildPosPingPongSubPacket(
-                sequenceId: 11,
-                x: 5.0f,
-                y: 0.0f,
-                z: -5.0f,
-                dir: 192,
-                moveFrame: 0x07A0,
-                isWalking: true,
-                targetIndex: 0
-            );
-
-            Assert.Equal(0, BinaryPrimitives.ReadUInt16LittleEndian(packetWalking.AsSpan(16, 2))); // MovTime (always 0 on retail)
-            Assert.Equal(0x07A0, BinaryPrimitives.ReadUInt16LittleEndian(packetWalking.AsSpan(18, 2))); // MoveFlame / Run Count
-            Assert.Equal(0x02, packetWalking[21]); // Bit 1 RunMode set (Walk), Bit 0 TargetMode cleared
-            Assert.Equal(0, BinaryPrimitives.ReadUInt16LittleEndian(packetWalking.AsSpan(22, 2)));
-        }
-
-        [Fact]
-        public void LifecycleOutboundPackets_BuildPos_MatchesSpecification()
-        {
-            byte[] packet = Gordian.Core.Network.Packets.LifecycleOutboundPackets.BuildPos(
-                sequenceId: 5,
-                x: -15.5f,
-                y: 1.25f,
-                z: 200.0f,
-                dir: 255,
-                targetIndex: 100,
-                moveFrame: 0x1FFF,
-                isWalking: true
-            );
-
-            Assert.Equal(32, packet.Length);
-            ushort headerWord = BinaryPrimitives.ReadUInt16LittleEndian(packet.AsSpan(0, 2));
-            Assert.Equal(0x015, (ushort)(headerWord & 0x1FF));
-            Assert.Equal(5, BinaryPrimitives.ReadUInt16LittleEndian(packet.AsSpan(2, 2)));
             Assert.Equal(0, BinaryPrimitives.ReadUInt16LittleEndian(packet.AsSpan(16, 2))); // MovTime (always 0 on retail)
-            Assert.Equal(0x1FFF, BinaryPrimitives.ReadUInt16LittleEndian(packet.AsSpan(18, 2))); // MoveFlame / Run Count
-            Assert.Equal(255, packet[20]);
-            Assert.Equal(0x03, packet[21]); // Both TargetMode (0x01) and RunMode (0x02) set
-            Assert.Equal(100, BinaryPrimitives.ReadUInt16LittleEndian(packet.AsSpan(22, 2)));
+            Assert.Equal(0x0123, BinaryPrimitives.ReadUInt16LittleEndian(packet.AsSpan(18, 2))); // MoveFlame / Run Count
+        }
+
+        /// <summary>
+        /// facetarget is the main target's index and byte 21 stays clear: the retail client on LandSandBoat sent
+        /// <c>1E 00 71 00</c> at offsets 20-23 with Zacc (index 113) targeted and <c>1E 00 00 00</c> with no target
+        /// (Bastok Markets, 2026-11-30, #723).
+        /// </summary>
+        [Fact]
+        public void BuildPos_WritesTheTargetIndexAsFaceTargetWithoutModeBits()
+        {
+            byte[] targeted = LifecycleOutboundPackets.BuildPos(dir: 0x1E, faceTarget: 113);
+            Assert.Equal(new byte[] { 0x1E, 0x00, 0x71, 0x00 }, targeted.AsSpan(20, 4).ToArray());
+
+            byte[] none = LifecycleOutboundPackets.BuildPos(dir: 0x1E, faceTarget: 0);
+            Assert.Equal(new byte[] { 0x1E, 0x00, 0x00, 0x00 }, none.AsSpan(20, 4).ToArray());
+        }
+
+        [Theory]
+        [InlineData(false, false, 0x00)]
+        [InlineData(true, false, 0x01)]
+        [InlineData(false, true, 0x02)]
+        [InlineData(true, true, 0x03)]
+        public void BuildPos_WritesTheReflectedModeBitsIntoByte21(bool targetMode, bool runMode, byte expected)
+        {
+            byte[] packet = LifecycleOutboundPackets.BuildPos(faceTarget: 42, targetMode: targetMode, runMode: runMode);
+
+            Assert.Equal(expected, packet[21]);
+            Assert.Equal(42, BinaryPrimitives.ReadUInt16LittleEndian(packet.AsSpan(22, 2)));
         }
 
         [Fact]

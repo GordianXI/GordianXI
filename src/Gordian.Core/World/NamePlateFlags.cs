@@ -75,5 +75,12 @@ namespace Gordian.Core.World
         /// is the PlayOnline icon). LandSandBoat's <c>entity_flags.hide_hp</c> (0x100) lands on this bit.
         /// </summary>
         HealthBarHidden = 1 << 17,
+
+        /// <summary>
+        /// A monster whose name the client does not draw: 0x00E flags3 <c>unknown_3_3</c> (bit 27, LandSandBoat's name
+        /// visibility <c>hide_name</c>), set on a burrowing worm (#710). Only the name: the plate's other rules and the target
+        /// window's HP gauge do not follow it (retail was checked for the name only).
+        /// </summary>
+        MonsterNameHidden = 1 << 18,
     }
 }

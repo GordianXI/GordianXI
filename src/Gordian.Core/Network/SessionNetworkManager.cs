@@ -67,7 +67,6 @@ namespace Gordian.Core.Network
         public const ushort InitialRunCount = 9;
 
         private ushort _moveFrame = StationaryRunCount;
-        private bool _isWalking = false;
         private bool _isMoving = false;
         private long _movementStartTimestamp = 0;
         private ushort[]? _cachedPlayerAppearance;
@@ -76,11 +75,6 @@ namespace Gordian.Core.Network
         /// Gets the current movement animation frame counter (Run Count) sent in 0x015 packets.
         /// </summary>
         public ushort MoveFrame => _moveFrame;
-
-        /// <summary>
-        /// Gets whether the local character is currently walking rather than running.
-        /// </summary>
-        public bool IsWalking => _isWalking;
 
         /// <summary>
         /// Gets or sets whether duplicate/retransmitted incoming server datagrams should be dropped
@@ -366,9 +360,11 @@ namespace Gordian.Core.Network
         public byte Direction { get; set; }
 
         /// <summary>
-        /// Current target index / actor index in zone.
+        /// The local player's own actor index in the zone (S2C 0x00A <c>ActIndex</c>, or a server placement's), sent with the
+        /// zone-line, Mog House exit and SendResRdy requests. Not the player's target: C2S 0x015 sends that
+        /// (<see cref="LocalPlayerState.MainTargetIndex"/>, #723).
         /// </summary>
-        public ushort TargetIndex { get; set; }
+        public ushort LocalActorIndex { get; set; }
 
         /// <summary>
         /// Gets the current target map server IP address or hostname.
@@ -551,7 +547,7 @@ namespace Gordian.Core.Network
                 {
                     _parser.LocalPlayer.ServerId = CharacterId;
                 }
-                EnsureLocalPlayerEntity(PositionX, PositionY, PositionZ, Direction, TargetIndex);
+                EnsureLocalPlayerEntity(PositionX, PositionY, PositionZ, Direction, LocalActorIndex);
                 CurrentState = SessionState.ActiveInWorld;
                 // In the Mog House the room's NPCs (the moogle, the orchestrion's curator) come only after the client says its
                 // resources are loaded: C2S 0x01A SendResRdy (0x14), which LandSandBoat answers with SpawnConditionalNPCs
@@ -559,7 +555,7 @@ namespace Gordian.Core.Network
                 // ever appeared in a room (#354 round 2). Elsewhere LandSandBoat spawns NPCs on its own, so it is sent only here.
                 if (_parser.World.MogHouseRoom != 0)
                 {
-                    _ = _parser.CombatModule.RequestActionAsync(CliActionId.SendResRdy, CharacterId, TargetIndex).ContinueWith(
+                    _ = _parser.CombatModule.RequestActionAsync(CliActionId.SendResRdy, CharacterId, LocalActorIndex).ContinueWith(
                         t => GordianLog.Warn(LogCategories.Net, $"SendResRdy failed: {t.Exception?.GetBaseException().Message}"), TaskContinuationOptions.OnlyOnFaulted);
                     GordianLog.Debug(LogCategories.Net, "Mog House zone-in: sent C2S 0x01A SendResRdy.");
                 }
@@ -590,9 +586,9 @@ namespace Gordian.Core.Network
                 PositionY = y;
                 PositionZ = z;
                 Direction = dir;
-                TargetIndex = actIndex;
+                LocalActorIndex = actIndex;
                 EnsureLocalPlayerEntity(x, y, z, dir, actIndex);
-                GordianLog.Debug(LogCategories.Net, $"Initial position captured: X={x:F2}, Y={y:F2}, Z={z:F2}, Dir={dir}, TargetIndex={actIndex}");
+                GordianLog.Debug(LogCategories.Net, $"Initial position captured: X={x:F2}, Y={y:F2}, Z={z:F2}, Dir={dir}, ActIndex={actIndex}");
             };
             _parser.WorldPositionReceived += OnWorldPositionReceived;
             _parser.World.ZoneChanged += _ => _parser.LocalPlayer.IsMovementLocked = false;
@@ -609,7 +605,7 @@ namespace Gordian.Core.Network
                 }
                 _cachedPlayerAppearance = grap;
 
-                EnsureLocalPlayerEntity(PositionX, PositionY, PositionZ, Direction, TargetIndex);
+                EnsureLocalPlayerEntity(PositionX, PositionY, PositionZ, Direction, LocalActorIndex);
 
                 uint targetSid = sid != 0 ? sid : CharacterId;
                 if (targetSid != 0 && _parser.World.TryGetByServerId(targetSid, out var existing) && existing is PlayerEntity pe)
@@ -629,7 +625,8 @@ namespace Gordian.Core.Network
                     pe.Appearance.CopyFrom(grap);
                 }
             };
-            _parser.LifecycleModule.PositionProvider = () => (PositionX, PositionY, PositionZ, Direction, TargetIndex, _moveFrame, _isWalking);
+            _parser.LifecycleModule.PosReplyBuilder = sequenceId =>
+                LifecycleOutboundPackets.BuildPos(sequenceId, PositionX, PositionY, PositionZ, Direction, _moveFrame, _parser.LocalPlayer);
             _parser.ZoneTransitionReceived += (state, targetIp, targetPort, errCode) =>
             {
                 GordianLog.Info(LogCategories.Net, $"ZoneTransitionReceived: State={state}, Target={targetIp}:{targetPort}, Err={errCode}, PendingLogout={PendingLogoutKind?.ToString() ?? "none"}");
@@ -701,11 +698,9 @@ namespace Gordian.Core.Network
                     try
                     {
                         netEnd ??= LifecycleOutboundPackets.BuildNetEnd(sequenceId: unchecked((ushort)(_clientPacketIdSequence + 1)));
-                        byte[] pos = HandshakePackets.BuildPosPingPongSubPacket(sequenceId: 0, x: PositionX, y: PositionY, z: PositionZ,
-                            dir: Direction, moveFrame: StationaryRunCount, isWalking: false, targetIndex: TargetIndex);
                         netEnd.CopyTo(_outboundQueueBuffer, 0);
-                        pos.CopyTo(_outboundQueueBuffer, netEnd.Length);
-                        _currentBufferLength = netEnd.Length + pos.Length;
+                        WritePos(_outboundQueueBuffer.AsSpan(netEnd.Length, LifecycleOutboundPackets.PosSubPacketSize), sequenceId: 0, StationaryRunCount);
+                        _currentBufferLength = netEnd.Length + LifecycleOutboundPackets.PosSubPacketSize;
                         FlushBundledPacketAsync(socket, endpoint, CancellationToken.None, closingDatagram: true).GetAwaiter().GetResult();
                     }
                     finally
@@ -853,7 +848,7 @@ namespace Gordian.Core.Network
             PositionY = position.Y;
             PositionZ = position.Z;
             Direction = update.Direction;
-            TargetIndex = update.ActorIndex;
+            LocalActorIndex = update.ActorIndex;
             EnsureLocalPlayerEntity(position.X, position.Y, position.Z, update.Direction, update.ActorIndex);
             _parser.LocalPlayer.RequestPositionCorrection(position, update.Direction);
             GordianLog.Info(LogCategories.Net, $"Server placed local player at ({position.X:F2}, {position.Y:F2}, {position.Z:F2}) dir={update.Direction} mode={update.Mode}");
@@ -923,7 +918,6 @@ namespace Gordian.Core.Network
             bool isMoving = speed > 0;
             bool wasMoving = _isMoving;
             _isMoving = isMoving;
-            _isWalking = isMoving && speed < 40;
 
             if (isMoving)
             {
@@ -998,6 +992,14 @@ namespace Gordian.Core.Network
                 TaskContinuationOptions.OnlyOnFaulted);
         }
 
+        /// <summary>
+        /// Writes C2S 0x015 for the player's current state into <paramref name="destination"/>: position, heading,
+        /// <paramref name="moveFrame"/>, and from <see cref="LocalPlayerState"/> the main target as <c>facetarget</c> and the
+        /// server's mode bits reflected back (#723).
+        /// </summary>
+        private void WritePos(Span<byte> destination, ushort sequenceId, ushort moveFrame) =>
+            LifecycleOutboundPackets.BuildPos(destination, sequenceId, PositionX, PositionY, PositionZ, Direction, moveFrame, _parser.LocalPlayer);
+
         private async Task TriggerImmediatePosUpdateAsync()
         {
             try
@@ -1005,16 +1007,7 @@ namespace Gordian.Core.Network
                 if (CurrentState != SessionState.ActiveInWorld && CurrentState != SessionState.LoadingWorldData) return;
                 if (_udpSocket == null || _serverEndpoint == null) return;
 
-                byte[] posPacket = HandshakePackets.BuildPosPingPongSubPacket(
-                    sequenceId: 0,
-                    x: PositionX,
-                    y: PositionY,
-                    z: PositionZ,
-                    dir: Direction,
-                    moveFrame: _moveFrame,
-                    isWalking: _isWalking,
-                    targetIndex: TargetIndex
-                );
+                byte[] posPacket = LifecycleOutboundPackets.BuildPos(sequenceId: 0, PositionX, PositionY, PositionZ, Direction, _moveFrame, _parser.LocalPlayer);
 
                 await QueueChunkAsync(posPacket, isHighPriority: true).ConfigureAwait(false);
             }
@@ -1307,7 +1300,7 @@ namespace Gordian.Core.Network
                         try
                         {
                             // In ActiveInWorld or LoadingWorldData, ensure the 0x015 GP_CLI_POS keepalive heartbeat
-                            // is bundled into outbound transmission with active MoveFlame and RunMode flags.
+                            // is bundled into outbound transmission with the active MoveFlame.
                             // Not while the character is leaving this map server (S2C 0x00B) or before the next one's login.
                             // Retail sends no 0x015 before the server's 0x008: only 0x011, then the 0x00C batch (spec v2.1.24 section 4.6.4).
                             if ((CurrentState == SessionState.ActiveInWorld || (CurrentState == SessionState.LoadingWorldData && !RetailMapProtocol)) && MaySend(0x015))
@@ -1325,7 +1318,6 @@ namespace Gordian.Core.Network
                                     bool isMoving = localEnt.Speed > 0;
                                     bool wasMoving = _isMoving;
                                     _isMoving = isMoving;
-                                    _isWalking = isMoving && localEnt.Speed < 40;
 
                                     if (isMoving)
                                     {
@@ -1352,7 +1344,6 @@ namespace Gordian.Core.Network
                                     _movementStartTimestamp = 0;
                                     _isMoving = false;
                                     _moveFrame = StationaryRunCount;
-                                    _isWalking = false;
                                 }
 
                                 // Check if a 0x015 packet is already queued in the outbound buffer
@@ -1372,38 +1363,18 @@ namespace Gordian.Core.Network
                                     scanOffset += subSize;
                                 }
 
-                                if (hasPosPacket && scanOffset + 32 <= _currentBufferLength)
+                                if (hasPosPacket && scanOffset + LifecycleOutboundPackets.PosSubPacketSize <= _currentBufferLength)
                                 {
-                                    // Overwrite the queued 0x015 in-place with latest coordinates, heading, and slide frames
-                                    Span<byte> existingPos = _outboundQueueBuffer.AsSpan(scanOffset, 32);
-                                    BinaryPrimitives.WriteSingleLittleEndian(existingPos.Slice(4, 4), PositionX);
-                                    BinaryPrimitives.WriteSingleLittleEndian(existingPos.Slice(8, 4), PositionY); // Wire offset 8 is Elevation (internal Y, as BuildPosPingPongSubPacket)
-                                    BinaryPrimitives.WriteSingleLittleEndian(existingPos.Slice(12, 4), PositionZ); // Wire offset 12 is North/South
-                                    BinaryPrimitives.WriteUInt16LittleEndian(existingPos.Slice(16, 2), 0); // MovTime: Always 0 on retail FFXI protocol
-                                    BinaryPrimitives.WriteUInt16LittleEndian(existingPos.Slice(18, 2), _moveFrame); // MoveFlame / Run Count: accumulating frame counter when moving, 1 when stationary
-                                    existingPos[20] = Direction;
-                                    byte modes = (byte)((TargetIndex != 0 ? 0x01 : 0x00) | (_isWalking ? 0x02 : 0x00));
-                                    existingPos[21] = modes;
-                                    BinaryPrimitives.WriteUInt16LittleEndian(existingPos.Slice(22, 2), TargetIndex);
-                                    BinaryPrimitives.WriteUInt32LittleEndian(existingPos.Slice(24, 4), (uint)Environment.TickCount);
+                                    // Overwrite the queued 0x015 in place with the latest state; FlushBundledPacketAsync stamps its sequence.
+                                    WritePos(_outboundQueueBuffer.AsSpan(scanOffset, LifecycleOutboundPackets.PosSubPacketSize), sequenceId: 0, _moveFrame);
                                 }
                                 else if (!hasPosPacket)
                                 {
-                                    byte[] posPacket = HandshakePackets.BuildPosPingPongSubPacket(
-                                        sequenceId: 0, // will be stamped to clientSeq in FlushBundledPacketAsync
-                                        x: PositionX,
-                                        y: PositionY,
-                                        z: PositionZ,
-                                        dir: Direction,
-                                        moveFrame: _moveFrame,
-                                        isWalking: _isWalking,
-                                        targetIndex: TargetIndex
-                                    );
-
-                                    if (_currentBufferLength + posPacket.Length <= MaxDatagramSize)
+                                    if (_currentBufferLength + LifecycleOutboundPackets.PosSubPacketSize <= MaxDatagramSize)
                                     {
-                                        posPacket.CopyTo(_outboundQueueBuffer.AsSpan(_currentBufferLength));
-                                        _currentBufferLength += posPacket.Length;
+                                        // Written straight into the queue; FlushBundledPacketAsync stamps its sequence.
+                                        WritePos(_outboundQueueBuffer.AsSpan(_currentBufferLength, LifecycleOutboundPackets.PosSubPacketSize), sequenceId: 0, _moveFrame);
+                                        _currentBufferLength += LifecycleOutboundPackets.PosSubPacketSize;
                                     }
                                 }
                             }
@@ -1813,7 +1784,7 @@ namespace Gordian.Core.Network
         public Task RequestZoneTransitionByZonelineAsync(string rectTag)
         {
             ArmWireTrace();
-            return _parser.LifecycleModule.RequestZoneChangeAsync(rectTag, PositionX, PositionY, PositionZ, TargetIndex);
+            return _parser.LifecycleModule.RequestZoneChangeAsync(rectTag, PositionX, PositionY, PositionZ, LocalActorIndex);
         }
 
         /// <summary>
@@ -1822,7 +1793,7 @@ namespace Gordian.Core.Network
         public Task RequestZoneTransitionByZonelineAsync(uint rectId)
         {
             ArmWireTrace();
-            return _parser.LifecycleModule.RequestZoneChangeAsync(rectId, PositionX, PositionY, PositionZ, TargetIndex);
+            return _parser.LifecycleModule.RequestZoneChangeAsync(rectId, PositionX, PositionY, PositionZ, LocalActorIndex);
         }
 
         /// <summary>
@@ -1831,7 +1802,7 @@ namespace Gordian.Core.Network
         public Task RequestMogHouseExitAsync(MogHouseExitBit exitBit, MogHouseExitMode exitMode)
         {
             ArmWireTrace();
-            return _parser.LifecycleModule.RequestMogHouseExitAsync(exitBit, exitMode, PositionX, PositionY, PositionZ, TargetIndex);
+            return _parser.LifecycleModule.RequestMogHouseExitAsync(exitBit, exitMode, PositionX, PositionY, PositionZ, LocalActorIndex);
         }
 
         /// <summary>

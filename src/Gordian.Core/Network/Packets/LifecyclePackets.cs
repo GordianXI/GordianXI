@@ -788,10 +788,23 @@ namespace Gordian.Core.Network.Packets
         }
 
         /// <summary>
-        /// Builds the 32-byte GP_CLI_POS (0x015) position sub-packet into a destination span.
+        /// Builds the 32-byte GP_CLI_POS (0x015) position sub-packet into a destination span: the position and heartbeat,
+        /// and the player's main target (<paramref name="faceTarget"/>). Layout referenced from XiPackets
+        /// (https://github.com/atom0s/XiPackets/tree/main/world/client/0x0015) and LandSandBoat
+        /// (https://github.com/LandSandBoat/server) packets/c2s/0x015_pos.cpp.
         /// </summary>
+        /// <param name="y">Elevation (internal Y), written at wire offset 8; <paramref name="z"/> (north / south) goes at 12.</param>
+        /// <param name="faceTarget">
+        /// <c>facetarget</c>: the target index of the player's main target, 0 with none (#723). LandSandBoat takes it as the
+        /// character's <c>m_TargID</c>.
+        /// </param>
         /// <param name="moveFrame">Client locomotion animation frame counter (Run Count, accumulating frame counter when moving, 1 when stationary).</param>
-        /// <param name="isWalking">True if character is walking rather than running (sets RunMode bit).</param>
+        /// <param name="targetMode">
+        /// <c>TargetMode</c> (byte 21 bit 0): the server's S2C 0x00D bit, reflected back. It does not mean "has a target" (#723).
+        /// </param>
+        /// <param name="runMode">
+        /// <c>RunMode</c> (byte 21 bit 1): the server's S2C 0x00D bit, reflected back. It does not follow walking (#723).
+        /// </param>
         public static void BuildPos(
             Span<byte> destination,
             ushort sequenceId = 0,
@@ -799,9 +812,10 @@ namespace Gordian.Core.Network.Packets
             float y = 0f,
             float z = 0f,
             byte dir = 0,
-            ushort targetIndex = 0,
+            ushort faceTarget = 0,
             ushort moveFrame = 0,
-            bool isWalking = false)
+            bool targetMode = false,
+            bool runMode = false)
         {
             if (destination.Length < PosSubPacketSize)
                 throw new ArgumentException($"Destination must be at least {PosSubPacketSize} bytes.", nameof(destination));
@@ -816,10 +830,9 @@ namespace Gordian.Core.Network.Packets
             BinaryPrimitives.WriteUInt16LittleEndian(destination.Slice(16, 2), 0); // MovTime: Always 0 on retail FFXI protocol
             BinaryPrimitives.WriteUInt16LittleEndian(destination.Slice(18, 2), moveFrame); // MoveFlame / Run Count: accumulating frame counter when moving, 1 when stationary
             destination[20] = dir;
-            byte modes = (byte)((targetIndex != 0 ? 0x01 : 0x00) | (isWalking ? 0x02 : 0x00));
-            destination[21] = modes; // Bit 0 = TargetMode, Bit 1 = RunMode (0 = run, 1 = walk)
-            BinaryPrimitives.WriteUInt16LittleEndian(destination.Slice(22, 2), targetIndex);
-            BinaryPrimitives.WriteUInt32LittleEndian(destination.Slice(24, 4), (uint)Environment.TickCount);
+            destination[21] = (byte)((targetMode ? 0x01 : 0x00) | (runMode ? 0x02 : 0x00)); // Bit 0 TargetMode, bit 1 RunMode, bit 2 GroundMode (never set)
+            BinaryPrimitives.WriteUInt16LittleEndian(destination.Slice(22, 2), faceTarget);
+            BinaryPrimitives.WriteUInt32LittleEndian(destination.Slice(24, 4), (uint)Environment.TickCount); // TimeNow
         }
 
         public static byte[] BuildPos(
@@ -828,12 +841,35 @@ namespace Gordian.Core.Network.Packets
             float y = 0f,
             float z = 0f,
             byte dir = 0,
-            ushort targetIndex = 0,
+            ushort faceTarget = 0,
             ushort moveFrame = 0,
-            bool isWalking = false)
+            bool targetMode = false,
+            bool runMode = false)
         {
             byte[] packet = new byte[PosSubPacketSize];
-            BuildPos(packet.AsSpan(), sequenceId, x, y, z, dir, targetIndex, moveFrame, isWalking);
+            BuildPos(packet.AsSpan(), sequenceId, x, y, z, dir, faceTarget, moveFrame, targetMode, runMode);
+            return packet;
+        }
+
+        /// <summary>
+        /// Builds the local player's C2S 0x015 into a destination span: <paramref name="player"/> gives <c>facetarget</c>
+        /// (<see cref="LocalPlayerState.MainTargetIndex"/>) and the mode bits reflected back
+        /// (<see cref="LocalPlayerState.ServerTargetMode"/>, <see cref="LocalPlayerState.ServerRunMode"/>; #723).
+        /// </summary>
+        public static void BuildPos(Span<byte> destination, ushort sequenceId, float x, float y, float z, byte dir, ushort moveFrame,
+            LocalPlayerState player)
+        {
+            ArgumentNullException.ThrowIfNull(player);
+            BuildPos(destination, sequenceId, x, y, z, dir, player.MainTargetIndex, moveFrame, player.ServerTargetMode, player.ServerRunMode);
+        }
+
+        /// <summary>
+        /// Builds the local player's C2S 0x015, with <c>facetarget</c> and the mode bits from <paramref name="player"/> (#723).
+        /// </summary>
+        public static byte[] BuildPos(ushort sequenceId, float x, float y, float z, byte dir, ushort moveFrame, LocalPlayerState player)
+        {
+            byte[] packet = new byte[PosSubPacketSize];
+            BuildPos(packet.AsSpan(), sequenceId, x, y, z, dir, moveFrame, player);
             return packet;
         }
 
@@ -1045,10 +1081,10 @@ namespace Gordian.Core.Network.Packets
         public event Action<uint>? PacketControlReceived;
 
         /// <summary>
-        /// Optional delegate to retrieve the player's current position, heading, and locomotion state when answering server 0x015 PosPing.
-        /// Returns (X, Y [Elevation], Z [North/South], Dir, TargetIndex, MoveFrame, IsWalking).
+        /// Builds the C2S 0x015 that answers a server 0x015 PosPing for the player's current state, given the ping's
+        /// sequence id. Without it the answer carries a zero position.
         /// </summary>
-        public Func<(float X, float Y, float Z, byte Dir, ushort TargetIndex, ushort MoveFrame, bool IsWalking)>? PositionProvider { get; set; }
+        public Func<ushort, byte[]>? PosReplyBuilder { get; set; }
 
         public bool LogOutboundOnRoute { get; set; } = true;
 
@@ -1330,16 +1366,7 @@ namespace Gordian.Core.Network.Packets
 
         private void HandlePosPing(PacketHeader header, ReadOnlySpan<byte> payload)
         {
-            var (x, y, z, dir, targetIdx, moveFrame, isWalking) = PositionProvider?.Invoke() ?? (0f, 0f, 0f, (byte)0, (ushort)0, (ushort)1, false);
-            byte[] posPong = LifecycleOutboundPackets.BuildPos(
-                sequenceId: header.SequenceId,
-                x: x,
-                y: y,
-                z: z,
-                dir: dir,
-                targetIndex: targetIdx,
-                moveFrame: moveFrame,
-                isWalking: isWalking);
+            byte[] posPong = PosReplyBuilder?.Invoke(header.SequenceId) ?? LifecycleOutboundPackets.BuildPos(sequenceId: header.SequenceId, moveFrame: 1);
 
             if (LogOutboundOnRoute)
             {

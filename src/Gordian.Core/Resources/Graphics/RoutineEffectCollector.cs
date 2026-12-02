@@ -19,8 +19,12 @@ namespace Gordian.Core.Resources.Graphics
     /// <item>op 0x19 plays a spell presentation's effects: a Trust model's <c>spop</c> (summoned) plays spell animation 921.</item>
     /// </list>
     /// Links are followed into <paramref name="routines"/> as for the clips (a blocking link, 0x3B / 0x3C, pushes the rest
-    /// back by the child's length); a link that leaves them becomes a cue naming the shared routine. Op table from xi-tools
-    /// (docs/fx/effect_system.md, docs/ability/inspect.md).
+    /// back by the child's length); a link that leaves them becomes a cue naming the shared routine. A routine on the way
+    /// that starts generators of its own DAT (op 0x02, <see cref="RawMotionRoutine.StartsGenerators"/>) is an effect
+    /// routine of the model and becomes a cue too, at the tick it is reached (<see cref="RoutineEffectCue.IsModelRoutine"/>):
+    /// the treasure casket's opening <c>sp00</c> links its glow <c>ef00</c> at tick 24, whose six generators are the
+    /// casket's own (file 2265, read 2026-12-01, #710 round 5). Op table from xi-tools (docs/fx/effect_system.md,
+    /// docs/ability/inspect.md).
     /// <para>
     /// The hit spark (#699) comes the same way: a reaction runs the attacker's <c>chit</c> (melee) or <c>lhit</c> (ranged),
     /// which links the weapon's <c>ef h</c> / <c>eflg</c>, which starts <c>hit1</c> / <c>sho1</c> (Hume male base motion
@@ -57,6 +61,7 @@ namespace Gordian.Core.Resources.Graphics
             void Walk(RawMotionRoutine routine, int baseTick, int depth)
             {
                 int shift = 0;
+                if (routine.StartsGenerators) cues.Add(new RoutineEffectCue(baseTick, routine.Name, IsModelRoutine: true));
                 foreach (var effect in routine.SpellEffects) cues.Add(new RoutineEffectCue(baseTick + effect.StartTick, string.Empty, effect.Animation));
                 foreach (var command in routine.SoundCommands)
                 {

@@ -9,6 +9,8 @@ using Gordian.Core.Animation;
 using Gordian.Core.Network.Packets;
 using Gordian.Core.Resources;
 using Gordian.Core.Resources.Events;
+using Gordian.Core.Resources.Graphics;
+using Gordian.Core.Resources.Models;
 using Gordian.Engine.Tests.Resources;
 using Gordian.Core.World;
 using Gordian.Engine.Animation;
@@ -135,6 +137,59 @@ namespace Gordian.Engine.Tests.Animation
             world.TakeActorEffects(100, taken);
             var effect = Assert.Single(taken);
             Assert.Equal(new ActorEffectRequest(Caster, Target, "kesu") { ZoneId = 100 }, effect with { PostedAt = 0 });
+        }
+
+        /// <summary>
+        /// #710 round 5: a 0x038 routine the caster plays as a motion (a Nyzul crate's <c>open</c>) brings its model's own
+        /// generators with the motion, so the request says so and the viewport does not start them a second time.
+        /// </summary>
+        [Fact]
+        public void ActorScheduler_OfARoutineTheBodyPlays_LeavesTheModelsEffectsToTheMotion()
+        {
+            var world = new WorldState { CurrentZoneId = 100 };
+            var crate = new WorldEntity(Caster, 1, EntityType.Npc);
+            var model = new EntityModel { Name = "Crate" };
+            model.Animations["op0"] = new AnimationClip { Name = "op0", KeyFrameDuration = 1f, NumFrames = 47 };
+            model.RawMotionRoutines["open"] = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(93, MotionRoutineBuilder.PlayClip("op0?", 0, 93, 0, 0, 1)), "open")!;
+            model.RebuildMotionRoutines();
+            crate.Animation.Advance(0f, AnimationCategory.Idle, 0, model);
+            world.UpsertEntity(crate);
+            var scheduler = new SchedulerState();
+            _ = new SchedulerPlayback(scheduler, world, library: null);
+
+            scheduler.PostActor(new ActorSchedulerRequest(100, "open", 0x6E65706F, Caster, Caster, 1, 1));
+            scheduler.PostActor(new ActorSchedulerRequest(100, "kesu", 0x7573656B, Caster, Caster, 1, 1));
+
+            var taken = new List<ActorEffectRequest>();
+            world.TakeActorEffects(100, taken);
+            Assert.Equal(new[] { ("open", true), ("kesu", false) }, taken.Select(t => (t.Routine, t.PlaysAsMotion)));
+        }
+
+        /// <summary>
+        /// A 0x038 routine an event motion bank carries plays from the bank, which brings none of the model's generators of
+        /// that name, so the viewport still starts them (#710 round 6).
+        /// </summary>
+        [Fact]
+        public void ActorScheduler_OfAnEventBanksRoutine_LeavesTheModelsEffectsToTheViewport()
+        {
+            var world = new WorldState { CurrentZoneId = 100 };
+            var actor = new WorldEntity(Caster, 1, EntityType.Npc);
+            var model = new EntityModel { Name = "Actor" };
+            model.Animations["idl"] = new AnimationClip { Name = "idl", KeyFrameDuration = 1f, NumFrames = 31 };
+            model.RebuildMotionRoutines();
+            actor.Animation.Advance(0f, AnimationCategory.Idle, 0, model);
+            var bankRoutine = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(40, MotionRoutineBuilder.PlayClip("tl1?", 0, 40, 4, 4, 1)), "open")!;
+            actor.Animation.AddEventMotionBank(new EventMotionBank(32174, [new AnimationClip { Name = "tl10", KeyFrameDuration = 1f, NumFrames = 19 }], [bankRoutine]));
+            world.UpsertEntity(actor);
+            var scheduler = new SchedulerState();
+            _ = new SchedulerPlayback(scheduler, world, library: null);
+
+            scheduler.PostActor(new ActorSchedulerRequest(100, "open", 0x6E65706F, Caster, Caster, 1, 1));
+
+            var taken = new List<ActorEffectRequest>();
+            world.TakeActorEffects(100, taken);
+            Assert.Equal(("open", false), (Assert.Single(taken).Routine, taken[0].PlaysAsMotion));
+            Assert.Equal(1, actor.Animation.IncomingActionCount);
         }
 
         [Fact]
