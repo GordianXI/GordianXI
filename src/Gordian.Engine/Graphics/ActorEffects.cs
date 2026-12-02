@@ -124,11 +124,29 @@ namespace Gordian.Engine.Graphics
             return true;
         }
 
-        private void PlayAt(WeatherRoutineVariant routine, int delayFrames)
+        /// <summary>
+        /// Plays one of the model's routines that a motion routine reaches (<c>ActionEffectTracker</c>: the casket's opening
+        /// glow <c>ef00</c>, #710 round 5), starting only the generators that end by themselves. A state-driven model's state
+        /// generators (<see cref="ZoneParticleEmitter.StartsOnTrigger"/>) emit until a routine kills them, and a generator
+        /// whose particles never expire keeps each start's particles; the routines that kill or stop them (ops 0x1E / 0x2D:
+        /// model 1796's <c>rkil</c> after <c>sp00</c> starts <c>rlop</c>, Synthesis Focuser II's <c>bsof</c> after
+        /// <c>sp01</c> starts <c>bson</c>, model 1056's <c>pstp</c> after <c>ini1</c> starts <c>pstr</c>) start nothing and
+        /// are not played on actors, so those generators are left out. Returns false when the model has no routine of that name.
+        /// </summary>
+        public bool PlayEnding(string routineId)
+        {
+            if (string.IsNullOrEmpty(routineId) || !Effects.Routines.TryGetValue(routineId, out var routine)) return false;
+            PlayAt(routine, 0, endingOnly: true);
+            return true;
+        }
+
+        private void PlayAt(WeatherRoutineVariant routine, int delayFrames, bool endingOnly = false)
         {
             foreach (var spawn in routine.Spawns)
             {
-                if (_byTemplate.TryGetValue(spawn.Template, out var emitter)) emitter.Trigger(delayFrames + spawn.StartFrame, spawn.Duration);
+                if (!_byTemplate.TryGetValue(spawn.Template, out var emitter)) continue;
+                if (endingOnly && (emitter.StartsOnTrigger || emitter.LivesForever)) continue;
+                emitter.Trigger(delayFrames + spawn.StartFrame, spawn.Duration);
             }
         }
 

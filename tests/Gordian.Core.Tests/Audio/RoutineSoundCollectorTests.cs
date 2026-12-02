@@ -61,6 +61,21 @@ namespace Gordian.Core.Tests.Audio
             Assert.Equal(new[] { (2, (byte)0x53), (2, (byte)0x0A), (7, (byte)0x0B) }, cues.Select(c => (c.Tick, c.Op)).ToArray());
         }
 
+        /// <summary>
+        /// Resolving a routine's sounds keeps the rest of it (#710 round 5): the casket's glow <c>ef00</c> plays its chime
+        /// and starts generators, and the copy with the chime resolved had lost the generators, so the glow never showed.
+        /// </summary>
+        [Fact]
+        public void ResolvingSounds_KeepsTheGeneratorStartsAndStance()
+        {
+            var glow = Routine("ef00", Cmd(0x0A, 8, reference: "6037"), Cmd(0x02, 4, delay: 10, reference: "hik1"), Cmd(0x8C, 3));
+            var resolved = Resolve(glow, ("6037", 6037));
+            Assert.NotSame(glow, resolved);
+            Assert.Equal(6037, resolved.SoundCommands[0].SoundId);
+            Assert.True(resolved.StartsGenerators);
+            Assert.Equal(glow.Stance, resolved.Stance);
+        }
+
         [Fact]
         public void SoundCommand_ResolvesByNameAndKeepsItsTick()
         {

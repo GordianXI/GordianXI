@@ -247,6 +247,20 @@ namespace Gordian.Core.Network.Packets
         public ushort FaceTargetIndex => (ushort)(Flags0 >> 17);
 
         /// <summary>
+        /// <c>RunMode</c> (Flags0 bit 13): used within events; for the local player the client reflects it back in C2S 0x015
+        /// (#723). LandSandBoat always sends 0. Referenced from XiPackets (https://github.com/atom0s/XiPackets) world/server/0x000D
+        /// flags0_t.
+        /// </summary>
+        public bool RunMode => ((Flags0 >> 13) & 0x01) != 0;
+
+        /// <summary>
+        /// PS2 <c>TargetMode</c> (Flags0 bit 14, XiPackets <c>unknown_1_6</c>): meaning unknown; for the local player the client
+        /// reflects it back in C2S 0x015 (#723). LandSandBoat always sends 0. Referenced from XiPackets
+        /// (https://github.com/atom0s/XiPackets) world/server/0x000D flags0_t.
+        /// </summary>
+        public bool TargetMode => ((Flags0 >> 14) & 0x01) != 0;
+
+        /// <summary>
         /// <c>SleepFlag</c> (Flags1 bit 2): the player's scheduler is suspended; the client neither draws nor targets it
         /// (not the Sleep status). Referenced from XiPackets (https://github.com/atom0s/XiPackets) world/server/0x000D flags1_t.
         /// </summary>
@@ -834,7 +848,10 @@ namespace Gordian.Core.Network.Packets
         /// <summary>
         /// The name plate flags an NPC or monster carries: flags1 YellFlag (13, orange name), flags1 PlayOnelineFlag (16,
         /// on 0x00E the health bar is hidden when targeted), flags3 MentorFlag (24, the A.M.A.N. Liaison's tutorial "i")
-        /// and flags3 <c>unknown_3_5</c> (29, health bar and name not drawn).
+        /// and flags3 <c>unknown_3_5</c> (29, health bar and name not drawn). On a monster, flags3 <c>unknown_3_3</c> (27,
+        /// LandSandBoat's name visibility <c>hide_name</c>) hides the name alone (<see cref="NamePlateFlags.MonsterNameHidden"/>): retail on LandSandBoat (West Ronfaure's Tunnel
+        /// Worms, 2026-12-01) drops a burrowing worm's name with the update that sets it and shows it again with the one that
+        /// clears it (#710). **Beyond XiPackets**, which calls the bit entity-dependent; other entity types are not checked.
         /// Layout referenced from XiPackets (https://github.com/atom0s/XiPackets) world/server/0x000E flags1_t / flags3_t.
         /// </summary>
         public NamePlateFlags NamePlate
@@ -846,6 +863,7 @@ namespace Gordian.Core.Network.Packets
                 if ((Flags1 & (1u << 16)) != 0) flags |= NamePlateFlags.HealthBarHidden;
                 if ((Flags3 & (1u << 24)) != 0) flags |= NamePlateFlags.InfoNpc;
                 if ((Flags3 & (1u << 29)) != 0) flags |= NamePlateFlags.NameHidden;
+                if (IsMonster && (Flags3 & (1u << 27)) != 0) flags |= NamePlateFlags.MonsterNameHidden;
                 return flags;
             }
         }

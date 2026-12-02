@@ -62,7 +62,8 @@ namespace Gordian.App.Graphics
         /// Plays the particle effects of actions (#132). <see cref="ActionEffectTracker"/> follows each drawn entity's motion
         /// routine and reports what it starts: a weapon skill / monster move / job ability / spell presentation DAT's own
         /// effects, the shared <c>ROM/0/0</c> routines the routines link (a chant's circle, a release's flash, a weapon
-        /// skill's <c>eis1</c>), op 0x19 spell effects (a Trust appearing), the end of an action (a chant's circle stops), and
+        /// skill's <c>eis1</c>), the actor's own effect routines (a casket's opening glow <c>ef00</c>, #710 round 5), op 0x19
+        /// spell effects (a Trust appearing), the end of an action (a chant's circle stops), and
         /// a hit's sparks (#699: the attacker's <c>hit1</c> at the target's hit point, a critical hit's <c>hi29</c>).
         /// Each player advances in its actor's model space, target-side generators in the target's.
         /// </summary>
@@ -176,6 +177,15 @@ namespace Gordian.App.Graphics
                     }
                     break;
 
+                case ActionEffectEventKind.ModelRoutine:
+                    // The actor's own generators run on its effect instance (UpdateActorEffects), as a 0x038 routine's do; only
+                    // those that end by themselves, as no kill routine is played on actors (ActorEffectInstance.PlayEnding).
+                    if (!_actorEffects.TryGetValue(effect.ActorId, out var own) || !own.PlayEnding(effect.Routine))
+                    {
+                        GordianLog.Debug(LogCategories.Graphics, $"Model effect routine '{effect.Routine}' on {effect.ActorId:X8}: not in its model's effects.");
+                    }
+                    break;
+
                 case ActionEffectEventKind.ActionEnded:
                     if (_sharedActorEffects.TryGetValue(effect.ActorId, out var running)) running.Player.StopIfSustained(effect.Routine);
                     break;
@@ -186,7 +196,8 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// Plays the effects S2C 0x038 / 0x03A asked for (#311, <see cref="SchedulerPlayback"/>): a presentation file's on its
-        /// actor toward its target; for an actor routine, the model's own generators of that routine, and the shared
+        /// actor toward its target; for an actor routine, the model's own generators of that routine (unless the body plays
+        /// it, <see cref="ActorEffectRequest.PlaysAsMotion"/>: the tracker starts them then), and the shared
         /// <c>ROM/0/0</c> routine of that name with its colour commands (<c>kesu</c> fades the actor out) and the actor
         /// routines it links (<c>hitl</c>: <c>eflg</c>, <c>selg</c>).
         /// </summary>
@@ -203,7 +214,9 @@ namespace Gordian.App.Graphics
                     StartFileEffect(request.Asset, effect, resourceManager);
                     continue;
                 }
-                bool modelPlayed = _actorEffects.TryGetValue(request.ActorServerId, out var instance) && instance.Play(request.Routine);
+                // A routine the body plays brings its model's generators with it (ActionEffectTracker, #710 round 5).
+                _actorEffects.TryGetValue(request.ActorServerId, out var instance);
+                bool modelPlayed = instance != null && !request.PlaysAsMotion && instance.Play(request.Routine);
                 bool sharedPlayed = false;
                 if (resourceManager.GetSharedRoutineEffects() is { } files && files.Routines.TryGetRoutine(request.Routine, out var shared))
                 {
@@ -215,7 +228,7 @@ namespace Gordian.App.Graphics
                     if (shared.HasEffects) StartActionEffect(effect with { Kind = ActionEffectEventKind.SharedRoutine, Routine = request.Routine }, resourceManager);
                     sharedPlayed = true;
                 }
-                GordianLog.Debug(LogCategories.Graphics, $"Actor scheduler '{request.Routine}' on {request.ActorServerId:X8}: model effects {(modelPlayed ? "played" : "none")}, ROM/0/0 {(sharedPlayed ? "played" : "none")}.");
+                GordianLog.Debug(LogCategories.Graphics, $"Actor scheduler '{request.Routine}' on {request.ActorServerId:X8}: model effects {(request.PlaysAsMotion ? "with the motion" : modelPlayed ? "played" : "none")}, ROM/0/0 {(sharedPlayed ? "played" : "none")}.");
             }
         }
 

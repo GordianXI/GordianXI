@@ -112,7 +112,7 @@ namespace Gordian.Core.Tests.Network
             Assert.Equal(0f, mgr.PositionY);
             Assert.Equal(0f, mgr.PositionZ);
             Assert.Equal(0, mgr.Direction);
-            Assert.Equal(0, mgr.TargetIndex);
+            Assert.Equal(0, mgr.LocalActorIndex);
 
             // Simulate 0x00A incoming packet to manager's parser
             byte[] subPacket = new byte[52];
@@ -138,7 +138,7 @@ namespace Gordian.Core.Tests.Network
             Assert.Equal(56.78f, mgr.PositionY);
             Assert.Equal(90.12f, mgr.PositionZ);
             Assert.Equal(64, mgr.Direction);
-            Assert.Equal(101, mgr.TargetIndex);
+            Assert.Equal(101, mgr.LocalActorIndex);
         }
 
         [Fact]
@@ -242,7 +242,6 @@ namespace Gordian.Core.Tests.Network
                     ushort moveFrame = BinaryPrimitives.ReadUInt16LittleEndian(lastPos.RawBytes.AsSpan(18, 2));
                     Assert.True(moveFrame >= SessionNetworkManager.InitialRunCount);
                     Assert.True(mgr.MoveFrame >= SessionNetworkManager.InitialRunCount);
-                    Assert.False(mgr.IsWalking);
                 }
 
                 // Stop character
@@ -328,12 +327,10 @@ namespace Gordian.Core.Tests.Network
 
             // Initially stationary
             Assert.Equal(SessionNetworkManager.StationaryRunCount, mgr.MoveFrame);
-            Assert.False(mgr.IsWalking);
 
             // Movement begins
             mgr.NotifyLocomotionChanged(new System.Numerics.Vector3(1f, 2f, 3f), direction: 64, speed: 50);
             Assert.Equal(SessionNetworkManager.InitialRunCount, mgr.MoveFrame);
-            Assert.False(mgr.IsWalking);
 
             // Time elapses while continuing movement (~100ms => ~6 frames)
             await Task.Delay(100, TestContext.Current.CancellationToken);

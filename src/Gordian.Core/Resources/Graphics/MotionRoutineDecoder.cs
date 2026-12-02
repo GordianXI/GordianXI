@@ -25,6 +25,8 @@ namespace Gordian.Core.Resources.Graphics
     /// <item>0x21 / 0x25 procedural flinch: +0x18 f32 duration in ticks.</item>
     /// <item>0x5A procedural pose flash: +0x0E u16 pose index, +0x14 f32 duration in ticks.</item>
     /// <item>0x75 show / hide a weapon slot: +0x08 u32 hide, +0x0C u16 slot (0 main, 1 sub, 2 ranged).</item>
+    /// <item>0x02 start a generator of the routine's own DAT (<see cref="RawMotionRoutine.StartsGenerators"/>; the timeline
+    /// itself is <see cref="EffectRoutineDecoder"/>'s).</item>
     /// <item>0x2E control lock (+0x06 u16 duration in ticks, no other operand): while it runs the caster's player cannot
     /// move. Weapon skill and job ability <c>main</c>s carry it from tick 0 to about the hit (Fast Blade 90, job abilities
     /// 100 / 110), the weapon draw / sheathe <c>in 0</c> / <c>out0</c> for 72, an item use's start <c>cait</c> for 39, and the
@@ -49,6 +51,7 @@ namespace Gordian.Core.Resources.Graphics
         private const int MaxLinkDepth = 4;
 
         private const byte OpEnd = 0x00;
+        private const byte OpStartGenerator = 0x02;
         private const byte OpPlayClip = 0x05;
         private const byte OpLink = 0x03;
         private const byte OpLinkWait = 0x3B;
@@ -86,6 +89,7 @@ namespace Gordian.Core.Resources.Graphics
             var sounds = new List<RoutineSoundCommand>();
             List<RoutineSpellEffect>? spellEffects = null;
             int? stance = null;
+            bool startsGenerators = false;
             int choiceGroup = -1, choiceGroups = 0;
             int clock = 0;
             int p = commandsOffset;
@@ -106,6 +110,7 @@ namespace Gordian.Core.Resources.Graphics
                 }
 
                 if (op == OpSetStance && stance == null && command.Length >= 12) stance = (int)BinaryPrimitives.ReadUInt32LittleEndian(command.Slice(8));
+                if (op == OpStartGenerator && command.Length >= 12 && ReadId(command.Slice(8, 4)).Length > 0) startsGenerators = true;
 
                 switch (op)
                 {
@@ -163,7 +168,8 @@ namespace Gordian.Core.Resources.Graphics
                 Commands = commands,
                 SoundCommands = sounds,
                 SpellEffects = spellEffects ?? (IReadOnlyList<RoutineSpellEffect>)Array.Empty<RoutineSpellEffect>(),
-                Stance = stance
+                Stance = stance,
+                StartsGenerators = startsGenerators
             };
         }
 

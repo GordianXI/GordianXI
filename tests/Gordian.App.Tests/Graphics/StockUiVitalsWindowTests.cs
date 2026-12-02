@@ -28,34 +28,71 @@ namespace Gordian.App.Tests.Graphics
         [Fact]
         public void GaugeShareFollowsTheValues()
         {
-            Assert.Equal(100, StockUiVitalsWindow.Percent(3000, StockUiVitalsWindow.FullTp));
             Assert.Equal(50, StockUiVitalsWindow.Percent(1400, 2800));
             Assert.Equal(0, StockUiVitalsWindow.Percent(5, 0));
             Assert.Equal(100, StockUiVitalsWindow.Percent(20, 10));
         }
 
-        [Fact]
-        public void TpGaugeFlashesOnlyFromAThousand()
+        [Theory]
+        [InlineData(0, 0)]
+        [InlineData(500, 50)]
+        [InlineData(999, 99)]
+        [InlineData(1000, 100)]
+        [InlineData(1001, 0)]
+        [InlineData(1500, 50)]
+        [InlineData(2000, 100)]
+        [InlineData(2466, 46)]
+        [InlineData(3000, 100)]
+        [InlineData(3500, 100)]
+        public void TpGaugeFillsOncePerThousand(int tp, int percent)
         {
-            Assert.Equal(StockUiVitalsWindow.TpGaugeColor, StockUiVitalsWindow.TpColorAt(999, 0.3));
-            Assert.Equal(StockUiVitalsWindow.TpGaugeColor, StockUiVitalsWindow.TpColorAt(1000, 0));
-            Assert.Equal(StockUiVitalsWindow.TpFlashColor, StockUiVitalsWindow.TpColorAt(3000, StockUiVitalsWindow.TpFlashPeriod / 2));
+            Assert.Equal(percent, StockUiVitalsWindow.TpGaugeAt(tp, 0).Percent);
         }
 
         [Fact]
-        public void TpPulseIsASmoothLowFrequencyEase()
+        public void TpGaugeRefillsInTheNextLayerOverTheFullOne()
+        {
+            var empty = StockUiPartyWindow.EmptyGaugeColor;
+            Assert.Equal(new StockUiVitalsWindow.TpGauge(50, StockUiVitalsWindow.TpBlue, empty), StockUiVitalsWindow.TpGaugeAt(500, 0));
+            Assert.Equal(new StockUiVitalsWindow.TpGauge(100, StockUiVitalsWindow.TpCyan, StockUiVitalsWindow.TpBlue), StockUiVitalsWindow.TpGaugeAt(1000, 0));
+            Assert.Equal(new StockUiVitalsWindow.TpGauge(0, StockUiVitalsWindow.TpCyan, StockUiVitalsWindow.TpBlue), StockUiVitalsWindow.TpGaugeAt(1001, 0));
+            Assert.Equal(new StockUiVitalsWindow.TpGauge(46, StockUiVitalsWindow.TpPale, StockUiVitalsWindow.TpTeal), StockUiVitalsWindow.TpGaugeAt(2466, 0));
+            Assert.Equal(StockUiVitalsWindow.TpLavender, StockUiVitalsWindow.TpGaugeAt(3000, 0).Fill);
+        }
+
+        [Fact]
+        public void TpGaugePulsesOnlyFromAThousand()
+        {
+            Assert.Equal(StockUiVitalsWindow.TpGaugeAt(999, 0), StockUiVitalsWindow.TpGaugeAt(999, StockUiVitalsWindow.TpFlashPeriod / 2));
+
+            // Half a cycle in, each part has eased to its dim colour: the fill to the next colour down, the rest to empty.
+            var dim = StockUiVitalsWindow.TpGaugeAt(1500, StockUiVitalsWindow.TpFlashPeriod / 2);
+            Assert.Equal(StockUiVitalsWindow.TpTeal, dim.Fill);
+            Assert.Equal(StockUiPartyWindow.EmptyGaugeColor, dim.Rest);
+            Assert.Equal(StockUiVitalsWindow.TpLavender, StockUiVitalsWindow.TpGaugeAt(2500, StockUiVitalsWindow.TpFlashPeriod / 2).Fill);
+            Assert.Equal(StockUiPartyWindow.EmptyGaugeColor, StockUiVitalsWindow.TpGaugeAt(3000, StockUiVitalsWindow.TpFlashPeriod / 2).Fill);
+        }
+
+        [Theory]
+        [InlineData(1500)]
+        [InlineData(2500)]
+        [InlineData(3000)]
+        public void TpPulseIsASmoothLowFrequencyEase(int tp)
         {
             Assert.True(1 / StockUiVitalsWindow.TpFlashPeriod < 3);
-            // No step between neighbouring frames (60 fps) and a bounded swing.
-            int previous = StockUiVitalsWindow.TpColorAt(3000, 0).B, max = 0;
+            // No step between neighbouring frames (60 fps) in any channel of either part.
+            var previous = StockUiVitalsWindow.TpGaugeAt(tp, 0);
+            int max = 0;
             for (double t = 1.0 / 60; t < 2; t += 1.0 / 60)
             {
-                int b = StockUiVitalsWindow.TpColorAt(3000, t).B;
-                max = Math.Max(max, Math.Abs(b - previous));
-                previous = b;
+                var g = StockUiVitalsWindow.TpGaugeAt(tp, t);
+                foreach (var (a, b) in new[] { (g.Fill, previous.Fill), (g.Rest, previous.Rest) })
+                {
+                    max = Math.Max(max, Math.Max(Math.Abs(a.R - b.R), Math.Max(Math.Abs(a.G - b.G), Math.Abs(a.B - b.B))));
+                }
+                previous = g;
             }
             Assert.True(max <= 8, $"largest per-frame step {max}");
-            Assert.True(StockUiVitalsWindow.TpFlashColor.B - StockUiVitalsWindow.TpGaugeColor.B <= 0x70);
         }
 
         [Fact]

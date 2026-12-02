@@ -347,9 +347,11 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// Draws a gauge strip whose tinted middle spans <paramref name="middleWidth"/> layout pixels (46 = unstretched),
-        /// filled to <paramref name="percent"/>.
+        /// filled to <paramref name="percent"/>; the rest is <paramref name="rest"/>, or <see cref="EmptyGaugeColor"/> when null (the
+        /// TP gauge shows the full layer under its fill there, #711).
         /// </summary>
-        internal static void DrawGauge(StockUiRenderer renderer, float x, float y, float middleWidth, bool withKnob, UiColor color, int percent, float s)
+        internal static void DrawGauge(StockUiRenderer renderer, float x, float y, float middleWidth, bool withKnob, UiColor color, int percent, float s,
+            UiColor? rest = null)
         {
             float pen = x;
             float h = StripHeight * s;
@@ -374,7 +376,7 @@ namespace Gordian.App.Graphics
             if (fill < 1)
             {
                 renderer.DrawTextureRect(GaugeTexture, MiddleX + MiddleWidth * fill, StripTop, MiddleWidth * (1 - fill), StripHeight,
-                    pen + filled * s, y, (middleWidth - filled) * s, h, EmptyGaugeColor);
+                    pen + filled * s, y, (middleWidth - filled) * s, h, rest ?? EmptyGaugeColor);
             }
             pen += middleWidth * s;
             renderer.DrawTextureRect(GaugeTexture, RightCapX, StripTop, RightCapWidth, StripHeight, pen, y, RightCapWidth * s, h, Neutral);

@@ -241,6 +241,17 @@ namespace Gordian.Engine.Tests.Ui
             Assert.True(NamePlateStyle.ShowsName(player, NamePlateFlags.NameHidden));
         }
 
+        /// <summary>#710: a burrowing worm's flags3 bit 27 hides its name and nothing else.</summary>
+        [Fact]
+        public void MonsterNameHidden_HidesTheNameOnly()
+        {
+            var worm = new WorldEntity(0x01064012, 18, EntityType.Monster) { Name = "Tunnel Worm" };
+            worm.Appearance.ModelId = 424;
+            Assert.False(NamePlateStyle.ShowsName(worm, NamePlateFlags.MonsterNameHidden));
+            Assert.True(NamePlateStyle.HasNamePlate(worm, NamePlateFlags.MonsterNameHidden));
+            Assert.True(NamePlateStyle.ShowsTargetHealthBar(worm, NamePlateFlags.MonsterNameHidden));
+        }
+
         /// <summary>
         /// While a cutscene shows a stage zone (0x34) only characters keep their plates (#459): retail draws none over the
         /// NPCs of Pso'Xja's event 2 or Lower Delkfutt's Tower's event 36, and the player's own in the wide shots.

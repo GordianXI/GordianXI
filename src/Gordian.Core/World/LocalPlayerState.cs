@@ -141,6 +141,43 @@ namespace Gordian.Core.World
         }
         #endregion
 
+        #region Position Report (C2S 0x015)
+        /// <summary>
+        /// The target index of the player's main target, 0 with none. C2S 0x015 sends it as <c>facetarget</c>, which tells the
+        /// server what the player targets: LandSandBoat keeps it as <c>m_TargID</c> (<c>getCursorTarget()</c> in its scripts and
+        /// GM commands) and sends it to other clients, which turn the player's head toward it (#723). The engine's
+        /// <c>PlayerActionService</c> sets it when the target changes. Field referenced from XiPackets
+        /// (https://github.com/atom0s/XiPackets/tree/main/world/client/0x0015): "the clients current input target index", the
+        /// main target's <c>GuideNo</c>.
+        /// </summary>
+        public ushort MainTargetIndex { get; internal set; }
+
+        /// <summary>
+        /// <c>RunMode</c> from the server's last position update of the player itself (S2C 0x00D), which C2S 0x015 reflects
+        /// back (#723). It does not follow walking: the retail client on LandSandBoat sent 0 while walking and running
+        /// (capture, Bastok Markets, 2026-11-30). Referenced from XiPackets (https://github.com/atom0s/XiPackets) world/client/0x0015.
+        /// </summary>
+        public bool ServerRunMode { get; private set; }
+
+        /// <summary>
+        /// <c>TargetMode</c> from the server's last position update of the player itself (S2C 0x00D), which C2S 0x015 reflects
+        /// back (#723). It does not mean "has a target": the retail client on LandSandBoat sent 0 with and without one
+        /// (capture, Bastok Markets, 2026-11-30). Referenced from XiPackets (https://github.com/atom0s/XiPackets) world/client/0x0015.
+        /// </summary>
+        public bool ServerTargetMode { get; private set; }
+
+        /// <summary>
+        /// Takes <see cref="ServerRunMode"/> and <see cref="ServerTargetMode"/> from a position update of the player itself.
+        /// </summary>
+        internal void ApplyPositionModes(in S2C_0x00D_CharPc packet)
+        {
+            if (ServerRunMode == packet.RunMode && ServerTargetMode == packet.TargetMode) return;
+            ServerRunMode = packet.RunMode;
+            ServerTargetMode = packet.TargetMode;
+            GordianLog.Debug(LogCategories.Entity, $"Own 0x00D position modes: RunMode={ServerRunMode}, TargetMode={ServerTargetMode}; C2S 0x015 reflects them (#723).");
+        }
+        #endregion
+
         #region Vitals
         public int CurrentHp { get; private set; }
         public int MaxHp { get; private set; }
