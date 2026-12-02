@@ -15,7 +15,7 @@ namespace Gordian.App.Tests.Graphics
     /// </summary>
     internal sealed class StockUiOffscreen : IDisposable
     {
-        public const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        public static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
         private static extern IntPtr CreateWindowExW(int dwExStyle, string lpClassName, string lpWindowName, int dwStyle, int x, int y,
@@ -61,7 +61,7 @@ namespace Gordian.App.Tests.Graphics
 
         public static StockUiOffscreen? TryCreate(uint width = 1024, uint height = 768)
         {
-            if (!OperatingSystem.IsWindows() || !Directory.Exists(GameDirectory)) return null;
+            RetailData.SkipIfMissing(windowsOnly: true);
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var library = UiResourceLibrary.Load(rm);

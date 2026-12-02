@@ -20,7 +20,7 @@ namespace Gordian.App.Tests.Graphics
     /// </summary>
     public class VulkanParityRenderTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
         private const uint Width = 960, Height = 480;
         private readonly ITestOutputHelper _out;
         public VulkanParityRenderTests(ITestOutputHelper o) => _out = o;
@@ -84,7 +84,7 @@ namespace Gordian.App.Tests.Graphics
         [Fact]
         public void VulkanDrawsTheSameCharactersAsDirect3D11()
         {
-            if (!OperatingSystem.IsWindows() || !Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing(windowsOnly: true);
             var rm = new Gordian.Core.Resources.ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var raptor = MountAppearance.FromWire(MountAppearance.StatusMount, 2, 2);

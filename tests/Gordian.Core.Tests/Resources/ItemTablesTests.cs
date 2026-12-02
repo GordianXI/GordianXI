@@ -12,7 +12,7 @@ namespace Gordian.Core.Tests.Resources
     /// </summary>
     public class ItemTablesTests
     {
-        private const string GameDir = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDir => RetailData.GameDirectory ?? string.Empty;
         private readonly ITestOutputHelper _output;
 
         public ItemTablesTests(ITestOutputHelper output) => _output = output;
@@ -68,7 +68,7 @@ namespace Gordian.Core.Tests.Resources
         [Fact]
         public void RetailTables_FirstRecordIsTheStartId()
         {
-            if (!Directory.Exists(GameDir)) return;
+            RetailData.SkipIfMissing();
             foreach (var range in ItemTables.Ranges)
             {
                 string path = Path.Combine(GameDir, range.RelativePath);
@@ -92,7 +92,7 @@ namespace Gordian.Core.Tests.Resources
         [InlineData(28672u, 29695u)]
         public void RetailItems_ResolveInTheNewRanges(uint firstId, uint lastId)
         {
-            if (!Directory.Exists(GameDir)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDir);
             ItemNameResolver.Initialize(GameDir);
             int found = 0;

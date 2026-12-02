@@ -29,7 +29,7 @@ namespace Gordian.Engine.Tests.Animation
     /// </summary>
     public class MovingSwingRealPathTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
         private const float Dt = 1f / 144f;
 
         private static Vector3 Skin(AnimatedMeshVertex v, SkeletonPoseEvaluator.EvaluatedPose pose)
@@ -47,7 +47,7 @@ namespace Gordian.Engine.Tests.Animation
         private static (EntityModel Model, PlayerEntity Me, Func<AnimationCategory> Frame, AnimationClip? Locomotion)? Setup(
             CharacterRace race, ushort main, ushort sub, GordianKey key, AnimationCategory expected, bool walking)
         {
-            if (!Directory.Exists(GameDirectory)) return null;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var grap = new ushort[9];

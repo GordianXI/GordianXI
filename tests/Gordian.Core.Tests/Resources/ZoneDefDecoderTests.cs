@@ -453,8 +453,7 @@ namespace Gordian.Core.Tests.Resources
         [Fact]
         public void QufimIsland_BlendedDecals_AreNotWater()
         {
-            string gameDir = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
-            if (!System.IO.Directory.Exists(gameDir)) return;
+            string gameDir = RetailData.SkipIfMissing();
             var rm = new Gordian.Core.Resources.ResourceManager(gameDir);
             rm.InitializeFileTable();
             if (!rm.TryLoadZone(126, out var zone, out _)) return;

@@ -17,7 +17,7 @@ namespace Gordian.Core.Tests.Resources
     /// </summary>
     public class ModelBodyCacheTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         private static WorldEntity Monster(uint modelId) =>
             new WorldEntity(100, 100, EntityType.Monster) { Appearance = { ModelId = modelId } };
@@ -191,7 +191,7 @@ namespace Gordian.Core.Tests.Resources
         [InlineData(1977u)]
         public void RetailMonsters_ReadAsTheBuiltModel(uint modelId)
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             using var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var built = ModelBody.Of(EntityModelLoader.LoadMonsterModel(modelId, rm.LoadDatBytesByFileId)!);
@@ -208,7 +208,7 @@ namespace Gordian.Core.Tests.Resources
         [InlineData(CharacterRace.Galka, 0.8f)]
         public void RetailRaces_ReadTheMeasuredReach(CharacterRace race, float expected)
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             using var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             Assert.Equal(expected, EntityModelLoader.ReadRaceBody(race, rm.LoadDatBytes)!.Value.Reach!.Value, 3);

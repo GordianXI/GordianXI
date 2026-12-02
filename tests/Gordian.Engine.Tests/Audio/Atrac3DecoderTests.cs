@@ -17,7 +17,7 @@ namespace Gordian.Engine.Tests.Audio
     /// </summary>
     public class Atrac3DecoderTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
         private readonly ITestOutputHelper _output;
 
         public Atrac3DecoderTests(ITestOutputHelper output) => _output = output;
@@ -455,10 +455,7 @@ namespace Gordian.Engine.Tests.Audio
             // an earlier loop end. Retail pauses there too (the maintainer's check in Aht Urhgan Whitegate, 2026-10-05), so the
             // decoder plays the file as written; this test pins that the gap comes from the data, not from the stream, and
             // that the music resumes at once after the restart.
-            if (!Directory.Exists(GameDirectory))
-            {
-                return;
-            }
+            RetailData.SkipIfMissing();
 
             var locator = new FfxiSoundLocator(GameDirectory);
             byte[] file = File.ReadAllBytes(locator.FindMusic(178)!);

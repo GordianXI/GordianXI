@@ -23,7 +23,7 @@ namespace Gordian.Core.Tests.Resources
     /// </summary>
     public class RangedWeaponTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
         private const float Tick = 1f / 60f;
 
         private static byte[] Op(byte op, int dwords, int delay = 0, string reference = "")
@@ -162,7 +162,7 @@ namespace Gordian.Core.Tests.Resources
 
         private static ResourceManager? Retail()
         {
-            if (!Directory.Exists(GameDirectory)) return null;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             return rm;

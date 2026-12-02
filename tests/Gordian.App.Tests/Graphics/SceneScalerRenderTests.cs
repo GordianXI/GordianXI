@@ -18,7 +18,7 @@ namespace Gordian.App.Tests.Graphics
     /// </summary>
     public class SceneScalerRenderTests
     {
-        private const string GameDirectory = KonschtatBenchScene.GameDirectory;
+        private static string GameDirectory => KonschtatBenchScene.GameDirectory;
         private const int Width = 960, Height = 540;
         private readonly ITestOutputHelper _out;
         public SceneScalerRenderTests(ITestOutputHelper o) => _out = o;
@@ -129,7 +129,7 @@ namespace Gordian.App.Tests.Graphics
 
         private static Harness? Open(GraphicsBackendPreference backend)
         {
-            if (!OperatingSystem.IsWindows() || !Directory.Exists(GameDirectory)) return null;
+            RetailData.SkipIfMissing(windowsOnly: true);
             var rm = new Gordian.Core.Resources.ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             if (!rm.TryLoadZone(4, out var zone, out var textures)) return null;

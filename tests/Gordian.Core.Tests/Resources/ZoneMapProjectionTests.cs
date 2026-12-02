@@ -11,11 +11,11 @@ namespace Gordian.Core.Tests.Resources
     /// <summary>World to map coordinates (#168) and the retail home point table the home point map reads.</summary>
     public class ZoneMapProjectionTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         private static ResourceManager? OpenGame()
         {
-            if (!Directory.Exists(GameDirectory)) return null;
+            RetailData.SkipIfMissing();
             var resources = new ResourceManager(GameDirectory);
             resources.InitializeFileTable();
             return resources;

@@ -118,8 +118,7 @@ namespace Gordian.Core.Tests.World
         [Fact]
         public void RetailFurniture_MatchesTheTableAndItsMesh()
         {
-            const string game = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
-            if (!System.IO.Directory.Exists(game)) return;
+            string game = RetailData.SkipIfMissing();
             var rm = new Gordian.Core.Resources.ResourceManager(game);
             rm.InitializeFileTable();
             Assert.Equal(new FurnitureInfo(FurnitureFlags.Floor, 4, 6, 70), rm.GetFurnitureInfo(SimpleBed));

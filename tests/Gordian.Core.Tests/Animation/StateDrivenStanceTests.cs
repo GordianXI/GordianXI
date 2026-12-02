@@ -12,12 +12,12 @@ namespace Gordian.Core.Tests.Animation
     /// </summary>
     public class StateDrivenStanceTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         [Fact]
         public void SynergyFurnace_RestsOpen()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var furnace = EntityModelLoader.LoadMonsterModel(2348, rm.LoadDatBytesByFileId)!;
@@ -41,7 +41,7 @@ namespace Gordian.Core.Tests.Animation
         [InlineData(966u)]
         public void Casket_SpawnsClosed_AndOpensThroughItsOpeningClip(uint modelId)
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var casket = EntityModelLoader.LoadMonsterModel(modelId, rm.LoadDatBytesByFileId)!;
@@ -87,7 +87,7 @@ namespace Gordian.Core.Tests.Animation
         [InlineData(966u, (byte)5)]
         public void Casket_OpenedInView_PlaysItsOpeningIntoTheOpenStance(uint modelId, byte opened)
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var casket = EntityModelLoader.LoadMonsterModel(modelId, rm.LoadDatBytesByFileId)!;
@@ -114,7 +114,7 @@ namespace Gordian.Core.Tests.Animation
         [InlineData(966u)]
         public void Casket_StaysOpenThroughRetailsSequence(uint modelId)
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var casket = EntityModelLoader.LoadMonsterModel(modelId, rm.LoadDatBytesByFileId)!;
@@ -144,7 +144,7 @@ namespace Gordian.Core.Tests.Animation
         [Fact]
         public void SynergyFurnace_TransitionIsNamedByBothStates()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var furnace = EntityModelLoader.LoadMonsterModel(2348, rm.LoadDatBytesByFileId)!;

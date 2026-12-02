@@ -18,7 +18,7 @@ namespace Gordian.Engine.Tests.Resources
     /// </summary>
     public class HomePointModelProbeTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
         private readonly ITestOutputHelper _output;
 
         public HomePointModelProbeTests(ITestOutputHelper output) => _output = output;
@@ -26,7 +26,7 @@ namespace Gordian.Engine.Tests.Resources
         [Fact]
         public void HomePointCrystal_Model51_IsAnEffectOnlyModel()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             int fileId = CharacterEquipmentResolver.GetMonsterFileId(51);
@@ -50,7 +50,7 @@ namespace Gordian.Engine.Tests.Resources
         [Fact]
         public void HomePointCrystal_ActorEffects_RunTheIdleGeneratorsAndHoldTheBindRoutine()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var effects = rm.GetActorEffects(51);

@@ -742,8 +742,7 @@ namespace Gordian.Engine.Tests.Actions
         [Fact]
         public void RetailMenus_MagicAndAbilityWindowsResolve()
         {
-            const string gameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
-            if (!System.IO.Directory.Exists(gameDirectory)) return;
+            string gameDirectory = RetailData.SkipIfMissing();
             var rm = new Gordian.Core.Resources.ResourceManager(gameDirectory);
             rm.InitializeFileTable();
             var library = UiResourceLibrary.Load(rm);

@@ -20,7 +20,7 @@ namespace Gordian.Tests.Resources
     /// </summary>
     public class BattleWaistPackRealDataTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         private static readonly CharacterRace[] Races =
         [
@@ -41,7 +41,7 @@ namespace Gordian.Tests.Resources
         [Fact]
         public void EveryBattlePack_HasItsWaistPack_WithTheReactionPoses()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var failures = new List<string>();
@@ -70,7 +70,7 @@ namespace Gordian.Tests.Resources
 
         private static ResourceManager? Retail()
         {
-            if (!Directory.Exists(GameDirectory)) return null;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             return rm;

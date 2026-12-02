@@ -12,7 +12,7 @@ namespace Gordian.Core.Tests.Resources
     /// </summary>
     public class PartModelRealDataTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         [Theory]
         [InlineData(1626u, 1625u)] // Molaal Ja: the mage pack
@@ -21,7 +21,7 @@ namespace Gordian.Core.Tests.Resources
         [InlineData(1977u, 1976u)] // automaton, Harlequin frame and head: the automaton base
         public void PartModel_NamesItsBase_AndIsBuiltOnIt(uint modelId, uint baseId)
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var dat = rm.LoadDatBytesByFileId(CharacterEquipmentResolver.GetMonsterFileId(modelId));
@@ -37,7 +37,7 @@ namespace Gordian.Core.Tests.Resources
         [Fact]
         public void CompleteModel_NamesNoBase()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             // Gaheel Ja (1584, ROM4/2/56) is a whole Mamool Ja: skeleton riz and its own meshes.

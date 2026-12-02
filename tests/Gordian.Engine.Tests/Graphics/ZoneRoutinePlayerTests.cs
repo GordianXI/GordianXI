@@ -20,7 +20,7 @@ namespace Gordian.Engine.Tests.Graphics
     /// </summary>
     public class ZoneRoutinePlayerTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
         private const string PortalDir = "d_at/effe/pba1/1pba";
 
         private static readonly ZoneParticleFrame Frame = new(Vector3.Zero, 0.5f, Vector3.One);
@@ -156,7 +156,7 @@ namespace Gordian.Engine.Tests.Graphics
 
         private static ZoneGeometry? LoadZone(int zoneId)
         {
-            if (!Directory.Exists(GameDirectory)) return null;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             return rm.TryLoadZone(zoneId, out var zone, out _) ? zone : null;

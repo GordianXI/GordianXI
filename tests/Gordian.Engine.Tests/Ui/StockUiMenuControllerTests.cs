@@ -18,7 +18,7 @@ namespace Gordian.Engine.Tests.Ui
 {
     public class StockUiMenuControllerTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         /// <summary>A vertical list menu whose buttons link up/down in a ring and left/right to themselves (as retail lists do).</summary>
         private static UiMenuDefinition List(string name, short x, short y, UiAnchor anchor, params int[] buttonIds)
@@ -729,7 +729,7 @@ namespace Gordian.Engine.Tests.Ui
         [Fact]
         public void RetailMenus_EverySelectableButtonHasAnEntry()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var library = UiResourceLibrary.Load(rm);
@@ -820,7 +820,7 @@ namespace Gordian.Engine.Tests.Ui
         [Fact]
         public void RetailMenus_CommandMenuRowsResolveTheirLabelSprites()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var library = UiResourceLibrary.Load(rm);
@@ -1456,7 +1456,7 @@ namespace Gordian.Engine.Tests.Ui
         [Fact]
         public void RetailMenus_ShopWindowsResolve()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var library = UiResourceLibrary.Load(rm);

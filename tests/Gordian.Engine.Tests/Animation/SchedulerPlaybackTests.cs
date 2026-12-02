@@ -24,7 +24,7 @@ namespace Gordian.Engine.Tests.Animation
     /// </summary>
     public class SchedulerPlaybackTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
         private const uint Caster = 0x01000010, Target = 0x01000020;
 
         private static byte[] ColorCommand(byte op, ushort delay, ushort duration, uint bgra)
@@ -210,7 +210,7 @@ namespace Gordian.Engine.Tests.Animation
 
         private static ResourceManager? Retail()
         {
-            if (!Directory.Exists(GameDirectory)) return null;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             return rm;

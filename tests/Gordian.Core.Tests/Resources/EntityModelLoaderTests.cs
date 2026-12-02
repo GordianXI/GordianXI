@@ -676,8 +676,7 @@ namespace Gordian.Core.Tests.Resources
         [Fact]
         public void Textures_CarryTheirSource()
         {
-            const string dir = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
-            if (!System.IO.Directory.Exists(dir)) return;
+            string dir = RetailData.SkipIfMissing();
             var rm = new ResourceManager(dir);
             rm.InitializeFileTable();
             var sources = new Dictionary<string, HashSet<string>>();
@@ -711,8 +710,7 @@ namespace Gordian.Core.Tests.Resources
         [Fact]
         public void EventMotionBank_GesturesMoveTheWholeSkeleton()
         {
-            const string dir = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
-            if (!System.IO.Directory.Exists(dir)) return;
+            string dir = RetailData.SkipIfMissing();
             var rm = new ResourceManager(dir);
             rm.InitializeFileTable();
             var bank = Gordian.Core.Animation.EventMotionBank.Parse(rm.LoadDatBytesByFileId(32244)!, 32244)!;
@@ -725,8 +723,7 @@ namespace Gordian.Core.Tests.Resources
         [Fact]
         public void TrionModel_InitHidesItsWeapon()
         {
-            const string dir = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
-            if (!System.IO.Directory.Exists(dir)) return;
+            string dir = RetailData.SkipIfMissing();
             var rm = new ResourceManager(dir);
             rm.InitializeFileTable();
             var raw = EntityModelLoader.ParseDatContainer(rm.LoadDatBytesByFileId(CharacterEquipmentResolver.GetMonsterFileId(64))!);
@@ -742,8 +739,7 @@ namespace Gordian.Core.Tests.Resources
         [InlineData(64u)]
         public void FixedNpcModels_WalkWithTheirWholeSkeleton(uint modelId)
         {
-            const string dir = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
-            if (!System.IO.Directory.Exists(dir)) return;
+            string dir = RetailData.SkipIfMissing();
             var rm = new ResourceManager(dir);
             rm.InitializeFileTable();
             var model = EntityModelLoader.LoadMonsterModel(modelId, rm.LoadDatBytesByFileId)!;
@@ -790,8 +786,7 @@ namespace Gordian.Core.Tests.Resources
         [InlineData(547u)]
         public void SplitIdle_DrivesEveryPart(uint modelId)
         {
-            const string dir = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
-            if (!System.IO.Directory.Exists(dir)) return;
+            string dir = RetailData.SkipIfMissing();
             var rm = new ResourceManager(dir);
             rm.InitializeFileTable();
             var raw = EntityModelLoader.ParseDatContainer(rm.LoadDatBytesByFileId(CharacterEquipmentResolver.GetMonsterFileId(modelId))!);
@@ -811,8 +806,7 @@ namespace Gordian.Core.Tests.Resources
         [Fact]
         public void ElementalModel11_IdleIsPartZero()
         {
-            const string dir = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
-            if (!System.IO.Directory.Exists(dir)) return;
+            string dir = RetailData.SkipIfMissing();
             var rm = new ResourceManager(dir);
             rm.InitializeFileTable();
             var model = EntityModelLoader.LoadMonsterModel(11, rm.LoadDatBytesByFileId)!;
@@ -832,8 +826,7 @@ namespace Gordian.Core.Tests.Resources
         [InlineData(3033u)]
         public void ZeroScaleStance_HidesThePart(uint modelId)
         {
-            const string dir = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
-            if (!System.IO.Directory.Exists(dir)) return;
+            string dir = RetailData.SkipIfMissing();
             var rm = new ResourceManager(dir);
             rm.InitializeFileTable();
             var raw = EntityModelLoader.ParseDatContainer(rm.LoadDatBytesByFileId(CharacterEquipmentResolver.GetMonsterFileId(modelId))!);
@@ -892,8 +885,7 @@ namespace Gordian.Core.Tests.Resources
         [Fact]
         public void HumeMaleMainWeapon221_Assembles()
         {
-            const string dir = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
-            if (!System.IO.Directory.Exists(dir)) return;
+            string dir = RetailData.SkipIfMissing();
             var rm = new ResourceManager(dir);
             rm.InitializeFileTable();
             var weapon = EntityModelLoader.ParseDatContainer(rm.LoadDatBytesByFileId(8613)!, "wep221");

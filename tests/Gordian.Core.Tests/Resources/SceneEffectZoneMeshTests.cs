@@ -12,12 +12,12 @@ namespace Gordian.Core.Tests.Resources
     /// </summary>
     public class SceneEffectZoneMeshTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         [Fact]
         public void SceneFile_GeneratorsDrawingZoneMeshes_Load()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var set = rm.GetSceneEffects(51252);
@@ -36,7 +36,7 @@ namespace Gordian.Core.Tests.Resources
         [Fact]
         public void BareStageZone_DrawsNoUnplacedMeshes()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             Assert.True(rm.TryLoadZone(542, out var zone, out _));

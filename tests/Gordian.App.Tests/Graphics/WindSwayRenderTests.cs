@@ -16,7 +16,7 @@ namespace Gordian.App.Tests.Graphics
     /// </summary>
     public class WindSwayRenderTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
         private const int Width = 320, Height = 240;
         private readonly ITestOutputHelper _out;
         public WindSwayRenderTests(ITestOutputHelper o) => _out = o;
@@ -34,7 +34,7 @@ namespace Gordian.App.Tests.Graphics
         [Fact]
         public void WestRonfaureTorchHaze_ShimmersTheWallAtNight()
         {
-            if (!OperatingSystem.IsWindows() || !Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing(windowsOnly: true);
             var rm = new Gordian.Core.Resources.ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             if (!rm.TryLoadZone(100, out var zone, out var textures)) return;
@@ -128,7 +128,7 @@ namespace Gordian.App.Tests.Graphics
         [InlineData(102, -558.723f, 0.0f, 676.550f, 0f, 30f, 6f)]       // La Theine Plateau: grass tufts (_kusa_00x_m)
         public void SwayingMeshes_MoveWithTheWindFactor(int zoneId, float x, float height, float y, float yaw, float pitch, float distance)
         {
-            if (!OperatingSystem.IsWindows() || !Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing(windowsOnly: true);
             var rm = new Gordian.Core.Resources.ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             if (!rm.TryLoadZone(zoneId, out var zone, out var textures)) return;

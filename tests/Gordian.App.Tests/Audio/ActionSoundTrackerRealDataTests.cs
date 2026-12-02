@@ -16,7 +16,7 @@ namespace Gordian.App.Tests.Audio
     /// <summary>Combat sounds on the retail models (#328). Skipped without the game install.</summary>
     public class ActionSoundTrackerRealDataTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
         private readonly ITestOutputHelper _output;
 
         public ActionSoundTrackerRealDataTests(ITestOutputHelper output) => _output = output;
@@ -28,7 +28,7 @@ namespace Gordian.App.Tests.Audio
         [Fact]
         public void HitOnTheMacroTestDummy_PlaysTheWeaponHitSound()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var grap = new ushort[9];

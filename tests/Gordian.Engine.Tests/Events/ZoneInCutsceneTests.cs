@@ -26,7 +26,7 @@ namespace Gordian.Engine.Tests.Events
     /// </summary>
     public class ZoneInCutsceneTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
         private const int NorthernSandoria = 231;
         private const uint Anilla = 0x010E7066;
         private static readonly TimeSpan Frame = TimeSpan.FromSeconds(1.0 / 60);
@@ -36,7 +36,7 @@ namespace Gordian.Engine.Tests.Events
 
         private static ResourceManager? OpenGame()
         {
-            if (!Directory.Exists(GameDirectory)) return null;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             return rm;

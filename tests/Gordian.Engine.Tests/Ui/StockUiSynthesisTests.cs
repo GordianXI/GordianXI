@@ -19,7 +19,7 @@ namespace Gordian.Engine.Tests.Ui
     /// <summary>The Synthesis windows, the History and the guild shop window (#330), and the synthesis posture (#315).</summary>
     public class StockUiSynthesisTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         private const ushort FireCrystal = 4096, WindCrystal = 4098, LightningCrystal = 4100, ZincOre = 642, Seashell = 1193,
             ZincOxide = 4150, BronzeCap = 12448, ShellPowder = 4152, Chestnut = 639;
@@ -603,7 +603,7 @@ namespace Gordian.Engine.Tests.Ui
         [Fact]
         public void RetailMenus_SynthesisAndGuildWindowsResolve()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var library = UiResourceLibrary.Load(rm);

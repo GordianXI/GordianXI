@@ -21,7 +21,7 @@ namespace Gordian.Engine.Tests.Events
     /// </summary>
     public class EventOpcodeCensusTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         /// <summary>The last opcode XiEvents documents (OpCodes/0x00D9).</summary>
         private const int LastOpcode = 0xD9;
@@ -63,7 +63,7 @@ namespace Gordian.Engine.Tests.Events
         [Fact]
         public void Census()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
 

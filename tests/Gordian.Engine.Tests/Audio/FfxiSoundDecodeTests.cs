@@ -11,7 +11,7 @@ namespace Gordian.Engine.Tests.Audio
     /// <summary>The retail <c>.bgw</c> / <c>.spw</c> header, ADPCM codec, streaming and locator (#38).</summary>
     public class FfxiSoundDecodeTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
         private readonly ITestOutputHelper _output;
 
         public FfxiSoundDecodeTests(ITestOutputHelper output) => _output = output;
@@ -201,10 +201,7 @@ namespace Gordian.Engine.Tests.Audio
         [Fact]
         public void Retail_KnownHeaders()
         {
-            if (!Directory.Exists(GameDirectory))
-            {
-                return;
-            }
+            RetailData.SkipIfMissing();
 
             var locator = new FfxiSoundLocator(GameDirectory);
             string music = locator.FindMusic(23)!;
@@ -231,10 +228,7 @@ namespace Gordian.Engine.Tests.Audio
         public void Retail_StereoChannelsCorrelate()
         {
             // If the per-block channel order were wrong the two decoded channels would be unrelated noise.
-            if (!Directory.Exists(GameDirectory))
-            {
-                return;
-            }
+            RetailData.SkipIfMissing();
 
             var locator = new FfxiSoundLocator(GameDirectory);
             FfxiSoundStream stream = FfxiSoundStream.Open(File.ReadAllBytes(locator.FindMusic(23)!))!;
@@ -258,10 +252,7 @@ namespace Gordian.Engine.Tests.Audio
         [Fact]
         public void Retail_EveryFileParsesAndAdpcmDecodes()
         {
-            if (!Directory.Exists(GameDirectory))
-            {
-                return;
-            }
+            RetailData.SkipIfMissing();
 
             var locator = new FfxiSoundLocator(GameDirectory);
             var formats = new Dictionary<string, int>();

@@ -11,7 +11,7 @@ namespace Gordian.Engine.Tests.Ui
 {
     public class RetailUserSettingsTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         /// <summary>A fresh cnf.dat with the Log page's masks as a never-configured character has them.</summary>
         private static byte[] FreshCnf()
@@ -106,7 +106,8 @@ namespace Gordian.Engine.Tests.Ui
         [Fact]
         public void RetailUserFolders_Parse()
         {
-            if (!Directory.Exists(RetailUserSettings.UserDirectory(GameDirectory))) return;
+            RetailData.SkipIfMissing();
+            Assert.SkipUnless(Directory.Exists(RetailUserSettings.UserDirectory(GameDirectory)), "The retail install has no USER folder.");
             var folders = RetailUserSettings.ListFolders(GameDirectory);
             foreach (var folder in folders.Where(f => f.HasConfig))
             {

@@ -15,13 +15,13 @@ namespace Gordian.App.Tests.Graphics
     [Collection("SessionRegistry")] // holds the shared device for seconds; ViewportShellTests expects none open
     public class SubAreaInteriorRenderTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
         private const uint Width = 320, Height = 180;
 
         [Fact]
         public void Meadhouse_RunsItsLampHalos()
         {
-            if (!OperatingSystem.IsWindows() || !Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing(windowsOnly: true);
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             Assert.True(rm.TryLoadZone(245, out var zone, out var textures));

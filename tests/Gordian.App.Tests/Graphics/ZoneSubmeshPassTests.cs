@@ -12,7 +12,7 @@ namespace Gordian.App.Tests.Graphics
     /// </summary>
     public class ZoneSubmeshPassTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         [Theory]
         [InlineData(false, false, false, ZoneSubmeshPass.Opaque)]
@@ -47,7 +47,7 @@ namespace Gordian.App.Tests.Graphics
         [Fact]
         public void FortGhelsba_PalisadeLogsDrawSolid()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new Gordian.Core.Resources.ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             if (!rm.TryLoadZone(141, out var zone, out _)) return;

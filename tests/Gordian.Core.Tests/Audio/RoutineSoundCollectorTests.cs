@@ -16,7 +16,7 @@ namespace Gordian.Core.Tests.Audio
     /// <summary>The sounds motion routines carry (#41: combat and action sounds).</summary>
     public class RoutineSoundCollectorTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
         private readonly ITestOutputHelper _output;
 
         public RoutineSoundCollectorTests(ITestOutputHelper output) => _output = output;
@@ -143,10 +143,7 @@ namespace Gordian.Core.Tests.Audio
         [Fact]
         public void Retail_MonsterSwingCryHitAndDeath()
         {
-            if (!Directory.Exists(GameDirectory))
-            {
-                return;
-            }
+            RetailData.SkipIfMissing();
 
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
@@ -168,10 +165,7 @@ namespace Gordian.Core.Tests.Audio
         [Fact]
         public void Retail_MandragoraAttackCry_IsFourCriesInSeven()
         {
-            if (!Directory.Exists(GameDirectory))
-            {
-                return;
-            }
+            RetailData.SkipIfMissing();
 
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
@@ -186,10 +180,7 @@ namespace Gordian.Core.Tests.Audio
         [Fact]
         public void Retail_DualWield_EachHandKeepsItsWeaponsSounds()
         {
-            if (!Directory.Exists(GameDirectory))
-            {
-                return;
-            }
+            RetailData.SkipIfMissing();
 
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
@@ -210,10 +201,7 @@ namespace Gordian.Core.Tests.Audio
         [Fact]
         public void Retail_CharacterChitPlaysItsWeaponsHitSound_AndTheSwingItsWhoosh()
         {
-            if (!Directory.Exists(GameDirectory))
-            {
-                return;
-            }
+            RetailData.SkipIfMissing();
 
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();

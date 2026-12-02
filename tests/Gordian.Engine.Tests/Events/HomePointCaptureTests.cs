@@ -25,7 +25,7 @@ namespace Gordian.Engine.Tests.Events
     /// </summary>
     public class HomePointCaptureTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
         private const int SouthernSandoria = 230;
         private static readonly TimeSpan Frame = TimeSpan.FromSeconds(1.0 / 60);
         private readonly ITestOutputHelper _output;
@@ -34,7 +34,7 @@ namespace Gordian.Engine.Tests.Events
 
         private static (ZoneEventScript Script, ZoneDialogTable Dialog)? Load()
         {
-            if (!Directory.Exists(GameDirectory)) return null;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var script = ZoneEventScript.Parse(rm.LoadDatBytesByFileId(ZoneEventScript.GetFileId(SouthernSandoria))!);

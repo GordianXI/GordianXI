@@ -13,7 +13,7 @@ namespace Gordian.Engine.Tests.Ui
     /// <summary>The Status window's own windows (#487): the currency tables, the lists' rows, Play Time and Master Levels.</summary>
     public class StockUiStatusPagesTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         [Fact]
         public void CurrencyTables_ListEveryCurrencyOnce()
@@ -43,7 +43,7 @@ namespace Gordian.Engine.Tests.Ui
         [Fact]
         public void RetailCurrencyNames_ComeFromTheMenuStrings()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             string Name(int id) => rm.TryGetString(DMsgCategory.MenuStrings, id, out var text) ? text : string.Empty;
@@ -148,7 +148,7 @@ namespace Gordian.Engine.Tests.Ui
         [Fact]
         public void RetailJobPointAndAlterEgoStrings()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             string Jp(int id) => rm.TryGetString(DMsgCategory.JobPointStrings, id, out var t) ? t : string.Empty;

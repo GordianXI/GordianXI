@@ -14,7 +14,7 @@ namespace Gordian.Engine.Tests.Animation
     /// </summary>
     public class EmoteMotionTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         [Theory]
         [InlineData(0, 0, 1)]   // point
@@ -33,7 +33,7 @@ namespace Gordian.Engine.Tests.Animation
         [Fact]
         public void ElvaanClap_JoinsTheThreeBodyParts()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var bank = EmoteMotion.LoadBank(CharacterRace.ElvaanMale, 13, 0, rm.LoadDatBytes);
@@ -49,7 +49,7 @@ namespace Gordian.Engine.Tests.Animation
         [Fact]
         public void FaceOnlyEmote_HasNoBank()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             Assert.Null(EmoteMotion.LoadBank(CharacterRace.HumeMale, 15, 0, rm.LoadDatBytes)); // smile

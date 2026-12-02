@@ -21,7 +21,7 @@ namespace Gordian.Engine.Tests.Ui
     /// <summary>The Treasure Pool window (#143): rows, countdown, Cast Lot / Pass, the command menus' Treasure entry.</summary>
     public class StockUiTreasurePoolTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
         private const uint LocalId = 0x01000001;
 
         /// <summary>An S2C 0x0D2 payload as LandSandBoat lays it out (see TreasurePacketTests).</summary>
@@ -368,7 +368,7 @@ namespace Gordian.Engine.Tests.Ui
         [InlineData(true)]
         public void CastLot_ThroughTheRealInputPath_SendsTheLotAndShowsIt(bool gamepad)
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var library = UiResourceLibrary.Load(rm);
@@ -615,7 +615,7 @@ namespace Gordian.Engine.Tests.Ui
         [Fact]
         public void RetailMenus_LootWindowsResolve()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var ui = UiResourceLibrary.Load(rm);

@@ -203,7 +203,7 @@ namespace Gordian.App.Tests.Graphics
         [Fact]
         public void Uragnite_ClosedShell_1tl0_TentaclesTuckedInFront()
         {
-            string path = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI\ROM\259\15.DAT";
+            string path = System.IO.Path.Combine(RetailData.SkipIfMissing(), "ROM", "259", "15.DAT");
             if (!System.IO.File.Exists(path)) return;
             byte[] bytes = System.IO.File.ReadAllBytes(path);
             var container = Gordian.Core.Resources.EntityModelLoader.ParseDatContainer(bytes, "Uragnite");

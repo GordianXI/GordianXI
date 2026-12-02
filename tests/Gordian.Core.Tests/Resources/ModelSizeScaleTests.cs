@@ -15,7 +15,7 @@ namespace Gordian.Core.Tests.Resources
     /// </summary>
     public class ModelSizeScaleTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         private static byte[] InfoDat(params byte[] bytes10To13)
         {
@@ -51,7 +51,7 @@ namespace Gordian.Core.Tests.Resources
         [InlineData(21u, 0.90f)] // Garuda
         public void Avatars_CarryTheirSizeInTheirInfo(uint modelId, float expected)
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var dat = rm.LoadDatBytesByFileId(CharacterEquipmentResolver.GetMonsterFileId(modelId))!;

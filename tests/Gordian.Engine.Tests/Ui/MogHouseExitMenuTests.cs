@@ -13,7 +13,7 @@ namespace Gordian.Engine.Tests.Ui
     /// <summary>The Mog House exit menu and its area list (#354, image-23 of round 1).</summary>
     public class MogHouseExitMenuTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         [Fact]
         public void NoExitUnlocked_IsTheYesNoPrompt()
@@ -95,7 +95,7 @@ namespace Gordian.Engine.Tests.Ui
         [Fact]
         public void Texts_MatchTheMenuMessageTable()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             string? Text(int id) => rm.TryGetString(DMsgCategory.MenuMessages, id, out var t) ? t : null;
             Assert.Equal(MogHouseExitMenu.QuestionFallback, Text(MogHouseExitMenu.QuestionText));

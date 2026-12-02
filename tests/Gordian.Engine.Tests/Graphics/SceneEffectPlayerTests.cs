@@ -16,14 +16,14 @@ namespace Gordian.Engine.Tests.Graphics
     /// </summary>
     public class SceneEffectPlayerTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         private static readonly ZoneParticleFrame ActorFrame = new(new Vector3(0, -2, -10), 0.5f, Vector3.One, Vector3.UnitZ);
         private static readonly ZoneParticleFrame CameraFrame = new(Vector3.Zero, 0.5f, Vector3.One, Vector3.UnitZ);
 
         private static (SceneEffectPlayer Player, ActorEffectSet Effects)? Open(int fileId)
         {
-            if (!Directory.Exists(GameDirectory)) return null;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var effects = rm.GetSceneEffects(fileId);

@@ -15,7 +15,7 @@ namespace Gordian.App.Tests.Graphics
     /// </summary>
     public class SceneEffectRenderTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
         private readonly ITestOutputHelper _out;
         public SceneEffectRenderTests(ITestOutputHelper o) => _out = o;
 
@@ -32,7 +32,7 @@ namespace Gordian.App.Tests.Graphics
         [Fact]
         public void CameraSpaceSparkles_RiseOnScreen()
         {
-            if (!OperatingSystem.IsWindows() || !Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing(windowsOnly: true);
             var rm = new Gordian.Core.Resources.ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             IntPtr hwnd = CreateWindowExW(0, "static", "Test", unchecked((int)0x80000000), 0, 0, 640, 480, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
@@ -99,7 +99,7 @@ namespace Gordian.App.Tests.Graphics
         [Fact]
         public void BlinkOpen_ShowsTheSceneThroughAnEyeShapedWindow()
         {
-            if (!OperatingSystem.IsWindows() || !Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing(windowsOnly: true);
             var rm = new Gordian.Core.Resources.ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             if (!rm.TryLoadZone(4, out var zone, out var textures)) return;
@@ -178,7 +178,7 @@ namespace Gordian.App.Tests.Graphics
         [Fact]
         public void BlinkCards_LetTheSceneThroughDimlyMidway()
         {
-            if (!OperatingSystem.IsWindows() || !Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing(windowsOnly: true);
             var rm = new Gordian.Core.Resources.ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             if (!rm.TryLoadZone(4, out var zone, out var textures)) return;
@@ -259,7 +259,7 @@ namespace Gordian.App.Tests.Graphics
         [Fact]
         public void FadedEntity_BlendsOverTheBackground()
         {
-            if (!OperatingSystem.IsWindows() || !Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing(windowsOnly: true);
             var rm = new Gordian.Core.Resources.ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             if (!rm.TryLoadZone(4, out var zone, out var textures)) return;

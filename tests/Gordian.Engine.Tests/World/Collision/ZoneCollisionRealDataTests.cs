@@ -11,7 +11,7 @@ namespace Gordian.Engine.Tests.World.Collision
     /// </summary>
     public class ZoneCollisionRealDataTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
         private readonly ITestOutputHelper _output;
 
         public ZoneCollisionRealDataTests(ITestOutputHelper output) => _output = output;
@@ -21,7 +21,7 @@ namespace Gordian.Engine.Tests.World.Collision
         [InlineData(230)] // Southern San d'Oria
         public void CollisionFloors_LineUpWithVisibleTerrain(int zoneId)
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             if (!rm.TryLoadZone(zoneId, out var zone, out _) || zone == null) return;
@@ -69,7 +69,7 @@ namespace Gordian.Engine.Tests.World.Collision
         [Fact]
         public void SteppedGround_ClimbsSouthernSandoriaStairsLikeRetail()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var collision = rm.TryLoadZoneCollision(230);
@@ -107,7 +107,7 @@ namespace Gordian.Engine.Tests.World.Collision
         [InlineData(4)]   // Bibiki Bay
         public void Walls_StopAPlayerRunningStraightAtThem(int zoneId)
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var collision = rm.TryLoadZoneCollision(zoneId);
@@ -233,7 +233,7 @@ namespace Gordian.Engine.Tests.World.Collision
         [InlineData(28.1f, 0.0f, false, 20)]
         public void LowWalls_SanDoriaRampStrip_StopsWhereRetailDoes(float z, float height, bool crosses, int hertz)
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var collision = rm.TryLoadZoneCollision(230);
@@ -277,7 +277,7 @@ namespace Gordian.Engine.Tests.World.Collision
         [InlineData(231, -170.11f, 4.0f, 216.95f, 270.0f, 5.0f, 0.0f, 3.5f)]   // Northern San d'Oria: back up the stairs at (-170.11, 4, 216.95)
         public void LowWalls_RoundOneSpots_WalkAsRetail(int zone, float x, float height, float y, float yaw, float minDistance, float minDrop, float minRise)
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var collision = rm.TryLoadZoneCollision(zone);
@@ -326,7 +326,7 @@ namespace Gordian.Engine.Tests.World.Collision
         [Fact]
         public void Ground_NorthernSanDoriaStairs_EaseUpEveryStep()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var collision = rm.TryLoadZoneCollision(231);
@@ -358,7 +358,7 @@ namespace Gordian.Engine.Tests.World.Collision
         [InlineData(234, 88.1f, 6.63f, -33.3f, true)]
         public void LowWalls_RoundTwoSpots_BlockAsRetail(int zone, float x, float height, float y, bool blocks)
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var collision = rm.TryLoadZoneCollision(zone);
@@ -392,7 +392,7 @@ namespace Gordian.Engine.Tests.World.Collision
         [Fact]
         public void Ground_BastokMarketsAppleBasket_IsNotClimbed()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var collision = rm.TryLoadZoneCollision(235);
@@ -423,7 +423,7 @@ namespace Gordian.Engine.Tests.World.Collision
         [InlineData(-170.11f, 4.0f, 216.95f)]
         public void LowWalls_NorthernSanDoriaStairs_AreNotShortWalls(float x, float height, float y)
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var collision = rm.TryLoadZoneCollision(231);
@@ -457,7 +457,7 @@ namespace Gordian.Engine.Tests.World.Collision
         [InlineData(231, -196.9f, 8.0f, 152.8f, 4.5f, 100.0f)]
         public void ClimbLimit_StopsTheValkurmRock_AndKeepsCityStairs(int zoneId, float x, float height, float z, float minRise, float maxRise)
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var collision = rm.TryLoadZoneCollision(zoneId);

@@ -111,7 +111,7 @@ dotnet test
 dotnet run --project src/Gordian.App/Gordian.App.csproj
 ```
 
-Some tests read the local game data and are skipped when no Final Fantasy XI install is found.
+Some tests read the local game data and are skipped when no Final Fantasy XI install is found; set `GORDIAN_FFXI_DIR` to your `FINAL FANTASY XI` folder if it is not found on its own (see [CONTRIBUTING.md](CONTRIBUTING.md)).
 
 ---
 

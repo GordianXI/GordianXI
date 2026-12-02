@@ -116,8 +116,7 @@ namespace Gordian.Engine.Tests.Resources
         [Fact]
         public void MogHouseRoomsAndInteriors_AreLampLit_DungeonsAreNot()
         {
-            const string gameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
-            if (!Directory.Exists(gameDirectory)) return;
+            string gameDirectory = RetailData.SkipIfMissing();
             var rm = new ResourceManager(gameDirectory);
             rm.InitializeFileTable();
 
@@ -138,8 +137,7 @@ namespace Gordian.Engine.Tests.Resources
         {
             // #612: every 0x2F of zone 184 (weat/<weather>/0000) carries the indoor flag; they are the zone's own
             // blue-violet light (terrain sun 0x32 0x37 0x58, ambient 0x28 0x29 0x37), not dropped. Stage zone 540 is green.
-            const string gameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
-            if (!Directory.Exists(gameDirectory)) return;
+            string gameDirectory = RetailData.SkipIfMissing();
             var rm = new ResourceManager(gameDirectory);
             rm.InitializeFileTable();
             if (!rm.TryLoadZone(184, out var zone, out _)) return;
@@ -162,8 +160,7 @@ namespace Gordian.Engine.Tests.Resources
         [Fact]
         public void Metalworks_LoadsItsIndoorSubEnvironments()
         {
-            const string gameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
-            if (!Directory.Exists(gameDirectory)) return;
+            string gameDirectory = RetailData.SkipIfMissing();
             var rm = new ResourceManager(gameDirectory);
             rm.InitializeFileTable();
             if (!rm.TryLoadZone(237, out var zone, out _) || zone?.EnvironmentData == null) return;

@@ -28,7 +28,7 @@ namespace Gordian.Engine.Tests.Network
     /// </summary>
     public class MessagePacketTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
         private const uint LocalId = 0x00012345;
         private const ushort LocalIndex = 0x0400;
         private static readonly TimeSpan Frame = TimeSpan.FromSeconds(1.0 / 60);
@@ -752,7 +752,7 @@ namespace Gordian.Engine.Tests.Network
 
         private static ResourceManager? OpenGame()
         {
-            if (!Directory.Exists(GameDirectory)) return null;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             return rm;

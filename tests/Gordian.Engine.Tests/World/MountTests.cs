@@ -23,7 +23,7 @@ namespace Gordian.Engine.Tests.World
     /// <summary>Mounts and chocobos (#87): the wire state, the models, the mount list, the mounted menu and Dismount.</summary>
     public class MountTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         // ---- Decoding ----
 
@@ -271,7 +271,7 @@ namespace Gordian.Engine.Tests.World
 
         private static ResourceManager? Retail()
         {
-            if (!Directory.Exists(GameDirectory)) return null;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             return rm;

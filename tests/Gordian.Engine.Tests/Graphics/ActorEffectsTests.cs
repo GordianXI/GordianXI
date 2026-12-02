@@ -181,11 +181,11 @@ namespace Gordian.Engine.Tests.Graphics
         }
             // ── retail model DATs (#257) ─────────────────────────────────────────────
 
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         private static ActorEffectSet? RetailEffects(int fileId)
         {
-            if (!System.IO.Directory.Exists(GameDirectory)) return null;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             return rm.LoadDatBytesByFileId(fileId) is { } bytes ? ActorEffectLoader.Load(bytes) : null;
@@ -231,7 +231,7 @@ namespace Gordian.Engine.Tests.Graphics
         [Fact]
         public void Campfire_BurnsAtRest()
         {
-            if (!System.IO.Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             // As the game loads it: the flames hon0 sample the shared fire sprite hi12.
@@ -322,7 +322,7 @@ namespace Gordian.Engine.Tests.Graphics
         [Fact]
         public void RetailAfterglowWeapons_LoopTheirGlowWhileEquipped()
         {
-            if (!System.IO.Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var effects = rm.GetGearEffects(CharacterRace.HumeMale, CharacterSlot.Main, 546);

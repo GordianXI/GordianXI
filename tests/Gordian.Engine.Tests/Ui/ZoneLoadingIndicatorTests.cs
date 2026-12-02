@@ -9,7 +9,7 @@ namespace Gordian.Engine.Tests.Ui
 {
     public class ZoneLoadingIndicatorTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         [Fact]
         public void ImageAt_CyclesFromAllLitThroughTheDimmedPairs()
@@ -41,7 +41,7 @@ namespace Gordian.Engine.Tests.Ui
         [Fact]
         public void RetailSprites_AreTheDownloadingDataFrames()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var resources = new ResourceManager(GameDirectory);
             resources.InitializeFileTable();
             var library = UiResourceLibrary.Load(resources);

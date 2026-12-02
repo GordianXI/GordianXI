@@ -20,7 +20,7 @@ namespace Gordian.App.Tests.Graphics
     [Collection(LobbyRenderCollection.Name)]
     public class LobbyStageRenderTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
         private static extern IntPtr CreateWindowExW(int dwExStyle, string lpClassName, string lpWindowName, int dwStyle, int x, int y,
@@ -38,7 +38,7 @@ namespace Gordian.App.Tests.Graphics
         [Fact]
         public void DrawsTheTitleScreenStretchedWithTheExpansionBanners()
         {
-            if (!OperatingSystem.IsWindows() || !Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing(windowsOnly: true);
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var library = UiResourceLibrary.LoadLobby(rm);
@@ -98,7 +98,7 @@ namespace Gordian.App.Tests.Graphics
         [Fact]
         public void DrawsTheStageBehindSelectDeleteAndCreation()
         {
-            if (!OperatingSystem.IsWindows() || !Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing(windowsOnly: true);
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var library = UiResourceLibrary.LoadLobby(rm);

@@ -429,8 +429,7 @@ namespace Gordian.Engine.Tests.Resources
         [Fact]
         public void RealInstallation_DiagnosticCheck()
         {
-            string gameDir = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
-            if (!System.IO.Directory.Exists(gameDir)) return;
+            string gameDir = RetailData.SkipIfMissing();
 
             var rm = new ResourceManager(gameDir);
             bool ftOk = rm.InitializeFileTable();
@@ -510,8 +509,7 @@ namespace Gordian.Engine.Tests.Resources
         [Fact]
         public void RealInstallation_CheckZoneEnvironmentAndWater()
         {
-            string gameDir = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
-            if (!System.IO.Directory.Exists(gameDir)) return;
+            string gameDir = RetailData.SkipIfMissing();
 
             var rm = new ResourceManager(gameDir);
             rm.InitializeFileTable();
@@ -559,8 +557,7 @@ namespace Gordian.Engine.Tests.Resources
         [Fact]
         public void RealInstallation_InspectZone4Placements()
         {
-            string gameDir = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
-            if (!System.IO.Directory.Exists(gameDir)) return;
+            string gameDir = RetailData.SkipIfMissing();
 
             var rm = new ResourceManager(gameDir);
             rm.InitializeFileTable();
@@ -580,8 +577,7 @@ namespace Gordian.Engine.Tests.Resources
         [Fact]
         public void TestPass0bSkyMeshInspection()
         {
-            string gameDir = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
-            if (!System.IO.Directory.Exists(gameDir)) return;
+            string gameDir = RetailData.SkipIfMissing();
 
             var rm = new ResourceManager(gameDir);
             rm.InitializeFileTable();
@@ -681,8 +677,7 @@ namespace Gordian.Engine.Tests.Resources
 
         public void DiagnosticSkyInspection()
         {
-            string gameDir = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
-            if (!System.IO.Directory.Exists(gameDir)) return;
+            string gameDir = RetailData.SkipIfMissing();
 
             var rm = new ResourceManager(gameDir);
             rm.InitializeFileTable();

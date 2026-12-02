@@ -9,7 +9,7 @@ namespace Gordian.Core.Tests.Resources
 {
     public class GeneratorBoundPlacementTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         [Theory]
         [InlineData("ent1", true)]
@@ -30,7 +30,7 @@ namespace Gordian.Core.Tests.Resources
         [Fact]
         public void BibikiCaveMouth_IsDrawnOnlyByItsGenerator()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             if (!rm.TryLoadZone(4, out var zone, out _) || zone == null) return;
@@ -48,7 +48,7 @@ namespace Gordian.Core.Tests.Resources
         [Fact]
         public void LowerJeunoEntranceOverlays_AreFlaggedAndSingleSided()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             if (!rm.TryLoadZone(245, out var zone, out _) || zone == null) return;

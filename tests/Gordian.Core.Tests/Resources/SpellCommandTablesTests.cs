@@ -14,7 +14,7 @@ namespace Gordian.Core.Tests.Resources
     /// <summary>The spell (0x49 <c>mgc_</c>) and command (0x53 <c>comm</c>) tables of ROM/118/114.</summary>
     public class SpellCommandTablesTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         private static byte[] Section(string tag, DatSectionType type, byte[] payload)
         {
@@ -84,7 +84,7 @@ namespace Gordian.Core.Tests.Resources
         [Fact]
         public void RetailTables_HoldTheKnownSpells()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var bytes = rm.LoadDatBytesByFileId(SpellCommandTables.FileId)!;

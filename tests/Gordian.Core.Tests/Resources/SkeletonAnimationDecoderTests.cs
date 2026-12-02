@@ -217,8 +217,7 @@ namespace Gordian.Core.Tests.Resources
         [Fact]
         public void RetailModel37_Idl1_Joint78_KeepsZeroScale()
         {
-            const string dir = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
-            if (!System.IO.Directory.Exists(dir)) return;
+            string dir = RetailData.SkipIfMissing();
             var rm = new ResourceManager(dir);
             rm.InitializeFileTable();
             Assert.True(rm.FileTable.TryResolve(CharacterEquipmentResolver.GetMonsterFileId(37), out string path));
@@ -240,8 +239,7 @@ namespace Gordian.Core.Tests.Resources
         [Fact]
         public void InspectRealGameAnimationFiles()
         {
-            string gameDir = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
-            if (!System.IO.Directory.Exists(gameDir)) return;
+            string gameDir = RetailData.SkipIfMissing();
 
             string[] paths = new[]
             {
@@ -279,8 +277,7 @@ namespace Gordian.Core.Tests.Resources
         [Fact]
         public void TestRealHumeMaleIdlePose()
         {
-            string gameDir = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
-            if (!System.IO.Directory.Exists(gameDir)) return;
+            string gameDir = RetailData.SkipIfMissing();
 
             string baseDatPath = System.IO.Path.Combine(gameDir, "ROM", "27", "82.DAT");
             if (!System.IO.File.Exists(baseDatPath)) return;
@@ -360,8 +357,7 @@ namespace Gordian.Core.Tests.Resources
         [Fact]
         public void TestRealMonsterModel()
         {
-            string gameDir = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
-            if (!System.IO.Directory.Exists(gameDir)) return;
+            string gameDir = RetailData.SkipIfMissing();
 
             var fileTable = new Gordian.Core.Resources.Tables.FileTableResolver();
             string ftablePath = System.IO.Path.Combine(gameDir, "FTABLE.DAT");

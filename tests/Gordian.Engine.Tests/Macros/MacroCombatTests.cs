@@ -85,8 +85,7 @@ namespace Gordian.Engine.Tests.Macros
         [Fact]
         public async Task RetailFlow_AttackFromTheCommandMenuThenMacros()
         {
-            const string game = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
-            if (!System.IO.Directory.Exists(game)) return;
+            string game = RetailData.SkipIfMissing();
             var rm = new Gordian.Core.Resources.ResourceManager(game);
             rm.InitializeFileTable();
             var ui = Gordian.Core.Resources.Ui.UiResourceLibrary.Load(rm);

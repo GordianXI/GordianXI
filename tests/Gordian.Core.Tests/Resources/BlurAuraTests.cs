@@ -59,8 +59,7 @@ namespace Gordian.Core.Tests.Resources
         [Fact]
         public void Avatars_CarryTheirRetailAuras()
         {
-            string gameDir = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
-            if (!Directory.Exists(gameDir)) return;
+            string gameDir = RetailData.SkipIfMissing();
             var rm = new ResourceManager(gameDir);
             rm.InitializeFileTable();
 
@@ -89,8 +88,7 @@ namespace Gordian.Core.Tests.Resources
         [Fact]
         public void AvatarMeshPieces_CarryTheirAuthoredLightMultipliers()
         {
-            string gameDir = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
-            if (!Directory.Exists(gameDir)) return;
+            string gameDir = RetailData.SkipIfMissing();
             var rm = new ResourceManager(gameDir);
             rm.InitializeFileTable();
             var ifrit = EntityModelLoader.LoadMonsterModel(18, rm.LoadDatBytesByFileId);

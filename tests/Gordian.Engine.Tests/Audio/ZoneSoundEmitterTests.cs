@@ -13,7 +13,7 @@ namespace Gordian.Engine.Tests.Audio
     /// <summary>The sound generators of retail zones (#39).</summary>
     public class ZoneSoundEmitterTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
         private readonly ITestOutputHelper _output;
 
         public ZoneSoundEmitterTests(ITestOutputHelper output) => _output = output;
@@ -46,10 +46,7 @@ namespace Gordian.Engine.Tests.Audio
         [InlineData(230)] // Southern San d'Oria: fountains with a daytime volume curve
         public void Retail_ZoneSoundGenerators(int zoneId)
         {
-            if (!Directory.Exists(GameDirectory))
-            {
-                return;
-            }
+            RetailData.SkipIfMissing();
 
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
@@ -85,10 +82,7 @@ namespace Gordian.Engine.Tests.Audio
         [Fact]
         public void Retail_EveryZoneDecodes()
         {
-            if (!Directory.Exists(GameDirectory))
-            {
-                return;
-            }
+            RetailData.SkipIfMissing();
 
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();

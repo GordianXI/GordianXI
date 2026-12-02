@@ -14,7 +14,7 @@ namespace Gordian.Engine.Tests.Events
     /// <summary>S2C 0x017 messages with Attr 0x08: a DAT message reference formatted with the packet's parameters.</summary>
     public class ChatDatReferenceTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         private static byte[] Ascii(string text) => Encoding.ASCII.GetBytes(text);
 
@@ -65,7 +65,7 @@ namespace Gordian.Engine.Tests.Events
         [Fact]
         public void RetailUnityReference_FormatsLikeRetail()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var table = ZoneDialogTable.Parse(rm.LoadDatBytesByFileId(EventDialogController.UnityMessageFileId)!);

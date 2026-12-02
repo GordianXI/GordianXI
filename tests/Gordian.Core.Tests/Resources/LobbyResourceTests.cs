@@ -13,11 +13,11 @@ namespace Gordian.Core.Tests.Resources
     /// <summary>The lobby's DAT resources: the XISTRING parser, the lobby text tables and the lobby menus (retail data when installed).</summary>
     public class LobbyResourceTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         private static ResourceManager? Resources()
         {
-            if (!Directory.Exists(GameDirectory)) return null;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             return rm;

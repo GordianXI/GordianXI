@@ -20,7 +20,7 @@ namespace Gordian.Core.Tests.Animation
     /// </summary>
     public class ControlLockTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
         private const float Tick = 1f / 60f;
 
         private static byte[] ControlLock(int delay, int ticks) => MotionRoutineBuilder.Command(0x2E, 2, delay, ticks);
@@ -189,7 +189,7 @@ namespace Gordian.Core.Tests.Animation
 
         private static ResourceManager? Retail()
         {
-            if (!Directory.Exists(GameDirectory)) return null;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             return rm;

@@ -13,7 +13,7 @@ namespace Gordian.App.Tests.Graphics
 {
     public class StockUiRendererTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         [Fact]
         public void NormalizeAlpha_DoublesHalfScaleTexturesOnly()
@@ -34,7 +34,7 @@ namespace Gordian.App.Tests.Graphics
         [InlineData("Tarudrake", "Tarudra..")] // as the retail party list shows it beside 9999 HP
         public void FitName_TruncatesLikeRetail(string name, string expected)
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new Gordian.Core.Resources.ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var library = UiResourceLibrary.Load(rm);
@@ -57,7 +57,7 @@ namespace Gordian.App.Tests.Graphics
         [Fact]
         public void RendersAnchoredRetailWindows()
         {
-            if (!OperatingSystem.IsWindows() || !Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing(windowsOnly: true);
             var rm = new Gordian.Core.Resources.ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var library = UiResourceLibrary.Load(rm);
@@ -144,7 +144,7 @@ namespace Gordian.App.Tests.Graphics
         [Fact]
         public async Task RendersOpenMainMenuWithCursor()
         {
-            if (!OperatingSystem.IsWindows() || !Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing(windowsOnly: true);
             var rm = new Gordian.Core.Resources.ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var library = UiResourceLibrary.Load(rm);
@@ -256,7 +256,7 @@ namespace Gordian.App.Tests.Graphics
         [Fact]
         public void RendersDeadWindowWithTimeLeftAndRaisePrompt()
         {
-            if (!OperatingSystem.IsWindows() || !Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing(windowsOnly: true);
             var rm = new Gordian.Core.Resources.ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var library = UiResourceLibrary.Load(rm);
@@ -344,7 +344,7 @@ namespace Gordian.App.Tests.Graphics
         [Fact]
         public void RendersShopBuyListWithQuantityPrompt()
         {
-            if (!OperatingSystem.IsWindows() || !Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing(windowsOnly: true);
             var rm = new Gordian.Core.Resources.ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var library = UiResourceLibrary.Load(rm);
@@ -490,7 +490,7 @@ namespace Gordian.App.Tests.Graphics
         [Fact]
         public void RendersTargetCommandMenuWithChatModes()
         {
-            if (!OperatingSystem.IsWindows() || !Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing(windowsOnly: true);
             var rm = new Gordian.Core.Resources.ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var library = UiResourceLibrary.Load(rm);
@@ -588,7 +588,7 @@ namespace Gordian.App.Tests.Graphics
         [Fact]
         public void RendersWindowSettingsPage()
         {
-            if (!OperatingSystem.IsWindows() || !Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing(windowsOnly: true);
             var rm = new Gordian.Core.Resources.ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var library = UiResourceLibrary.Load(rm);
@@ -669,7 +669,7 @@ namespace Gordian.App.Tests.Graphics
         [Fact]
         public void RendersConfigPagesWithSlidersAndFilterRows()
         {
-            if (!OperatingSystem.IsWindows() || !Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing(windowsOnly: true);
             var rm = new Gordian.Core.Resources.ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var library = UiResourceLibrary.Load(rm);
@@ -859,7 +859,7 @@ namespace Gordian.App.Tests.Graphics
         [Fact]
         public void RendersPartyRowsAtRetailScale()
         {
-            if (!OperatingSystem.IsWindows() || !Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing(windowsOnly: true);
             var rm = new Gordian.Core.Resources.ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var library = UiResourceLibrary.Load(rm);
@@ -925,7 +925,7 @@ namespace Gordian.App.Tests.Graphics
         [Fact]
         public void RendersPartyRowForAMemberInAnotherZone()
         {
-            if (!OperatingSystem.IsWindows() || !Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing(windowsOnly: true);
             var rm = new Gordian.Core.Resources.ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var library = UiResourceLibrary.Load(rm);
@@ -1022,7 +1022,7 @@ namespace Gordian.App.Tests.Graphics
         [Fact]
         public void RendersFullLogWithTabs()
         {
-            if (!OperatingSystem.IsWindows() || !Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing(windowsOnly: true);
             var rm = new Gordian.Core.Resources.ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var library = UiResourceLibrary.Load(rm);
@@ -1099,7 +1099,7 @@ namespace Gordian.App.Tests.Graphics
         [Fact]
         public void RendersChatLogAndInputLine()
         {
-            if (!OperatingSystem.IsWindows() || !Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing(windowsOnly: true);
             var rm = new Gordian.Core.Resources.ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var library = UiResourceLibrary.Load(rm);
@@ -1202,7 +1202,7 @@ namespace Gordian.App.Tests.Graphics
         [Fact]
         public void RendersTargetWindowAndStatusIcons()
         {
-            if (!OperatingSystem.IsWindows() || !Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing(windowsOnly: true);
             var rm = new Gordian.Core.Resources.ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var library = UiResourceLibrary.Load(rm);
@@ -1308,7 +1308,7 @@ namespace Gordian.App.Tests.Graphics
         [InlineData("???", false, "???")]
         public void WrapName_MatchesRetailTargetWindow(string name, bool gauge, string expected)
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new Gordian.Core.Resources.ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var library = UiResourceLibrary.Load(rm);
@@ -1325,7 +1325,7 @@ namespace Gordian.App.Tests.Graphics
         [Fact]
         public void RendersTargetWindowWrappedNamesWithAndWithoutGauge()
         {
-            if (!OperatingSystem.IsWindows() || !Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing(windowsOnly: true);
             var rm = new Gordian.Core.Resources.ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var library = UiResourceLibrary.Load(rm);
@@ -1418,7 +1418,7 @@ namespace Gordian.App.Tests.Graphics
         [Fact]
         public void RendersNamePlatesWithIconsAndStars()
         {
-            if (!OperatingSystem.IsWindows() || !Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing(windowsOnly: true);
             var rm = new Gordian.Core.Resources.ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var library = UiResourceLibrary.Load(rm);
@@ -1496,7 +1496,7 @@ namespace Gordian.App.Tests.Graphics
         [Fact]
         public void NamePlatesAreHiddenBehindSceneDepth()
         {
-            if (!OperatingSystem.IsWindows() || !Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing(windowsOnly: true);
             var rm = new Gordian.Core.Resources.ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var library = UiResourceLibrary.Load(rm);
@@ -1571,7 +1571,7 @@ namespace Gordian.App.Tests.Graphics
         [Fact]
         public void RendersAllianceWindowsLockOverlayAndTargetCursor()
         {
-            if (!OperatingSystem.IsWindows() || !Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing(windowsOnly: true);
             var rm = new Gordian.Core.Resources.ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var library = UiResourceLibrary.Load(rm);
@@ -1680,7 +1680,7 @@ namespace Gordian.App.Tests.Graphics
         [Fact]
         public void RendersUnlockedOverlayOutlinesAndPlaceholders()
         {
-            if (!OperatingSystem.IsWindows() || !Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing(windowsOnly: true);
             var rm = new Gordian.Core.Resources.ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var library = UiResourceLibrary.Load(rm);
@@ -1765,7 +1765,7 @@ namespace Gordian.App.Tests.Graphics
         [Fact]
         public void WindowsAreOpaqueFromTheirTopEdge_AnUnselectedLogStaysTranslucent()
         {
-            if (!OperatingSystem.IsWindows() || !Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing(windowsOnly: true);
             var rm = new Gordian.Core.Resources.ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var library = UiResourceLibrary.Load(rm);

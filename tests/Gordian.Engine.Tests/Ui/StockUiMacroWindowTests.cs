@@ -14,11 +14,11 @@ namespace Gordian.Engine.Tests.Ui
     /// <summary>The macro windows (#339) against the retail menu DAT, when the game is installed.</summary>
     public class StockUiMacroWindowTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         private static UiResourceLibrary? Load()
         {
-            if (!Directory.Exists(GameDirectory)) return null;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             return UiResourceLibrary.Load(rm);

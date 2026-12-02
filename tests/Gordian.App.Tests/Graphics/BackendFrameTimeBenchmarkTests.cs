@@ -20,7 +20,7 @@ namespace Gordian.App.Tests.Graphics
     /// </summary>
     public class BackendFrameTimeBenchmarkTests
     {
-        private const string GameDirectory = KonschtatBenchScene.GameDirectory;
+        private static string GameDirectory => KonschtatBenchScene.GameDirectory;
         private const uint Width = 2560, Height = 1369;
         // GORDIAN_BENCH_FRAMES overrides the frames per run, and GORDIAN_BENCH_ONLY=Vulkan|Direct3D11 runs one backend (Extended
         // only), for attaching a profiler (dotnet-trace collect --name testhost).

@@ -11,7 +11,7 @@ namespace Gordian.Core.Tests.Resources
     /// </summary>
     public class KeyItemRealDataTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         [Theory]
         [InlineData(1u, "Zeruhn report")]
@@ -21,7 +21,7 @@ namespace Gordian.Core.Tests.Resources
         [InlineData(3072u, "Chocobo companion")]
         public void KeyItemName_ResolvesById(uint keyItemId, string expected)
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
 

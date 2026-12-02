@@ -13,12 +13,12 @@ namespace Gordian.Core.Tests.Resources
     /// </summary>
     public class InteriorPointLightRealDataTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         [Fact]
         public void IndoorDatsKeepTheirInteriorOnlyLights_OutdoorZonesDoNot()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
 

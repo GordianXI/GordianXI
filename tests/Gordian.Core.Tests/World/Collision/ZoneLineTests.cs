@@ -12,7 +12,7 @@ namespace Gordian.Core.Tests.World.Collision
 {
     public class ZoneLineTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
         private readonly ITestOutputHelper _output;
 
         public ZoneLineTests(ITestOutputHelper output) => _output = output;
@@ -208,7 +208,7 @@ namespace Gordian.Core.Tests.World.Collision
         [InlineData(100, "z2s6", 94.760f, -29.531f, -200.153f)]
         public void RetailZoneLines_MatchLandSandBoat(int zoneId, string id, float x, float y, float z)
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var resources = new ResourceManager(GameDirectory);
             resources.InitializeFileTable();
             var collision = resources.TryLoadZoneCollision(zoneId);

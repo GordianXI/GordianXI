@@ -17,7 +17,7 @@ namespace Gordian.Engine.Tests.Animation
     /// <summary>The event head look (#174). The data test is skipped without the game install.</summary>
     public class HeadLookTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         // The renderer's model-to-display flip (EntityRenderer.EntityRotMatrix) and heading rotation.
         private static readonly Matrix4x4 Flip = new(1, 0, 0, 0, 0, -1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1);
@@ -283,7 +283,7 @@ namespace Gordian.Engine.Tests.Animation
         [InlineData(CharacterRace.Galka)]
         public void LookReferences_FacePointHandsAndFeet(CharacterRace race)
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var skeleton = EntityModelLoader.ParseDatContainer(rm.LoadDatBytes(CharacterEquipmentResolver.GetBaseSkeletonPath(race))!, "base").Skeleton!;
@@ -310,7 +310,7 @@ namespace Gordian.Engine.Tests.Animation
         [InlineData(CharacterRace.Galka, 40)]
         public void HeadJoint_IsTheFaceMeshJoint(CharacterRace race, int head)
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var skeleton = EntityModelLoader.ParseDatContainer(rm.LoadDatBytes(CharacterEquipmentResolver.GetBaseSkeletonPath(race))!, "base").Skeleton!;

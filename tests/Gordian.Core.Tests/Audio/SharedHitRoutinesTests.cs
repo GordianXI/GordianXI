@@ -13,7 +13,7 @@ namespace Gordian.Core.Tests.Audio
     /// <summary>The shared <c>ROM/0/0</c> hit routines' conditionals and the sounds (#328) and effects (#699) they reach.</summary>
     public class SharedHitRoutinesTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         /// <summary>A player character's server id and a monster's (West Ronfaure's Tree Crab), as in the #699 captures.</summary>
         private const uint Player = 3, Monster = 0x01064001;
@@ -206,7 +206,7 @@ namespace Gordian.Core.Tests.Audio
         [Fact]
         public void Retail_SoundsByResult()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var shared = SharedHitRoutines.Parse(rm.LoadDatBytes(Path.Combine("ROM", "0", "0.DAT"))!);
@@ -233,7 +233,7 @@ namespace Gordian.Core.Tests.Audio
         [Fact]
         public void Retail_EffectsByResult()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var shared = SharedHitRoutines.Parse(rm.LoadDatBytes(Path.Combine("ROM", "0", "0.DAT"))!);

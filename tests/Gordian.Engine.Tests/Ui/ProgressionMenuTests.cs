@@ -22,7 +22,7 @@ namespace Gordian.Engine.Tests.Ui
     /// </summary>
     public class ProgressionMenuTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         #region Rules
 
@@ -601,7 +601,7 @@ namespace Gordian.Engine.Tests.Ui
         [Fact]
         public void RetailTables_MeritsJobPointsAndRecordsOfEminence()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             string M(int id) => rm.TryGetString(DMsgCategory.MeritStrings, id, out var t) ? t : string.Empty;
@@ -637,7 +637,7 @@ namespace Gordian.Engine.Tests.Ui
         [Fact]
         public void RetailMenus_ProgressionWindowsResolve()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var library = UiResourceLibrary.Load(rm);

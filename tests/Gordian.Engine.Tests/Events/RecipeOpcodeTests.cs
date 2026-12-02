@@ -16,7 +16,7 @@ namespace Gordian.Engine.Tests.Events
     /// </summary>
     public class RecipeOpcodeTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
         private static readonly TimeSpan Frame = TimeSpan.FromSeconds(1.0 / 60);
 
         private static EventVm Make(byte[] code, RecordingHost host, EventWorkZone zone, uint[] references)
@@ -118,7 +118,7 @@ namespace Gordian.Engine.Tests.Events
         [Fact]
         public void GuildRecipeNpc_PagesTheListAndAsksForTheChosenRecipe()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var script = ZoneEventScript.Parse(rm.LoadDatBytesByFileId(ZoneEventScript.GetFileId(48))!)!;

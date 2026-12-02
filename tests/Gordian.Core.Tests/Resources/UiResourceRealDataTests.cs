@@ -15,14 +15,14 @@ namespace Gordian.Core.Tests.Resources
     /// </summary>
     public class UiResourceRealDataTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
         private readonly ITestOutputHelper _output;
 
         public UiResourceRealDataTests(ITestOutputHelper output) => _output = output;
 
         private static UiResourceLibrary? LoadLibrary()
         {
-            if (!Directory.Exists(GameDirectory)) return null;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             return UiResourceLibrary.Load(rm);
@@ -30,7 +30,7 @@ namespace Gordian.Core.Tests.Resources
 
         private static UiResourceLibrary? LoadLobbyLibrary()
         {
-            if (!Directory.Exists(GameDirectory)) return null;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             return UiResourceLibrary.LoadLobby(rm);
@@ -285,7 +285,7 @@ namespace Gordian.Core.Tests.Resources
         [Fact]
         public void StatusIcons_DecodeByStatusId()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var icons = StatusIconLibrary.Load(rm);

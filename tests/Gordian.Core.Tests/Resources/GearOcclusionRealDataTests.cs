@@ -16,7 +16,7 @@ namespace Gordian.Core.Tests.Resources
     /// </summary>
     public class GearOcclusionRealDataTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
         private readonly ITestOutputHelper _output;
 
         public GearOcclusionRealDataTests(ITestOutputHelper output) => _output = output;
@@ -44,7 +44,7 @@ namespace Gordian.Core.Tests.Resources
         [Fact]
         public void HumeMale_FullHelmAndSleeves_HideHairFaceAndWrists()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
 
@@ -86,7 +86,7 @@ namespace Gordian.Core.Tests.Resources
         {
             // Apururu (fixed model 164, Windurst Waters intro, #181): one DAT with a hat (occludeType 0x04) and a face
             // mesh whose hair pieces are displayTypes 1 and 3. The hat hides the hair; the face (4) stays.
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
 
@@ -109,7 +109,7 @@ namespace Gordian.Core.Tests.Resources
         [Fact]
         public void HumeMale_StowedRangedWeapon_AddsNoGeometry()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
 

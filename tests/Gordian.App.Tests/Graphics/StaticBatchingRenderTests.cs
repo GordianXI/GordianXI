@@ -15,7 +15,7 @@ namespace Gordian.App.Tests.Graphics
     /// </summary>
     public class StaticBatchingRenderTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
         private const int Width = 640, Height = 342;
         private readonly ITestOutputHelper _out;
         public StaticBatchingRenderTests(ITestOutputHelper o) => _out = o;
@@ -28,7 +28,7 @@ namespace Gordian.App.Tests.Graphics
         [Fact]
         public void KonschtatValley_DrawsTheSamePictureInFewerCalls()
         {
-            if (!OperatingSystem.IsWindows() || !Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing(windowsOnly: true);
             var rm = new Gordian.Core.Resources.ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             if (!rm.TryLoadZone(108, out var zone, out var textures)) return;

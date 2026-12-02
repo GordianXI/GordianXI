@@ -22,7 +22,7 @@ namespace Gordian.Core.Tests.Animation
     /// </summary>
     public class LocomotionLayeringTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
         private const float Tick = 1f / 60f;
 
         // A small biped laid out like the retail PC skeletons: 0 root; 1 carries the mount joint 13 (as Elvaan male joint 1

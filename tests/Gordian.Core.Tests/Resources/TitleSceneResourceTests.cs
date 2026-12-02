@@ -11,7 +11,7 @@ namespace Gordian.Core.Tests.Resources
     /// <summary>The title fly-through file (<c>ROM/0/23</c>, #552): its segments, the <c>loop</c> choices and the title ops.</summary>
     public class TitleSceneResourceTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         [Fact]
         public void Parse_ReadsSegmentsInFileOrder_TheLoopChoices_AndTheTitleOps()
@@ -64,7 +64,7 @@ namespace Gordian.Core.Tests.Resources
         [Fact]
         public void RetailFile_HasTwentyTwoSegments_AndFourChoices()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var scene = TitleSceneResource.Parse(rm.LoadDatBytesByFileId(TitleSceneResource.FileId));

@@ -27,7 +27,7 @@ namespace Gordian.Engine.Tests.Animation
     /// </summary>
     public class ActionPresentationTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
         private const float Tick = 1f / 60f;
         private readonly ITestOutputHelper _output;
 
@@ -655,7 +655,7 @@ namespace Gordian.Engine.Tests.Animation
 
         private static ResourceManager? Retail()
         {
-            if (!Directory.Exists(GameDirectory)) return null;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             return rm;

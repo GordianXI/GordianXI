@@ -19,7 +19,7 @@ namespace Gordian.Engine.Tests.Ui
     /// <summary>The stock Auction House windows (#90): open, browse, price history, bid, sell with the fee quote, Sales Status, cancel.</summary>
     public class StockUiAuctionTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         private const ushort FireCrystal = 4096, BronzeDagger = 16449, Hatchet = 1021, BronzeCap = 12448;
 
@@ -471,7 +471,7 @@ namespace Gordian.Engine.Tests.Ui
         [Fact]
         public void RetailMenus_AuctionWindowsResolve()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var library = UiResourceLibrary.Load(rm);

@@ -8,7 +8,7 @@ namespace Gordian.Engine.Tests.World.Collision
 {
     public class MovingPlatformTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
         private readonly ITestOutputHelper _output;
 
         public MovingPlatformTests(ITestOutputHelper output) => _output = output;
@@ -16,7 +16,7 @@ namespace Gordian.Engine.Tests.World.Collision
         [Fact]
         public void Metalworks_LiftsSpanTheirShafts_FromBothLoaders()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
 
             // Collision-only (headless sessions) first, then the full load, which shares the cached collision.
             var collisionOnly = new ResourceManager(GameDirectory);
@@ -62,7 +62,7 @@ namespace Gordian.Engine.Tests.World.Collision
         [InlineData(9, "@097", -0.066f, 15.898f)]     // a lift room the landing heuristic sent to 48.0
         public void ZoneLifts_TakeTheirStopsFromTheRecord(int zoneId, string id, float upper, float lower)
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
 
             var collisionOnly = new ResourceManager(GameDirectory);
             collisionOnly.InitializeFileTable();

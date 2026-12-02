@@ -15,7 +15,7 @@ namespace Gordian.Core.Tests.Resources
     /// </summary>
     public class SkeletonBodyReachTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         [Theory]
         [InlineData(-4f, 0f, 4.0f)]        // Fafnir 783
@@ -66,7 +66,7 @@ namespace Gordian.Core.Tests.Resources
         [InlineData(300u, 0.2f)]   // Mandragora
         public void RetailMonsters_CarryTheMeasuredReach(uint modelId, float expected)
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var dat = rm.LoadDatBytesByFileId(CharacterEquipmentResolver.GetMonsterFileId(modelId))!;
@@ -84,7 +84,7 @@ namespace Gordian.Core.Tests.Resources
         [InlineData(CharacterRace.Galka, 0.8f)]
         public void RetailRaces_CarryTheMeasuredReach(CharacterRace race, float expected)
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var dat = rm.LoadDatBytes(CharacterEquipmentResolver.GetBaseSkeletonPath(race))!;

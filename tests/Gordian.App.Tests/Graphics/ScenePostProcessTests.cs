@@ -17,7 +17,7 @@ namespace Gordian.App.Tests.Graphics
     /// </summary>
     public class ScenePostProcessTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
         private const int Width = 640, Height = 480;
         private readonly ITestOutputHelper _out;
         public ScenePostProcessTests(ITestOutputHelper o) => _out = o;
@@ -129,7 +129,7 @@ namespace Gordian.App.Tests.Graphics
         private static Harness? Open(out Gordian.Core.Resources.ResourceManager rm)
         {
             rm = null!;
-            if (!OperatingSystem.IsWindows() || !Directory.Exists(GameDirectory)) return null;
+            RetailData.SkipIfMissing(windowsOnly: true);
             rm = new Gordian.Core.Resources.ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             if (!rm.TryLoadZone(4, out var zone, out var textures)) return null;

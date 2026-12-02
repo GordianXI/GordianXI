@@ -23,7 +23,7 @@ namespace Gordian.Engine.Tests.Network
     /// </summary>
     public class EquipInspectPacketTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
         private const uint CheckedId = 0x01000123;
         private const ushort CheckedIndex = 0x0456;
 
@@ -407,7 +407,7 @@ namespace Gordian.Engine.Tests.Network
         [Fact]
         public void RetailMenus_InspectWindowHasTheGridAndViewWares()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var ui = UiResourceLibrary.Load(rm);

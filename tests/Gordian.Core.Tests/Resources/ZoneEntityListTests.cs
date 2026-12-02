@@ -10,7 +10,7 @@ namespace Gordian.Core.Tests.Resources
 {
     public class ZoneEntityListTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
         private readonly ITestOutputHelper _output;
 
         public ZoneEntityListTests(ITestOutputHelper output) => _output = output;
@@ -73,7 +73,7 @@ namespace Gordian.Core.Tests.Resources
         [Fact]
         public void SouthernSandoria_ListNamesItsNpcs()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var bytes = rm.LoadDatBytesByFileId(ZoneEntityList.GetFileId(230));

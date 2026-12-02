@@ -18,7 +18,7 @@ namespace Gordian.Engine.Tests.Ui
     /// <summary>The trade windows (#486): player trade (C2S 0x032 / 0x033 / 0x034, S2C 0x021-0x025) and NPC trade (C2S 0x036).</summary>
     public class StockUiTradeTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         private const ushort FireCrystal = 4096, Seashell = 1193, BronzeCap = 12448, Signet = 9999, Chestnut = 639;
         private const uint PartnerId = 0x0102_0304, NpcId = 0x0110_0042, MonsterId = 0x0110_0099;
@@ -548,7 +548,7 @@ namespace Gordian.Engine.Tests.Ui
         [Fact]
         public void RetailTable_TradeLinesMatchTheFallbacks()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var messages = new Gordian.Engine.Events.ClientMessageController(new Gordian.Core.Resources.Tables.ClientMessageTables(rm.LoadDatBytesByFileId), _ => null);
@@ -564,7 +564,7 @@ namespace Gordian.Engine.Tests.Ui
         [Fact]
         public void RetailMenus_TradeWindowsResolve()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var library = UiResourceLibrary.Load(rm);

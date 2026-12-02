@@ -15,7 +15,7 @@ namespace Gordian.Core.Tests.Resources
     /// </summary>
     public class EntityModelEvictionRealDataTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         /// <summary>A Hume Male (race 1, face 1) in the given body and legs.</summary>
         private static WorldEntity Player(uint serverId, ushort body, ushort legs)
@@ -28,7 +28,7 @@ namespace Gordian.Core.Tests.Resources
         [Fact]
         public void IdleModels_AreDropped_WhileModelsOfLiveEntitiesStay()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
 
@@ -54,7 +54,7 @@ namespace Gordian.Core.Tests.Resources
         [Fact]
         public void RecentlyUsedModels_StayWithinTheIdleTime()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
 

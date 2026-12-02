@@ -16,7 +16,7 @@ namespace Gordian.Engine.Tests.Events
     /// </summary>
     public class EventVmRealDataTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
         private const int SouthernSandoria = 230;
         private const int NorthernSandoria = 231;
         private static readonly TimeSpan Frame = TimeSpan.FromSeconds(1.0 / 60);
@@ -26,7 +26,7 @@ namespace Gordian.Engine.Tests.Events
 
         private static (ZoneEventScript Script, ZoneDialogTable Dialog)? Load()
         {
-            if (!Directory.Exists(GameDirectory)) return null;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var script = ZoneEventScript.Parse(rm.LoadDatBytesByFileId(ZoneEventScript.GetFileId(SouthernSandoria))!);
@@ -82,7 +82,7 @@ namespace Gordian.Engine.Tests.Events
         [Fact]
         public void NorthernSandoria_Event4865_FollowsItsCallPastTheNextOffset()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var script = ZoneEventScript.Parse(rm.LoadDatBytesByFileId(ZoneEventScript.GetFileId(NorthernSandoria))!)!;
@@ -105,7 +105,7 @@ namespace Gordian.Engine.Tests.Events
         [Fact]
         public void NorthernSandoria_NpcEvents_EndOnTheirEndOpcodes()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var script = ZoneEventScript.Parse(rm.LoadDatBytesByFileId(ZoneEventScript.GetFileId(NorthernSandoria))!)!;

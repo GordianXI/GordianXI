@@ -51,8 +51,7 @@ namespace Gordian.Core.Tests.Resources
         [Fact]
         public void PortJeuno_AirshipDockBarriers_UseTheMeshNamedSaku()
         {
-            string gameDir = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
-            if (!Directory.Exists(gameDir)) return;
+            string gameDir = RetailData.SkipIfMissing();
             var rm = new Gordian.Core.Resources.ResourceManager(gameDir);
             rm.InitializeFileTable();
             if (!rm.TryLoadZone(246, out var zone, out _)) return;
@@ -85,8 +84,7 @@ namespace Gordian.Core.Tests.Resources
         [Fact]
         public void SouthGustaberg_WaveGenerators_DrawTheFoamMeshes_NotTheSeaCliffs()
         {
-            string gameDir = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
-            if (!Directory.Exists(gameDir)) return;
+            string gameDir = RetailData.SkipIfMissing();
             var rm = new Gordian.Core.Resources.ResourceManager(gameDir);
             rm.InitializeFileTable();
             if (!rm.TryLoadZone(107, out var zone, out _)) return;
@@ -119,8 +117,7 @@ namespace Gordian.Core.Tests.Resources
         [Fact]
         public void WestRonfaure_GateLightGenerators_DrawTheGateOverlays()
         {
-            string gameDir = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
-            if (!Directory.Exists(gameDir)) return;
+            string gameDir = RetailData.SkipIfMissing();
             var rm = new Gordian.Core.Resources.ResourceManager(gameDir);
             rm.InitializeFileTable();
             if (!rm.TryLoadZone(100, out var zone, out _)) return;

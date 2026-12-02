@@ -13,7 +13,7 @@ namespace Gordian.App.Tests.Graphics
     /// </summary>
     internal sealed class KonschtatBenchScene : IDisposable
     {
-        public const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        public static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         public required GpuSharedResources Shared { get; init; }
         public required ZoneTerrainRenderer Renderer { get; init; }

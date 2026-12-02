@@ -20,7 +20,7 @@ namespace Gordian.Engine.Tests.Ui
     /// <summary>Blue Magic's Set Spells window (#363): slots, points, the learned list, setting, removing and Remove All.</summary>
     public class StockUiBlueMagicTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
         private const int Blu = (int)JobId.BlueMage;
         private const ushort VenomShell = 513, Maelstrom = 515, MetallicBody = 517, Sandspin = 524, Pollen = 549;
 
@@ -347,7 +347,7 @@ namespace Gordian.Engine.Tests.Ui
         [Fact]
         public void RetailMenus_SetSpellsWindowsResolve()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var library = UiResourceLibrary.Load(rm);

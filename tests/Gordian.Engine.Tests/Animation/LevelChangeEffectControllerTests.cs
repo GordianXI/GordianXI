@@ -13,7 +13,7 @@ namespace Gordian.Engine.Tests.Animation
     /// <summary>The level up and level down effects (#581).</summary>
     public class LevelChangeEffectControllerTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         [Theory]
         [InlineData(9, LevelChangeEffectController.LevelUpFileId)]
@@ -52,7 +52,7 @@ namespace Gordian.Engine.Tests.Animation
         [Fact]
         public void LevelUp_PlaysTheLevelUpFileOnTheCaster_WithItsSound()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var library = new ActionMotionLibrary(rm.LoadDatBytesByFileId);
@@ -94,7 +94,7 @@ namespace Gordian.Engine.Tests.Animation
         [Fact]
         public void LevelDown_SchedulesItsColourFades_WithoutHidingTheCharacter()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var combat = new CombatState();
@@ -122,7 +122,7 @@ namespace Gordian.Engine.Tests.Animation
         [InlineData(LevelChangeEffectController.LevelDownFileId, "g000", "g001")]
         public void TheTextsChildGenerator_RidesItsParentsAttachment(int fileId, string parent, string child)
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var effects = rm.GetSceneEffects(fileId)!;
@@ -148,7 +148,7 @@ namespace Gordian.Engine.Tests.Animation
         [InlineData(LevelChangeEffectController.LevelDownFileId, "g001", -0.2f)]
         public void TheTexts_CarryTheirDepthPull(int fileId, string layer, float offset)
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var effects = rm.GetSceneEffects(fileId)!;

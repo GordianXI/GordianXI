@@ -11,7 +11,7 @@ namespace Gordian.Core.Tests.World
     /// <summary>Building interiors (sub-areas, #68).</summary>
     public class SubAreaTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
         private readonly ITestOutputHelper _output;
 
         public SubAreaTests(ITestOutputHelper output) => _output = output;
@@ -176,7 +176,7 @@ namespace Gordian.Core.Tests.World
         [Fact]
         public void Metalworks_StreetOverTheBasementRoom_StaysAFloor()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var zone = rm.TryLoadZoneCollision(237)!;
@@ -209,7 +209,7 @@ namespace Gordian.Core.Tests.World
         [Fact]
         public void CarpentersGuild_CharactersStandOnTheRoomsFloor()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var zone = rm.TryLoadZoneCollision(231)!;
@@ -249,7 +249,7 @@ namespace Gordian.Core.Tests.World
         [Fact]
         public void LowerJeuno_StablesRoom_HasNoZoneWallWhereTheMaintainerWasBlocked()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var zone = rm.TryLoadZoneCollision(245)!;
@@ -270,7 +270,7 @@ namespace Gordian.Core.Tests.World
         [Fact]
         public void UnencryptedInteriors_KeepTheirNames_AndStayInTheirRoom()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             // Port Jeuno's shop (469, file 569) and Lower Jeuno's last three (464-466) have ZoneDefs of mode 0x1A: not
@@ -286,7 +286,7 @@ namespace Gordian.Core.Tests.World
         [Fact]
         public void LowerJeuno_HasThirteenInteriors_EachWithItsPlaceholderAndDat()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             Assert.True(rm.TryLoadZone(245, out var zone, out _));

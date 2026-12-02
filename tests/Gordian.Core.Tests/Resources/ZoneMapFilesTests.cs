@@ -9,7 +9,7 @@ namespace Gordian.Core.Tests.Resources
     /// <summary>The zone map table (#23): which DAT holds each zone's maps, and that one decodes to its 512 x 512 texture.</summary>
     public class ZoneMapFilesTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         [Fact]
         public void MapsOf_ListsAZonesMapNumbers()
@@ -40,7 +40,7 @@ namespace Gordian.Core.Tests.Resources
         [Fact]
         public void Placeholders_AreThePlaceholderImages()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var resources = new ResourceManager(GameDirectory);
             resources.InitializeFileTable();
             var images = new System.Collections.Generic.HashSet<string>();
@@ -59,7 +59,7 @@ namespace Gordian.Core.Tests.Resources
         [Fact]
         public void Load_DecodesTheRetailMap()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var resources = new ResourceManager(GameDirectory);
             resources.InitializeFileTable();
             var map = ZoneMapFiles.Load(resources, 231, 0);

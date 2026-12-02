@@ -129,7 +129,7 @@ namespace Gordian.Engine.Tests.Actions
 
     public class ActionCatalogTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         [Fact]
         public void Names_AreFoundCaseInsensitivelyAndByKind()
@@ -162,7 +162,7 @@ namespace Gordian.Engine.Tests.Actions
         [Fact]
         public void RetailCatalog_FindsSpellsAbilitiesAndWeaponSkillsByName()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var catalog = ActionCatalog.Load(rm)!;

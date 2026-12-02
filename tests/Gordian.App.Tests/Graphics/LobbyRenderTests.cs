@@ -24,7 +24,7 @@ namespace Gordian.App.Tests.Graphics
     [Collection(LobbyRenderCollection.Name)]
     public class LobbyRenderTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         /// <summary>
         /// How long a lobby request or the fade may take before a test gives up: far beyond what they need, so only a hang
@@ -75,7 +75,7 @@ namespace Gordian.App.Tests.Graphics
         [Fact]
         public void RendersLicencePageLikeRetail()
         {
-            if (!OperatingSystem.IsWindows() || !Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing(windowsOnly: true);
             var rm = new Gordian.Core.Resources.ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var library = UiResourceLibrary.LoadLobby(rm);
@@ -127,7 +127,7 @@ namespace Gordian.App.Tests.Graphics
         [Fact]
         public void RendersCreationSteps()
         {
-            if (!OperatingSystem.IsWindows() || !Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing(windowsOnly: true);
             var rm = new Gordian.Core.Resources.ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var library = UiResourceLibrary.LoadLobby(rm);
@@ -226,7 +226,7 @@ namespace Gordian.App.Tests.Graphics
         [Fact]
         public void EnteringFadesTheLobbyToBlack()
         {
-            if (!OperatingSystem.IsWindows() || !Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing(windowsOnly: true);
             var rm = new Gordian.Core.Resources.ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var library = UiResourceLibrary.LoadLobby(rm);
@@ -279,7 +279,7 @@ namespace Gordian.App.Tests.Graphics
         [Fact]
         public void RendersTitleMenuCharacterListAndPreview()
         {
-            if (!OperatingSystem.IsWindows() || !Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing(windowsOnly: true);
             var rm = new Gordian.Core.Resources.ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var library = UiResourceLibrary.LoadLobby(rm);

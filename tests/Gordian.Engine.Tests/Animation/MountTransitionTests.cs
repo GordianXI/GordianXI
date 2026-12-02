@@ -13,7 +13,7 @@ namespace Gordian.Engine.Tests.Animation
     /// <summary>Dismount and chocobo dig (#437): the riding routines coff / chor and the mount left behind.</summary>
     public class MountTransitionTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         private static readonly MountAppearance Chocobo = MountAppearance.FromWire(MountAppearance.StatusChocobo, 0, 1);
         private static readonly MountAppearance Raptor = MountAppearance.FromWire(MountAppearance.StatusMount, 2, 2);
@@ -169,7 +169,7 @@ namespace Gordian.Engine.Tests.Animation
         [Fact]
         public void Retail_RidersAndMountsCarryTheirRoutines_AndDiggingPlaysChor()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var character = EntityModelLoader.AssembleCharacter(CharacterRace.HumeMale, 1, new ushort[9], rm.LoadDatBytes, rm.LoadDatBytesByFileId)!;
@@ -199,7 +199,7 @@ namespace Gordian.Engine.Tests.Animation
         [Fact]
         public void Retail_ChocoboDigKicksUpDirtWithItsSound()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var effects = rm.GetMountEffects(Chocobo);

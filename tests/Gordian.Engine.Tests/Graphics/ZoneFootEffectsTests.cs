@@ -13,7 +13,7 @@ namespace Gordian.Engine.Tests.Graphics
     /// <summary>A zone's foot effects and the shared footprint (#40).</summary>
     public class ZoneFootEffectsTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         [Theory]
         [InlineData("0300", 3)]
@@ -55,7 +55,7 @@ namespace Gordian.Engine.Tests.Graphics
         [Fact]
         public void Retail_FootprintGenerator()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             byte[] dat = rm.LoadDatBytes(Path.Combine("ROM", "0", "0.DAT"))!;
@@ -88,7 +88,7 @@ namespace Gordian.Engine.Tests.Graphics
         [Fact]
         public void Retail_BibikiBayFootEffects()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             Assert.True(rm.TryLoadZone(4, out var zone, out _));

@@ -19,7 +19,7 @@ namespace Gordian.Core.Tests.Resources
     /// </summary>
     public class WeightedMeshDecoderTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         /// <summary>
         /// One triangle, two morph targets of three positions and one normal each: target 1 lifts every position by 2 on Y.
@@ -140,7 +140,7 @@ namespace Gordian.Core.Tests.Resources
         [Fact]
         public void RetailBlinkMask_ClosesItsLidRowsInTheSecondTarget()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var bytes = rm.LoadDatBytesByFileId(51402)!;

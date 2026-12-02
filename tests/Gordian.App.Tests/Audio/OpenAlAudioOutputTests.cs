@@ -15,7 +15,7 @@ namespace Gordian.App.Tests.Audio
     /// </summary>
     public class OpenAlAudioOutputTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
         private readonly ITestOutputHelper _output;
 
         public OpenAlAudioOutputTests(ITestOutputHelper output) => _output = output;

@@ -19,7 +19,7 @@ namespace Gordian.Core.Tests.Animation
     public class StateRoutineTests
     {
         private const float Tick = 1f / 60f;
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         private static AnimationClip Clip(string name, float seconds) => new()
         {
@@ -565,7 +565,7 @@ namespace Gordian.Core.Tests.Animation
         [Fact]
         public void Casket_RetailOpening_NamesItsGlow()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var casket = EntityModelLoader.LoadMonsterModel(965, rm.LoadDatBytesByFileId)!;
@@ -579,7 +579,7 @@ namespace Gordian.Core.Tests.Animation
         [InlineData(425u)]
         public void TunnelWorm_RetailRoutines(uint modelId)
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var worm = EntityModelLoader.LoadMonsterModel(modelId, rm.LoadDatBytesByFileId)!;

@@ -14,7 +14,7 @@ namespace Gordian.Engine.Tests.World.Collision
     /// <summary>Zone doors (#15): decoders, the door animator, closed-door blocking and the Metalworks data.</summary>
     public class ZoneDoorTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
         private readonly ITestOutputHelper _output;
 
         public ZoneDoorTests(ITestOutputHelper output) => _output = output;
@@ -138,7 +138,7 @@ namespace Gordian.Engine.Tests.World.Collision
         [Fact]
         public void Alzadaal_DoorsBlock_FromBothLoaders()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var collisionOnly = new ResourceManager(GameDirectory);
             collisionOnly.InitializeFileTable();
             Assert.Contains(collisionOnly.TryLoadZoneCollision(72)!.Doors, d => d.Id == "_20t");
@@ -165,7 +165,7 @@ namespace Gordian.Engine.Tests.World.Collision
         [InlineData(270f, -46f, -40.7f)]
         public void Alzadaal_ClosedGate_StopsTheRunningPlayer(float cameraYaw, float startZ, float stopZ)
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var world = new WorldState { CurrentZoneId = 72 };
@@ -380,7 +380,7 @@ namespace Gordian.Engine.Tests.World.Collision
         [Fact]
         public void Metalworks_DoorsLoadFromBothLoaders_AndTheirLeavesSwingClear()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
 
             var collisionOnly = new ResourceManager(GameDirectory);
             collisionOnly.InitializeFileTable();

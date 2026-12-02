@@ -24,7 +24,7 @@ namespace Gordian.Engine.Tests.Ui
     /// <summary>The Key Items window (#91) and the equipment sets with /equipset, /lockstyleset and the style lock (#92).</summary>
     public class KeyItemsAndEquipmentSetsTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         private const ushort BronzeCap = 12448, BronzeSword = 16535, HomeRing = 28540, Shield = 12289;
 
@@ -233,7 +233,7 @@ namespace Gordian.Engine.Tests.Ui
         [Fact]
         public void KeyItemCatalog_RetailTable_CategoriesAndIds()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var catalog = StockUiKeyItemCatalog.FromTable(rm.GetDMsgTable(DMsgCategory.KeyItems));
@@ -742,7 +742,7 @@ namespace Gordian.Engine.Tests.Ui
         [Fact]
         public void RetailMenus_KeyItemAndEquipSetWindowsResolve()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var library = UiResourceLibrary.Load(rm);

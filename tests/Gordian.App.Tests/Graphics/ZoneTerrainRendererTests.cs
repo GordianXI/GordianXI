@@ -90,8 +90,7 @@ namespace Gordian.App.Tests.Graphics
         public void InspectSkyRenderedPixels()
         {
             if (!OperatingSystem.IsWindows()) return;
-            string gameDir = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
-            if (!System.IO.Directory.Exists(gameDir)) return;
+            string gameDir = RetailData.SkipIfMissing();
 
             var rm = new Gordian.Core.Resources.ResourceManager(gameDir);
             rm.InitializeFileTable();
@@ -186,8 +185,7 @@ namespace Gordian.App.Tests.Graphics
         public void InspectSunySkyRenderedPixels()
         {
             if (!OperatingSystem.IsWindows()) return;
-            string gameDir = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
-            if (!System.IO.Directory.Exists(gameDir)) return;
+            string gameDir = RetailData.SkipIfMissing();
 
             var rm = new Gordian.Core.Resources.ResourceManager(gameDir);
             rm.InitializeFileTable();
@@ -312,8 +310,7 @@ namespace Gordian.App.Tests.Graphics
         public void Zone4_NightSky_LayersRenderCorrectlyWithoutWaterLeakOrUntexturedSpheres()
         {
             if (!OperatingSystem.IsWindows()) return;
-            string gameDir = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
-            if (!System.IO.Directory.Exists(gameDir)) return;
+            string gameDir = RetailData.SkipIfMissing();
 
             var rm = new Gordian.Core.Resources.ResourceManager(gameDir);
             rm.InitializeFileTable();
@@ -463,8 +460,7 @@ namespace Gordian.App.Tests.Graphics
         public void Zone4_CloudShells_AreOneLayerPerGeneratorWithAuthoredMotionAndColor()
         {
             if (!OperatingSystem.IsWindows()) return;
-            string gameDir = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
-            if (!System.IO.Directory.Exists(gameDir)) return;
+            string gameDir = RetailData.SkipIfMissing();
 
             var rm = new Gordian.Core.Resources.ResourceManager(gameDir);
             rm.InitializeFileTable();
@@ -500,8 +496,7 @@ namespace Gordian.App.Tests.Graphics
         public void Zone4_WeatherSkyLayers_VerifyAuthoredStructureAndWeatherGating()
         {
             if (!OperatingSystem.IsWindows()) return;
-            string gameDir = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
-            if (!System.IO.Directory.Exists(gameDir)) return;
+            string gameDir = RetailData.SkipIfMissing();
 
             var rm = new Gordian.Core.Resources.ResourceManager(gameDir);
             rm.InitializeFileTable();
@@ -542,8 +537,7 @@ namespace Gordian.App.Tests.Graphics
         public void Zone4_EnvironmentData_HasSkySlicesForDayDuskNight()
         {
             if (!OperatingSystem.IsWindows()) return;
-            string gameDir = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
-            if (!System.IO.Directory.Exists(gameDir)) return;
+            string gameDir = RetailData.SkipIfMissing();
 
             var rm = new Gordian.Core.Resources.ResourceManager(gameDir);
             rm.InitializeFileTable();
@@ -567,8 +561,7 @@ namespace Gordian.App.Tests.Graphics
         public void Zone4_NightCelestial_InspectStarsAndMoon()
         {
             if (!OperatingSystem.IsWindows()) return;
-            string gameDir = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
-            if (!System.IO.Directory.Exists(gameDir)) return;
+            string gameDir = RetailData.SkipIfMissing();
 
             var rm = new Gordian.Core.Resources.ResourceManager(gameDir);
             rm.InitializeFileTable();

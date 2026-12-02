@@ -476,13 +476,13 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(0, StockUiItems.LinkshellColorOf(515, null));
         }
 
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         /// <summary>The retail Search, Linkshell and Communication windows exist and every selectable button has an entry.</summary>
         [Fact]
         public void RetailMenus_SearchLinkshellCommunicationResolve()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var library = UiResourceLibrary.Load(rm);

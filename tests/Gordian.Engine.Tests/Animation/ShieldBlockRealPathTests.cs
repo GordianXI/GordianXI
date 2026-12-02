@@ -25,13 +25,13 @@ namespace Gordian.Engine.Tests.Animation
     /// </summary>
     public class ShieldBlockRealPathTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
         private const float Dt = 1f / 144f;
         private const ushort ShieldLook = 20;
 
         private static EntityModel? Load(CharacterRace race)
         {
-            if (!Directory.Exists(GameDirectory)) return null;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var grap = new ushort[9];

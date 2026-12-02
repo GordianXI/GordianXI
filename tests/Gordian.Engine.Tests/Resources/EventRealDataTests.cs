@@ -14,7 +14,7 @@ namespace Gordian.Engine.Tests.Resources
     /// </summary>
     public class EventRealDataTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
         private const int SouthernSandoria = 230;
         private readonly ITestOutputHelper _output;
 
@@ -22,7 +22,7 @@ namespace Gordian.Engine.Tests.Resources
 
         private static ResourceManager? Open()
         {
-            if (!Directory.Exists(GameDirectory)) return null;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             return rm;

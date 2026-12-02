@@ -107,8 +107,7 @@ namespace Gordian.Core.Tests.Resources
         public void RetailEquipment_ReadsItsUseCharges()
         {
             // Read against LandSandBoat item_usable.sql (2026-11-22): charges, activation (quarter seconds), use delay, reuse delay.
-            const string game = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
-            if (!System.IO.Directory.Exists(game)) return;
+            string game = RetailData.SkipIfMissing();
             var rm = new Gordian.Core.Resources.ResourceManager(game);
             rm.InitializeFileTable();
             (byte, ushort, ushort, uint) Use(uint id)

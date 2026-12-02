@@ -15,7 +15,7 @@ namespace Gordian.App.Tests.Graphics
     /// </summary>
     public class WeaponEffectRenderTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
         private const int Width = 600, Height = 200;
         private readonly ITestOutputHelper _out;
         public WeaponEffectRenderTests(ITestOutputHelper o) => _out = o;
@@ -42,7 +42,7 @@ namespace Gordian.App.Tests.Graphics
         [Fact]
         public void AfterglowWeapons_GlowInTheirFamilyColour()
         {
-            if (!OperatingSystem.IsWindows() || !Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing(windowsOnly: true);
             var rm = new Gordian.Core.Resources.ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             if (!rm.TryLoadZone(4, out var zone, out var textures)) return;

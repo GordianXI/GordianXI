@@ -16,7 +16,7 @@ namespace Gordian.Engine.Tests.Events
     /// </summary>
     public class WeatherForecastTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
         private static readonly TimeSpan Frame = TimeSpan.FromSeconds(1.0 / 60);
         private readonly ITestOutputHelper _output;
 
@@ -198,7 +198,7 @@ namespace Gordian.Engine.Tests.Events
 
         private static ResourceManager? Open()
         {
-            if (!Directory.Exists(GameDirectory)) return null;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             return rm;

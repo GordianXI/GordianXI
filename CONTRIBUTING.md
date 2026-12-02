@@ -25,7 +25,12 @@ under [docs/](docs/README.md).
    dotnet build
    dotnet test
    ```
-   Some tests read a local Final Fantasy XI install and are skipped when none is found.
+   Some tests read a local Final Fantasy XI install (read only; they never write to it). They find it from the
+   `GORDIAN_FFXI_DIR` environment variable, then on Windows the PlayOnline registry keys the app uses, then the usual
+   folders (`Program Files (x86)` on `C:`, or `~/.wine/drive_c/...` on Linux and macOS). Point `GORDIAN_FFXI_DIR` at the
+   `FINAL FANTASY XI` folder (the one holding `ROM`) when your install is elsewhere, or set it to `none` to turn the
+   real-data tests off. Without an install those tests are reported as **Skipped**, not passed, so check the skip
+   count: CI has no game data, so every real-data test shows as Skipped there and only a local run exercises them.
 4. **Open a pull request** against `main`. Say `Closes #N` for each issue it finishes, and describe what you changed and
    how you checked it.
 5. **Review and merge.** CI builds and tests every PR on Windows and Ubuntu, and CodeQL scans it. A code change is merged
@@ -69,8 +74,9 @@ under [docs/](docs/README.md).
   `tests/Gordian.Engine.Tests`, even when its subject is a Core type; `tests/Gordian.Core.Tests` never references the
   engine. Test-data builders and helpers that both projects need go in `tests/Gordian.Core.Tests/Shared`.
 - **Tests use xUnit v3** and must not depend on a network server or on the tester's own settings. Use loopback stand-ins
-  for servers and scratch folders for files. Tests that need the retail game data skip themselves when it is not
-  installed.
+  for servers and scratch folders for files. Tests that need the retail game data take the install from
+  `RetailData.GameDirectory` (`tests/Gordian.Core.Tests/Shared/RetailData.cs`) and call `RetailData.SkipIfMissing()`, so
+  they report Skipped when it is not installed. Never hardcode an install path, and never write to the install.
 
 ## Licence of contributions
 

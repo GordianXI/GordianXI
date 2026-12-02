@@ -19,7 +19,7 @@ namespace Gordian.Engine.Tests.Ui
     /// <summary>The stock Items window (#351) and Equipment window (#352): the shared item list, Use / Drop, sorting, storages, equipping.</summary>
     public class StockUiItemWindowTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         private const ushort Potion = 4112, EchoDrops = 4151, Chestnut = 639, BronzeCap = 12448, LeatherBandana = 12440,
             HomeRing = 28540, BronzeSword = 16535, Brass = 12449, FireCrystal = 4096;
@@ -1099,7 +1099,7 @@ namespace Gordian.Engine.Tests.Ui
         [Fact]
         public void RetailMenus_ItemAndEquipmentWindowsResolve()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var library = UiResourceLibrary.Load(rm);

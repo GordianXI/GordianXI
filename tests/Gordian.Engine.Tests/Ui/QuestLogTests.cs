@@ -15,7 +15,7 @@ namespace Gordian.Engine.Tests.Ui
     /// <summary>The Missions, Quests and Region Info windows (#488).</summary>
     public class QuestLogTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         #region Test data
 
@@ -623,7 +623,7 @@ namespace Gordian.Engine.Tests.Ui
         [Fact]
         public void RetailTables_NameEveryBook()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var catalog = StockUiQuestLogCatalog.FromTables(rm.GetDMsgTable);
@@ -651,7 +651,7 @@ namespace Gordian.Engine.Tests.Ui
         [Fact]
         public void RetailMenus_QuestLogWindowsResolve()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var library = UiResourceLibrary.Load(rm);

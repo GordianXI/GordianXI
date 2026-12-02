@@ -21,7 +21,7 @@ namespace Gordian.Engine.Tests.Graphics
     /// </summary>
     public class AttachedZoneEffectsTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         private static ZoneEmitterTemplate Generator(string id, ushort life)
         {
@@ -242,7 +242,7 @@ namespace Gordian.Engine.Tests.Graphics
 
         private static ZoneGeometry? LoadZone(int zoneId)
         {
-            if (!Directory.Exists(GameDirectory)) return null;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             return rm.TryLoadZone(zoneId, out var zone, out _) ? zone : null;

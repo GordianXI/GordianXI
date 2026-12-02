@@ -18,6 +18,11 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
+    <Using Include="Gordian.Tests.Shared" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Gordian.Core.Tests\Shared\RetailData.cs" Link="Shared\RetailData.cs" />
   </ItemGroup>
 
   <ItemGroup>

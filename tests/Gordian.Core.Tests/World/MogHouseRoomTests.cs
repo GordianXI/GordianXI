@@ -8,7 +8,7 @@ namespace Gordian.Core.Tests.World
     /// <summary>The Mog House room: what is drawn and walked, and its way out (#354).</summary>
     public class MogHouseRoomTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         private static ZoneLoginInfo Login(bool myRoom, ushort room) =>
             default(ZoneLoginInfo) with { LoginState = myRoom ? SaveLoginState.MyRoom : SaveLoginState.Game, MyroomMapNumber = room };
@@ -98,7 +98,7 @@ namespace Gordian.Core.Tests.World
         [Fact]
         public void Room_IsWalkable_AndItsDoorIsATargetableClosedDoor()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             ushort key = MogHouseRooms.ZoneKey(0x121);
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();

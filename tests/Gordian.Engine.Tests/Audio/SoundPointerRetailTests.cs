@@ -12,7 +12,7 @@ namespace Gordian.Engine.Tests.Audio
     /// <summary>The 0x3D SoundEffectPointer sections of retail DATs (#38).</summary>
     public class SoundPointerRetailTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
         private readonly ITestOutputHelper _output;
 
         public SoundPointerRetailTests(ITestOutputHelper output) => _output = output;
@@ -31,10 +31,7 @@ namespace Gordian.Engine.Tests.Audio
         [InlineData(4)]   // Bibiki Bay
         public void Retail_ZonePointersResolveToFiles(int zoneId)
         {
-            if (!Directory.Exists(GameDirectory))
-            {
-                return;
-            }
+            RetailData.SkipIfMissing();
 
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
@@ -106,7 +103,7 @@ namespace Gordian.Engine.Tests.Audio
         [Fact]
         public void Retail_SouthGustabergDirt_PlaysTheDryPathStep()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             byte[]? dat = rm.LoadDatBytesByFileId(ZoneDataLoader.GetZoneModelFileId(107));
@@ -135,7 +132,7 @@ namespace Gordian.Engine.Tests.Audio
         [InlineData(237, "_6l0", 9021, 9022, 10f)]
         public void DoorRoutineSounds_ComeFromTheDoorsOpenAndClos(int zoneId, string doorId, int open, int close, float far)
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             byte[]? dat = rm.LoadDatBytesByFileId(ZoneDataLoader.GetZoneModelFileId(zoneId));

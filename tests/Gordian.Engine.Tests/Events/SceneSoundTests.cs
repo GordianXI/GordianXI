@@ -13,7 +13,7 @@ namespace Gordian.Engine.Tests.Events
     /// <summary>Cutscene routine sounds: sound commands and sound generators of scene DATs (#167, in-game round 2).</summary>
     public class SceneSoundTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
         private readonly ITestOutputHelper _output;
 
         public SceneSoundTests(ITestOutputHelper output) => _output = output;
@@ -33,10 +33,7 @@ namespace Gordian.Engine.Tests.Events
         [Fact]
         public void Retail_PortJeuno324_SchedulesItsRoutineSounds()
         {
-            if (!Directory.Exists(GameDirectory))
-            {
-                return;
-            }
+            RetailData.SkipIfMissing();
 
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
@@ -79,10 +76,7 @@ namespace Gordian.Engine.Tests.Events
         [Fact]
         public void Retail_HeldSound_StartsAndStopsByName()
         {
-            if (!Directory.Exists(GameDirectory))
-            {
-                return;
-            }
+            RetailData.SkipIfMissing();
 
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();

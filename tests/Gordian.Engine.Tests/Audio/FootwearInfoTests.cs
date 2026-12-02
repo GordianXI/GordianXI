@@ -13,7 +13,7 @@ namespace Gordian.Engine.Tests.Audio
     /// <summary>The footwear Info section digits that pick a footstep pointer (#40).</summary>
     public class FootwearInfoTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
         private readonly ITestOutputHelper _output;
 
         public FootwearInfoTests(ITestOutputHelper output) => _output = output;
@@ -21,10 +21,7 @@ namespace Gordian.Engine.Tests.Audio
         [Fact]
         public void Retail_FeetDigitsNamePointersTheZoneHas()
         {
-            if (!Directory.Exists(GameDirectory))
-            {
-                return;
-            }
+            RetailData.SkipIfMissing();
 
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();

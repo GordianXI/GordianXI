@@ -10,7 +10,7 @@ namespace Gordian.Core.Tests.World
     /// <summary>Ship zones' vessels, their voyages and the ships that call at dock zones (#403).</summary>
     public class VoyageScheduleTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
         private readonly ITestOutputHelper _output;
 
         public VoyageScheduleTests(ITestOutputHelper output) => _output = output;
@@ -195,7 +195,7 @@ namespace Gordian.Core.Tests.World
         [InlineData(220, 1)] // Ship bound for Selbina
         public void ShipZones_LoadTheirVessel_AndWalkItsDeck(int zoneId, int routes)
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             Assert.True(rm.TryLoadZone(zoneId, out var zone, out _));
@@ -224,7 +224,7 @@ namespace Gordian.Core.Tests.World
         [Fact]
         public void VoyageZones_KeepTheirVesselsEffectsAndDoorsOnBoard()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             // The Manaclipper's wake (s_pa/effe/nami) is authored at the vessel's origin; the rocks' surf is not.
@@ -254,7 +254,7 @@ namespace Gordian.Core.Tests.World
         [Fact]
         public void DockZones_HaveNoVesselOfTheirOwn()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             foreach (int zoneId in new[] { 2, 4 })

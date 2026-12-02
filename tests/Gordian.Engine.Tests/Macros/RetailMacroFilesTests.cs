@@ -9,7 +9,7 @@ namespace Gordian.Engine.Tests.Macros
 {
     /// <summary>
     /// The retail macro files (docs/ui/macros.md) with synthesized fixtures built to the layout read from the maintainer's
-    /// files, plus a read-only check against the maintainer's install when it is present.
+    /// files, plus a read-only check against the retail install when it is present.
     /// </summary>
     public class RetailMacroFilesTests
     {
@@ -117,12 +117,16 @@ namespace Gordian.Engine.Tests.Macros
             }
         }
 
-        /// <summary>The maintainer's retail files (read only), when present: every set file decodes and checks out.</summary>
+        /// <summary>The retail install's macro files (read only), when present: every set file decodes and checks out.</summary>
         [Fact]
         public void RetailInstall_SetFilesDecodeWhenPresent()
         {
-            string root = Path.Combine("G:" + Path.DirectorySeparatorChar, "Program Files (x86)", "PlayOnline", "SquareEnix", "FINAL FANTASY XI", "USER", "e50480");
-            if (!Directory.Exists(root)) return;
+            string userDir = Path.Combine(RetailData.SkipIfMissing(), "USER");
+            // The character folder with the most macro set files (each character has one under USER).
+            string? root = Directory.Exists(userDir)
+                ? Directory.EnumerateDirectories(userDir).OrderByDescending(d => Directory.EnumerateFiles(d, "mcr*.dat").Count()).ThenBy(d => d, StringComparer.Ordinal).FirstOrDefault()
+                : null;
+            Assert.SkipWhen(root is null || !Directory.EnumerateFiles(root, "mcr*.dat").Any(), "No character macro files under USER in the retail install.");
             int checkedFiles = 0;
             foreach (string path in Directory.EnumerateFiles(root, "mcr*.dat"))
             {

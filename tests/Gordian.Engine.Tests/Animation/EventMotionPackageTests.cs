@@ -14,7 +14,7 @@ namespace Gordian.Engine.Tests.Animation
     /// <summary>The 0x66 motion packages (#176). Skipped without the game install.</summary>
     public class EventMotionPackageTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         private static EventMotionBank? Load(ResourceManager rm, int package)
         {
@@ -71,7 +71,7 @@ namespace Gordian.Engine.Tests.Animation
         [InlineData(6)]
         public void RaceSetTables_HoldTheSameKindsForEveryRace(int slot)
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var despair = Load(rm, 140 + 10 * slot)!;
@@ -106,7 +106,7 @@ namespace Gordian.Engine.Tests.Animation
         [InlineData(130, CharacterRace.Galka)]
         public void RacePackage_LooksUpAndHolds(int package, CharacterRace race)
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var bank = Load(rm, package);
@@ -157,7 +157,7 @@ namespace Gordian.Engine.Tests.Animation
         [InlineData(2161, 61900, "tlk0")]
         public void Package_HasTheGesture(int package, int fileId, string routine)
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var bank = Load(rm, package);
@@ -174,7 +174,7 @@ namespace Gordian.Engine.Tests.Animation
         [Fact]
         public void HumeKneel_HoldsItsLastClip()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var bank = Load(rm, 9)!;
@@ -186,7 +186,7 @@ namespace Gordian.Engine.Tests.Animation
         [Fact]
         public void SaluteOfTheFirstTable_JoinsTheWaistPart()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var bank = Load(rm, 21)!;

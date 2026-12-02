@@ -17,7 +17,7 @@ namespace Gordian.Engine.Tests.Network
     /// </summary>
     public class BattleMessageTableTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         private const uint Knot = 0x01000001, Rabbit = 0x01000002;
 
@@ -218,7 +218,7 @@ namespace Gordian.Engine.Tests.Network
         [Fact]
         public void RetailMonsterAbilityNames_MatchLandSandBoatsMobSkillIds()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var catalog = Gordian.Engine.Actions.ActionCatalog.Load(rm)!;
@@ -235,7 +235,7 @@ namespace Gordian.Engine.Tests.Network
         [Fact]
         public void RetailTable_WordsSkillUpsAndHitsLikeRetail()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             // File id 7027 resolves to ROM/27/72 (checked against the file table 2026-10-10).

@@ -15,7 +15,7 @@ namespace Gordian.App.Tests.Graphics
     /// </summary>
     public class VesselRenderTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
         private const uint Width = 640, Height = 360;
 
         [Fact]
@@ -41,7 +41,7 @@ namespace Gordian.App.Tests.Graphics
         [Fact]
         public void CarpentersLanding_DrawsTheBargeAtItsDock_AndPhanauetChannelItsDeck()
         {
-            if (!OperatingSystem.IsWindows() || !Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing(windowsOnly: true);
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             Assert.True(rm.TryLoadZone(2, out var dock, out var dockTextures));

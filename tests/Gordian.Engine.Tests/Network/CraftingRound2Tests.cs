@@ -26,7 +26,7 @@ namespace Gordian.Engine.Tests.Network
     /// </summary>
     public class CraftingRound2Tests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         private static string? Resolve(byte kind, int id) => kind switch
         {
@@ -58,7 +58,7 @@ namespace Gordian.Engine.Tests.Network
         [Fact]
         public void RetailTable_PrintsTheSynthesisLinesAsRetailDoes()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var messages = new ClientMessageController(new ClientMessageTables(rm.LoadDatBytesByFileId), _ => null) { NameResolver = Resolve };

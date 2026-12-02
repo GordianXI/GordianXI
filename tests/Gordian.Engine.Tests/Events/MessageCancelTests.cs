@@ -15,7 +15,7 @@ namespace Gordian.Engine.Tests.Events
     /// </summary>
     public class MessageCancelTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
         private static readonly TimeSpan Frame = TimeSpan.FromSeconds(1.0 / 60);
 
         private static EventVm Make(byte[] code, RecordingHost host)
@@ -105,7 +105,7 @@ namespace Gordian.Engine.Tests.Events
         [InlineData(23, 0x7FFFFFF0u, false)]
         public void RetailEvents_AllowTheCancelOnlyWhereTheyDoNotClearIt(int eventId, uint actor, bool cancellable)
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var script = ZoneEventScript.Parse(rm.LoadDatBytesByFileId(ZoneEventScript.GetFileId(230))!)!;

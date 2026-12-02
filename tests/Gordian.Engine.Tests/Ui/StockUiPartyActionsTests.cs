@@ -482,13 +482,13 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(StockUiSocialCommand.AllianceDissolve, social.Runs[1].Command);
         }
 
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         /// <summary>The retail Party lists, their submenus and the people windows exist, and every selectable button has an entry.</summary>
         [Fact]
         public void RetailMenus_PartyWindowsResolve()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var library = UiResourceLibrary.Load(rm);

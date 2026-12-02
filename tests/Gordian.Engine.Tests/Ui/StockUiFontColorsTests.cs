@@ -15,7 +15,7 @@ namespace Gordian.Engine.Tests.Ui
 {
     public class StockUiFontColorsTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         /// <summary>
         /// The colour table of a never-edited character's cnf.dat (the maintainer's USER/3..6, 2026-09): 23 entries
@@ -303,7 +303,7 @@ namespace Gordian.Engine.Tests.Ui
         [Fact]
         public void RetailConfigRowTable_HoldsEveryRowsText()
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             foreach (var e in StockUiFontColors.Entries)

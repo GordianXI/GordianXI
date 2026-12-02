@@ -17,7 +17,7 @@ namespace Gordian.Engine.Tests.Animation
     /// <summary>The talking mouth and the blink (#185). The data test is skipped without the game install.</summary>
     public class FaceMotionTests
     {
-        private const string GameDirectory = @"G:\Program Files (x86)\PlayOnline\SquareEnix\FINAL FANTASY XI";
+        private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         // root 0 -> head 1 -> jaw 2 -> lip 3; eyelid 4 under the head.
         private static Skeleton Skeleton() => new(new[]
@@ -206,7 +206,7 @@ namespace Gordian.Engine.Tests.Animation
         [InlineData(CharacterRace.Galka, 44)]
         public void RaceSkeleton_HasTheMouthAndBlinkClips(CharacterRace race, int mouthJoint)
         {
-            if (!Directory.Exists(GameDirectory)) return;
+            RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
             rm.InitializeFileTable();
             var container = EntityModelLoader.ParseDatContainer(rm.LoadDatBytes(CharacterEquipmentResolver.GetBaseSkeletonPath(race))!, "base");
