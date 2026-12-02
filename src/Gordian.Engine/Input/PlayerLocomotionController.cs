@@ -3,6 +3,7 @@
 // FFXI coordinate space specifications: 0=East (+X), 64=South (-Z), 128=West (-X), 192=North (+Z).
 
 using System;
+using System.Collections.Generic;
 using Gordian.Core.Profiles;
 using System.Numerics;
 using Gordian.Engine.Actions;
@@ -134,7 +135,7 @@ namespace Gordian.Engine.Input
         private bool _airborne;
         private float _fallSpeed;
         private PlatformHeight[] _platforms = Array.Empty<PlatformHeight>();
-        private DoorBlocker[] _closedDoors = Array.Empty<DoorBlocker>();
+        private readonly List<DoorBlocker> _closedDoors = new(); // refilled each tick (#724)
 
         /// <summary>
         /// Test hook: the Earth seconds since the Vana'diel epoch used to place moving platforms (defaults to now on the session's <see cref="WorldState.Clock"/>).
@@ -1242,7 +1243,7 @@ namespace Gordian.Engine.Input
             var previousPlatforms = _platforms;
             double platformClock = PlatformClock?.Invoke() ?? _world.Clock.GetEarthSecondsSinceEpoch(DateTime.UtcNow);
             _platforms = MovingPlatforms.Evaluate(_world.Collision, _world, platformClock);
-            _closedDoors = ZoneDoors.EvaluateClosed(_world.Collision, _world);
+            ZoneDoors.EvaluateClosed(_world.Collision, _world, _closedDoors);
             LogPlatformJumps(previousPlatforms, platformClock);
             RideMovingPlatform(localEnt);
 
@@ -1542,7 +1543,7 @@ namespace Gordian.Engine.Input
                 target = collision.ResolveWalls(start, target, BodyRadius, StepUpHeight, BodyHeight);
 
                 // Closed doors fill their doorway (the collision soup has none of their leaves).
-                target = ZoneDoors.Resolve(_closedDoors, start, target, BodyRadius, StepUpHeight, BodyHeight);
+                target = ZoneDoors.Resolve(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_closedDoors), start, target, BodyRadius, StepUpHeight, BodyHeight);
 
                 // The shaft doors keep the player out of an elevator shaft unless its platform is at the player's level.
                 if (MovingPlatforms.EntersEmptyShaft(_platforms, start, target, StepUpHeight)) target = start;

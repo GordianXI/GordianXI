@@ -853,7 +853,7 @@ namespace Gordian.Engine.Tests.Ui
                 Assert.NotNull(menu);
                 Assert.NotNull(frameImage);
                 // The rebuilt frame: the background plus one capsule pair per row, the background as tall as the frame.
-                Assert.Equal(1 + 2 * rows.Count, frameImage!.Parts.Count);
+                Assert.Equal(1 + 2 * rows.Count, frameImage!.Parts.Length);
                 Assert.Equal(menu!.Frame.Height, frameImage.Parts[0].BottomLeft.Y);
                 Assert.Equal(112, frameImage.Parts[0].BottomRight.X);
                 for (int i = 0; i < rows.Count; i++)

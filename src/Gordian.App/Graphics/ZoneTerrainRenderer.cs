@@ -3782,6 +3782,14 @@ namespace Gordian.App.Graphics
         private sealed class SubEnvironmentScene
         {
             public ResourceSet? Set { get; set; }
+
+            // Reused every frame so lighting a sub-environment allocates nothing (#724).
+            public EnvironmentKeyframe Current { get; } = new();
+            public EnvironmentKeyframe Previous { get; } = new();
+            public EnvironmentKeyframe Blend { get; } = new();
+            public ZoneEnvironmentSettings Lighting { get; } = new();
+
+            public static readonly Vector3 DefaultSunDirection = new ZoneEnvironmentSettings().SunDirection;
         }
 
         /// <summary>One scene entry per sub-environment of the zone (this renderer's, rewritten each frame).</summary>
@@ -3811,16 +3819,19 @@ namespace Gordian.App.Graphics
             foreach (var (id, scene) in scenes)
             {
                 var uniform = sceneUniform;
-                var keyframe = data.InterpolateSubEnvironment(id, environment.TimeOfDayHours, environment.WeatherId);
+                var keyframe = data.InterpolateSubEnvironment(id, environment.TimeOfDayHours, environment.WeatherId, scene.Current);
                 // Across a weather change the sub-environment's lights fade as the zone's do (WeatherCrossFade).
                 if (keyframe != null && environment.PreviousWeatherId is { } previousWeather &&
-                    data.InterpolateSubEnvironment(id, environment.TimeOfDayHours, previousWeather) is { } previous)
+                    data.InterpolateSubEnvironment(id, environment.TimeOfDayHours, previousWeather, scene.Previous) is { } previous)
                 {
-                    keyframe = EnvironmentKeyframe.Lerp(previous, keyframe, Math.Clamp(environment.WeatherBlend, 0.0f, 1.0f), keyframe.Hour);
+                    keyframe = EnvironmentKeyframe.Lerp(previous, keyframe, Math.Clamp(environment.WeatherBlend, 0.0f, 1.0f), keyframe.Hour, scene.Blend);
                 }
                 if (keyframe != null)
                 {
-                    var lighting = new ZoneEnvironmentSettings();
+                    var lighting = scene.Lighting;
+                    // A keyframe sets the light direction only indoors; outdoors it stays the settings' default, as on the
+                    // fresh settings each frame made before the reuse.
+                    if (!keyframe.Indoors) lighting.SunDirection = SubEnvironmentScene.DefaultSunDirection;
                     lighting.ApplyKeyframe(keyframe);
                     if (actorLights != null) actorLights[id] = ActorLighting.From(lighting);
                     uniform.SunDirection = new Vector4(lighting.SunDirection, 0.0f);

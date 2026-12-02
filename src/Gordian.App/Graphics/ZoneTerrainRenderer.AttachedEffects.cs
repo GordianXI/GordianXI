@@ -30,6 +30,8 @@ namespace Gordian.App.Graphics
         }
 
         private Dictionary<ZoneParticleEmitter, WeatherSkyLayer> _attachedLayers = new(ReferenceEqualityComparer.Instance);
+        /// <summary>Refilled by <c>ZoneDoors.DoorEntities</c> on each update (#724).</summary>
+        private readonly Dictionary<string, WorldEntity> _doorScratch = new(StringComparer.Ordinal);
         private Dictionary<ZoneParticleEmitter, AttachedBinding> _attachedBindings = new(ReferenceEqualityComparer.Instance);
         private DoorEffectTrigger? _doorEffects;
         private Action<ZoneParticleEmitter, ZoneRoutineActors>? _bindAttached;
@@ -97,7 +99,7 @@ namespace Gordian.App.Graphics
             foreach (var (emitter, layer) in _attachedLayers)
             {
                 if (layer.OwnerDoorId == null || !emitter.Template.Definition.AutoRun || _attachedBindings.ContainsKey(emitter)) continue;
-                doors ??= ZoneDoors.DoorEntities(World);
+                doors ??= ZoneDoors.DoorEntities(World, _doorScratch);
                 if (doors.TryGetValue(layer.OwnerDoorId, out var door)) BindAttached(emitter, new ZoneRoutineActors(door.ServerId, door.ServerId));
             }
         }

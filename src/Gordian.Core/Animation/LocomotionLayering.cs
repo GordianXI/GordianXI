@@ -155,7 +155,8 @@ namespace Gordian.Core.Animation
         /// space, from <see cref="SkeletonPoseEvaluator"/> with the same <paramref name="parentOverrides"/>.
         /// </summary>
         public static SkeletonPoseEvaluator.EvaluatedPose Combine(Skeleton skeleton, SkeletonPoseEvaluator.EvaluatedPose upper,
-            SkeletonPoseEvaluator.EvaluatedPose lower, IReadOnlyDictionary<int, int>? parentOverrides = null)
+            SkeletonPoseEvaluator.EvaluatedPose lower, IReadOnlyDictionary<int, int>? parentOverrides = null,
+            SkeletonPoseEvaluator.PoseBuffer? into = null)
         {
             ArgumentNullException.ThrowIfNull(skeleton);
             var split = SplitOf(skeleton);
@@ -163,10 +164,21 @@ namespace Gordian.Core.Animation
             int n = Math.Min(upper.Rotations.Length, lower.Rotations.Length);
             if (split.UpperRoot < 0 || chest < 0 || chest >= n) return upper;
 
-            var rotations = (Quaternion[])lower.Rotations.Clone();
-            var translations = (Vector3[])lower.Translations.Clone();
-            var scales = lower.Scales.Length == n ? (Vector3[])lower.Scales.Clone() : new Vector3[n];
-            if (lower.Scales.Length != n) Array.Fill(scales, Vector3.One);
+            Quaternion[] rotations;
+            Vector3[] translations, scales;
+            if (into != null)
+            {
+                into.EnsureSize(n);
+                (rotations, translations, scales) = (into.Rotations, into.Translations, into.Scales);
+            }
+            else
+            {
+                (rotations, translations, scales) = (new Quaternion[n], new Vector3[n], new Vector3[n]);
+            }
+            lower.Rotations.AsSpan(0, n).CopyTo(rotations);
+            lower.Translations.AsSpan(0, n).CopyTo(translations);
+            if (lower.Scales.Length == n) lower.Scales.AsSpan(0, n).CopyTo(scales);
+            else Array.Fill(scales, Vector3.One);
             var turn = Quaternion.Normalize(lower.Rotations[chest] * Quaternion.Inverse(upper.Rotations[chest]));
             for (int j = 0; j < n; j++)
             {
@@ -206,8 +218,8 @@ namespace Gordian.Core.Animation
 
             // Parents before children: the neck keeps its place on the chest, each joint below it hangs from its parent as in
             // the swing, turned by the parent's turn.
-            var turns = new Quaternion[n];
-            var done = new bool[n];
+            Span<Quaternion> turns = n <= 256 ? stackalloc Quaternion[n] : new Quaternion[n];
+            Span<bool> done = n <= 256 ? stackalloc bool[n] : new bool[n];
             for (int pass = 0; pass < n; pass++)
             {
                 bool progressed = false;

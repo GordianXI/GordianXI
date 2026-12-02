@@ -283,7 +283,7 @@ namespace Gordian.App.Graphics
         {
             if (!library.TryGetGroup("anc_s", out var group) || group.Images.Count == 0) return;
             var image = SelectCursorFrame(group, timestamp);
-            if (image.Parts.Count == 0) return;
+            if (image.Parts.Length == 0) return;
             float right = float.MinValue, top = float.MaxValue, bottom = float.MinValue;
             foreach (var part in image.Parts)
             {
@@ -302,7 +302,7 @@ namespace Gordian.App.Graphics
         {
             if (!library.TryGetGroup("anc_s", out var group) || group.Images.Count == 0) return;
             var image = SelectCursorFrame(group, timestamp);
-            if (image.Parts.Count == 0) return;
+            if (image.Parts.Length == 0) return;
 
             // The authored sprite points right; its tip is the rightmost point, halfway down.
             float right = float.MinValue, top = float.MaxValue, bottom = float.MinValue;

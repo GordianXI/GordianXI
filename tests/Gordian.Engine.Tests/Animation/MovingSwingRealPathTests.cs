@@ -178,10 +178,17 @@ namespace Gordian.Engine.Tests.Animation
 
             float most = 0f, fastest = 0f, previous = 0f;
             int swingFrames = 0;
+            var buffers = new AnimationPoseBuffers();
             for (int f = 0; f < 144 * 4; f++)
             {
                 if (f % 144 == 10) me.Animation.EnqueueAction(Swing(me, (ushort)(f / 144 % 2)));
                 Frame();
+                // The renderer poses into the character's reused buffers (#724): the same pose, every frame, moving swing or not.
+                var reused = me.Animation.EvaluatePose(skeleton, overrides, buffers);
+                var fresh = me.Animation.EvaluatePose(skeleton, overrides);
+                Assert.Equal(fresh.Rotations, reused.Rotations);
+                Assert.Equal(fresh.Translations, reused.Translations);
+                Assert.Equal(fresh.Scales, reused.Scales);
                 if (me.Animation.LowerBodyClip is not { } lowerBody) continue;
                 swingFrames++;
                 var pose = me.Animation.EvaluatePose(skeleton, overrides);

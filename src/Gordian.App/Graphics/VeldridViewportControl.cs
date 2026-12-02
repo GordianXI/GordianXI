@@ -1355,7 +1355,7 @@ namespace Gordian.App.Graphics
                                 _deviceManager.CurrentWidth,
                                 _deviceManager.CurrentHeight,
                                 _presentationHeld ? HeldPoseEntities(drawnWorld, localPlayerServerId)
-                                    : (_activeSession?.World ?? drawnWorld)?.EventZoneId is > 0 ? SceneZoneEntities(drawnWorld) : drawnWorld?.Entities,
+                                    : (_activeSession?.World ?? drawnWorld)?.EventZoneId is > 0 ? SceneZoneEntities(drawnWorld) : FrameEntities(drawnWorld),
                                 ResourceManager,
                                 localPlayerServerId,
                                 isLocalPlayerEngaged,
@@ -2149,6 +2149,16 @@ namespace Gordian.App.Graphics
         /// </summary>
         /// <summary>This frame's entities while an event shows another zone (render thread only).</summary>
         private readonly System.Collections.Generic.List<WorldEntity> _sceneZoneEntities = new();
+
+        /// <summary>The drawn world's entities, refilled each frame into one list (#724); null without a world.</summary>
+        private System.Collections.Generic.List<WorldEntity>? FrameEntities(WorldState? world)
+        {
+            if (world == null) return null;
+            world.GetAllEntities(_frameEntities);
+            return _frameEntities;
+        }
+
+        private readonly System.Collections.Generic.List<WorldEntity> _frameEntities = new();
 
         /// <summary>
         /// The entities drawn while an event shows another zone (0x34 / 0x35): only those the event has placed. Retail deletes

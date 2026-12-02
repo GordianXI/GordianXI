@@ -94,7 +94,7 @@ namespace Gordian.App.Graphics
         public static UiColor ColorOf(UiResourceLibrary library, NamePlateColor color)
         {
             int index = (int)color;
-            if (library.TryGetGroup("ncol", out var group) && index < group.Images.Count && group.Images[index].Parts.Count > 0)
+            if (library.TryGetGroup("ncol", out var group) && index < group.Images.Count && group.Images[index].Parts.Length > 0)
             {
                 return group.Images[index].Parts[0].ColorTopLeft;
             }
@@ -119,6 +119,10 @@ namespace Gordian.App.Graphics
             return ids;
         }
 
+        [ThreadStatic] private static List<NamePlateAnchor>? t_ordered;
+        [ThreadStatic] private static List<uint>? t_claimGroup;
+        private static readonly Comparison<NamePlateAnchor> ByPixelsPerYalm = static (a, b) => a.PixelsPerYalm.CompareTo(b.PixelsPerYalm);
+
         /// <summary>
         /// Draws every plate far to near and returns where the target's went (null when it has none on screen).
         /// </summary>
@@ -133,11 +137,15 @@ namespace Gordian.App.Graphics
         {
             subTarget = null;
             if (anchors.Count == 0) return null;
-            var ordered = new List<NamePlateAnchor>(anchors);
-            ordered.Sort((a, b) => a.PixelsPerYalm.CompareTo(b.PixelsPerYalm));
+            // Scratch lists kept per thread and reused each frame (#724).
+            var ordered = t_ordered ??= new List<NamePlateAnchor>();
+            ordered.Clear();
+            for (int i = 0; i < anchors.Count; i++) ordered.Add(anchors[i]);
+            ordered.Sort(ByPixelsPerYalm);
 
             uint localId = session.LocalPlayer.ServerId;
-            var claimGroup = new List<uint>();
+            var claimGroup = t_claimGroup ??= new List<uint>();
+            claimGroup.Clear();
             foreach (var member in session.Party.Members) claimGroup.Add(member.ServerId);
             uint targetId = session.ActionService.CurrentTarget?.ServerId ?? 0;
             uint subTargetId = session.ActionService.SubTargeting?.Current.ServerId ?? 0;
@@ -206,7 +214,7 @@ namespace Gordian.App.Graphics
             if (icon != NamePlateIcon.None && (int)icon < font.Group.Images.Count)
             {
                 var image = font.Group.Images[(int)icon];
-                if (image.Parts.Count > 0) renderer.DrawImage(image, left - iconWidth, top, s, iconTint);
+                if (image.Parts.Length > 0) renderer.DrawImage(image, left - iconWidth, top, s, iconTint);
             }
 
             renderer.DrawText(font, name, left, top, s, color);
@@ -225,7 +233,7 @@ namespace Gordian.App.Graphics
         private static void DrawStars(StockUiRenderer renderer, UiFont font, float centerX, float nameTop, float s)
         {
             float bigTop = nameTop - 16 * s;
-            if (LargeStarGlyph < font.Group.Images.Count && font.Group.Images[LargeStarGlyph].Parts.Count > 0)
+            if (LargeStarGlyph < font.Group.Images.Count && font.Group.Images[LargeStarGlyph].Parts.Length > 0)
             {
                 // fontshp icons are authored from y -2 to 14; lift by their own offset so the star sits on the name.
                 renderer.DrawImage(font.Group.Images[LargeStarGlyph], centerX - 8 * s, bigTop + 2 * s, s);

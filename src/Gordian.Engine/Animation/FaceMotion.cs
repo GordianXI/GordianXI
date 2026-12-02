@@ -143,9 +143,10 @@ namespace Gordian.Engine.Animation
         public static void Layer(Skeleton skeleton, in SkeletonPoseEvaluator.EvaluatedPose pose, AnimationClip clip, float time, bool loop)
         {
             int n = Math.Min(skeleton.Count, pose.Rotations.Length);
-            Span<int> joints = stackalloc int[Math.Min(clip.Tracks.Count, 64)];
+            var tracked = clip.TrackJoints;
+            Span<int> joints = stackalloc int[Math.Min(tracked.Length, 64)];
             int count = 0;
-            foreach (int joint in clip.Tracks.Keys)
+            foreach (int joint in tracked)
             {
                 if (joint > 0 && joint < n && count < joints.Length) joints[count++] = joint;
             }

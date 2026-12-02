@@ -72,7 +72,23 @@ namespace Gordian.Core.Resources.Ui
         /// The sampled texture's 16-character resource id (8-character category + 8-character name, space padded,
         /// category case varies: "MENU    yubi    ", "menu    hfr1    ").
         /// </summary>
-        public string TextureName { get; init; } = string.Empty;
+        public string TextureName
+        {
+            get => _textureName;
+            init
+            {
+                _textureName = value ?? string.Empty;
+                TrimmedTextureName = UiResourceLibrary.TrimResourceName(_textureName);
+            }
+        }
+
+        private readonly string _textureName = string.Empty;
+
+        /// <summary>
+        /// The texture's name without its category (<see cref="UiResourceLibrary.TrimResourceName"/>: "yubi", "hfr1"), taken
+        /// once when the part is made so drawing never builds the string (#724).
+        /// </summary>
+        public string TrimmedTextureName { get; private init; } = string.Empty;
     }
 
     /// <summary>
@@ -80,7 +96,11 @@ namespace Gordian.Core.Resources.Ui
     /// </summary>
     public sealed class UiImage
     {
-        public IReadOnlyList<UiSpritePart> Parts { get; init; } = Array.Empty<UiSpritePart>();
+        /// <summary>
+        /// The parts, drawn in order. An array, not a list interface, so the drawing loops (every glyph of every name plate
+        /// each frame) enumerate it without a boxed enumerator (#724).
+        /// </summary>
+        public UiSpritePart[] Parts { get; init; } = Array.Empty<UiSpritePart>();
     }
 
     /// <summary>
