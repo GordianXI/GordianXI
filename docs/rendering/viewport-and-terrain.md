@@ -745,6 +745,34 @@ So decals keep their place, and Konschtat's switches stay. Fewer switches there 
 | Default | 2.59 → 2.14 ms (−17 %) | 2.93 → 2.50 ms (−15 %) |
 | Extended | 3.71 → 3.19 ms (−14 %) | 4.25 → 3.68 ms (−13 %) |
 
+**Round 2, item 1: shared vertex chunks (built).** Every zone submesh that #606's batch pool does not take now shares a vertex buffer with its neighbours in authored order (`ZoneVertexPool`). That covers the large terrain pieces, decals, swaying meshes, water, platforms, doors and a voyage's vessel.
+- Chunks hold up to 65,536 vertices, and each submesh's 16-bit indices are rebased into its chunk.
+- Swaying meshes fill chunks of their own. Each has a parallel wind buffer holding a vertex's wind offsets at the same index, so every member binds both streams at offset 0. This replaces #606's wind pool.
+- A run of zone draws then binds one vertex buffer per chunk instead of one per submesh (`BindVertexBuffers` already skipped a bind that does not change).
+- The draws use the same vertices and indices in the same order, so the 52 views still match pixel for pixel. The views do exercise the sway: a deliberately wrong wind offset changes 2,000-148,000 pixels in the Konschtat, Bibiki Bay and Windurst views.
+
+| Zone | Submeshes outside the batch pool (swaying) | Vertex buffers before → after | Wind buffers after |
+|---|---|---|---|
+| Konschtat Highlands | 18,599 (12,294) | 18,599 → 20 | 8 |
+| La Theine Plateau | 19,040 (16,114) | 19,040 → 30 | 19 |
+| Bibiki Bay | 7,796 (3,186) | 7,796 → 17 | 5 |
+| Northern San d'Oria / Bastok Markets / Windurst Woods | 457 / 960 / 853 | 457 / 960 / 853 → 1 / 2 / 3 | 0 / 0 / 1 |
+
+*Memory against the zone cache budget (#576).*
+- The chunks are planned before any is made, and each is created at its exact size.
+- A zone therefore holds the same vertex and wind bytes it did with a buffer per submesh. `ResidentZone.Bytes` counts them against the GPU zone cache budget as before: Konschtat 75 MB, La Theine 117 MB, Bibiki Bay 60 MB, the towns 14-17 MB.
+- So there is no extra memory, and up to 19,000 fewer driver allocations per zone.
+- The upload log line gives the chunk count.
+
+Same benchmark and method, against the quick-wins commit, p50 CPU per frame (median of three):
+
+| Draw distance | D3D11 | Vulkan |
+|---|---|---|
+| Default | 2.31 → 2.13 ms (−8 %) | 2.54 → 2.47 ms (−3 %) |
+| Extended | 3.28 → 2.66 ms (−19 %) | 3.97 → 3.34 ms (−16 %) |
+
+The base runs read lower than the quick-wins table's "after" on D3D11 and higher on Vulkan Extended: other runs on the same machine drift by about 0.2 ms, which is why each comparison alternates its own base.
+
 **Not worth doing, or not possible without changing pixels.** One pipeline for decals and opaque draws: they differ in shader (the decal depth bias), depth writes and blend state, which neither backend changes per draw without a pipeline change, and a decal writing depth would hide the props drawn after it. Instancing the flower quads: #606's batches already draw them in a few calls. Indirect draws: each draw still needs its own sets bound, so they do not cut the bind cost.
 
 Checked offscreen on D3D11 (`ImGuiOverlayRenderTests`, 2026-10-12, 800 x 600 over a green clear): the FPS line and the detailed panel draw in the top-right corner and nothing elsewhere, hidden draws nothing, and the D3D11 timer reports pass times after a few presented frames. Set `GORDIAN_UI_DUMP` to a folder to save the frames as PNG.
