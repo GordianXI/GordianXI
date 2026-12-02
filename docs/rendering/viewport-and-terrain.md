@@ -725,5 +725,27 @@ So decals keep their place, and Konschtat's switches stay. Fewer switches there 
 
 **CPU time.** `BackendFrameTimeBenchmarkTests` draws the Konschtat view, where the counts barely move, and the base commit and the branch were alternated three times per backend and distance (2026-12-01, RTX 3070 Ti, Release): p50 CPU per frame stayed within run-to-run noise on both (Default D3D11 3.0-3.4 / 3.0-3.3 ms, Vulkan 3.4-3.8 / 3.4-3.6; Extended D3D11 4.2-4.7 / 4.0-4.4, Vulkan 4.5-5.6 / 4.6-4.9; base / branch; one loaded round left out). Other builds were running on the machine, so treat these as "no regression", not as a saving. The saving is in the towns and beaches above.
 
+**Round 2: where the render thread's time goes (2026-12-01).** The GPU takes 0.6-1.0 ms of the Konschtat frame, the render thread 2.5-4.5 ms, so the thread sets the frame rate. Sampled thread time (`dotnet-trace collect --profile dotnet-sampled-thread-time`, attached to `BackendFrameTimeBenchmarkTests` through `GORDIAN_BENCH_FRAMES`), Extended, with `DOTNET_JitNoInline=1` so every call keeps its frame (this slows managed code, so native calls weigh less than in a normal run). Shares of the render thread's frame:
+
+| Area | Vulkan | D3D11 |
+|---|---|---|
+| Zone vertex-buffer binds (one per zone draw: each large submesh has its own buffer) | 16 % (`vkCmdBindVertexBuffers`) | 10 % (`IASetVertexBuffers`) |
+| Resource-set binds after a pipeline change (NeoVeldrid clears all three sets on both backends) | 6 % (`vkCmdBindDescriptorSets`) | 14 % (`ActivateResourceSet`) |
+| Pipeline changes (the decal alternation) | 9.5 % (`vkCmdBindPipeline`) | 7.7 % (mostly `OMSetBlendState`) |
+| Visibility tests per submesh (`PassesZoneVisibility`, frustum) | 9 % | 10 % |
+| Character shadows (#559) | 19 % | 16.5 % (`IASetIndexBuffer` per piece 10 %) |
+| Characters (joint palettes copied into the upload ring 7.4 %, their draws 6 %) | 16 % | 16 % |
+| `QueueBatch`'s dictionary, `GpuSubmesh.Pass` re-classified on every read | 3 %, 2.6 % | 3.7 %, 2.2 % |
+| Submit, the sky dome, effects, the rest | the remainder | the remainder |
+
+**Round 2 quick wins (built).** `GpuSubmesh.Pass` is worked out once; pass 3 walks a precomputed list of the deferred submeshes instead of the whole zone; the six pass 1 pipelines (`Pass1Groups`: opaque, cut-out, decal, each single- or double-sided) are resolved once a frame instead of two dictionary lookups per draw; and `QueueBatch` finds a batch by a key worked out with the draw order instead of hashing five references per submesh, falling back to the old lookup on a frame where two keys could share a batch (back-face culling off, or a sub-environment without a scene). The 52 offscreen views above still match pixel for pixel. Same benchmark, base and branch alternated three times, 1,500 frames each, a quiet machine, p50 CPU per frame (median of three):
+
+| Draw distance | D3D11 | Vulkan |
+|---|---|---|
+| Default | 2.59 → 2.14 ms (−17 %) | 2.93 → 2.50 ms (−15 %) |
+| Extended | 3.71 → 3.19 ms (−14 %) | 4.25 → 3.68 ms (−13 %) |
+
+**Not worth doing, or not possible without changing pixels.** One pipeline for decals and opaque draws: they differ in shader (the decal depth bias), depth writes and blend state, which neither backend changes per draw without a pipeline change, and a decal writing depth would hide the props drawn after it. Instancing the flower quads: #606's batches already draw them in a few calls. Indirect draws: each draw still needs its own sets bound, so they do not cut the bind cost.
+
 Checked offscreen on D3D11 (`ImGuiOverlayRenderTests`, 2026-10-12, 800 x 600 over a green clear): the FPS line and the detailed panel draw in the top-right corner and nothing elsewhere, hidden draws nothing, and the D3D11 timer reports pass times after a few presented frames. Set `GORDIAN_UI_DUMP` to a folder to save the frames as PNG.
 
