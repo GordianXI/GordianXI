@@ -146,6 +146,8 @@ namespace Gordian.App.Graphics
             public ResourceSet SceneSet = null!;
             public readonly List<GpuSubmesh> Members = new();
             public uint IndexCount;
+            // The static key the batch was found by (#735), or -1 when found by its state.
+            public int StaticKey = -1;
         }
 
         /// <summary>
@@ -525,7 +527,16 @@ namespace Gordian.App.Graphics
             public ushort[]? BatchIndices { get; init; }
 
             /// <summary>The pass and render state this submesh draws with (#251).</summary>
-            public ZoneSubmeshPass Pass => ZoneSubmeshPasses.Classify(IsBlend, IsFoliage, IsWater);
+            public ZoneSubmeshPass Pass => _pass ??= ZoneSubmeshPasses.Classify(IsBlend, IsFoliage, IsWater);
+
+            // Worked out once: the draw loops read it for every submesh every frame (#735).
+            private ZoneSubmeshPass? _pass;
+
+            /// <summary>
+            /// Which of pass 1's six pipelines this submesh draws with (<see cref="Pass1Group"/>): opaque, cut-out or decal,
+            /// each single- or double-sided (#735).
+            /// </summary>
+            public int Pass1Group => Pass1Groups.Of(Pass, NoCull);
 
             /// <summary>
             /// Point-light binding (set 2) for a placement lit by zone lights; null uses the renderer's unlit set.
@@ -1997,6 +2008,9 @@ namespace Gordian.App.Graphics
             _pass1Switches = 0;
             _pass1PlacedSwitches = 0;
             bool batching = EnableStaticBatching;
+            // Batches by their static key (EnsurePass1Order) unless two keys could share a batch this frame: two groups on one
+            // pipeline (back-face culling off) or a sub-environment without a scene of its own.
+            bool keyedBatches = ResolvePass1Pipelines() & BatchScenesAreDistinct();
             var pass1Order = _pass1Order;
             for (int i = 0; i < pass1Order.Length; i++)
             {
@@ -2047,11 +2061,12 @@ namespace Gordian.App.Graphics
             {
                 // In authored order, as before #735, so the batches (and any tie between their members) come out the same.
                 var batchOrder = _pass1BatchOrder;
+                var batchKeys = _pass1BatchKeys;
                 for (int i = 0; i < batchOrder.Length; i++)
                 {
                     var submesh = batchOrder[i];
                     if (!IsPass1Visible(submesh, frustum, ref culled)) continue;
-                    QueueBatch(submesh, Pass1Pipeline(submesh), SceneSetFor(submesh));
+                    QueueBatch(submesh, Pass1Pipeline(submesh), SceneSetFor(submesh), keyedBatches ? batchKeys[i] : -1);
                     visible++;
                 }
             }
@@ -2123,10 +2138,11 @@ namespace Gordian.App.Graphics
             ResourceSet? currentBlendSceneSet = null;
             DeviceBuffer? boundBlendIndexBuffer = null;
             ForgetVertexBindings();
-            for (int i = 0; i < activeSubmeshes.Count; i++)
+            // Only the deferred submeshes, in authored order (built with pass 1's order, #735).
+            var pass3Order = _pass3Order;
+            for (int i = 0; i < pass3Order.Length; i++)
             {
-                var submesh = activeSubmeshes[i];
-                if (!submesh.Pass.IsDeferred()) continue;
+                var submesh = pass3Order[i];
                 if (submesh.SubAreaLink != 0 && IsInteriorShown(submesh.SubAreaLink)) continue;
                 if (!PassesZoneVisibility(submesh)) continue;
 
@@ -2371,16 +2387,42 @@ namespace Gordian.App.Graphics
             return false;
         }
 
-        /// <summary>The pipeline a pass 1 zone submesh draws with.</summary>
-        private Pipeline Pass1Pipeline(GpuSubmesh submesh) => ForSubmesh(submesh.Pass switch
+        /// <summary>The pipeline a pass 1 zone submesh draws with: this frame's choice for its group (<see cref="ResolvePass1Pipelines"/>).</summary>
+        private Pipeline Pass1Pipeline(GpuSubmesh submesh) => _pass1Pipelines[submesh.Pass1Group];
+
+        // Pass 1's six pipelines this frame, by Pass1Groups group: the toggles (back-face culling, wind sway) apply to all
+        // alike, so they are resolved once a frame instead of looked up per draw (#735).
+        private readonly Pipeline[] _pass1Pipelines = new Pipeline[Pass1Groups.Count];
+
+        /// <summary>
+        /// Works out <see cref="_pass1Pipelines"/> for this frame (<see cref="ForSubmesh(Pipeline, bool)"/> and the sway
+        /// variant), and whether every group has a pipeline of its own.
+        /// </summary>
+        private bool ResolvePass1Pipelines()
         {
-            // Blended terrain decals (sand/grass/cliff transitions, path overlays)
-            ZoneSubmeshPass.BlendDecal => _terrainBlendPipeline,
-            // Cutout foliage (palm trees, vines, grates) with alpha-test discard and depth write
-            ZoneSubmeshPass.Cutout => _cutoutPipeline,
-            // Solid opaque terrain, rocks, placed structures, dock posts, palisades
-            _ => _pipeline
-        }, submesh);
+            for (int group = 0; group < Pass1Groups.Count; group++)
+            {
+                var basePipeline = Pass1Groups.PassOf(group) switch
+                {
+                    // Blended terrain decals (sand/grass/cliff transitions, path overlays)
+                    ZoneSubmeshPass.BlendDecal => _terrainBlendPipeline,
+                    // Cutout foliage (palm trees, vines, grates) with alpha-test discard and depth write
+                    ZoneSubmeshPass.Cutout => _cutoutPipeline,
+                    // Solid opaque terrain, rocks, placed structures, dock posts, palisades
+                    _ => _pipeline
+                };
+                var chosen = ForSubmesh(basePipeline, Pass1Groups.NoCullOf(group));
+                _pass1Pipelines[group] = EnableWindSway && _windPipelines.TryGetValue(chosen, out var windy) ? windy : chosen;
+            }
+            for (int a = 0; a < Pass1Groups.Count; a++)
+            {
+                for (int b = a + 1; b < Pass1Groups.Count; b++)
+                {
+                    if (ReferenceEquals(_pass1Pipelines[a], _pass1Pipelines[b])) return false;
+                }
+            }
+            return true;
+        }
 
         private static GraphicsPipelineDescription WithBackFaceCulling(GraphicsPipelineDescription description)
         {
@@ -2446,22 +2488,43 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>Adds a visible pooled submesh to the batch of its chunk and state (<see cref="EnableStaticBatching"/>).</summary>
-        private void QueueBatch(GpuSubmesh submesh, Pipeline pipeline, ResourceSet sceneSet)
+        /// <remarks>
+        /// <paramref name="staticKey"/> is the submesh's batch key from <see cref="EnsurePass1Order"/> (#735): an array index
+        /// instead of hashing five references per submesh. -1 looks the batch up by its state, as before.
+        /// </remarks>
+        private void QueueBatch(GpuSubmesh submesh, Pipeline pipeline, ResourceSet sceneSet, int staticKey = -1)
         {
-            var key = (pipeline, sceneSet, submesh.TextureName, submesh.LightSet, submesh.VertexBuffer);
-            if (!_batchIndex.TryGetValue(key, out int slot))
+            int slot;
+            if (staticKey >= 0)
             {
-                slot = _batchCount++;
-                if (slot == _batches.Count) _batches.Add(new PendingBatch());
-                _batchIndex[key] = slot;
-                var fresh = _batches[slot];
-                fresh.Pipeline = pipeline;
-                fresh.SceneSet = sceneSet;
-                fresh.IndexCount = 0;
+                slot = _batchSlotOfKey[staticKey];
+                if (slot < 0) _batchSlotOfKey[staticKey] = slot = NewBatch(pipeline, sceneSet, staticKey);
+            }
+            else
+            {
+                var key = (pipeline, sceneSet, submesh.TextureName, submesh.LightSet, submesh.VertexBuffer);
+                if (!_batchIndex.TryGetValue(key, out slot))
+                {
+                    slot = NewBatch(pipeline, sceneSet, -1);
+                    _batchIndex[key] = slot;
+                }
             }
             var batch = _batches[slot];
             batch.Members.Add(submesh);
             batch.IndexCount += submesh.IndexCount;
+        }
+
+        /// <summary>Starts this frame's next batch.</summary>
+        private int NewBatch(Pipeline pipeline, ResourceSet sceneSet, int staticKey)
+        {
+            int slot = _batchCount++;
+            if (slot == _batches.Count) _batches.Add(new PendingBatch());
+            var fresh = _batches[slot];
+            fresh.Pipeline = pipeline;
+            fresh.SceneSet = sceneSet;
+            fresh.IndexCount = 0;
+            fresh.StaticKey = staticKey;
+            return slot;
         }
 
         /// <summary>
@@ -2531,9 +2594,10 @@ namespace Gordian.App.Graphics
                 }
                 draws++;
                 batch.Members.Clear();
+                if (batch.StaticKey >= 0) _batchSlotOfKey[batch.StaticKey] = -1;
             }
             _batchCount = 0;
-            _batchIndex.Clear();
+            if (_batchIndex.Count > 0) _batchIndex.Clear();
         }
 
         /// <summary>Creates the swaying variants of a zone mesh pipeline and of its back-face-culled copy (#606).</summary>

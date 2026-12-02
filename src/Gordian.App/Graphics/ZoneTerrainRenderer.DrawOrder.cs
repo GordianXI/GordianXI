@@ -131,8 +131,16 @@ namespace Gordian.App.Graphics
         // queues those after the rest of pass 1 as before, so their batches come out exactly as they did (#606 round 2).
         private GpuSubmesh[] _pass1Order = Array.Empty<GpuSubmesh>();
         private GpuSubmesh[] _pass1BatchOrder = Array.Empty<GpuSubmesh>();
+        // Each batchable submesh's batch key (by _pass1BatchOrder index): one per group, sub-environment, texture, light set
+        // and chunk, the state QueueBatch groups by. _batchSlotOfKey maps a key to this frame's batch, -1 for none yet.
+        private int[] _pass1BatchKeys = Array.Empty<int>();
+        private int[] _batchSlotOfKey = Array.Empty<int>();
+        // The sub-environments of the batchable submeshes, for BatchScenesAreDistinct.
+        private string[] _pass1BatchScenes = Array.Empty<string>();
+        // The deferred submeshes (Pass 3) in authored order.
+        private GpuSubmesh[] _pass3Order = Array.Empty<GpuSubmesh>();
 
-        /// <summary>Builds pass 1's orders for <paramref name="submeshes"/> when they are not built for it yet.</summary>
+        /// <summary>Builds pass 1's and pass 3's orders for <paramref name="submeshes"/> when they are not built for it yet.</summary>
         private void EnsurePass1Order(List<GpuSubmesh> submeshes)
         {
             if (ReferenceEquals(_pass1OrderSource, submeshes) && _pass1OrderCount == submeshes.Count) return;
@@ -140,6 +148,7 @@ namespace Gordian.App.Graphics
             _pass1OrderCount = submeshes.Count;
 
             var members = new List<GpuSubmesh>(submeshes.Count);
+            var deferred = new List<GpuSubmesh>();
             var states = new List<Pass1State>(submeshes.Count);
             var scenes = new Dictionary<string, int>(StringComparer.Ordinal);
             var textures = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -154,21 +163,72 @@ namespace Gordian.App.Graphics
             foreach (var submesh in submeshes)
             {
                 var pass = submesh.Pass;
-                if (pass.IsDeferred()) continue;
+                if (pass.IsDeferred())
+                {
+                    deferred.Add(submesh);
+                    continue;
+                }
                 members.Add(submesh);
                 if (submesh.BatchIndices != null) batchable++;
-                // Opaque and cut-out, each single- or double-sided: the four pipelines (and their swaying variants) of pass 1.
-                int group = (pass == ZoneSubmeshPass.Cutout ? 2 : 0) + (submesh.NoCull ? 1 : 0);
-                states.Add(new Pass1State(pass == ZoneSubmeshPass.BlendDecal, group, Rank(scenes, submesh.EnvironmentId), Rank(textures, submesh.TextureName),
+                states.Add(new Pass1State(pass == ZoneSubmeshPass.BlendDecal, submesh.Pass1Group, Rank(scenes, submesh.EnvironmentId), Rank(textures, submesh.TextureName),
                     submesh.LightSet is { } set ? Rank(lights, set) + 1 : 0, submesh.VertexBuffer is { } chunk ? Rank(chunks, chunk) : -1,
                     submesh.MinBounds, submesh.MaxBounds));
             }
             var order = BuildPass1Order(states);
             _pass1Order = new GpuSubmesh[order.Length];
             for (int i = 0; i < order.Length; i++) _pass1Order[i] = members[order[i]];
+            _pass3Order = deferred.ToArray();
+
             _pass1BatchOrder = new GpuSubmesh[batchable];
+            _pass1BatchKeys = new int[batchable];
+            var keys = new Dictionary<(int, int, int, int, int), int>();
+            var batchScenes = new HashSet<string>(StringComparer.Ordinal);
             int b = 0;
-            foreach (var member in members) if (member.BatchIndices != null) _pass1BatchOrder[b++] = member;
+            for (int i = 0; i < members.Count; i++)
+            {
+                if (members[i].BatchIndices == null) continue;
+                var state = states[i];
+                _pass1BatchOrder[b] = members[i];
+                _pass1BatchKeys[b++] = Rank(keys, (state.Group, state.Scene, state.Texture, state.Lights, state.Chunk));
+                batchScenes.Add(members[i].EnvironmentId);
+            }
+            _batchSlotOfKey = new int[keys.Count];
+            Array.Fill(_batchSlotOfKey, -1);
+            _pass1BatchScenes = [.. batchScenes];
         }
+
+        /// <summary>
+        /// Whether each sub-environment of a batchable submesh has a scene set of its own this frame, so batch keys that
+        /// differ in it never share a set (a sub-environment without a scene draws with the zone's, <see cref="SceneSetFor"/>).
+        /// </summary>
+        private bool BatchScenesAreDistinct()
+        {
+            foreach (string id in _pass1BatchScenes)
+            {
+                if (id.Length > 0 && !(_subEnvironmentScenes.TryGetValue(id, out var scene) && scene.Set != null)) return false;
+            }
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Pass 1's six pipeline groups (#735): opaque, cut-out and blended decal, each single-sided (back faces culled when
+    /// the toggle allows) or double-sided. A submesh's group is fixed; which pipeline a group draws with is the frame's.
+    /// </summary>
+    internal static class Pass1Groups
+    {
+        public const int Count = 6;
+
+        public static int Of(ZoneSubmeshPass pass, bool noCull) =>
+            (pass == ZoneSubmeshPass.Cutout ? 2 : pass == ZoneSubmeshPass.BlendDecal ? 4 : 0) + (noCull ? 1 : 0);
+
+        public static ZoneSubmeshPass PassOf(int group) => group switch
+        {
+            0 or 1 => ZoneSubmeshPass.Opaque,
+            2 or 3 => ZoneSubmeshPass.Cutout,
+            _ => ZoneSubmeshPass.BlendDecal
+        };
+
+        public static bool NoCullOf(int group) => (group & 1) != 0;
     }
 }
