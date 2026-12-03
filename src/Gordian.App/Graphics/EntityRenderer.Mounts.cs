@@ -95,7 +95,7 @@ namespace Gordian.App.Graphics
                 entity.MountAnimation.Advance(frameSeconds, category, 0, mount);
             }
             var palette = _jointPaletteByEntity.GetOrAdd(key, NewJointPalette);
-            palette.Set = UpdateJointPalette(mount, entity.MountAnimation, null, Vector2.Zero, null, palette.Poses, out var pose);
+            palette.Set = UpdateJointPalette(mount, gpuModel.JointLimit, entity.MountAnimation, null, Vector2.Zero, null, palette.Poses, out var pose);
             var ride = PrepareRide(cl, entity, frame, character, resources, mount, gpuModel, palette, key, pose);
             return ride is { } prepared ? prepared with { Pose = pose } : null;
         }
@@ -168,7 +168,7 @@ namespace Gordian.App.Graphics
             if (gpuModel.Submeshes.Count == 0) return null;
             entity.MountAnimation.Advance(frameSeconds, AnimationCategory.Idle, 0, chair);
             var palette = _jointPaletteByEntity.GetOrAdd(key, NewJointPalette);
-            palette.Set = UpdateJointPalette(chair, entity.MountAnimation, null, Vector2.Zero, null, palette.Poses, out var pose);
+            palette.Set = UpdateJointPalette(chair, gpuModel.JointLimit, entity.MountAnimation, null, Vector2.Zero, null, palette.Poses, out var pose);
             return new MountRide(chair, gpuModel, palette, key, 1f, Matrix4x4.Identity, 0f, 0f, frame.Alpha) { Pose = pose };
         }
 

@@ -122,13 +122,16 @@ namespace Gordian.App.Tests.Graphics
                     }
                 }
                 _out.WriteLine($"body pixels {string.Join(", ", pixels)}; top rows {string.Join(", ", top)}");
-                // The Hume riders and the Galka cover more than the standing Hume; the Tarutaru's raptor is a little smaller than
-                // a Hume's (0.85 x its race factor 0.955, round 7), the pair about a standing Hume's size.
+                // The Hume riders and the Galka cover more than the standing Hume. The Tarutaru's raptor is smaller than a Hume's
+                // (0.85 x its race factor 0.955, round 7), and since #717 the rider and its mount are both drawn at the medium
+                // Tarutaru's draw scale 0.87 too (the maintainer's review: the straddle pack seats the rider only when both
+                // share it), so the pair covers about 0.78 of a standing Hume (1,226 against 1,566 pixels, 2026-12-02; 1,571
+                // before #717).
                 foreach (int c in new[] { 1, 2, 4 })
                 {
                     Assert.True(pixels[c] > pixels[0], $"mounted column {c} should cover more than the standing rider ({pixels[c]} vs {pixels[0]})");
                 }
-                Assert.True(pixels[3] > pixels[0] * 4 / 5, $"the Tarutaru on its raptor ({pixels[3]} vs {pixels[0]})");
+                Assert.True(pixels[3] > pixels[0] * 3 / 5, $"the Tarutaru on its raptor ({pixels[3]} vs {pixels[0]})");
                 // The Hume rider sits higher on the chocobo and the raptor than the standing Hume's head.
                 Assert.True(top[1] < top[0] && top[2] < top[0], $"rider tops {top[1]}, {top[2]} vs standing {top[0]}");
                 renderer.Dispose();

@@ -72,6 +72,12 @@ namespace Gordian.App.Graphics
         /// <summary>The Simple mode's scale, 0.5-2.0 in 0.05 steps (#410); 1.0 draws as Native.</summary>
         public float SimpleRenderScale { get; set; } = 1.0f;
 
+        /// <summary>
+        /// Sharpness of the main viewport's 3D scene (#742, AMD CAS): 0 (off, default) to 1 in 0.05 steps, in every render
+        /// scale mode.
+        /// </summary>
+        public float Sharpness { get; set; }
+
         /// <summary>Anisotropic filtering of zone and entity textures (#743): 1, 2, 4 (default), 8 or 16.</summary>
         public int Anisotropy { get; set; } = TextureSampling.DefaultAnisotropy;
 

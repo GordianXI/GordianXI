@@ -60,6 +60,18 @@ namespace Gordian.App.Graphics
         /// <summary>The scale the main viewport draws at this frame: 1.0 for Native, the Simple scale otherwise.</summary>
         public static float EffectiveRenderScale => RenderScale.For(RenderScaleMode, SimpleRenderScale);
 
+        private static volatile float s_sharpness;
+
+        /// <summary>
+        /// The main viewport's Sharpness (#742): AMD CAS on the 3D scene, 0 (off, default) to 1, in 0.05 steps, in every render
+        /// scale mode. Pop-outs and PiP thumbnails draw without it.
+        /// </summary>
+        public static float Sharpness
+        {
+            get => s_sharpness;
+            set => s_sharpness = SceneScaler.SnapSharpness(value);
+        }
+
         private static volatile int s_anisotropy = TextureSampling.DefaultAnisotropy;
         private static volatile int s_mipLevels = TextureSampling.DefaultMipLevels;
 
@@ -226,6 +238,7 @@ namespace Gordian.App.Graphics
             DrawDistancePreset = settings.DrawDistancePreset;
             RenderScaleMode = settings.RenderScaleMode;
             SimpleRenderScale = settings.SimpleRenderScale;
+            Sharpness = settings.Sharpness;
             Anisotropy = settings.Anisotropy;
             MipLevels = settings.MipLevels;
         }

@@ -121,8 +121,20 @@ namespace Gordian.App.Graphics
         /// <summary>Writes one draw's uniform block from raw bytes (see <see cref="PushUniform{T}(ResourceLayout, in T)"/>).</summary>
         public ResourceSet PushUniform(ResourceLayout layout, ReadOnlySpan<byte> bytes)
         {
+            var set = ReserveUniform(layout, (uint)bytes.Length, out var destination);
+            bytes.CopyTo(destination);
+            return set;
+        }
+
+        /// <summary>
+        /// Takes one draw's uniform slice of <paramref name="size"/> bytes and returns the set to bind with, the caller writing
+        /// the block straight into <paramref name="destination"/> (#754: a joint palette is posed into the ring with no copy
+        /// in between). The destination holds whatever an earlier frame left there: write every byte the shader reads.
+        /// Valid until the frame is submitted.
+        /// </summary>
+        public ResourceSet ReserveUniform(ResourceLayout layout, uint size, out Span<byte> destination)
+        {
             EnsureOpen();
-            uint size = (uint)bytes.Length;
             var slot = _slots[_current];
             var key = new UniformKey(layout, size);
             if (!slot.Uniforms.TryGetValue(key, out var pool))
@@ -133,7 +145,7 @@ namespace Gordian.App.Graphics
                 slot.Uniforms[key] = pool;
             }
             UniformSlices++;
-            return pool.Push(_gd, bytes);
+            return pool.Reserve(_gd, out destination);
         }
 
         /// <summary>
@@ -313,7 +325,7 @@ namespace Gordian.App.Graphics
                 _index = 0;
             }
 
-            public ResourceSet Push(GraphicsDevice gd, ReadOnlySpan<byte> bytes)
+            public ResourceSet Reserve(GraphicsDevice gd, out Span<byte> destination)
             {
                 if (_index == _perChunk)
                 {
@@ -328,8 +340,8 @@ namespace Gordian.App.Graphics
                 }
                 var chunk = Chunks[_chunk];
                 uint offset = (uint)_index * _stride;
-                bytes.CopyTo(chunk.Cpu.AsSpan((int)offset));
-                chunk.Used = offset + (uint)bytes.Length;
+                destination = chunk.Cpu.AsSpan((int)offset, (int)_size);
+                chunk.Used = offset + _size;
                 var set = chunk.Sets[_index] ??= gd.ResourceFactory.CreateResourceSet(new ResourceSetDescription(_layout,
                     _perChunk == 1 ? chunk.Buffer : new DeviceBufferRange(chunk.Buffer, offset, _stride)));
                 _index++;

@@ -65,6 +65,26 @@ In town with players around the client allocated a steady **~32 MB/s** (publishe
 
 Unit tests hold the zero-allocation paths with `GC.GetAllocatedBytesForCurrentThread` (`PoseBufferTests`, `UiFontAdvanceTests`, `ZoneDoorsScratchTests`). After (the maintainer's in-game test, 2026-12-01): **2.6 MB/s** in Lower Jeuno with players around, and about **5.0 MB/s** with five characters in three zones; animation, joint effects, stock UI, doors and interior lighting unchanged. The heap now climbs further between gen0 collections (about 260 to 430 MB with one character, 420 to 690 MB with five): Server GC's gen0 budget fills more slowly at the lower rate, so collections are farther apart while live memory stays level; that is expected, not a leak. To measure: stand in the same spot (same zone, crowd and fps cap), read `+MB/s` on the overlay (`/perf full`) or `dotnet-counters monitor -p <pid> --counters System.Runtime` (`dotnet.gc.heap.total_allocated` rate), and `dotnet-trace collect -p <pid> --profile gc-verbose --duration 00:00:00:30` grouped by type and first `Gordian.*` frame for what remains. Debug builds also show `FfxiAdpcm.Filter0` / `Filter1` allocating `RuntimeFieldInfoStub` (~1.2 MB/s), which the release does not.
 
+#### Character posing and joint palettes (#754)
+A sampled trace of #735 round 2 put "joint palettes copied into the upload ring" at 7.4 % of the render thread (Konschtat valley view, Extended draw distance, 30 characters, [viewport-and-terrain.md](rendering/viewport-and-terrain.md)). Timing the code itself shows that figure was mostly **posing**, not the copy: the sampled stacks lose leaf frames (in the base the copy, `PushUniform`, shows 0 %, and after the change the same time shows up under an unrelated `Dictionary.set_Item`), so the whole of `UpdateJointPalette` was read as the copy. Measured with `Stopwatch` counters around the two halves of `EntityRenderer.UpdateJointPalette` in `BackendFrameTimeBenchmarkTests` (Release, RTX 3070 Ti, 1,500 frames a run, base and branch alternated, 2026-12-02; the counters were not committed):
+
+| Part, ms per frame (30 characters) | Before | After |
+|---|---|---|
+| Pose: `EvaluatePose`, face, head look | 0.14-0.175 | 0.126-0.149 |
+| Palette write into the upload ring | 0.023-0.032 | 0.010-0.014 |
+
+The same on D3D11 and Vulkan, at the Default and Extended distances: the work is the same managed code on both. The render thread takes 2.2-4.0 ms a frame here, so posing is about 4-6 % of it and the palette write under 1 %. Together about 0.19 ms became 0.15 ms a frame; the frame's p50 CPU time (2.0-3.9 ms across the four cases) moved within run-to-run noise, as 0.04 ms is about 1-2 % of it.
+
+What was done:
+- **The palette is written straight into the ring** (`FrameUploadRing.ReserveUniform`): no 9,600-byte scratch block copied into the ring per character.
+- **Only the joints the model's pieces read are written** (`GpuEntityModel.JointLimit`, the highest joint any vertex reads, worked out once at upload), not all 200 palette entries. The joints between the skeleton's end and that limit get the identity, as before; the rest of the slice keeps whatever an earlier frame left there, which no vertex of the model reads. The benchmark's characters (every race, starting gear) read 69-98 joints of their 93-108-joint skeletons. The shaders and the palette layout are unchanged.
+- **Posing finds a clip's track for a joint through an array** (`AnimationClip.TrackFor`) instead of a dictionary lookup per joint, and checks whether an idle clip drives a weapon joint only when the weapons are re-parented into the hands. Posing is about 13 % cheaper; most of what is left is the per-joint sampling and hierarchy arithmetic itself.
+
+Tried or weighed and left out:
+- **Skip the upload when the pose has not changed.** Characters off screen are already skipped: the frustum cull (#752) comes before posing. On screen, every idle character plays a looping idle, so its pose changes every frame, and a pose that is unchanged cannot reuse last frame's slice: that slice belongs to a frame slot that is written again while this frame may still be in flight (the Vulkan race #695 fixed). Keeping the palette would need a buffer per character per frame in flight, to save a write that now costs about 0.4 µs. The benchmark draws with a zero time step, so its poses never change and a skip would look far better there than it would in game.
+- **One ring write for every character's palette.** Writing straight into the ring already removed the extra copy. Binding one shared buffer at an offset per character would need dynamic uniform offsets, which means changing the resource layouts and the three skinning shaders, for a part that is now under 1 % of the frame.
+- **Updating far characters' palettes less often.** Not done: there is no evidence retail does it (legacy parity first).
+
 ### 5. Garbage Collection Pressures (`GC(0/1/2)` and `PAUSE %`)
 * **What it measures:** Cumulative collections in .NET 10 generational GC and the GC pause time percentage via `GC.GetGCMemoryInfo().PauseTimePercentage`.
 * **Interpretation:**

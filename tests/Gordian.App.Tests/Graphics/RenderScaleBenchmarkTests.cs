@@ -21,6 +21,11 @@ namespace Gordian.App.Tests.Graphics
     /// replay of the deferred command list, docs/rendering/viewport-and-terrain.md). Opt-in: GORDIAN_BENCH_SCALE=1 (Release
     /// build recommended); GORDIAN_BENCH_FRAMES sets the frames per run (default 300), GORDIAN_BENCH_ONLY=Vulkan|Direct3D11
     /// one backend, GORDIAN_BENCH_OUT a CSV file to append the rows to. Skipped without the game install.
+    /// <para>
+    /// <see cref="SweepSharpening"/> (opt-in: GORDIAN_BENCH_SHARPEN=1) times the Sharpness slider (#742) the same way: per
+    /// window and scale (0.5, 1.0, 1.5) the frame into a window-size target with the slider off (<c>off</c>) and at 0.5
+    /// (<c>cas</c>); their difference is CAS's cost (at Native the offscreen copy plus CAS).
+    /// </para>
     /// </summary>
     public class RenderScaleBenchmarkTests
     {
@@ -60,7 +65,25 @@ namespace Gordian.App.Tests.Graphics
             private static string F(double v) => v.ToString("F3", CultureInfo.InvariantCulture);
         }
 
-        private List<Row> Run(GraphicsBackend backend)
+        [Fact]
+        public void SweepSharpening()
+        {
+            if (System.Environment.GetEnvironmentVariable("GORDIAN_BENCH_SHARPEN") != "1" || !OperatingSystem.IsWindows() || !Directory.Exists(KonschtatBenchScene.GameDirectory)) return;
+            var backends = Enum.TryParse<GraphicsBackend>(System.Environment.GetEnvironmentVariable("GORDIAN_BENCH_ONLY"), out var only)
+                ? new[] { only } : new[] { GraphicsBackend.Direct3D11, GraphicsBackend.Vulkan };
+            string? csv = System.Environment.GetEnvironmentVariable("GORDIAN_BENCH_OUT");
+            if (csv != null && !File.Exists(csv)) File.WriteAllText(csv, "backend,gpu,window,mode,scale,render,cpu_ms,wall_ms,gpu_ms,gpu_p95_ms\n");
+            foreach (var backend in backends)
+            {
+                foreach (var row in Run(backend, sharpening: true))
+                {
+                    _out.WriteLine(row.ToString());
+                    if (csv != null) File.AppendAllText(csv, row.Csv() + "\n");
+                }
+            }
+        }
+
+        private List<Row> Run(GraphicsBackend backend, bool sharpening = false)
         {
             var rows = new List<Row>();
             var options = SharedGraphicsDevice.CreateOptions(debug: false, vsync: false);
@@ -86,6 +109,27 @@ namespace Gordian.App.Tests.Graphics
                 // The first frames upload the zone's textures and entity models: out of every row.
                 for (int i = 0; i < 120; i++) Frame(scene, timer, probe.Framebuffer, w0, h0);
                 gd.WaitForIdle();
+
+                if (sharpening)
+                {
+                    foreach (var (w, h) in Windows)
+                    {
+                        foreach (float scale in new[] { 0.5f, 1.0f, 1.5f })
+                        {
+                            var size = RenderScale.RenderSize(w, h, scale, RenderScale.DefaultMaxTextureSize);
+                            scene.Renderer.RenderScale = scale;
+                            using var window = new Target(factory, w, h);
+                            foreach (float sharpness in new[] { 0f, 0.5f })
+                            {
+                                scene.Renderer.Sharpness = sharpness;
+                                rows.Add(Measure(gd, scene, timer, backend, window.Framebuffer, w, h, sharpness > 0f ? "cas" : "off", scale, size));
+                            }
+                            scene.Renderer.Sharpness = 0f;
+                            scene.Renderer.RenderScale = 1.0f;
+                        }
+                    }
+                    return rows;
+                }
 
                 foreach (var (w, h) in Windows)
                 {
