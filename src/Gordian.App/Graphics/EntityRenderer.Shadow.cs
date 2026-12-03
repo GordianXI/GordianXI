@@ -34,10 +34,10 @@ namespace Gordian.App.Graphics
     /// Drawing: round 1 blended the silhouette directly and wrote depth so overlapping parts darkened once; the coplanar
     /// depths flickered, and ground overlays drawn later (Bibiki Bay's world-effect layers) covered the shadow (round 2
     /// F11, <c>image-14.png</c>). Now, after the water and world-effect passes (<c>ZoneTerrainRenderer</c> calls
-    /// <see cref="DrawQueuedShadows"/>), every shadow is drawn three times without writing depth: first resetting the colour
-    /// target's alpha to 1 where it falls, then keeping the smallest "light left" (1 - opacity) in that alpha, then
-    /// multiplying the colour by it and restoring the alpha to 1. A pixel covered by several body parts or actors darkens
-    /// once, by the darkest shadow over it.
+    /// <see cref="DrawQueuedShadows"/>), the colour target's alpha is reset to 1, every shadow keeps the smallest "light
+    /// left" (1 - opacity) in that alpha without writing depth, and the colour is multiplied by it with the alpha restored
+    /// to 1. A pixel covered by several body parts or actors darkens once, by the darkest shadow over it. Until #736 the
+    /// reset and the multiply drew every shadow again; they are one full-screen triangle each now.
     /// </para>
     /// <para>
     /// #559: the body is flattened onto the ground's own plane at the feet (<see cref="ShadowGroundNormal"/>, fitted from the
