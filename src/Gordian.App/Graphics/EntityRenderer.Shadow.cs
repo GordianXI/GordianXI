@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using System.Text;
 using NeoVeldrid;
 using Gordian.Core.World.Collision;
@@ -95,11 +96,25 @@ namespace Gordian.App.Graphics
         /// <summary>A queued shadow: its uniform, whether it is a circle, and the caster (palette, model, world) its unmask pass redraws.</summary>
         private readonly record struct ShadowDraw(ZoneSceneUniform Uniform, bool Disc, ResourceSet? Palette, GpuEntityModel? Model, int HiddenWeapons, Matrix4x4 CasterWorld);
 
+        /// <summary>A circle's per-instance data (#736): feet and radius, ground plane, opacity and pull toward the eye.</summary>
+        [StructLayout(LayoutKind.Sequential)]
+        private struct DiscInstance
+        {
+            public Vector4 CentreRadius;
+            public Vector4 Plane;
+            public Vector2 OpacityPull;
+        }
+
         private readonly List<ShadowDraw> _shadowDraws = new();
-        private Pipeline?[]? _silhouettePipelines;
-        private Pipeline?[]? _discPipelines;
+        private DiscInstance[] _discInstances = new DiscInstance[64];
+        private Pipeline? _silhouetteMaskPipeline;
+        private Pipeline? _unmaskPipeline;
+        private Pipeline? _discMaskPipeline;
+        private Pipeline? _fullScreenResetPipeline;
+        private Pipeline? _fullScreenApplyPipeline;
         private Shader[]? _silhouetteShaders;
         private Shader[]? _discShaders;
+        private Shader[]? _fullScreenShaders;
         private DeviceBuffer? _discVertices;
         private uint _discVertexCount;
 
@@ -224,50 +239,85 @@ namespace Gordian.App.Graphics
         /// <summary>
         /// Draws the shadows queued by the last <see cref="RenderEntities"/> (called after the zone's water and world-effect
         /// passes, so ground overlays do not cover them) and clears the queue. Returns the draw calls made.
+        /// <para>
+        /// #736: four passes, each grouped by pipeline. 0 (reset): alpha := 1 over the whole target, one triangle; 1 (mask):
+        /// alpha := min(alpha, light left), every circle in one instanced draw, then each silhouette; 2 (unmask): alpha := 1
+        /// on every skinned caster's own visible body (#559); 3 (apply): colour *= alpha, alpha := 1, one triangle. Where no
+        /// shadow fell the alpha is still 1 at the apply pass, so the colour is multiplied by exactly 1: the picture is the
+        /// one the per-shadow reset and apply drew. The target's alpha ends at 1 everywhere, where it was 1 only under the
+        /// shadows; nothing after reads it (the scaler writes alpha 1; no blend uses the destination alpha).
+        /// </para>
         /// </summary>
         public int DrawQueuedShadows(CommandList cl)
         {
             if (_shadowDraws.Count == 0) return 0;
             EnsureShadowPipelines();
             int draws = 0;
-            // 0: alpha := 1 under every shadow; 1: alpha := min(alpha, light left); 2 (unmask): alpha := 1 on every skinned
-            // caster's own visible body (#559); 3: colour *= alpha, alpha := 1.
-            for (int stage = 0; stage < 4; stage++)
+
+            // 0: reset.
+            cl.SetPipeline(_fullScreenResetPipeline!);
+            cl.Draw(3);
+            draws++;
+
+            // 1: mask, the circles first (one draw), then the silhouettes.
+            int discs = 0;
+            ZoneSceneUniform discUniform = default;
+            foreach (var draw in _shadowDraws)
             {
-                foreach (var draw in _shadowDraws)
+                if (!draw.Disc) continue;
+                if (discs == _discInstances.Length) Array.Resize(ref _discInstances, discs * 2);
+                var u = draw.Uniform;
+                _discInstances[discs++] = new DiscInstance
                 {
-                    var uniform = draw.Uniform;
-                    if (stage == 2)
-                    {
-                        if (draw.Model == null || draw.Palette == null) continue;
-                        uniform.World = draw.CasterWorld;
-                        uniform.WeatherParams = new Vector4(0.0f, ShadowCasterPull, 2.0f, 0.0f);
-                        cl.SetPipeline(_silhouettePipelines![0]!); // the reset blend: alpha := 1, colour untouched
-                        cl.SetGraphicsResourceSet(0, SceneSet(uniform));
-                        cl.SetGraphicsResourceSet(2, draw.Palette);
-                        draws += DrawSubmeshes(cl, draw.Model, draw.HiddenWeapons);
-                        continue;
-                    }
-                    int blend = stage == 3 ? 2 : stage;
-                    uniform.WeatherParams.Z = stage == 1 ? 1.0f : 0.0f;
-                    var shadowSet = SceneSet(uniform);
-                    if (!draw.Disc)
-                    {
-                        cl.SetPipeline(_silhouettePipelines![blend]!);
-                        cl.SetGraphicsResourceSet(0, shadowSet);
-                        cl.SetGraphicsResourceSet(2, draw.Palette!);
-                        draws += DrawSubmeshes(cl, draw.Model!, draw.HiddenWeapons);
-                    }
-                    else
-                    {
-                        cl.SetPipeline(_discPipelines![blend]!);
-                        cl.SetGraphicsResourceSet(0, shadowSet);
-                        cl.SetVertexBuffer(0, _discVertices!);
-                        cl.Draw(_discVertexCount);
-                        draws++;
-                    }
-                }
+                    CentreRadius = new Vector4(u.World.Translation, u.WeatherParams.W),
+                    Plane = u.SkyTextureFactor,
+                    OpacityPull = new Vector2(u.WeatherParams.X, u.WeatherParams.Y)
+                };
+                discUniform = u;
             }
+            if (discs > 0)
+            {
+                // The camera (view, projection, eye) is the same for every queued shadow; the pass is the mask.
+                discUniform.WeatherParams = new Vector4(0.0f, 0.0f, 1.0f, 0.0f);
+                var (instances, offset) = _uploads.PushGeometry<DiscInstance>(_discInstances.AsSpan(0, discs));
+                cl.SetPipeline(_discMaskPipeline!);
+                cl.SetGraphicsResourceSet(0, SceneSet(discUniform));
+                cl.SetVertexBuffer(0, _discVertices!);
+                cl.SetVertexBuffer(1, instances, offset);
+                cl.Draw(_discVertexCount, (uint)discs, 0, 0);
+                draws++;
+            }
+            bool bound = false;
+            foreach (var draw in _shadowDraws)
+            {
+                if (draw.Disc) continue;
+                if (!bound) { cl.SetPipeline(_silhouetteMaskPipeline!); bound = true; }
+                var uniform = draw.Uniform;
+                uniform.WeatherParams.Z = 1.0f;
+                cl.SetGraphicsResourceSet(0, SceneSet(uniform));
+                cl.SetGraphicsResourceSet(2, draw.Palette!);
+                draws += DrawSubmeshes(cl, draw.Model!, draw.HiddenWeapons);
+            }
+
+            // 2: unmask every skinned caster's own body, as it stands.
+            bound = false;
+            foreach (var draw in _shadowDraws)
+            {
+                if (draw.Model == null || draw.Palette == null) continue;
+                if (!bound) { cl.SetPipeline(_unmaskPipeline!); bound = true; }
+                var uniform = draw.Uniform;
+                uniform.World = draw.CasterWorld;
+                uniform.WeatherParams = new Vector4(0.0f, ShadowCasterPull, 2.0f, 0.0f);
+                cl.SetGraphicsResourceSet(0, SceneSet(uniform));
+                cl.SetGraphicsResourceSet(2, draw.Palette);
+                draws += DrawSubmeshes(cl, draw.Model, draw.HiddenWeapons);
+            }
+
+            // 3: apply.
+            cl.SetPipeline(_fullScreenApplyPipeline!);
+            cl.Draw(3);
+            draws++;
+
             _shadowDraws.Clear();
             return draws;
         }
@@ -282,21 +332,21 @@ namespace Gordian.App.Graphics
             new(RgbaFloat.Black, new BlendAttachmentDescription(true, BlendFactor.Zero, BlendFactor.DestinationAlpha, BlendFunction.Add, BlendFactor.One, BlendFactor.Zero, BlendFunction.Add)),
         };
 
-        private Pipeline CreateShadowPipeline(ResourceLayout[] layouts, VertexLayoutDescription vertexLayout, Shader[] shaders, BlendStateDescription blend) =>
+        private Pipeline CreateShadowPipeline(ResourceLayout[] layouts, VertexLayoutDescription[] vertexLayouts, Shader[] shaders, BlendStateDescription blend, bool depthTest = true) =>
             _gd.ResourceFactory.CreateGraphicsPipeline(new GraphicsPipelineDescription
             {
                 BlendState = blend,
-                DepthStencilState = new DepthStencilStateDescription(depthTestEnabled: true, depthWriteEnabled: false, comparisonKind: ComparisonKind.LessEqual),
+                DepthStencilState = new DepthStencilStateDescription(depthTestEnabled: depthTest, depthWriteEnabled: false, comparisonKind: ComparisonKind.LessEqual),
                 RasterizerState = new RasterizerStateDescription(FaceCullMode.None, PolygonFillMode.Solid, FrontFace.Clockwise, depthClipEnabled: true, scissorTestEnabled: false),
                 PrimitiveTopology = PrimitiveTopology.TriangleList,
                 ResourceLayouts = layouts,
-                ShaderSet = new ShaderSetDescription(new[] { vertexLayout }, shaders),
+                ShaderSet = new ShaderSetDescription(vertexLayouts, shaders),
                 Outputs = _outputs
             });
 
         private void EnsureShadowPipelines()
         {
-            if (_silhouettePipelines != null) return;
+            if (_silhouetteMaskPipeline != null) return;
             var factory = _gd.ResourceFactory;
             _silhouetteShaders = factory.CreateFromSpirv(
                 new ShaderDescription(ShaderStages.Vertex, Encoding.UTF8.GetBytes(ActorShadowShaders.SkinnedVertexShaderGlsl), "main"),
@@ -304,6 +354,9 @@ namespace Gordian.App.Graphics
             _discShaders = factory.CreateFromSpirv(
                 new ShaderDescription(ShaderStages.Vertex, Encoding.UTF8.GetBytes(ActorShadowShaders.DiscVertexShaderGlsl), "main"),
                 new ShaderDescription(ShaderStages.Fragment, Encoding.UTF8.GetBytes(ActorShadowShaders.DiscFragmentShaderGlsl), "main"));
+            _fullScreenShaders = factory.CreateFromSpirv(
+                new ShaderDescription(ShaderStages.Vertex, Encoding.UTF8.GetBytes(ActorShadowShaders.FullScreenVertexShaderGlsl), "main"),
+                new ShaderDescription(ShaderStages.Fragment, Encoding.UTF8.GetBytes(ActorShadowShaders.FullScreenFragmentShaderGlsl), "main"));
 
             var skinnedVertexLayout = new VertexLayoutDescription(
                 new VertexElementDescription("Position0", VertexElementSemantic.TextureCoordinate, VertexElementFormat.Float3, 0),
@@ -316,14 +369,17 @@ namespace Gordian.App.Graphics
                 new VertexElementDescription("Color", VertexElementSemantic.TextureCoordinate, VertexElementFormat.Byte4_Norm, 72));
             var discVertexLayout = new VertexLayoutDescription(
                 new VertexElementDescription("Corner", VertexElementSemantic.TextureCoordinate, VertexElementFormat.Float2, 0));
+            var discInstanceLayout = new VertexLayoutDescription(40, 1,
+                new VertexElementDescription("CentreRadius", VertexElementSemantic.TextureCoordinate, VertexElementFormat.Float4, 0),
+                new VertexElementDescription("Plane", VertexElementSemantic.TextureCoordinate, VertexElementFormat.Float4, 16),
+                new VertexElementDescription("OpacityPull", VertexElementSemantic.TextureCoordinate, VertexElementFormat.Float2, 32));
 
-            _silhouettePipelines = new Pipeline?[3];
-            _discPipelines = new Pipeline?[3];
-            for (int stage = 0; stage < 3; stage++)
-            {
-                _silhouettePipelines[stage] = CreateShadowPipeline(new[] { _sceneLayout, _textureLayout, _jointPaletteLayout }, skinnedVertexLayout, _silhouetteShaders, ShadowStages[stage]);
-                _discPipelines[stage] = CreateShadowPipeline(new[] { _sceneLayout }, discVertexLayout, _discShaders, ShadowStages[stage]);
-            }
+            var skinnedLayouts = new[] { _sceneLayout, _textureLayout, _jointPaletteLayout };
+            _silhouetteMaskPipeline = CreateShadowPipeline(skinnedLayouts, new[] { skinnedVertexLayout }, _silhouetteShaders, ShadowStages[1]);
+            _unmaskPipeline = CreateShadowPipeline(skinnedLayouts, new[] { skinnedVertexLayout }, _silhouetteShaders, ShadowStages[0]);
+            _discMaskPipeline = CreateShadowPipeline(new[] { _sceneLayout }, new[] { discVertexLayout, discInstanceLayout }, _discShaders, ShadowStages[1]);
+            _fullScreenResetPipeline = CreateShadowPipeline(Array.Empty<ResourceLayout>(), Array.Empty<VertexLayoutDescription>(), _fullScreenShaders, ShadowStages[0], depthTest: false);
+            _fullScreenApplyPipeline = CreateShadowPipeline(Array.Empty<ResourceLayout>(), Array.Empty<VertexLayoutDescription>(), _fullScreenShaders, ShadowStages[2], depthTest: false);
 
             // A 24-sided disc of unit radius as a triangle list.
             const int segments = 24;
@@ -342,20 +398,20 @@ namespace Gordian.App.Graphics
 
         private void DisposeShadows()
         {
-            foreach (var set in new[] { _silhouettePipelines, _discPipelines })
-            {
-                if (set == null) continue;
-                foreach (var pipeline in set) pipeline?.Dispose();
-            }
-            _silhouettePipelines = null;
-            _discPipelines = null;
-            foreach (var shaders in new[] { _silhouetteShaders, _discShaders })
+            _silhouetteMaskPipeline?.Dispose();
+            _unmaskPipeline?.Dispose();
+            _discMaskPipeline?.Dispose();
+            _fullScreenResetPipeline?.Dispose();
+            _fullScreenApplyPipeline?.Dispose();
+            _silhouetteMaskPipeline = _unmaskPipeline = _discMaskPipeline = _fullScreenResetPipeline = _fullScreenApplyPipeline = null;
+            foreach (var shaders in new[] { _silhouetteShaders, _discShaders, _fullScreenShaders })
             {
                 if (shaders == null) continue;
                 foreach (var shader in shaders) shader.Dispose();
             }
             _silhouetteShaders = null;
             _discShaders = null;
+            _fullScreenShaders = null;
             _discVertices?.Dispose();
             _discVertices = null;
         }

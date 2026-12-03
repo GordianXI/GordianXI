@@ -23,7 +23,8 @@ namespace Gordian.App.Tests.Graphics
         private static string GameDirectory => KonschtatBenchScene.GameDirectory;
         private const uint Width = 2560, Height = 1369;
         // GORDIAN_BENCH_FRAMES overrides the frames per run, and GORDIAN_BENCH_ONLY=Vulkan|Direct3D11 runs one backend (Extended
-        // only), for attaching a profiler (dotnet-trace collect --name testhost).
+        // only), for attaching a profiler (dotnet-trace collect --name testhost). GORDIAN_BENCH_SHADOWS=Off|Normal|High sets
+        // the Shadows setting (#736).
         private static readonly int Frames = int.TryParse(Environment.GetEnvironmentVariable("GORDIAN_BENCH_FRAMES"), out int f) && f > 0 ? f : 400;
         private readonly ITestOutputHelper _out;
         public BackendFrameTimeBenchmarkTests(ITestOutputHelper o) => _out = o;
@@ -68,6 +69,12 @@ namespace Gordian.App.Tests.Graphics
                 using var scene = KonschtatBenchScene.Create(gd, framebuffer.OutputDescription, extended, (float)Width / Height);
                 if (scene == null) return null;
                 var renderer = scene.Renderer;
+                // GORDIAN_BENCH_SHADOWS=Off|Normal|High picks the Shadows setting (#736); the renderer's own default otherwise.
+                if (Enum.TryParse<ActorShadowMode>(Environment.GetEnvironmentVariable("GORDIAN_BENCH_SHADOWS"), out var shadows)
+                    && renderer.EntityRenderer is { } entityRenderer)
+                {
+                    entityRenderer.ShadowMode = shadows;
+                }
 
                 using var timer = GpuPassTimer.Create(gd);
                 renderer.BeforeSubmit = () => timer.BeginPass(ViewportPass.Scene);

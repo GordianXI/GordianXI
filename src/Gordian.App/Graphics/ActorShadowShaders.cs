@@ -7,9 +7,9 @@ namespace Gordian.App.Graphics
     /// alpha or multiply by it (see <c>EntityRenderer.Shadow.cs</c>), so their colour output is black. Every input and
     /// varying is consumed (D3D11 stage interface).
     /// Scene uniform use: SunDirection.xyz = direction toward the light (display space), SunDirection.w = the feet's height;
-    /// WeatherParams.x = shadow opacity, .y = the pull toward the eye (yalms), .z = the pass (0 reset
-    /// or apply: output alpha 1; 1 mask: output alpha = light left; 2 unmask: the caster's own body, unflattened, writing
-    /// alpha 1 where it is the nearest surface), .w = disc radius in yalms (blob only; World holds the disc centre);
+    /// WeatherParams.x = shadow opacity, .y = the pull toward the eye (yalms), .z = the pass (1 mask: output alpha = light
+    /// left; 2 unmask: the caster's own body, unflattened, writing alpha 1 where it is the nearest surface; the reset and
+    /// apply passes are one full-screen triangle each since #736);
     /// SkyTextureFactor = the ground plane the shadow lies on (display space): .xyz its up-facing unit normal, .w its
     /// offset (dot(normal, p) = w on the plane).
     /// </summary>
@@ -144,26 +144,36 @@ void main()
 }
 ";
 
+        /// <summary>
+        /// The circles of a frame in one instanced draw (#736): per instance the feet and radius, the ground plane and the
+        /// opacity and pull; the scene uniform gives only the camera and the pass (WeatherParams.z).
+        /// </summary>
         public const string DiscVertexShaderGlsl = @"#version 450
 
 layout(location = 0) in vec2 Corner;
+layout(location = 1) in vec4 CentreRadius;
+layout(location = 2) in vec4 Plane;
+layout(location = 3) in vec2 OpacityPull;
 
 layout(location = 0) out vec2 fsin_Disc;
+layout(location = 1) flat out float fsin_Opacity;
 " + SceneUniforms + PullTowardEye + @"
 void main()
 {
-    // A disc of radius WeatherParams.w at the feet (World's translation), dropped onto the ground plane.
-    vec4 worldPos = World * vec4(Corner.x * WeatherParams.w, 0.0, Corner.y * WeatherParams.w, 1.0);
-    vec3 n = SkyTextureFactor.xyz;
-    worldPos.y = (SkyTextureFactor.w - n.x * worldPos.x - n.z * worldPos.z) / max(n.y, 0.1);
+    // A disc of radius CentreRadius.w at the feet (CentreRadius.xyz), dropped onto the ground plane.
+    vec3 worldPos = CentreRadius.xyz + vec3(Corner.x * CentreRadius.w, 0.0, Corner.y * CentreRadius.w);
+    vec3 n = Plane.xyz;
+    worldPos.y = (Plane.w - n.x * worldPos.x - n.z * worldPos.z) / max(n.y, 0.1);
     fsin_Disc = Corner;
-    gl_Position = PullTowardEye(worldPos.xyz, WeatherParams.y);
+    fsin_Opacity = OpacityPull.x;
+    gl_Position = PullTowardEye(worldPos, OpacityPull.y);
 }
 ";
 
         public const string DiscFragmentShaderGlsl = @"#version 450
 
 layout(location = 0) in vec2 fsin_Disc;
+layout(location = 1) flat in float fsin_Opacity;
 
 layout(location = 0) out vec4 fsout_Color;
 " + SceneUniforms + @"
@@ -172,9 +182,30 @@ void main()
     float r = length(fsin_Disc);
     if (r > 1.0) discard;
     // Dark in the middle, soft toward the rim (retail Normal-setting circles, image-12.png).
-    float shade = WeatherParams.x * (1.0 - smoothstep(0.55, 1.0, r));
+    float shade = fsin_Opacity * (1.0 - smoothstep(0.55, 1.0, r));
     float remaining = WeatherParams.z > 0.5 ? 1.0 - shade : 1.0;
     fsout_Color = vec4(0.0, 0.0, 0.0, remaining);
+}
+";
+
+        /// <summary>
+        /// One triangle over the whole target for the reset and apply passes (#736): it writes alpha 1, and the pass's blend
+        /// either resets the target's alpha to 1 or multiplies the colour by it. Where no shadow fell the alpha is 1 by then,
+        /// so the colour is multiplied by exactly 1.
+        /// </summary>
+        public const string FullScreenVertexShaderGlsl = @"#version 450
+void main()
+{
+    vec2 corner = vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2);
+    gl_Position = vec4(corner * 2.0 - 1.0, 0.0, 1.0);
+}
+";
+
+        public const string FullScreenFragmentShaderGlsl = @"#version 450
+layout(location = 0) out vec4 fsout_Color;
+void main()
+{
+    fsout_Color = vec4(0.0, 0.0, 0.0, 1.0);
 }
 ";
     }
