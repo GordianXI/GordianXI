@@ -259,6 +259,45 @@ namespace Gordian.App.Tests.Graphics
         }
 
         /// <summary>
+        /// The Sharpness slider (#742) at Native, 0.5 and 1.5: CAS raises the scene's neighbour contrast without moving or
+        /// tinting it. At Native it takes the scene offscreen (one extra draw); back at 0 the offscreen targets go and the frame
+        /// is Native's exactly.
+        /// </summary>
+        [Theory]
+        [MemberData(nameof(Backends))]
+        public void Sharpening_RaisesNeighbourContrast_AtEveryScale_AndOffIsNative(GraphicsBackendPreference backend)
+        {
+            using var h = Open(backend);
+            if (h == null) return;
+            var native = Frame(h, 1.0f).Color;
+            int nativeDraws = h.Renderer.DrawCalls;
+            Assert.False(h.Renderer.HasSceneScaler);
+            foreach (float scale in new[] { 1.0f, 0.5f, 1.5f })
+            {
+                var plain = Frame(h, scale).Color;
+                h.Renderer.Sharpness = 0.5f;
+                var sharp = Frame(h, scale).Color;
+                Dump(h, $"x{scale:0.00}_cas50", sharp);
+                if (scale == 1.0f)
+                {
+                    Assert.True(h.Renderer.HasSceneScaler, "sharpening at Native draws the scene offscreen");
+                    Assert.Equal(nativeDraws + 1, h.Renderer.DrawCalls);
+                    Assert.Equal(new RenderSize(Width, Height, 1.0f), h.Renderer.LastRenderSize);
+                }
+                h.Renderer.Sharpness = 0f;
+                double ratio = Sharpness(sharp) / Sharpness(plain);
+                double diff = Difference(plain, sharp);
+                _out.WriteLine($"{h.Backend} x{scale:0.00}: sharpness {Sharpness(plain):F2} -> {Sharpness(sharp):F2} ({ratio:F2}x, native {Sharpness(native):F2}); difference {diff:F2}");
+                Assert.True(ratio > 1.03, $"x{scale}: CAS should raise the neighbour contrast, {ratio:F2}x");
+                Assert.True(diff < 3.0, $"x{scale}: sharpening should not move or tint the scene, mean difference {diff:F2}");
+            }
+            var back = Frame(h, 1.0f).Color;
+            Assert.False(h.Renderer.HasSceneScaler, "with the slider at 0 Native has no offscreen target");
+            Assert.Equal(nativeDraws, h.Renderer.DrawCalls);
+            Assert.True(Difference(native, back) < 0.01, "at 0 the frame is Native's");
+        }
+
+        /// <summary>
         /// A cutscene draws through the post-process; scaled, the resample reads its composite (no second copy). With nothing
         /// running the composite is a pass-through, so the frame is the scaled frame without the cutscene.
         /// </summary>

@@ -616,7 +616,7 @@ One setting, Settings > Display > *Render scale (main viewport)*, saved in `view
 
 | Mode | Scale | What it does |
 |---|---|---|
-| **Native** (default) | 1.0 | The scene draws straight into the swapchain as before: no extra target, no extra pass. `ZoneTerrainRenderer.RenderScale` stays 1.0 and the scaler's targets are freed. |
+| **Native** (default) | 1.0 | The scene draws straight into the swapchain as before: no extra target, no extra pass. `ZoneTerrainRenderer.RenderScale` stays 1.0 and the scaler's targets are freed (unless Sharpness is above 0, [below](#sharpness-742)). |
 | **Simple** | slider 0.5-2.0, 0.05 steps | The scene draws offscreen at the window's size times the scale (`SceneScaler`), then one pass resamples it into the swapchain. Simple at exactly 1.0 is Native. |
 | FSR | | #411, not built. |
 
@@ -659,6 +659,36 @@ One setting, Settings > Display > *Render scale (main viewport)*, saved in `view
 (Medians of 600 frames; rows vary by about 0.1 ms between runs.) The render thread's CPU time is the same in every row: D3D11 2.57-2.70 ms (370-390 fps), Vulkan 2.97-3.07 ms (326-337 fps). On this GPU: the frame stays bound by the render thread at every scale, so no scale changes the frame rate; the scene's GPU time barely follows its pixel count (0.57 ms at 1920 x 1080, 1.15 ms at 7680 x 4320: about 6,000 draws of low-poly geometry with little overdraw), so below 1.0 saves nothing here once the resample pass (0.1-0.4 ms, more at a 4K window; the removed bilinear tap was about 0.1 ms cheaper) is counted; and supersampling costs little, 2.0 at 4K about 0.55 ms more than Native. What below 1.0 is for, a GPU bound by fill rate (the Apple M1 at 2880 x 1800, discussion #571, an integrated GPU at 4K), is not measured yet.
 
 The run before #410 (the *scene* rows only, same build otherwise) matches these within the run-to-run variation, as it should: Native's path is unchanged.
+
+## Sharpness (#742)
+
+Settings > Display > *Sharpness (main viewport)*, under the render scale: a slider 0-1 in 0.05 steps ("Off" at 0, the default, else a percentage), saved in `viewport_settings.json` as `Sharpness` and applied on the next frame (`ViewportRenderSettings.Sharpness`, given to the renderer by `ApplyRenderScale` with the render scale). Pop-outs and PiP thumbnails draw without it (`ZoneTerrainRenderer.Sharpness` stays 0 there).
+
+*What it does.* AMD FidelityFX CAS (Contrast Adaptive Sharpening, MIT; [dependencies.md](../reference/dependencies.md#algorithms-ported-from-other-projects)) on the 3D scene, folded into `SceneScaler`'s resample pass, so it costs no extra target when scaled:
+- **Native:** with the slider above 0 the scene draws offscreen at the window's size (the scaler's targets) and the resample is a straight copy plus CAS (and the depth copy the name plates need): one extra pass. At 0 nothing changes: no target, no pass, the same draw count (`SceneScalerRenderTests` checks the frame is Native's exactly).
+- **Simple below 1.0:** CAS on the Catmull-Rom result, its neighbours one *scene* pixel away (bilinear taps): the detail the smaller scene has is a scene pixel wide, and neighbours one window pixel away only sharpened the upsample's smoothness (on Bibiki Bay at 0.5 that gained 1.02x neighbour contrast, one scene pixel 1.04x).
+- **Simple above 1.0:** CAS on the area-filtered result, neighbours one window pixel away.
+- The stock UI (Tier 2) and ImGui (Tier 3) draw after the resample and are never sharpened. Depth, picking and name plates are unaffected.
+
+*The math* (authored from CAS's description, not its source; cited in `SceneScaler`'s doc comment): over the 3 x 3 neighbourhood, `mn` and `mx` are the cross's minimum and maximum plus the box's (0-2); `amp = sqrt(saturate(min(mn, 2 - mx) / mx))`; the four cross neighbours weigh `w = amp * peak`, normalised by `1 + 4w`.
+- **Differs from CAS:** the slider maps linearly to the peak, `peak = -0.2 * slider` (`SceneScaler.CasPeak`), so it starts from nothing; CAS's own sharpness 0-1 is a peak of -1/8 to -1/5, here 0.625-1.0.
+- **Differs from CAS:** an overshoot limit. Plain CAS rings at a hard edge (a 64-192 step gets a 9-level dark and light ring at slider 0.5, 27 at 1.0). The result here may leave the 3 x 3 range by at most `range * saturate(1 - 4 * range)`: an edge spanning a quarter of the full range or more gets no overshoot at all, while low-contrast texture detail keeps most of CAS's lift. A hard clamp to the range was tried first; it halved CAS's effect on pixel-sized detail (synthetic detail 1.08x at 0.5 against plain CAS's 1.15x; Bibiki Bay at Native 1.05x against 1.24x). When upsampling there is no margin (the upsample spreads a hard edge over a few window pixels, where it reads as low contrast and the margin let it ring 13 levels), so the result stays within the neighbours' and the Catmull-Rom value's range: sharpening rings no further than the upsample itself.
+- The scaler samples with its own linear clamp-to-edge sampler; the device's linear sampler wraps, which pulled the opposite edge into the border rows (of the Catmull-Rom taps too, before #742).
+
+**Verification.** `SceneSharpeningRenderTests` (synthetic, no game install, D3D11 and Vulkan): at Native with the slider at 0 the copy is exact; at 0.5 and 1.0 the fine detail's neighbour contrast rises (1.15x, 1.48x), flat colour is untouched, and nothing beside the 64-192 step leaves its neighbourhood's range; scaled at 0.5 and 2.0 (slider 1.0) detail contrast rises (1.21x, 1.69x), flat colour stays and the edge stays within the resample's own range. `SceneScalerRenderTests.Sharpening_RaisesNeighbourContrast_AtEveryScale_AndOffIsNative` (Bibiki Bay, slider 0.5): neighbour contrast 0.72 -> 0.83 at Native (1.14x), 0.54 -> 0.56 at 0.5, 0.56 -> 0.67 at 1.5 (1.20x), mean colour change 0.1 of 255; one extra draw at Native, none and Native's exact frame back at 0.
+
+**Cost (2026-12-02, RTX 3070 Ti).** `RenderScaleBenchmarkTests.SweepSharpening` (opt-in: `GORDIAN_BENCH_SHARPEN=1`, Release, 600 frames per row) draws #618's Konschtat frame into a window-size target with the slider off and at 0.5. GPU medians are Vulkan's, two runs (D3D11's GPU time tracks the CPU's recording, as above):
+
+| Window | Scale | Off (GPU ms) | Sharpness 0.5 | CAS adds |
+|---|---|---|---|---|
+| 2560 x 1440 | 0.50 | 0.50 / 0.52 | 0.65 / 0.73 | 0.15-0.21 |
+| | 1.00 (Native) | 0.48 / 0.62 | 0.72 / 0.74 | 0.12-0.24 (copy and CAS) |
+| | 1.50 | 0.86 / 0.71 | 0.76 / 0.88 | within noise to 0.17 |
+| 3840 x 2160 | 0.50 | 0.88 / 0.76 | 1.00 / 0.91 | 0.12-0.15 |
+| | 1.00 (Native) | 0.62 / 0.60 | 0.90 / 0.92 | 0.28-0.32 (copy and CAS) |
+| | 1.50 | 1.10 / 1.10 | 1.22 / 1.23 | 0.12-0.13 |
+
+So CAS costs about 0.1-0.2 ms on top of a scaled resample, and at Native the offscreen copy plus CAS about 0.15-0.3 ms (most at 4K). The render thread's CPU time does not change (D3D11 2.3-2.9 ms, Vulkan 2.6-3.5 ms with run-to-run variation of a few tenths), so on this GPU, which is CPU-bound, the frame rate does not change. With the slider at 0 Native's path is unchanged (`SceneScalerRenderTests` checks the draw count and the frame).
 
 ## Texture mipmaps and filtering (#743)
 

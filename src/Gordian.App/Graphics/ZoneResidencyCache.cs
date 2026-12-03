@@ -50,6 +50,13 @@ namespace Gordian.App.Graphics
         internal ZoneResidencyCache(GpuSharedResources shared) => _shared = shared;
 
         /// <summary>
+        /// Test hook: runs on the uploading thread once an upload is counted as running (see
+        /// <see cref="WaitForBuilds"/>) and before its first chunk, outside every lock. Tests block in it to place a
+        /// close in the middle of an upload (#749).
+        /// </summary>
+        internal Action? BeforeUploadForTests { get; set; }
+
+        /// <summary>
         /// GPU memory the resident zones may use; zones on screen stay whatever their size. Default from
         /// <see cref="ViewportRenderSettings.ZoneCacheBudgetMb"/>.
         /// </summary>
@@ -136,6 +143,7 @@ namespace Gordian.App.Graphics
             ZoneTerrainRenderer.ResidentZone built;
             try
             {
+                BeforeUploadForTests?.Invoke();
                 built = ZoneTerrainRenderer.ResidentZone.Build(_shared, zone, textures, generation);
             }
             catch

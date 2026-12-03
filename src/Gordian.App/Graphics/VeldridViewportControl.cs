@@ -1848,7 +1848,7 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// Gives the renderer this frame's render scale (#410), read from Settings each frame so a change applies on the next
+        /// Gives the renderer this frame's render scale (#410) and sharpness (#742), read from Settings each frame so a change applies on the next
         /// frame, and reports the main viewport's window and scene sizes (from the last frame) for Settings' readout.
         /// </summary>
         private void ApplyRenderScale()
@@ -1856,6 +1856,7 @@ namespace Gordian.App.Graphics
             if (_renderer is not { } renderer) return;
             bool main = IsMainViewport && !IsThumbnail;
             renderer.RenderScale = main ? ViewportRenderSettings.EffectiveRenderScale : 1.0f;
+            renderer.Sharpness = main ? ViewportRenderSettings.Sharpness : 0f;
             if (main && renderer.LastRenderSize.Width != 0)
                 ViewportRenderSettings.ReportMainRenderSize(_deviceManager.CurrentWidth, _deviceManager.CurrentHeight, renderer.LastRenderSize);
         }
