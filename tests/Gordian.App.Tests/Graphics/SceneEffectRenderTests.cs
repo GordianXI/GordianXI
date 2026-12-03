@@ -173,7 +173,10 @@ namespace Gordian.App.Tests.Graphics
         /// 0.21) the maintainer's retail recording shows the scene at about 20-25% brightness inside the slit, which 2 x the
         /// colour alpha gives (0.44 x 0.58 = 26% let through); with the paletted texture alpha and the scene DAT's vertex
         /// colours both doubled (8 x) the slit stayed black. Before <c>open</c> the card <c>bk00</c> (alpha 0x80) is fully
-        /// black, as in retail.
+        /// black, as in retail. Since #762 the cards' setup bit 0x0010 meshes go through the heat-haze pass instead of
+        /// drawing black, which lets more of the scene through: 43% midway (re-measured 2026-12-02, #769), up from about
+        /// 26%. The maintainer compared Port Jeuno's blink cutscene (file 51402, <c>bl00</c> / <c>open</c>) with retail
+        /// in game (round 1 of the 2026-12-02 test) and saw no difference, so the range follows the haze routing.
         /// </summary>
         [Fact]
         public void BlinkCards_LetTheSceneThroughDimlyMidway()
@@ -231,7 +234,7 @@ namespace Gordian.App.Tests.Graphics
                 double midway = Centre() / (double)scene;
                 _out.WriteLine($"centre brightness: closed {closed:P1}, 88 frames after open {midway:P1} of the scene");
                 Assert.True(closed < 0.02, $"bk00 should be fully black, got {closed:P1}");
-                Assert.InRange(midway, 0.12, 0.40);
+                Assert.InRange(midway, 0.30, 0.55); // 43% measured (#769)
                 renderer.Dispose();
             }
             finally
