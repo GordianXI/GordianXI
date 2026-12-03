@@ -25,6 +25,12 @@
 
 NeoVeldrid pulls in further Silk.NET 2.23.0 packages, including the native MoltenVK (macOS), shaderc and SPIRV-Cross libraries (Apache-2.0); see THIRD_PARTY_NOTICES.md.
 
+## Algorithms ported from other projects
+
+| Algorithm | Source | Licence | Used in | Notes |
+|---|---|---|---|---|
+| AMD FidelityFX CAS (Contrast Adaptive Sharpening) | [GPUOpen-Effects/FidelityFX-CAS](https://github.com/GPUOpen-Effects/FidelityFX-CAS) (`ffx_cas.h`) | MIT | `SceneScaler`'s resample shader, the Sharpness setting ([#742](https://github.com/jimmy58663/GordianXI/issues/742)) | GLSL written from CAS's math, not translated from its source; GordianXI's changes are in the class comment and [viewport-and-terrain.md](../rendering/viewport-and-terrain.md#sharpness-742). No package or native library; notice in THIRD_PARTY_NOTICES.md. FSR's RCAS (#411) would reuse the setting |
+
 ## Chosen for later
 
 | Package | Latest stable (date) | Licence | For | Decision |

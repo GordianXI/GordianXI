@@ -15,7 +15,25 @@ namespace Gordian.App.Graphics
     /// downsamples with an area filter, each window pixel the coverage-weighted average of every scene pixel under it (at 2.0 exactly a 2 x 2 box), so fractional scales do not shimmer. The same pass writes the scene's
     /// depth to the window's depth buffer, point-sampled, so what draws afterwards and tests the scene's depth (the name
     /// plates, cut by walls and models in front) sees it at the window's size. The stock UI and ImGui then draw on top at
-    /// the window's resolution. With the scale at 1.0 this class is never used and the scene draws into the window as before.
+    /// the window's resolution. With the scale at 1.0 and no sharpening this class is never used and the scene draws into the
+    /// window as before.
+    /// <para>
+    /// Sharpening (#742) folds into the same pass: AMD FidelityFX CAS (Contrast Adaptive Sharpening) applied to each window
+    /// pixel the pass writes, its neighbours the scene sampled one window pixel away, or one scene pixel when the scene is
+    /// smaller (below 1.0 the detail the scene has is a scene pixel wide; one window pixel away would sharpen only the
+    /// upsample's own smoothness). At Native with sharpening on, the scene
+    /// draws offscreen at the window's size and the pass is a straight copy plus CAS (one extra pass; none with the slider at
+    /// 0). CAS is MIT-licensed, from AMD FidelityFX (https://github.com/GPUOpen-Effects/FidelityFX-CAS, ffx_cas.h); this
+    /// GLSL is authored from its published math, not translated from its source: the 3 x 3 neighbourhood's minimum and
+    /// maximum (the cross plus the box, each 0-2 summed), <c>amp = sqrt(saturate(min(min, 2 - max) / max))</c>, the weight
+    /// <c>w = amp * peak</c> on the four cross neighbours, normalised by <c>1 + 4w</c>. <b>Differs from CAS:</b> the slider
+    /// maps linearly to the peak (<see cref="CasPeak"/>, 0 = off, where CAS's own range starts at -1/8), and the result may
+    /// leave the 3 x 3 neighbourhood's range by at most <c>range * saturate(1 - 4 * range)</c>: low-contrast detail keeps
+    /// most of CAS's lift (a range of 0.1 may overshoot by 0.06), while an edge spanning a quarter of the full range or more
+    /// gets no overshoot at all, so strong edges never halo (plain CAS rings 9 levels at either side of a 64-192 step at
+    /// slider 0.5, 27 at 1.0). Upsampled there is no margin (the upsample spreads a hard edge over a few window pixels, where
+    /// it reads as low contrast), so sharpening rings no further than the Catmull-Rom upsample itself.
+    /// </para>
     /// </summary>
     public sealed class SceneScaler : IDisposable
     {
@@ -23,8 +41,9 @@ namespace Gordian.App.Graphics
         private struct ResampleParams
         {
             public Vector4 SourceSize; // xy: the scene's size in pixels, zw: 1 / size
-            public Vector4 Params;     // x: filter (1 Catmull-Rom, 2 area); y, z: scene pixels per window pixel; w: 1 = flip V
-            public const uint SizeInBytes = 32;
+            public Vector4 Params;     // x: filter (0 copy, 1 Catmull-Rom, 2 area); y, z: scene pixels per window pixel; w: 1 = flip V
+            public Vector4 Sharpen;    // x: CAS peak (negative; 0 = off)
+            public const uint SizeInBytes = 48;
         }
 
         private const string VertexGlsl = @"#version 450
@@ -32,6 +51,7 @@ layout(set = 0, binding = 0) uniform ResampleParams
 {
     vec4 SourceSize;
     vec4 Params;
+    vec4 Sharpen;
 };
 layout(location = 0) out vec2 fsin_Uv;
 void main()
@@ -50,6 +70,7 @@ layout(set = 0, binding = 0) uniform ResampleParams
 {
     vec4 SourceSize;
     vec4 Params;
+    vec4 Sharpen;
 };
 layout(set = 0, binding = 1) uniform texture2D SceneTex;
 layout(set = 0, binding = 2) uniform texture2D DepthTex;
@@ -115,9 +136,47 @@ vec3 Area(vec2 uv)
     return sum / max(total, 1e-6);
 }
 
+// Contrast Adaptive Sharpening (AMD FidelityFX CAS, MIT; authored from its math, see the class comment) of the resampled
+// pixel e, its 3 x 3 neighbours the scene one window pixel away (bilinear: exact texels at Native, the scene between its
+// texels when scaled). The weight shrinks where the neighbourhood is already near black or white (amp), so detail that is
+// already contrasty is not over-sharpened. The result may leave the neighbourhood's range only where its contrast is low
+// (fine texture detail), never at a strong edge: no halo there.
+vec3 Cas(vec2 uv, vec3 e)
+{
+    vec2 d = max(Params.yz, vec2(1.0)) * SourceSize.zw;
+    vec3 b = Bilinear(uv + vec2(0.0, -d.y));
+    vec3 h = Bilinear(uv + vec2(0.0, d.y));
+    vec3 l = Bilinear(uv + vec2(-d.x, 0.0));
+    vec3 r = Bilinear(uv + vec2(d.x, 0.0));
+    vec3 a = Bilinear(uv - d);
+    vec3 c = Bilinear(uv + vec2(d.x, -d.y));
+    vec3 g = Bilinear(uv + vec2(-d.x, d.y));
+    vec3 i = Bilinear(uv + d);
+    vec3 ringMin = min(min(min(b, h), min(l, r)), min(min(a, c), min(g, i)));
+    vec3 ringMax = max(max(max(b, h), max(l, r)), max(max(a, c), max(g, i)));
+    vec3 crossMin = min(min(min(b, h), min(l, r)), e);
+    vec3 crossMax = max(max(max(b, h), max(l, r)), e);
+    vec3 boxMin = min(ringMin, e);
+    vec3 boxMax = max(ringMax, e);
+    vec3 mn = crossMin + boxMin;
+    vec3 mx = crossMax + boxMax;
+    vec3 amp = sqrt(clamp(min(mn, 2.0 - mx) / max(mx, vec3(1e-5)), 0.0, 1.0));
+    vec3 w = amp * Sharpen.x;
+    vec3 sharpened = (e + w * (b + h + l + r)) / (1.0 + 4.0 * w);
+    // The range the result keeps to: the neighbourhood's, widened for low-contrast detail by a margin that is zero for a
+    // strong edge. Upsampled, a hard edge is spread over a few window pixels where it reads as low contrast, so there is no
+    // margin: the result stays within the neighbours' and the Catmull-Rom value's range (no ring past the upsample's own).
+    vec3 lo = boxMin, hi = boxMax;
+    float marginScale = Params.x > 0.5 && Params.x < 1.5 ? 0.0 : 1.0;
+    vec3 range = hi - lo;
+    vec3 margin = range * clamp(1.0 - 4.0 * range, 0.0, 1.0) * marginScale;
+    return clamp(sharpened, max(lo - margin, 0.0), min(hi + margin, 1.0));
+}
+
 void main()
 {
-    vec3 color = Params.x > 1.5 ? Area(fsin_Uv) : CatmullRom(fsin_Uv);
+    vec3 color = Params.x > 1.5 ? Area(fsin_Uv) : Params.x > 0.5 ? CatmullRom(fsin_Uv) : Bilinear(fsin_Uv);
+    if (Sharpen.x < 0.0) color = Cas(fsin_Uv, color);
     fsout_Color = vec4(color, 1.0);
     gl_FragDepth = texture(sampler2D(DepthTex, PointSampler), fsin_Uv).r;
 }";
@@ -127,6 +186,9 @@ void main()
         private readonly Pipeline _pipeline;
         private readonly Shader[] _shaders;
         private readonly DeviceBuffer _params;
+        // Linear, clamped to the edge: the device's linear sampler wraps, which pulled the opposite edge's pixels into the
+        // border rows of the Catmull-Rom taps and of CAS's neighbours.
+        private readonly Sampler _linearClamp;
         private readonly bool _flipV;
         // Disposes a replaced resource once the frames that may still use it are finished (FrameUploadRing.DisposeLater):
         // the slider changes the render size every few frames, while earlier frames still draw into the old targets.
@@ -138,6 +200,26 @@ void main()
         private Texture? _color;
         private Texture? _depth;
         private Framebuffer? _framebuffer;
+
+        /// <summary>The CAS peak at the slider's full strength: CAS's own sharpest, -1/5.</summary>
+        public const float MaxCasPeak = -0.2f;
+
+        /// <summary>The Sharpness slider's step (#742).</summary>
+        public const float SharpnessStep = 0.05f;
+
+        /// <summary>A Sharpness setting clamped to 0-1 and snapped to the slider's 0.05 steps (0 stays exactly 0: off).</summary>
+        public static float SnapSharpness(float sharpness)
+        {
+            if (!float.IsFinite(sharpness)) return 0f;
+            float clamped = Math.Clamp(sharpness, 0f, 1f);
+            return MathF.Round(MathF.Round(clamped / SharpnessStep) * SharpnessStep * 100f) / 100f;
+        }
+
+        /// <summary>
+        /// The CAS peak (the cross neighbours' largest negative weight) for a Sharpness of 0-1: linear from 0 (off) to
+        /// <see cref="MaxCasPeak"/>, so the slider starts gently. CAS's own sharpness 0-1 maps to -1/8 .. -1/5, here 0.625-1.0.
+        /// </summary>
+        public static float CasPeak(float sharpness) => SnapSharpness(sharpness) * MaxCasPeak;
 
         /// <summary>The largest render target side <paramref name="gd"/> takes (the render size's cap).</summary>
         public static uint MaxTextureSizeOf(GraphicsDevice gd) =>
@@ -176,6 +258,8 @@ void main()
                 ShaderSet = new ShaderSetDescription(Array.Empty<VertexLayoutDescription>(), _shaders),
                 Outputs = outputs
             });
+            _linearClamp = factory.CreateSampler(new SamplerDescription(SamplerAddressMode.Clamp, SamplerAddressMode.Clamp, SamplerAddressMode.Clamp,
+                SamplerFilter.MinLinear_MagLinear_MipLinear, null, 0, 0, 0, 0, SamplerBorderColor.TransparentBlack));
             _params = factory.CreateBuffer(new BufferDescription(ResampleParams.SizeInBytes, BufferUsage.UniformBuffer | BufferUsage.Dynamic));
             // As ScenePostProcess: the triangle's corner (0, 0) is the bottom left in clip space.
             _flipV = gd.IsUvOriginTopLeft != gd.IsClipSpaceYInverted;
@@ -204,18 +288,20 @@ void main()
 
         /// <summary>
         /// Records the resample of <paramref name="source"/> (the scene at the render size: <see cref="Color"/>, or the
-        /// cutscene post-process's result) and of the scene's depth into <paramref name="target"/>.
+        /// cutscene post-process's result) and of the scene's depth into <paramref name="target"/>, sharpened by CAS at
+        /// <paramref name="sharpness"/> (0-1, #742; 0 off). At the target's own size the resample is a straight copy.
         /// </summary>
-        public void Resample(CommandList commandList, Texture source, Framebuffer target)
+        public void Resample(CommandList commandList, Texture source, Framebuffer target, float sharpness = 0f)
         {
             if (_depth == null) throw new InvalidOperationException("Resample before Begin.");
             float ratioX = source.Width / (float)Math.Max(target.Width, 1u);
             float ratioY = source.Height / (float)Math.Max(target.Height, 1u);
-            float mode = ratioX > 1.0f || ratioY > 1.0f ? 2f : 1f;
+            float mode = ratioX > 1.0f || ratioY > 1.0f ? 2f : ratioX == 1.0f && ratioY == 1.0f ? 0f : 1f;
             var p = new ResampleParams
             {
                 SourceSize = new Vector4(source.Width, source.Height, 1f / source.Width, 1f / source.Height),
-                Params = new Vector4(mode, ratioX, ratioY, _flipV ? 1f : 0f)
+                Params = new Vector4(mode, ratioX, ratioY, _flipV ? 1f : 0f),
+                Sharpen = new Vector4(CasPeak(sharpness), 0f, 0f, 0f)
             };
             commandList.UpdateBuffer(_params, 0, ref p);
             commandList.SetFramebuffer(target);
@@ -229,7 +315,7 @@ void main()
             foreach (var (texture, set) in _sets)
                 if (ReferenceEquals(texture, source)) return set;
             if (_sets.Count == _sets.Capacity) ClearSets();
-            var created = _gd.ResourceFactory.CreateResourceSet(new ResourceSetDescription(_layout, _params, source, _depth!, _gd.LinearSampler, _gd.PointSampler));
+            var created = _gd.ResourceFactory.CreateResourceSet(new ResourceSetDescription(_layout, _params, source, _depth!, _linearClamp, _gd.PointSampler));
             _sets.Add((source, created));
             return created;
         }
@@ -258,6 +344,7 @@ void main()
             foreach (var shader in _shaders) _retire(shader);
             _retire(_layout);
             _retire(_params);
+            _retire(_linearClamp);
         }
     }
 }

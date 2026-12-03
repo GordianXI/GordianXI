@@ -97,5 +97,50 @@ namespace Gordian.App.Tests.Graphics
                 System.IO.File.Delete(path);
             }
         }
+
+        [Theory]
+        [InlineData(0f, 0f)]
+        [InlineData(-1f, 0f)]
+        [InlineData(0.02f, 0f)]
+        [InlineData(0.03f, 0.05f)]
+        [InlineData(0.52f, 0.5f)]
+        [InlineData(7f, 1f)]
+        [InlineData(float.NaN, 0f)]
+        public void SnapSharpness_ClampsAndRoundsToTheSlidersSteps(float input, float expected) =>
+            Assert.Equal(expected, SceneScaler.SnapSharpness(input));
+
+        [Fact]
+        public void CasPeak_IsOffAtZero_AndCassSharpestAtOne()
+        {
+            Assert.Equal(0f, SceneScaler.CasPeak(0f));
+            Assert.Equal(-0.2f, SceneScaler.CasPeak(1f), 5);
+            // CAS's own sharpness 0 (a peak of -1/8) sits at 0.625 of the slider.
+            Assert.Equal(-0.125f, SceneScaler.CasPeak(0.625f), 2);
+        }
+
+        [Fact]
+        public void SharpnessReadout_IsOffOrAPercentage()
+        {
+            Assert.Equal("Off", Gordian.App.ViewModels.ViewportViewModel.FormatSharpness(0f));
+            Assert.Equal("35%", Gordian.App.ViewModels.ViewportViewModel.FormatSharpness(0.35f));
+        }
+
+        [Fact]
+        public void Sharpness_RoundTripsThroughTheFile_AndAnOlderFileLoadsOff()
+        {
+            string path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"gordian_sharp_{System.Guid.NewGuid():N}.json");
+            try
+            {
+                Assert.Equal(0f, new ViewportSettings().Sharpness);
+                new ViewportSettings { Sharpness = 0.4f }.SaveToFile(path);
+                Assert.Equal(0.4f, ViewportSettings.LoadOrDefault(path).Sharpness);
+                System.IO.File.WriteAllText(path, "{ \"RenderScaleMode\": \"Simple\", \"SimpleRenderScale\": 0.5 }");
+                Assert.Equal(0f, ViewportSettings.LoadOrDefault(path).Sharpness);
+            }
+            finally
+            {
+                System.IO.File.Delete(path);
+            }
+        }
     }
 }

@@ -2311,6 +2311,17 @@
                                                Foreground="#707585" FontSize="11" TextWrapping="Wrap"/>
                                 </StackPanel>
 
+                                <!-- Sharpness (#742) -->
+                                <StackPanel Spacing="6">
+                                    <TextBlock Text="Sharpness (main viewport):" Foreground="#A0A0A0" FontSize="12"/>
+                                    <Slider Minimum="0" Maximum="1" TickFrequency="0.05" IsSnapToTickEnabled="True"
+                                            SmallChange="0.05" LargeChange="0.25"
+                                            Value="{Binding Viewport.Sharpness, Mode=TwoWay}"/>
+                                    <TextBlock Text="{Binding Viewport.SharpnessReadout}" Foreground="#DCDCDC" FontSize="12"/>
+                                    <TextBlock Text="Off (default). AMD FidelityFX CAS sharpening of the 3D scene, in every render scale mode: recovers detail a render scale below 1.0 softens, or crisps Native. The interface is never sharpened; pop-out windows draw without it. Above Off at Native it costs one extra pass."
+                                               Foreground="#707585" FontSize="11" TextWrapping="Wrap"/>
+                                </StackPanel>
+
                                 <!-- Zone cache (multi-box) -->
                                 <StackPanel Spacing="6">
                                     <TextBlock Text="Zone cache for other characters' zones (MB of GPU memory):" Foreground="#A0A0A0" FontSize="12"/>

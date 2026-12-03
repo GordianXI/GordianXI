@@ -38,6 +38,7 @@ namespace Gordian.App.ViewModels
         private ZoneDrawPreset _drawDistancePreset = ZoneDrawPreset.Retail;
         private RenderScaleMode _renderScaleMode = RenderScaleMode.Native;
         private float _simpleRenderScale = 1.0f;
+        private float _sharpness;
         private int _anisotropy = TextureSampling.DefaultAnisotropy;
         private int _mipLevels = TextureSampling.DefaultMipLevels;
         private readonly object _saveLock = new();
@@ -81,6 +82,7 @@ namespace Gordian.App.ViewModels
                 _settings.DrawDistancePreset = _drawDistancePreset;
                 _settings.RenderScaleMode = _renderScaleMode;
                 _settings.SimpleRenderScale = _simpleRenderScale;
+                _settings.Sharpness = _sharpness;
                 _settings.Anisotropy = _anisotropy;
                 _settings.MipLevels = _mipLevels;
                 // The overlay mode can change on a viewport's render or key thread (Ctrl+F12, /perf).
@@ -136,6 +138,7 @@ namespace Gordian.App.ViewModels
             _drawDistancePreset = Enum.IsDefined(_settings.DrawDistancePreset) ? _settings.DrawDistancePreset : ZoneDrawPreset.Retail;
             _renderScaleMode = Enum.IsDefined(_settings.RenderScaleMode) ? _settings.RenderScaleMode : RenderScaleMode.Native;
             _simpleRenderScale = RenderScale.SnapSimple(_settings.SimpleRenderScale);
+            _sharpness = SceneScaler.SnapSharpness(_settings.Sharpness);
             _anisotropy = TextureSampling.SnapAnisotropy(_settings.Anisotropy);
             _mipLevels = TextureSampling.ClampMipLevels(_settings.MipLevels);
             // Every viewport window reads these each frame (#301, #322).
@@ -637,6 +640,32 @@ namespace Gordian.App.ViewModels
                 }
             }
         }
+
+        /// <summary>
+        /// Sharpness of the main viewport's 3D scene (#742): AMD CAS, 0 (off, default) to 1 in 0.05 steps, in every render
+        /// scale mode. Above 0 at Native the scene takes one extra pass. Applies on the next frame.
+        /// </summary>
+        public double Sharpness
+        {
+            get => _sharpness;
+            set
+            {
+                float snapped = SceneScaler.SnapSharpness((float)value);
+                if (SetProperty(ref _sharpness, snapped))
+                {
+                    ViewportRenderSettings.Sharpness = snapped;
+                    AutoSaveSettings();
+                    OnPropertyChanged(nameof(SharpnessReadout));
+                }
+            }
+        }
+
+        /// <summary>The Sharpness as Settings shows it: "Off" at 0, else a percentage.</summary>
+        public string SharpnessReadout => FormatSharpness(_sharpness);
+
+        /// <summary>The text of <see cref="SharpnessReadout"/>.</summary>
+        public static string FormatSharpness(float sharpness) =>
+            sharpness <= 0f ? "Off" : string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0:0}%", sharpness * 100f);
 
         /// <summary>Whether the Simple slider and its readout show.</summary>
         public bool IsSimpleRenderScale => _renderScaleMode == RenderScaleMode.Simple;
