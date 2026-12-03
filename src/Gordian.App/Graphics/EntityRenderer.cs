@@ -226,6 +226,18 @@ namespace Gordian.App.Graphics
             public DeviceBuffer IndexBuffer { get; init; } = null!;
             public uint IndexCount { get; init; }
 
+            /// <summary>The piece's first index in <see cref="IndexBuffer"/>: 0 for buffers of its own (#736).</summary>
+            public uint IndexStart { get; init; }
+
+            /// <summary>The piece's first vertex in <see cref="VertexBuffer"/> (the draw's base vertex): 0 for buffers of its own.</summary>
+            public int VertexStart { get; init; }
+
+            /// <summary>The pool holding the piece's ranges (<see cref="Slot"/>), or null when the buffers are its own (#736).</summary>
+            public EntityMeshPool? Pool { get; init; }
+
+            /// <summary>The piece's ranges in <see cref="Pool"/>.</summary>
+            public EntityMeshPool.Slot Slot { get; init; }
+
             /// <summary>
             /// 16-bit indices, or 32-bit when the piece has more than 65,535 vertices (#573: an HD asset pack's piece would
             /// otherwise draw scrambled; retail pieces all fit in 16 bits).
@@ -240,6 +252,11 @@ namespace Gordian.App.Graphics
 
             public void Dispose()
             {
+                if (Pool != null)
+                {
+                    Pool.Free(Slot);
+                    return;
+                }
                 VertexBuffer?.Dispose();
                 IndexBuffer?.Dispose();
             }
@@ -288,6 +305,9 @@ namespace Gordian.App.Graphics
 
         /// <summary>The palette factory, one delegate for every lookup (#724).</summary>
         private static readonly Func<uint, JointPaletteEntry> NewJointPalette = static _ => new JointPaletteEntry();
+
+        /// <summary>Bytes of a skinned vertex (<see cref="SkinnedGpuVertex"/>), the stride of <see cref="EntityMeshPool"/>'s vertex chunks.</summary>
+        internal static readonly uint SkinnedVertexStride = (uint)Marshal.SizeOf<SkinnedGpuVertex>();
 
         [StructLayout(LayoutKind.Sequential)]
         private struct SkinnedGpuVertex
@@ -1007,6 +1027,9 @@ namespace Gordian.App.Graphics
         {
             int draws = 0;
             float currentAmbient = 1.0f;
+            // Pooled pieces share their chunks (#736): bind each buffer once per model, not once per piece (Vulkan rebinds
+            // an index buffer bound already; D3D11 skips it).
+            DeviceBuffer? boundVertices = null, boundIndices = null;
             for (int m = 0; m < gpuModel.Submeshes.Count; m++)
             {
                 var submesh = gpuModel.Submeshes[m];
@@ -1024,9 +1047,17 @@ namespace Gordian.App.Graphics
                 var texSet = _textureCache.GetOrCreateResourceSet(submesh.TextureName, gpuModel.Textures);
 
                 cl.SetGraphicsResourceSet(1, texSet);
-                cl.SetVertexBuffer(0, submesh.VertexBuffer);
-                cl.SetIndexBuffer(submesh.IndexBuffer, submesh.IndexFormat);
-                cl.DrawIndexed(submesh.IndexCount, 1, 0, 0, 0);
+                if (submesh.VertexBuffer != boundVertices)
+                {
+                    cl.SetVertexBuffer(0, submesh.VertexBuffer);
+                    boundVertices = submesh.VertexBuffer;
+                }
+                if (submesh.IndexBuffer != boundIndices)
+                {
+                    cl.SetIndexBuffer(submesh.IndexBuffer, submesh.IndexFormat);
+                    boundIndices = submesh.IndexBuffer;
+                }
+                cl.DrawIndexed(submesh.IndexCount, 1, submesh.IndexStart, submesh.VertexStart, 0);
                 draws++;
             }
             return draws;
@@ -1331,7 +1362,10 @@ namespace Gordian.App.Graphics
             return gpuModel;
         }
 
-        /// <summary>Uploads one mesh piece: its skinned vertices and its indices (32-bit when it needs them).</summary>
+        /// <summary>
+        /// Uploads one mesh piece: its skinned vertices and its indices, into the shared chunks (<see cref="EntityMeshPool"/>,
+        /// #736), or into buffers of its own when it needs 32-bit indices.
+        /// </summary>
         private GpuSubmesh UploadSubmesh(AnimatedMeshGroup mg)
         {
             var factory = _gd.ResourceFactory;
@@ -1354,29 +1388,37 @@ namespace Gordian.App.Graphics
                 };
             }
 
+            if (mg.Vertices.Length <= ushort.MaxValue + 1)
+            {
+                // 16-bit indices go in the shared chunks (#736), drawn with the piece's first index and base vertex.
+                var ushortIndices = new ushort[mg.Indices.Length];
+                for (int k = 0; k < mg.Indices.Length; k++) ushortIndices[k] = (ushort)mg.Indices[k];
+                var slot = _shared.EntityMeshPool.Add(gpuVerts, ushortIndices);
+                return new GpuSubmesh
+                {
+                    TextureName = mg.TextureName,
+                    VertexBuffer = slot.VertexBuffer,
+                    IndexBuffer = slot.IndexBuffer,
+                    IndexCount = (uint)mg.Indices.Length,
+                    IndexStart = slot.IndexStart,
+                    VertexStart = slot.VertexStart,
+                    Pool = _shared.EntityMeshPool,
+                    Slot = slot,
+                    IndexFormat = IndexFormat.UInt16,
+                    WeaponSlot = mg.WeaponSlot,
+                    AmbientMultiplier = mg.AmbientMultiplier
+                };
+            }
+
             var vb = factory.CreateBuffer(new BufferDescription(
                 (uint)(gpuVerts.Length * Marshal.SizeOf<SkinnedGpuVertex>()),
                 BufferUsage.VertexBuffer));
             _gd.UpdateBuffer(vb, 0, gpuVerts);
 
-            DeviceBuffer ib;
-            IndexFormat format;
-            if (mg.Vertices.Length <= ushort.MaxValue + 1)
-            {
-                var ushortIndices = new ushort[mg.Indices.Length];
-                for (int k = 0; k < mg.Indices.Length; k++) ushortIndices[k] = (ushort)mg.Indices[k];
-                ib = factory.CreateBuffer(new BufferDescription((uint)(ushortIndices.Length * sizeof(ushort)), BufferUsage.IndexBuffer));
-                _gd.UpdateBuffer(ib, 0, ushortIndices);
-                format = IndexFormat.UInt16;
-            }
-            else
-            {
-                var uintIndices = new uint[mg.Indices.Length];
-                for (int k = 0; k < mg.Indices.Length; k++) uintIndices[k] = (uint)mg.Indices[k];
-                ib = factory.CreateBuffer(new BufferDescription((uint)(uintIndices.Length * sizeof(uint)), BufferUsage.IndexBuffer));
-                _gd.UpdateBuffer(ib, 0, uintIndices);
-                format = IndexFormat.UInt32;
-            }
+            var uintIndices = new uint[mg.Indices.Length];
+            for (int k = 0; k < mg.Indices.Length; k++) uintIndices[k] = (uint)mg.Indices[k];
+            var ib = factory.CreateBuffer(new BufferDescription((uint)(uintIndices.Length * sizeof(uint)), BufferUsage.IndexBuffer));
+            _gd.UpdateBuffer(ib, 0, uintIndices);
 
             return new GpuSubmesh
             {
@@ -1384,7 +1426,7 @@ namespace Gordian.App.Graphics
                 VertexBuffer = vb,
                 IndexBuffer = ib,
                 IndexCount = (uint)mg.Indices.Length,
-                IndexFormat = format,
+                IndexFormat = IndexFormat.UInt32,
                 WeaponSlot = mg.WeaponSlot,
                 AmbientMultiplier = mg.AmbientMultiplier
             };

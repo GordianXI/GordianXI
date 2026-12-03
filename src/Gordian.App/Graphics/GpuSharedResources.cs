@@ -113,6 +113,11 @@ namespace Gordian.App.Graphics
         /// </summary>
         internal ConcurrentDictionary<AnimatedMeshGroup, EntityRenderer.GpuSubmesh> EntityMeshes { get; } = new(ReferenceEqualityComparer.Instance);
 
+        /// <summary>The shared vertex and index chunks the pieces in <see cref="EntityMeshes"/> are drawn from (#736).</summary>
+        internal EntityMeshPool EntityMeshPool => _entityMeshPool ??= new EntityMeshPool(Device, EntityRenderer.SkinnedVertexStride);
+
+        private EntityMeshPool? _entityMeshPool;
+
         /// <summary>ResourceManager.CacheGeneration <see cref="EntityModels"/> was filled under.</summary>
         internal int EntityModelGeneration { get; set; }
 
@@ -147,6 +152,8 @@ namespace Gordian.App.Graphics
             long now = Stopwatch.GetTimestamp();
             if (_lastEntityModelSweep != 0 && Stopwatch.GetElapsedTime(_lastEntityModelSweep, now) < EntityModelSweepInterval) return;
             _lastEntityModelSweep = now;
+            // Pieces freed by the last sweep (or a reload) are at least a sweep interval old: no frame in flight reads them.
+            _entityMeshPool?.Recycle();
 
             _liveModels.Clear();
             int evicted = resources?.EvictIdleEntityModels(liveEntities(), ResourceManager.EntityModelIdleSeconds, _liveModels) ?? 0;
@@ -257,6 +264,7 @@ namespace Gordian.App.Graphics
                 Zones.Dispose();
                 ZoneModels.Dispose();
                 ClearEntityModels();
+                _entityMeshPool?.Dispose();
                 ZoneTextures.Dispose();
                 EntityTextures.Dispose();
                 NoLightSet.Dispose();
