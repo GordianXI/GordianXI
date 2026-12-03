@@ -320,7 +320,9 @@ namespace Gordian.App.Tests.Graphics
         /// <summary>
         /// The last window closing while a zone uploads (#697, maintainer's test 2026-11-30): the upload stops at its next
         /// chunk and the close finishes at once, instead of waiting out <see cref="SharedGraphicsDevice.UploadDrainTimeout"/>
-        /// (the viewport used to release the device under the GPU lock the upload needed).
+        /// (the viewport used to release the device under the GPU lock the upload needed). The upload is held before its
+        /// first chunk until the close has begun, so it cannot finish the small zone first (#749); if the close waited for
+        /// it under the GPU lock again, the upload could not take its chunk and the close would wait out the drain timeout.
         /// </summary>
         [Fact]
         public void ClosingMidUpload_StopsTheUploadAndFinishesPromptly()
@@ -334,15 +336,18 @@ namespace Gordian.App.Tests.Graphics
                 var shared = window.SharedDevice!;
                 var resources = shared.Resources;
                 var zone = SyntheticZone(9005);
-                System.Threading.Tasks.Task upload;
-                // Hold the GPU lock so the upload starts and then waits for its first chunk, as behind a drawing window.
-                lock (shared.Lock)
+                using var held = new System.Threading.ManualResetEventSlim();
+                bool sawClose = false;
+                resources.Zones.BeforeUploadForTests = () =>
                 {
-                    upload = System.Threading.Tasks.Task.Run(() => resources.Zones.Acquire(zone.Zone, zone.Textures, 0));
-                    var started = System.Diagnostics.Stopwatch.StartNew();
-                    while (resources.WaitForUploads(TimeSpan.Zero) && started.Elapsed < TimeSpan.FromSeconds(5)) System.Threading.Thread.Sleep(1);
-                    Assert.False(resources.WaitForUploads(TimeSpan.Zero), "the upload never started");
-                }
+                    held.Set();
+                    var waiting = System.Diagnostics.Stopwatch.StartNew();
+                    while (!resources.IsClosing && waiting.Elapsed < TimeSpan.FromSeconds(10)) System.Threading.Thread.Sleep(1);
+                    sawClose = resources.IsClosing;
+                };
+                var upload = System.Threading.Tasks.Task.Run(() => resources.Zones.Acquire(zone.Zone, zone.Textures, 0));
+                Assert.True(held.Wait(TimeSpan.FromSeconds(5)), "the upload never started");
+                Assert.False(resources.WaitForUploads(TimeSpan.Zero), "the upload should count as running");
 
                 var close = System.Diagnostics.Stopwatch.StartNew();
                 window.Dispose();
@@ -351,6 +356,7 @@ namespace Gordian.App.Tests.Graphics
                 Assert.Null(SharedGraphicsDevice.Current);
                 var failure = Assert.ThrowsAny<Exception>(() => upload.GetAwaiter().GetResult());
                 Assert.IsType<ObjectDisposedException>(failure);
+                Assert.True(sawClose, "the upload was let go before the close began");
             }
             finally
             {
