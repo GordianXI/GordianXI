@@ -1849,7 +1849,9 @@ namespace Gordian.Core.Resources
                 ApplyGeneratorRenderState(effect, gen, genWeather, envData, authoredOrder);
                 if (!string.IsNullOrEmpty(genWeather)) effect.WeatherIds.Add(genWeather);
                 if (isSprite) effect.IsSpriteSheet = true;
-                // An action's or model's heat-haze mesh (setup render-state bit 0x0010) refracts in its own shape (#731).
+                // An actor effect's heat-haze mesh (setup render-state bit 0x0010) refracts in its own shape (#731). That
+                // covers every actorEffects read: actions, models and worn gear, and cutscene scene-effect files (Port
+                // Jeuno's blink cards in 51402, checked against retail in game, #769). Zone generators keep their path.
                 if (isDistortion || (actorEffects && setup.HazeEffect))
                 {
                     effect.IsDistortion = true;
