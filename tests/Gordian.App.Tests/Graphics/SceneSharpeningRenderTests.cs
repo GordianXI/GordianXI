@@ -21,19 +21,9 @@ namespace Gordian.App.Tests.Graphics
 
         public static TheoryData<GraphicsBackend> Backends => new() { GraphicsBackend.Direct3D11, GraphicsBackend.Vulkan };
 
-        private static GraphicsDevice? Create(GraphicsBackend backend)
-        {
-            if (!OperatingSystem.IsWindows() && backend == GraphicsBackend.Direct3D11) return null;
-            var options = SharedGraphicsDevice.CreateOptions(debug: false, vsync: false);
-            try
-            {
-                return backend == GraphicsBackend.Vulkan ? GraphicsDevice.CreateVulkan(options) : GraphicsDevice.CreateD3D11(options);
-            }
-            catch
-            {
-                return null;
-            }
-        }
+        /// <summary>A headless device, or null where the backend has no driver (checked first: creating one without a driver aborts the process).</summary>
+        private static GraphicsDevice? Create(GraphicsBackend backend) =>
+            !OperatingSystem.IsWindows() && backend == GraphicsBackend.Direct3D11 ? null : FrameUploadRingTests.TryCreateDevice(backend);
 
         /// <summary>The source grey level at a pixel of a <paramref name="w"/>-wide picture (bands scale with the width).</summary>
         private static byte Source(uint x, uint y, uint w)
