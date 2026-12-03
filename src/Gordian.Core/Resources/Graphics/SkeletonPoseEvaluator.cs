@@ -148,8 +148,7 @@ namespace Gordian.Core.Resources.Graphics
                     // At rest (idle, walk, run), the grip joint retains its skeletal parent and authored tracks
                     // so 1-handers rest on the hip, 2-handers rest on the back, and off-hand weapons rest on the opposite hip.
                     // Reference: xi-model-viewer (https://github.com/vekien/xi-model-viewer) pose.js.
-                    bool isDrivenAtRest = isResting && clip!.Tracks.ContainsKey(i);
-                    if (parentOverrides != null && !isDrivenAtRest && parentOverrides.TryGetValue(i, out int overrideParent))
+                    if (parentOverrides != null && !(isResting && clip!.HasTrack(i)) && parentOverrides.TryGetValue(i, out int overrideParent))
                     {
                         if (overrideParent >= 0 && overrideParent < n && !computed[overrideParent])
                         {
@@ -317,8 +316,8 @@ namespace Gordian.Core.Resources.Graphics
                     // At rest (idle, walk, run), the grip joint retains its skeletal parent and authored tracks
                     // so 1-handers rest on the hip, 2-handers rest on the back, and off-hand weapons rest on the opposite hip.
                     // Reference: xi-model-viewer (https://github.com/vekien/xi-model-viewer) pose.js.
-                    bool isDrivenAtRest = isResting && ((clipA != null && clipA.Tracks.ContainsKey(i)) || (clipB != null && clipB.Tracks.ContainsKey(i)));
-                    if (parentOverrides != null && !isDrivenAtRest && parentOverrides.TryGetValue(i, out int overrideParent))
+                    if (parentOverrides != null && !(isResting && ((clipA != null && clipA.HasTrack(i)) || (clipB != null && clipB.HasTrack(i))))
+                        && parentOverrides.TryGetValue(i, out int overrideParent))
                     {
                         if (overrideParent >= 0 && overrideParent < n && !computed[overrideParent])
                         {

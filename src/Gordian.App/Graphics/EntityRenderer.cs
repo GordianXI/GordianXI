@@ -91,7 +91,6 @@ namespace Gordian.App.Graphics
 
         // Per entity: where its floor was last probed and the sub-environment that floor links (null = outdoors).
         private readonly Dictionary<uint, (Vector3 Probe, string? EnvironmentId)> _entityEnvironments = new();
-        private readonly Vector4[] _paletteScratch = new Vector4[ZoneShaders.MaxPaletteJoints * 3];
         private GpuEntityModel? _fallbackPlayerProxy;
 
         /// <summary>
@@ -238,6 +237,9 @@ namespace Gordian.App.Graphics
             /// <summary>The mesh piece's ambient multiplier (<see cref="AnimatedMeshGroup.AmbientMultiplier"/>).</summary>
             public float AmbientMultiplier { get; init; } = 1.0f;
 
+            /// <summary>One past the highest palette joint the piece's vertices read (<see cref="JointLimitOf"/>, #754).</summary>
+            public int JointLimit { get; init; } = ZoneShaders.MaxPaletteJoints;
+
             public void Dispose()
             {
                 VertexBuffer?.Dispose();
@@ -260,6 +262,12 @@ namespace Gordian.App.Graphics
             public Vector3 MaxBounds { get; init; } = Vector3.One;
             public IReadOnlyDictionary<string, DecodedTexture>? Textures { get; init; }
             public bool IsSkinned { get; init; }
+
+            /// <summary>
+            /// One past the highest palette joint any of the model's pieces reads (#754): the joints its palette is written
+            /// for. A Hume's or Galka's pieces read fewer joints than the skeleton has, and none reads the palette's padding.
+            /// </summary>
+            public int JointLimit { get; set; }
 
             /// <summary>When the model was last drawn or worn by a live entity (<see cref="Stopwatch"/> timestamp, #572).</summary>
             public long LastUsed { get; set; } = Stopwatch.GetTimestamp();
@@ -910,7 +918,7 @@ namespace Gordian.App.Graphics
                     var palette = _jointPaletteByEntity.GetOrAdd(entity.ServerId, NewJointPalette);
                     var headTurn = HeadTurn(entity, eventPose?.Position ?? shownPosition, headingRad, deltaSeconds);
                     var face = Face(entity, skinnedModel, category, deltaSeconds);
-                    palette.Set = UpdateJointPalette(skinnedModel, entity.Animation, weaponsInHands ? skinnedModel.ParentOverrides : null, headTurn, face, palette.Poses, out var pose);
+                    palette.Set = UpdateJointPalette(skinnedModel, gpuModel.JointLimit, entity.Animation, weaponsInHands ? skinnedModel.ParentOverrides : null, headTurn, face, palette.Poses, out var pose);
                     _actorAnchors[entity.ServerId] = _actorAnchors[entity.ServerId] with { Skeleton = skinnedModel.Skeleton, Pose = pose };
                     cl.SetGraphicsResourceSet(2, palette.Set);
                     paletteSet = palette.Set;
@@ -1234,8 +1242,8 @@ namespace Gordian.App.Graphics
         /// kept in <see cref="ActorAnchors"/>) until the character is posed again next frame. Every reader of an anchor's pose
         /// (head look, look points, actor and weapon effects, foot effects, blur auras) runs on the render thread.
         /// </remarks>
-        private ResourceSet UpdateJointPalette(EntityModel model, EntityAnimationState animState, IReadOnlyDictionary<int, int>? parentOverrides, Vector2 headTurn, FaceMotion? face,
-            AnimationPoseBuffers poses, out SkeletonPoseEvaluator.EvaluatedPose pose)
+        private ResourceSet UpdateJointPalette(EntityModel model, int jointLimit, EntityAnimationState animState, IReadOnlyDictionary<int, int>? parentOverrides,
+            Vector2 headTurn, FaceMotion? face, AnimationPoseBuffers poses, out SkeletonPoseEvaluator.EvaluatedPose pose)
         {
             var skeleton = model.Skeleton!;
             pose = animState.EvaluatePose(skeleton, parentOverrides, poses);
@@ -1243,35 +1251,52 @@ namespace Gordian.App.Graphics
             // the head joint and what hangs from it.
             face?.Apply(model, pose);
             HeadLook.Apply(skeleton, pose, HeadLook.HeadJoint(skeleton), headTurn.X, headTurn.Y);
-            int count = pose.Rotations.Length;
 
-            if (count > ZoneShaders.MaxPaletteJoints)
+            if (pose.Rotations.Length > ZoneShaders.MaxPaletteJoints && !_loggedPaletteOverflow)
             {
-                if (!_loggedPaletteOverflow)
-                {
-                    GordianLog.Warn(LogCategories.Gfx, $"Skeleton has {count} joints, exceeding MaxPaletteJoints ({ZoneShaders.MaxPaletteJoints}); clamping.");
-                    _loggedPaletteOverflow = true;
-                }
-                count = ZoneShaders.MaxPaletteJoints;
+                GordianLog.Warn(LogCategories.Gfx, $"Skeleton has {pose.Rotations.Length} joints, exceeding MaxPaletteJoints ({ZoneShaders.MaxPaletteJoints}); clamping.");
+                _loggedPaletteOverflow = true;
             }
 
-            for (int i = 0; i < count; i++)
-            {
-                var r = pose.Rotations[i];
-                _paletteScratch[i] = new Vector4(r.X, r.Y, r.Z, r.W);
-                var t = pose.Translations[i];
-                _paletteScratch[ZoneShaders.MaxPaletteJoints + i] = new Vector4(t.X, t.Y, t.Z, 0f);
-                var s = i < pose.Scales.Length ? pose.Scales[i] : Vector3.One;
-                _paletteScratch[(ZoneShaders.MaxPaletteJoints * 2) + i] = new Vector4(s.X, s.Y, s.Z, 1f);
-            }
-            for (int i = count; i < ZoneShaders.MaxPaletteJoints; i++)
-            {
-                _paletteScratch[i] = new Vector4(0f, 0f, 0f, 1f);
-                _paletteScratch[ZoneShaders.MaxPaletteJoints + i] = Vector4.Zero;
-                _paletteScratch[(ZoneShaders.MaxPaletteJoints * 2) + i] = Vector4.One;
-            }
+            // Posed straight into the frame's slice (#754): no scratch copy, and only the joints the model's pieces read.
+            var set = _uploads.ReserveUniform(_jointPaletteLayout, JointPaletteBytes, out var destination);
+            WriteJointPalette(MemoryMarshal.Cast<byte, Vector4>(destination), pose, jointLimit);
+            return set;
+        }
 
-            return _uploads.PushUniform(_jointPaletteLayout, MemoryMarshal.AsBytes(_paletteScratch.AsSpan()));
+        /// <summary>The joint palette block's size: vec4 uRot[N], uTrans[N], uScale[N] with N = <see cref="ZoneShaders.MaxPaletteJoints"/>.</summary>
+        internal const uint JointPaletteBytes = ZoneShaders.MaxPaletteJoints * 3 * 16;
+
+        /// <summary>
+        /// Writes a pose into a joint palette block (vec4 uRot[N], uTrans[N], uScale[N]) for joints 0 to
+        /// <paramref name="jointLimit"/> - 1, the joints the model's vertices read (<see cref="GpuEntityModel.JointLimit"/>);
+        /// a joint the skeleton lacks is the identity. The rest of the block is left as it is (#754): the ring reuses its
+        /// memory, so it holds an earlier frame's data, which no vertex of this model reads.
+        /// </summary>
+        internal static void WriteJointPalette(Span<Vector4> palette, SkeletonPoseEvaluator.EvaluatedPose pose, int jointLimit)
+        {
+            const int n = ZoneShaders.MaxPaletteJoints;
+            var rotations = palette[..n];
+            var translations = palette.Slice(n, n);
+            var scales = palette.Slice(n * 2, n);
+            int limit = Math.Clamp(jointLimit, 0, n);
+            int posed = Math.Min(limit, pose.Rotations.Length);
+            var poseRotations = pose.Rotations;
+            var poseTranslations = pose.Translations;
+            var poseScales = pose.Scales;
+            for (int i = 0; i < posed; i++)
+            {
+                var r = poseRotations[i];
+                rotations[i] = new Vector4(r.X, r.Y, r.Z, r.W);
+                translations[i] = new Vector4(poseTranslations[i], 0f);
+                scales[i] = i < poseScales.Length ? new Vector4(poseScales[i], 1f) : Vector4.One;
+            }
+            for (int i = posed; i < limit; i++)
+            {
+                rotations[i] = new Vector4(0f, 0f, 0f, 1f);
+                translations[i] = Vector4.Zero;
+                scales[i] = Vector4.One;
+            }
         }
 
         /// <summary>
@@ -1325,6 +1350,7 @@ namespace Gordian.App.Graphics
                     _shared.EntityMeshes[mg] = submesh;
                 }
                 gpuModel.Submeshes.Add(submesh);
+                gpuModel.JointLimit = Math.Max(gpuModel.JointLimit, submesh.JointLimit);
             }
 
             _gpuModelCache[model] = gpuModel;
@@ -1386,8 +1412,28 @@ namespace Gordian.App.Graphics
                 IndexCount = (uint)mg.Indices.Length,
                 IndexFormat = format,
                 WeaponSlot = mg.WeaponSlot,
-                AmbientMultiplier = mg.AmbientMultiplier
+                AmbientMultiplier = mg.AmbientMultiplier,
+                JointLimit = JointLimitOf(mg.Vertices)
             };
+        }
+
+        /// <summary>
+        /// One past the highest palette joint the skinning shaders read for <paramref name="vertices"/> (#754): each vertex
+        /// reads its first joint, and its second when it has one (a negative second joint means none), each clamped to the
+        /// palette as the shaders clamp it.
+        /// </summary>
+        internal static int JointLimitOf(ReadOnlySpan<AnimatedMeshVertex> vertices)
+        {
+            int highest = -1;
+            foreach (ref readonly var v in vertices)
+            {
+                int j0 = (int)v.Joint0;
+                if (j0 > highest) highest = j0;
+                int j1 = (int)v.Joint1;
+                if (j1 > highest) highest = j1;
+            }
+            // The shaders clamp to [0, N - 1]: a negative first joint reads joint 0.
+            return Math.Clamp(highest + 1, 1, ZoneShaders.MaxPaletteJoints);
         }
 
         private static bool HasOwnModelReference(WorldEntity entity)

@@ -56,6 +56,37 @@ namespace Gordian.Core.Resources.Models
         /// <summary>The joints <see cref="Tracks"/> has a track for, as an array (no boxed enumerator per frame, #724).</summary>
         public int[] TrackJoints => _trackJoints ??= [.. Tracks.Keys];
 
+        private BoneAnimationTrack?[]? _trackByJoint;
+
+        /// <summary>
+        /// The track of <paramref name="jointIndex"/>, or null when the clip has none: <see cref="Tracks"/> as an array indexed
+        /// by joint, built at first use (#754: a dictionary lookup per joint per character per frame was most of posing's
+        /// cost). Like <see cref="TrackJoints"/>, it assumes <see cref="Tracks"/> does not change once the clip is sampled.
+        /// </summary>
+        public BoneAnimationTrack? TrackFor(int jointIndex)
+        {
+            var byJoint = _trackByJoint ??= BuildTrackArray();
+            return (uint)jointIndex < (uint)byJoint.Length ? byJoint[jointIndex] : null;
+        }
+
+        /// <summary>Whether the clip has a track for <paramref name="jointIndex"/> (<see cref="TrackFor"/>).</summary>
+        public bool HasTrack(int jointIndex) => TrackFor(jointIndex) != null;
+
+        private BoneAnimationTrack?[] BuildTrackArray()
+        {
+            int length = 0;
+            foreach (var joint in TrackJoints)
+            {
+                if (joint >= length) length = joint + 1;
+            }
+            var byJoint = new BoneAnimationTrack?[length];
+            foreach (var joint in TrackJoints)
+            {
+                if (joint >= 0) byJoint[joint] = Tracks[joint];
+            }
+            return byJoint;
+        }
+
         /// <summary>
         /// Total clip duration in seconds.
         /// Matches xi-model-viewer (Math.max(numFrames - 1, 1) / keyFrameDuration / 30).
@@ -91,7 +122,7 @@ namespace Gordian.Core.Resources.Models
             translation = Vector3.Zero;
             scale = Vector3.One;
 
-            if (!Tracks.TryGetValue(jointIndex, out var track) || NumFrames <= 0)
+            if (TrackFor(jointIndex) is not { } track || NumFrames <= 0)
             {
                 return false;
             }
