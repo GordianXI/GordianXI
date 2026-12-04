@@ -35,6 +35,30 @@ Every scene below is rendered by GordianXI itself from the retail `.dat` files o
       <br><sub><b>Southern San d'Oria</b> · auction house plaza with player and NPC models</sub>
     </td>
   </tr>
+  <tr>
+    <td align="center" colspan="2">
+      <a href="docs/images/render_scale_southern_sandoria.jpg"><img src="docs/images/render_scale_southern_sandoria.jpg" alt="The same Southern San d'Oria view at render scale 0.5x, 1.0x and 2.0x" width="100%"></a>
+      <br><sub><b>Render scale</b> · the scene drawn at 0.5x, 1.0x and 2.0x the window resolution; higher scales smooth jagged edges on fences, stairs and leaves</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" colspan="2">
+      <a href="docs/images/sharpness_southern_sandoria.jpg"><img src="docs/images/sharpness_southern_sandoria.jpg" alt="The Southern San d'Oria castle gate with sharpness Off, 0.5 and 1.0" width="100%"></a>
+      <br><sub><b>Sharpness</b> · Off, 0.5 and 1.0 at 1.5x render scale; brings back detail in stonework and carvings that upscaling or supersampling softens</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" colspan="2">
+      <a href="docs/images/mipmaps_west_ronfaure.jpg"><img src="docs/images/mipmaps_west_ronfaure.jpg" alt="West Ronfaure trees with mipmaps Off and Full" width="100%"></a>
+      <br><sub><b>Mipmaps</b> · Off (the default, as in retail) and Full; Full smooths the grain in distant leaves and stops textures shimmering as the camera moves</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" colspan="2">
+      <a href="docs/images/draw_distance_konschtat.jpg"><img src="docs/images/draw_distance_konschtat.jpg" alt="Konschtat Highlands at draw distance Minimum, Low, Retail and Extended" width="100%"></a>
+      <br><sub><b>Draw distance</b> · Minimum, Low, Retail and Extended in Konschtat Highlands; Extended brings in the Crag of Dem and the far ridges</sub>
+    </td>
+  </tr>
 </table>
 
 ---
