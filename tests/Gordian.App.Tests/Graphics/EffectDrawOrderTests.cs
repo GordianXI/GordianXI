@@ -93,5 +93,19 @@ namespace Gordian.App.Tests.Graphics
             Assert.True(ZoneTerrainRenderer.TakesDecalBias(new WeatherSkyLayer { IsWorldEffect = true }));
             Assert.False(ZoneTerrainRenderer.TakesDecalBias(new WeatherSkyLayer { DepthOffset = -1.5f }));
         }
+
+        [Fact]
+        public void LightOverlayWithNegativeZOffset_IsPulledEvenWithoutDepthWrites()
+        {
+            // #636: West Ronfaure's gin1 / gin2 copy the gate interiors like East Ronfaure's gin1 but write no depth (-1).
+            // The decal bias showed their copies of the beams' far sides through the beams; they take the fixed pull too.
+            var gate = new WeatherSkyLayer { IsWorldEffect = true, IsLightOverlay = true, DepthOffset = -1.0f };
+            Assert.Equal(-ZoneTerrainRenderer.StaticOverlayPullDistance, ZoneTerrainRenderer.StaticOverlayPull(gate, staticSurface: true));
+            Assert.Equal(0.0f, ZoneTerrainRenderer.StaticOverlayPull(new WeatherSkyLayer { IsWorldEffect = true, IsLightOverlay = true }, staticSurface: true));
+            // Entrance overlays, seas and water that write no depth keep the decal bias.
+            var entrance = new WeatherSkyLayer { IsWorldEffect = true, IsEntranceOverlay = true, DepthOffset = -2.0f };
+            Assert.Equal(0.0f, ZoneTerrainRenderer.StaticOverlayPull(entrance, staticSurface: true));
+            Assert.True(ZoneTerrainRenderer.TakesDecalBias(entrance));
+        }
     }
 }

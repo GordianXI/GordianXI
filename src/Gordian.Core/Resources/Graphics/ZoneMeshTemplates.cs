@@ -62,12 +62,28 @@ namespace Gordian.Core.Resources.Graphics
         public static void AddSection(Dictionary<string, List<MeshGroup>> sections, string key, string sectionId, List<MeshGroup> meshes)
         {
             if (meshes.Count == 0) return;
-            if (!sections.TryGetValue(key, out var existing) ||
+            if (!sections.TryGetValue(key, out var existing) || existing.Count == 0 ||
                 (!IsNamed(existing, sectionId) && IsNamed(meshes, sectionId)))
             {
                 sections[key] = meshes;
             }
         }
+
+        /// <summary>
+        /// Records a 0x2E section that holds no geometry under its directory key, so that a generator in that directory (or
+        /// below it) links nothing instead of falling back to a same-id section elsewhere in the file. A section with
+        /// geometry in the same directory still takes the key. The table keeps it as an empty list, which
+        /// <see cref="FindInScope"/> returns as found.
+        /// <para>
+        /// Bastok Mines (zone 234): the night-light generators <c>cut1</c> / <c>cut2</c> in <c>t_ba/effe/ligh</c> link
+        /// <c>cho5</c>. That directory's <c>cho5</c> is an 80-byte section, the mesh <c>chol_br</c> with a bounding box and
+        /// no triangles. Skipping it sent the link to <c>t_ba/mode/cho5</c>, the textured building <c>chok_bas01</c> that
+        /// the zone places at raw (67.1, 0, -87.1). <c>cut1</c> drew it at the stable's origin, raw (20, 0, -100), as a
+        /// pale copy of walls, a banner and a door floating in the street, every night (#636).
+        /// </para>
+        /// </summary>
+        public static void AddEmptySection(Dictionary<string, List<MeshGroup>> sections, string directoryKey) =>
+            sections.TryAdd(directoryKey, new List<MeshGroup>());
 
         /// <summary>The by-section-id key of a 0x2E section within one directory (e.g. <c>f_ro/mode/ligh/g_li</c>).</summary>
         public static string DirectoryKey(string directory, string sectionId) => $"dir:{directory}/{sectionId}";
@@ -75,7 +91,8 @@ namespace Gordian.Core.Resources.Graphics
         /// <summary>
         /// The 0x2E section a generator in <paramref name="directory"/> links as <paramref name="sectionId"/>: the one in its
         /// own directory, else in the nearest directory above it; null when no directory on that path holds one (the caller
-        /// then falls back to the whole file). Section ids are four characters, so one id can name several meshes in a file.
+        /// then falls back to the whole file). An empty list when the nearest section holds no geometry
+        /// (<see cref="AddEmptySection"/>): the generator then draws nothing. Section ids are four characters, so one id can name several meshes in a file.
         /// West Ronfaure (zone 100) holds two sections <c>san_</c>: the zone-line passage <c>san_zone01_m</c> in
         /// <c>f_ro/mode</c> and, later, the gate interior's light overlay <c>san_gate_inl</c> in <c>f_ro/mode/ligh/g_li</c>,
         /// next to the generator <c>gin2</c> that links it. Taking the first in the file drew the passage, unturned and

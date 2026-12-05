@@ -115,6 +115,45 @@ namespace Gordian.Core.Tests.Resources
         }
 
         [Fact]
+        public void FindInScope_AnEmptySectionInScope_LinksNothing()
+        {
+            // Bastok Mines: t_ba/effe/ligh/cho5 is a mesh with no triangles; t_ba/mode/cho5 is a textured building (#636).
+            var sections = new Dictionary<string, List<MeshGroup>>(StringComparer.OrdinalIgnoreCase);
+            var building = Mesh("chok_bas01", 400);
+            ZoneMeshTemplates.AddSection(sections, ZoneMeshTemplates.DirectoryKey("t_ba/mode", "cho5"), "cho5", building);
+            ZoneMeshTemplates.AddEmptySection(sections, ZoneMeshTemplates.DirectoryKey("t_ba/effe/ligh", "cho5"));
+
+            var linked = ZoneMeshTemplates.FindInScope(sections, "t_ba/effe/ligh", "cho5");
+            Assert.NotNull(linked);
+            Assert.Empty(linked);
+            Assert.Same(building, ZoneMeshTemplates.FindInScope(sections, "t_ba/mode", "cho5"));
+            Assert.Null(ZoneMeshTemplates.FindInScope(sections, "t_ba/effe", "cho5"));
+
+            // A section with geometry in the same directory still takes the key, in either order.
+            var light = Mesh("chol_lt", 36);
+            ZoneMeshTemplates.AddSection(sections, ZoneMeshTemplates.DirectoryKey("t_ba/effe/ligh", "cho5"), "cho5", light);
+            Assert.Same(light, ZoneMeshTemplates.FindInScope(sections, "t_ba/effe/ligh", "cho5"));
+            ZoneMeshTemplates.AddEmptySection(sections, ZoneMeshTemplates.DirectoryKey("t_ba/effe/ligh", "cho5"));
+            Assert.Same(light, ZoneMeshTemplates.FindInScope(sections, "t_ba/effe/ligh", "cho5"));
+        }
+
+        [Fact]
+        public void BastokMines_StableNightLights_DrawNoCopyOfABuilding()
+        {
+            string gameDir = RetailData.SkipIfMissing();
+            var rm = new Gordian.Core.Resources.ResourceManager(gameDir);
+            rm.InitializeFileTable();
+            if (!rm.TryLoadZone(234, out var zone, out _)) return;
+
+            // cut1 / cut2 link their directory's empty cho5: no layer, not the building chok_bas01 floating in the street (#636).
+            Assert.DoesNotContain(zone.EffectLayers, l => l.Name is "cut1" or "cut2");
+            Assert.DoesNotContain(zone.EffectLayers, l => l.MeshGroups.Any(g => g.Name.StartsWith("chok_bas01", StringComparison.Ordinal)));
+            // The stable's light planes beside them still draw.
+            Assert.Contains(zone.EffectLayers, l => l.Name == "chol");
+            Assert.Contains(zone.EffectLayers, l => l.Name == "chor");
+        }
+
+        [Fact]
         public void WestRonfaure_GateLightGenerators_DrawTheGateOverlays()
         {
             string gameDir = RetailData.SkipIfMissing();

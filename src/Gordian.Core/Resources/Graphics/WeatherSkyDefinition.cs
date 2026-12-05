@@ -311,6 +311,16 @@ namespace Gordian.Core.Resources.Graphics
         /// </summary>
         public bool IsEntranceOverlay { get; set; }
 
+        /// <summary>
+        /// A light overlay: a zone mesh (not a particle mesh) drawn by a generator under a <c>ligh</c> directory. Most are
+        /// additive copies of the walls, floor and beams around a lamp-lit spot, their vertex colours carrying the light
+        /// pools: West Ronfaure's gate interiors <c>gin1</c> / <c>gin2</c> (<c>f_ro/mode/ligh/g_li</c>), East Ronfaure's
+        /// gatehouse <c>gin1</c>, the outposts' <c>ghu1</c> / <c>ghu2</c> (<c>f_sa</c> / <c>f_gu/effe/ligh</c>) and Port
+        /// Bastok's <c>gtlt</c>. The renderer depth-tests one with a negative z offset a fixed distance nearer the eye
+        /// (#592, #636).
+        /// </summary>
+        public bool IsLightOverlay { get; set; }
+
         /// <summary>The directory path of a zone generator's layer (<c>t_ju/mode/entr</c>), empty for other layers.</summary>
         public string GeneratorPath { get; set; } = string.Empty;
 

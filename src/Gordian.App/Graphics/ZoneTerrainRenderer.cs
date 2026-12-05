@@ -307,8 +307,9 @@ namespace Gordian.App.Graphics
         internal static bool TakesDecalBias(WeatherSkyLayer layer) => layer.IsWorldEffect && !layer.DepthWrite;
 
         /// <summary>
-        /// How far toward the eye a static zone overlay that writes depth and carries a negative generator z offset (op 0x30)
-        /// is depth-tested, in yalms along the view ray (0 for any other layer). East Ronfaure's gate-interior light overlay
+        /// How far toward the eye a static zone overlay that carries a negative generator z offset (op 0x30) and writes depth
+        /// or is a light overlay (<see cref="WeatherSkyLayer.IsLightOverlay"/>) is depth-tested, in yalms along the view ray
+        /// (0 for any other layer). East Ronfaure's gate-interior light overlay
         /// <c>gin1</c> (<c>f_ro/mode/ligh/g_li/san_</c>, zones 101 and 81) copies the gatehouse walls, floor and ceiling,
         /// writes depth and carries -1.5; drawn without a pull it z-fought the walls it copies, as dark blotches with hatched
         /// edges that moved with the camera (#592). The decal bias (0.00015 of clip w) fixed that but is a constant in
@@ -317,9 +318,18 @@ namespace Gordian.App.Graphics
         /// image-8). A fixed <see cref="StaticOverlayPullDistance"/> along the view ray clears the z-fight on the 32-bit
         /// float depth buffer without reaching through the beams. The authored offset itself (1.5 yalms) is not applied:
         /// pulling the overlay that far would light actors near the walls.
+        /// <para>
+        /// West Ronfaure's gate-interior overlays <c>gin1</c> / <c>gin2</c> (zone 100, the same kind of additive copy, -1)
+        /// write no depth, so they kept the decal bias and showed the same lit slivers along the ceiling beams and pillar
+        /// edges (#636). Every light overlay with a negative offset takes the pull: copies of the zone's walls whose vertices
+        /// lie on the zone's (the outposts' <c>ghu1</c>, Port Bastok's <c>gtlt</c>, lamp-sized copies). Other world effects
+        /// that write no depth (entrance overlays, seas, water) keep the decal bias.
+        /// </para>
         /// </summary>
         internal static float StaticOverlayPull(WeatherSkyLayer layer, bool staticSurface) =>
-            staticSurface && layer.IsWorldEffect && layer.DepthWrite && layer.DepthOffset < 0 ? -StaticOverlayPullDistance : 0.0f;
+            staticSurface && layer.IsWorldEffect && layer.DepthOffset < 0 && (layer.DepthWrite || layer.IsLightOverlay)
+                ? -StaticOverlayPullDistance
+                : 0.0f;
 
         /// <summary>The static overlay pull (#592): 0.05 yalms, about 8 depth-buffer steps at 100 yalms, a tenth of a beam.</summary>
         internal const float StaticOverlayPullDistance = 0.05f;

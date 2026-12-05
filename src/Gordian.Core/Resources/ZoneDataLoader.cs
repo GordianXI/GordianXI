@@ -336,6 +336,16 @@ namespace Gordian.Core.Resources
             return false;
         }
 
+        /// <summary>Whether a directory path (<c>f_ro/mode/ligh/g_li</c>, <c>t_ba/effe/ligh</c>) is in a zone's light directory (#636).</summary>
+        private static bool IsLightPath(string path)
+        {
+            foreach (var part in path.Split('/'))
+            {
+                if (string.Equals(part, "ligh", StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            return false;
+        }
+
         /// <summary>Whether a directory path (<c>t_ju/mode/entr</c>) is a zone's entrance-overlay directory (#414).</summary>
         private static bool IsEntrancePath(string path)
         {
@@ -716,7 +726,12 @@ namespace Gordian.Core.Resources
                         }
 
                         var submeshes = ZoneMeshDecoder.ParseZoneMesh(workingCopy);
-                        if (submeshes.Count > 0)
+                        if (submeshes.Count == 0)
+                        {
+                            // A mesh with a name and bounds but no triangles still owns its id in its directory (#636).
+                            ZoneMeshTemplates.AddEmptySection(zoneMeshSections, ZoneMeshTemplates.DirectoryKey(DirectoryPath(dirStack), header.DatId));
+                        }
+                        else
                         {
                             raw0x2ESubmeshes.AddRange(submeshes);
                             string primaryName = submeshes[0].Name;
@@ -1579,6 +1594,7 @@ namespace Gordian.Core.Resources
                 }
                 effect.OwnerDoorId = ownerDoor;
                 effect.IsEntranceOverlay = IsEntrancePath(genPath);
+                effect.IsLightOverlay = !effect.IsParticleMesh && IsLightPath(genPath);
                 effect.GeneratorPath = genPath;
                 effect.OnVessel = IsVesselPath(genPath) || IsOnVessel(zone.Vessel, effect);
                 zone.EffectLayers.Add(effect);
@@ -1818,6 +1834,7 @@ namespace Gordian.Core.Resources
                 if (effectMeshes == null)
                 {
                     isParticleMesh = false;
+                    // An empty in-scope section (no triangles) ends the search: the generator draws nothing (#636).
                     effectMeshes = ZoneMeshTemplates.FindInScope(zoneMeshSections, generatorPaths.GetValueOrDefault(gen), linkId);
                     if (effectMeshes == null && !string.IsNullOrEmpty(genWeather)) zoneMeshSections.TryGetValue($"{genWeather}/{linkId}", out effectMeshes);
                     if (effectMeshes == null) zoneMeshSections.TryGetValue(linkId, out effectMeshes);
