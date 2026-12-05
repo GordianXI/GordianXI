@@ -178,20 +178,26 @@ namespace Gordian.Core.Tests.Profiles
             Assert.Contains(loaded.Folders, f => f.Path == "Party1/Dps");
         }
 
-        /// <summary>A profile's saved camera zoom survives the store and a copy (#550); an older store has none.</summary>
+        /// <summary>
+        /// The zoom an older build saved on the profile (#550) loads as <see cref="AccountProfile.LegacyCameraZoom"/> to seed
+        /// its characters (#680), is saved back as it was, survives a copy, and a profile without one writes none.
+        /// </summary>
         [Fact]
-        public void CameraZoom_RoundTripsThroughTheStore()
+        public void LegacyCameraZoom_IsReadAndKept_ButNeverAdded()
         {
-            var doc = new ProfileStoreDocument();
-            doc.Profiles.Add(new AccountProfile { ProfileName = "Zoomed", CameraZoom = new CameraZoom { Distance = 11.5f, FirstPerson = true } });
-            doc.Profiles.Add(new AccountProfile { ProfileName = "Fresh" });
-            ProfileStorageService.Save(_tempDirectory, doc);
+            string json = """{ "Profiles": [ { "ProfileName": "Zoomed", "CameraZoom": { "Distance": 11.5, "FirstPerson": true } }, { "ProfileName": "Fresh" } ] }""";
+            File.WriteAllText(Path.Combine(_tempDirectory, ProfileStorageService.StoreFileName), json);
 
             var loaded = ProfileStorageService.Load(_tempDirectory);
             var zoomed = loaded.Profiles.Single(p => p.ProfileName == "Zoomed");
-            Assert.Equal(new CameraZoom { Distance = 11.5f, FirstPerson = true }, zoomed.CameraZoom);
-            Assert.Equal(zoomed.CameraZoom, zoomed.Clone().CameraZoom);
-            Assert.Null(loaded.Profiles.Single(p => p.ProfileName == "Fresh").CameraZoom);
+            Assert.Equal(new CameraZoom { Distance = 11.5f, FirstPerson = true }, zoomed.LegacyCameraZoom);
+            Assert.Equal(zoomed.LegacyCameraZoom, zoomed.Clone().LegacyCameraZoom);
+            Assert.Null(loaded.Profiles.Single(p => p.ProfileName == "Fresh").LegacyCameraZoom);
+
+            ProfileStorageService.Save(_tempDirectory, loaded);
+            string saved = File.ReadAllText(Path.Combine(_tempDirectory, ProfileStorageService.StoreFileName));
+            Assert.Equal(1, saved.Split("\"CameraZoom\"").Length - 1);
+            Assert.Equal(zoomed.LegacyCameraZoom, ProfileStorageService.Load(_tempDirectory).Profiles.Single(p => p.ProfileName == "Zoomed").LegacyCameraZoom);
         }
 
         /// <summary>

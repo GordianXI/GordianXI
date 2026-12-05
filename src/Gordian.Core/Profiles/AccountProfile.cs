@@ -40,7 +40,7 @@ namespace Gordian.Core.Profiles
         EnterAtLaunch,
     }
 
-    public sealed class AccountProfile
+    public sealed class AccountProfile : IJsonOnDeserializing, IJsonOnDeserialized
     {
         /// <summary>LandSandBoat's default auth (login) port.</summary>
         public const int DefaultLsbAuthPort = Network.LandSandBoat.LsbLoginClient.DefaultConnectPort;
@@ -166,11 +166,39 @@ namespace Gordian.Core.Profiles
         /// (<c>logs/chat/&lt;server&gt;/</c>, #565) and their config (<c>CharConfig/&lt;server&gt;/</c>, #639).
         /// <c>Retail</c>, or a LandSandBoat profile's server host, so the same character name on two servers never shares
         /// a file. The host is lower-cased: host names ignore case, and a case-sensitive file system would otherwise give
-        /// <c>Play.Example.com</c> and <c>play.example.com</c> separate folders.
+        /// <c>Play.Example.com</c> and <c>play.example.com</c> separate folders. A port other than the default 54231 is
+        /// added as <c>&lt;host&gt;_&lt;port&gt;</c> (#683), so two servers on one host keep apart; the name goes through
+        /// <see cref="Config.GordianStorage.SafeFolderName"/> (no <c>:</c> on Windows, IPv6 hosts included).
+        /// <see cref="Config.ServerFolderMigration"/> moves an older build's <c>&lt;host&gt;</c> folder to it.
         /// </summary>
         [JsonIgnore]
-        public string ServerFolderName =>
-            EffectiveServerType == ProfileServerType.Retail ? "Retail" : EffectiveServerHost.ToLowerInvariant();
+        public string ServerFolderName
+        {
+            get
+            {
+                if (EffectiveServerType == ProfileServerType.Retail) return "Retail";
+                string host = EffectiveServerHost.ToLowerInvariant();
+                if (host.Length == 0) return string.Empty;
+                return Config.GordianStorage.SafeFolderName(EffectiveServerPort == DefaultLsbAuthPort
+                    ? host
+                    : host + "_" + EffectiveServerPort.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
+        }
+
+        /// <summary>
+        /// The server folder older builds gave this profile, before the port was part of it (#683): the host alone.
+        /// Null when that is the same as <see cref="ServerFolderName"/> (retail, or the default port).
+        /// </summary>
+        [JsonIgnore]
+        public string? LegacyServerFolderName
+        {
+            get
+            {
+                if (EffectiveServerType == ProfileServerType.Retail || EffectiveServerPort == DefaultLsbAuthPort) return null;
+                string host = EffectiveServerHost.ToLowerInvariant();
+                return host.Length == 0 ? null : Config.GordianStorage.SafeFolderName(host);
+            }
+        }
 
         /// <summary>The auth port in effect: <see cref="ServerPort"/>, or 54231.</summary>
         [JsonIgnore]
@@ -223,10 +251,31 @@ namespace Gordian.Core.Profiles
         public bool IsSelectedForLaunch { get; set; }
 
         /// <summary>
-        /// The camera zoom this profile's character last settled on (#550), or null before it has zoomed: the camera then
-        /// starts at the default distance. Written by the shell when the zoom settles and at logout.
+        /// The camera zoom older builds saved on the profile (#550), read from <c>CameraZoom</c> in <c>profiles.json</c>
+        /// only to seed it: the zoom is now saved per character in <c>ui_settings.json</c> (#680), and a character with no
+        /// zoom of its own starts from this one once. Never written by this build; it stays in the file as it was (so each
+        /// of the account's characters can seed from it) until a later build drops it.
         /// </summary>
-        public CameraZoom? CameraZoom { get; set; }
+        [JsonPropertyName("CameraZoom")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public CameraZoom? LegacyCameraZoom { get; set; }
+
+        /// <summary>
+        /// Whether a saved secret (<see cref="Password"/>, <see cref="PolPassword"/>, <see cref="OtpSeed"/>) did not decrypt
+        /// when the profile was loaded (#531): it loaded as empty, and the player must enter it again in the profile editor,
+        /// which clears this. The launcher refuses to launch the profile meanwhile (<see cref="GetLaunchProblem"/>). Saved
+        /// only while true, so the mark survives a restart even though the empty value no longer fails to decrypt.
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool SecretsNeedReentry { get; set; }
+
+        void IJsonOnDeserializing.OnDeserializing() => EncryptedJsonConverter.t_undecryptableValues = 0;
+
+        void IJsonOnDeserialized.OnDeserialized()
+        {
+            if (EncryptedJsonConverter.t_undecryptableValues > 0) SecretsNeedReentry = true;
+            EncryptedJsonConverter.t_undecryptableValues = 0;
+        }
 
         /// <summary>
         /// Natively compiles the dynamic, live 6-digit login token.
@@ -254,6 +303,8 @@ namespace Gordian.Core.Profiles
         /// </summary>
         public string? GetLaunchProblem()
         {
+            if (SecretsNeedReentry)
+                return "has saved passwords or an authenticator key that could not be decrypted: enter them again in its editor";
             if (EffectiveServerType == ProfileServerType.LandSandBoat && string.IsNullOrWhiteSpace(EffectiveServerHost))
                 return "has no server host";
             // A retail profile logs in directly (docs/network/retail-login.md): it needs both accounts.
@@ -301,7 +352,8 @@ namespace Gordian.Core.Profiles
                 OtpSeed = OtpSeed,
                 TwoFactor = TwoFactor,
                 IsSelectedForLaunch = IsSelectedForLaunch,
-                CameraZoom = CameraZoom
+                LegacyCameraZoom = LegacyCameraZoom,
+                SecretsNeedReentry = SecretsNeedReentry
             };
         }
 

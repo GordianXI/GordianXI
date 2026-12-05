@@ -51,6 +51,23 @@ namespace Gordian.Core.Tests.Diagnostics
             Assert.Equal("play.example.com", new AccountProfile { ServerType = ProfileServerType.LandSandBoat, ServerHost = "Play.Example.COM" }.ServerFolderName);
         }
 
+        /// <summary>A port other than 54231 is part of the server folder (#683); the default port and retail are not.</summary>
+        [Theory]
+        [InlineData("127.0.0.1", 54231, "127.0.0.1", null)]
+        [InlineData("127.0.0.1", 0, "127.0.0.1", null)]
+        [InlineData("127.0.0.1", 54331, "127.0.0.1_54331", "127.0.0.1")]
+        [InlineData("Play.Example.COM", 6000, "play.example.com_6000", "play.example.com")]
+        [InlineData("::1", 54331, "__1_54331", "__1")]
+        public void ServerFolderName_AddsANonDefaultPort(string host, int port, string expected, string? legacy)
+        {
+            var profile = new AccountProfile { ServerType = ProfileServerType.LandSandBoat, ServerHost = host, ServerPort = port };
+            Assert.Equal(expected, profile.ServerFolderName);
+            Assert.Equal(legacy, profile.LegacyServerFolderName);
+            var retail = new AccountProfile { ServerType = ProfileServerType.Retail, ServerHost = host, ServerPort = port };
+            Assert.Equal("Retail", retail.ServerFolderName);
+            Assert.Null(retail.LegacyServerFolderName);
+        }
+
         [Fact]
         public void MoveLegacy_MovesTheDayFilesIntoTheWorldFolder()
         {

@@ -348,7 +348,8 @@ namespace Gordian.Engine.Input
 
         /// <summary>
         /// Raised (on the input thread) once the zoom has stayed at a new value for <see cref="ZoomSaveDelaySeconds"/>:
-        /// the shell saves it on the account profile (#550). Not raised for the zoom <see cref="RestoreZoom"/> put back.
+        /// the session saves it in the character's <c>ui_settings.json</c> (#550, #680). Not raised for the zoom
+        /// <see cref="RestoreZoom"/> put back.
         /// </summary>
         public event Action<CameraZoom>? ZoomSettled;
 
@@ -363,7 +364,7 @@ namespace Gordian.Engine.Input
             FirstPerson = (_camera.Mode == CameraMode.FreeCam ? _modeBeforeFreeCam : _camera.Mode) == CameraMode.FirstPerson,
         };
 
-        // The default zoom counts as saved: a profile that never zooms writes nothing.
+        // The default zoom counts as saved: a character that never zooms writes nothing.
         private CameraZoom _settledZoom = new() { Distance = DefaultCameraDistance };
         private CameraZoom _watchedZoom = new() { Distance = DefaultCameraDistance };
         private float _zoomQuietSeconds;

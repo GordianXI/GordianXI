@@ -2,10 +2,10 @@
 namespace Gordian.Core.Profiles
 {
     /// <summary>
-    /// The camera zoom a profile last left its character's camera at (#550): the base third-person distance in yalms (never
-    /// the lock-on zoom, which only scales what is drawn) and whether the view was first person. Saved on the
-    /// <see cref="AccountProfile"/> so each multi-boxed profile keeps its own, and put back on the next login before the
-    /// first frame.
+    /// The camera zoom a character last left its camera at (#550): the base third-person distance in yalms (never the
+    /// lock-on zoom, which only scales what is drawn) and whether the view was first person. Saved per character in its
+    /// <c>ui_settings.json</c> (#680; older builds kept it on the <see cref="AccountProfile"/>, now
+    /// <see cref="AccountProfile.LegacyCameraZoom"/>), and put back on the next login before the first frame.
     /// </summary>
     public sealed record CameraZoom
     {

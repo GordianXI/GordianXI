@@ -52,6 +52,13 @@ namespace Gordian.Core.Profiles
         public const string BackupFileName = "profiles.json.bak";
         public const string TempFileName = "profiles.json.tmp";
 
+        /// <summary>
+        /// A copy of <c>profiles.json</c> taken the first time a saved secret in it does not decrypt (#531), before the
+        /// next save writes those secrets as empty: with the old master key put back (the <c>.corrupt</c> file the key
+        /// store kept), the secrets in it can still be recovered.
+        /// </summary>
+        public const string UndecryptableCopyFileName = "profiles.json.undecryptable";
+
         private static readonly JsonSerializerOptions SerializerOptions = new()
         {
             WriteIndented = true
@@ -67,6 +74,7 @@ namespace Gordian.Core.Profiles
         public static ProfileStoreDocument Load(string baseDirectory)
         {
             var doc = LoadWithoutIds(baseDirectory);
+            if (doc.Profiles.Any(p => p.SecretsNeedReentry)) KeepUndecryptableCopy(baseDirectory);
             if (AssignMissingIds(doc.Profiles))
             {
                 try
@@ -79,6 +87,24 @@ namespace Gordian.Core.Profiles
                 }
             }
             return doc;
+        }
+
+        /// <summary>Copies <c>profiles.json</c> to <see cref="UndecryptableCopyFileName"/>, unless an earlier copy is there.</summary>
+        private static void KeepUndecryptableCopy(string baseDirectory)
+        {
+            string storePath = Path.Combine(baseDirectory, StoreFileName);
+            string copyPath = Path.Combine(baseDirectory, UndecryptableCopyFileName);
+            if (!File.Exists(storePath) || File.Exists(copyPath)) return;
+            try
+            {
+                File.Copy(storePath, copyPath);
+                Gordian.Core.Diagnostics.GordianLog.Warn(Gordian.Core.Diagnostics.LogCategories.Profile,
+                    $"Some saved secrets do not decrypt; kept a copy of the profiles as '{copyPath}' before they are saved empty.");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Gordian.Core.Diagnostics.GordianLog.Warn(Gordian.Core.Diagnostics.LogCategories.Profile, $"Could not copy '{storePath}' to '{copyPath}': {ex.Message}");
+            }
         }
 
         /// <summary>

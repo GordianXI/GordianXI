@@ -636,6 +636,8 @@ namespace Gordian.App.ViewModels
                 AddProfileToTree(profile);
             }
 
+            ReportUnreadableSecrets(doc.Profiles);
+
             // An empty store stays empty: a first launch shows no profiles and writes nothing.
             foreach (var node in LaunchTree)
             {
@@ -644,6 +646,23 @@ namespace Gordian.App.ViewModels
                     folder.UpdateCheckStateFromChildren();
                 }
             }
+        }
+
+        /// <summary>
+        /// Tells the player when the profile master key could not be read or a saved secret did not decrypt (#531): the
+        /// profiles named must have their passwords and authenticator keys entered again, and refuse to launch until then.
+        /// </summary>
+        private void ReportUnreadableSecrets(IEnumerable<AccountProfile> profiles)
+        {
+            var names = profiles.Where(p => p.SecretsNeedReentry).Select(p => p.ProfileName).ToList();
+            string? keyProblem = MasterKeyStore.Problem;
+            if (names.Count == 0 && keyProblem == null) return;
+            string message = names.Count > 0
+                ? $"Saved passwords or authenticator keys could not be decrypted for: {string.Join(", ", names)}. Open each profile's editor and enter them again."
+                : string.Empty;
+            if (keyProblem != null) message = string.IsNullOrEmpty(message) ? keyProblem : keyProblem + " " + message;
+            GordianLog.Warn(LogCategories.Profile, message);
+            StatusMessage = message;
         }
 
         public void SelectAll()
@@ -1423,27 +1442,6 @@ namespace Gordian.App.ViewModels
             }
         }
 
-        /// <summary>
-        /// Saves a session's settled camera zoom on its account profile (#550): on the profile now in the launch list with
-        /// that id (an edit while logged in replaces the instance, #638), or the one the session launched with. Writes only
-        /// when the zoom changed.
-        /// </summary>
-        private void SaveCameraZoom(AccountProfile launched, CameraZoom zoom)
-        {
-            var target = Profiles.FirstOrDefault(p => string.Equals(p.Profile.Id, launched.Id, StringComparison.Ordinal))?.Profile ?? launched;
-            bool changed = target.CameraZoom != zoom;
-            launched.CameraZoom = target.CameraZoom = zoom;
-            if (!changed) return;
-            try
-            {
-                SaveProfilesToStore();
-            }
-            catch (Exception ex)
-            {
-                GordianLog.Warn(LogCategories.Session, $"Saving '{launched.ProfileName}''s camera zoom failed: {ex.Message}");
-            }
-        }
-
         public void SaveProfilesToStore()
         {
             var doc = new ProfileStoreDocument();
@@ -1719,8 +1717,9 @@ namespace Gordian.App.ViewModels
                 OtpSeed = FormOtpSeed.Trim(),
                 TwoFactor = FormTwoFactorMode,
                 IsSelectedForLaunch = existing != null ? isSelected : true,
-                // Not on the form: the camera zoom the profile saved in game (#550) carries over.
-                CameraZoom = existing?.Profile.CameraZoom
+                // Not on the form: the zoom an older build saved on the profile carries over, to seed its characters (#680).
+                // SecretsNeedReentry is left false: the player has seen the editor, with any undecryptable secret empty (#531).
+                LegacyCameraZoom = existing?.Profile.LegacyCameraZoom
             };
 
             profile.SaveToFile(GordianStorage.ProfilesDirectory);
@@ -2405,13 +2404,22 @@ namespace Gordian.App.ViewModels
                 netManager.Parser.Search.Configure(ticket.SearchIp, ticket.SearchPort, retail: ticket.RetailMapProtocol);
             }
 
+            // A non-default-port server's files move from the host's folder to <host>_<port> once (#683).
+            // This runs off the UI thread: a copy of the launch list (CopyTo, which an edit at the same moment can't make
+            // throw) is enough to see which ports the profiles use with this host.
+            var allProfiles = Profiles.ToArray().Where(p => p != null).Select(p => p.Profile).Append(profile).ToList();
+            ServerFolderMigration.MoveLegacyFolders(profile, allProfiles);
+
+            // The character's saved camera zoom comes back before the first frame and settled zooms are saved in its
+            // ui_settings.json; one with none yet starts from the zoom an older build saved on the profile (#550, #680).
             var session = new CharacterSession(
                 netManager.CharacterName,
                 ticket.CharacterId,
                 profile.Username,
                 netManager,
                 serverName: profile.ServerFolderName,
-                worldName: ticket.WorldName
+                worldName: ticket.WorldName,
+                seedCameraZoom: profile.LegacyCameraZoom
             )
             {
                 ProfileName = profile.ProfileName,
@@ -2422,22 +2430,12 @@ namespace Gordian.App.ViewModels
             // The install cannot switch while a character is logged in (#665), so the session keeps this one.
             session.World.ModelBodies = AppResourceManager.Instance?.ModelBodies;
 
-            // The profile's saved camera zoom comes back before the first frame; a settled zoom is saved on it (#550).
-            session.Locomotion.RestoreZoom(profile.CameraZoom);
-            session.Locomotion.ZoomSettled += zoom => Avalonia.Threading.Dispatcher.UIThread.Post(() => SaveCameraZoom(profile, zoom));
-
             bool timedOut = false;
             bool returningToLobby = false;
             int endedOnce = 0;
             int disconnectReported = 0;
             netManager.StateChanged += (s, state) =>
             {
-                if (state == SessionState.Disconnected)
-                {
-                    // Logging out within ZoomSaveDelaySeconds of a zoom still keeps it.
-                    var lastZoom = session.Locomotion.CurrentZoom;
-                    Avalonia.Threading.Dispatcher.UIThread.Post(() => SaveCameraZoom(profile, lastZoom));
-                }
                 if (state == SessionState.Disconnected && ended != null && !Volatile.Read(ref returningToLobby) &&
                     Interlocked.Exchange(ref endedOnce, 1) == 0)
                 {
