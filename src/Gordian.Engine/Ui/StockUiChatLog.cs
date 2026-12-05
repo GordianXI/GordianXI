@@ -109,6 +109,106 @@ namespace Gordian.Engine.Ui
         BasicSystem,
     }
 
+    /// <summary>What a run of a log line draws (#633, #650).</summary>
+    public enum ChatLogRunKind : byte
+    {
+        /// <summary>Text in the run's colour (the line's when it has none).</summary>
+        Text,
+
+        /// <summary>
+        /// An auto-translate phrase's opening marker: one placeholder character ('{') in the text, drawn as the green
+        /// gaiji 0xEF 0x27 (<c>usgaiji</c> image 8: the left half of <c>markgree</c>).
+        /// </summary>
+        AutoTranslateOpen,
+
+        /// <summary>The closing marker: one placeholder ('}'), drawn as the red gaiji 0xEF 0x28 (<c>usgaiji</c> image 9, the right half of <c>markred</c>).</summary>
+        AutoTranslateClose,
+    }
+
+    /// <summary>
+    /// What a run's text is, which picks its colour (<see cref="StockUiTextColors"/>): retail colours a line's parts by
+    /// category (#633). <see cref="Code"/> is the colour of an in-line code: the message tables' <c>1F c</c> and <c>1E n</c>.
+    /// </summary>
+    public enum ChatLogRunCategory : byte
+    {
+        /// <summary>Nothing of its own: the line's colour.</summary>
+        None,
+        /// <summary>A <c>1F c</c> text colour code from a message table (<see cref="ChatLogRun.Code"/> = c).</summary>
+        Code,
+        /// <summary>A <c>1E n</c> highlight from a message table (n 2-5 on, 1 off; <see cref="ChatLogRun.Code"/> = n).</summary>
+        Highlight,
+        /// <summary>An item's name (0x01 kinds 0x23-0x2A).</summary>
+        Item,
+        /// <summary>A key item's name (0x01 kinds 0x33, 0x35, 0x36).</summary>
+        KeyItem,
+        /// <summary>A spell's name (0x10).</summary>
+        Spell,
+        /// <summary>A job ability, weapon skill or monster ability (0x16, 0x8F).</summary>
+        Ability,
+        /// <summary>An entity's name: the player, an NPC, a party member, a message entity.</summary>
+        Name,
+        /// <summary>A number substituted into the message.</summary>
+        Number,
+        /// <summary>The phrase of an auto-translate entry (drawn in the line's colour between its markers, #650).</summary>
+        AutoTranslate,
+    }
+
+    /// <summary>
+    /// A styled part of a log line's text: <paramref name="Start"/> and <paramref name="Length"/> index
+    /// <see cref="ChatLogLine.Text"/>. <paramref name="Color"/> (half scale) is drawn instead of the line's colour; null keeps
+    /// the line's. Runs are sorted and do not overlap; text outside every run is drawn in the line's colour.
+    /// </summary>
+    public readonly record struct ChatLogRun(int Start, int Length, ChatLogRunKind Kind = ChatLogRunKind.Text, UiColor? Color = null,
+        ChatLogRunCategory Category = ChatLogRunCategory.None, byte Code = 0)
+    {
+        public int End => Start + Length;
+    }
+
+    /// <summary>A log line's text with its runs (the formatters' rich output, #633).</summary>
+    public sealed record ChatLogText(string Text, IReadOnlyList<ChatLogRun> Runs)
+    {
+        public static ChatLogText Plain(string text) => new(text ?? string.Empty, Array.Empty<ChatLogRun>());
+
+        /// <summary>
+        /// A chat line whose auto-translate phrases are given as spans of <paramref name="text"/> that include their two
+        /// braces (<see cref="Gordian.Core.Network.ChatPhraseSpan"/>, decoded from the 0xFD codes or the input's phrase
+        /// identities): each becomes a green opening marker, the phrase in the line's colour and a red closing marker.
+        /// Spans that do not sit on a '{' ... '}' pair, overlap or leave the text are left as plain text, so typed braces
+        /// never turn into markers (#650).
+        /// </summary>
+        public static ChatLogText WithPhrases(string text, IEnumerable<(int Start, int Length)>? phrases)
+        {
+            text ??= string.Empty;
+            if (phrases == null) return Plain(text);
+            var runs = new List<ChatLogRun>();
+            int end = 0;
+            foreach (var (start, length) in phrases)
+            {
+                if (start < end || length < 2 || start < 0 || start + length > text.Length) continue;
+                if (text[start] != '{' || text[start + length - 1] != '}') continue;
+                runs.Add(new ChatLogRun(start, 1, ChatLogRunKind.AutoTranslateOpen, Category: ChatLogRunCategory.AutoTranslate));
+                if (length > 2) runs.Add(new ChatLogRun(start + 1, length - 2, Category: ChatLogRunCategory.AutoTranslate));
+                runs.Add(new ChatLogRun(start + length - 1, 1, ChatLogRunKind.AutoTranslateClose, Category: ChatLogRunCategory.AutoTranslate));
+                end = start + length;
+            }
+            return new ChatLogText(text, runs);
+        }
+
+        /// <summary>This text after <paramref name="prefix"/>: the runs move with it.</summary>
+        public ChatLogText Prefixed(string prefix)
+        {
+            if (string.IsNullOrEmpty(prefix)) return this;
+            var runs = new ChatLogRun[Runs.Count];
+            for (int i = 0; i < runs.Length; i++) runs[i] = Runs[i] with { Start = Runs[i].Start + prefix.Length };
+            return new ChatLogText(prefix + Text, runs);
+        }
+
+        public override string ToString() => Text;
+    }
+
+    /// <summary>One wrapped row of a log line: <paramref name="Start"/> and <paramref name="Length"/> index the line's displayed text (timestamp included).</summary>
+    public readonly record struct ChatLogRow(int Start, int Length);
+
     /// <summary>
     /// One logical log line. The renderer wraps it to the window width and caches the result on the line
     /// (render thread only).
@@ -116,9 +216,16 @@ namespace Gordian.Engine.Ui
     public sealed class ChatLogLine
     {
         public ChatLogLine(ChatLogChannel channel, string text, DateTime timestamp, StockUiFontColorId? fontColor = null, ChatLogType? type = null)
+            : this(channel, ChatLogText.Plain(text), timestamp, fontColor, type)
+        {
+        }
+
+        /// <summary>A line with styled runs (<see cref="ChatLogText"/>); runs that overlap or leave the text are dropped.</summary>
+        public ChatLogLine(ChatLogChannel channel, ChatLogText text, DateTime timestamp, StockUiFontColorId? fontColor = null, ChatLogType? type = null)
         {
             Channel = channel;
-            Text = text ?? string.Empty;
+            Text = text?.Text ?? string.Empty;
+            Runs = ValidRuns(Text, text?.Runs);
             Timestamp = timestamp;
             FontColor = fontColor ?? StockUiFontColors.ForChannel(channel);
             Type = type ?? TypeOf(channel);
@@ -126,6 +233,35 @@ namespace Gordian.Engine.Ui
 
         public ChatLogChannel Channel { get; }
         public string Text { get; }
+
+        /// <summary>The line's styled runs over <see cref="Text"/>, sorted and not overlapping (empty for a one-colour line).</summary>
+        public IReadOnlyList<ChatLogRun> Runs { get; }
+
+        private static IReadOnlyList<ChatLogRun> ValidRuns(string text, IReadOnlyList<ChatLogRun>? runs)
+        {
+            if (runs == null || runs.Count == 0) return Array.Empty<ChatLogRun>();
+            var valid = new List<ChatLogRun>(runs.Count);
+            int end = 0;
+            foreach (var run in runs)
+            {
+                if (run.Length <= 0 || run.Start < end || run.End > text.Length) continue;
+                if (run.Kind != ChatLogRunKind.Text && run.Length != 1) continue;
+                valid.Add(run);
+                end = run.End;
+            }
+            return valid.Count == 0 ? Array.Empty<ChatLogRun>() : valid;
+        }
+
+        /// <summary>The run that holds character <paramref name="index"/> of <see cref="Text"/>, or null.</summary>
+        public ChatLogRun? RunAt(int index)
+        {
+            foreach (var run in Runs)
+            {
+                if (index < run.Start) return null;
+                if (index < run.End) return run;
+            }
+            return null;
+        }
 
         /// <summary>The Font Colors row the line is drawn with; null for lines with a fixed colour (system text, notices).</summary>
         public StockUiFontColorId? FontColor { get; }
@@ -161,7 +297,8 @@ namespace Gordian.Engine.Ui
 
         /// <summary>Wrap cache: the key (width and timestamp mode) the rows were wrapped for.</summary>
         internal (float Width, int TimestampMode) WrapKey;
-        internal IReadOnlyList<string>? WrappedRows;
+        internal IReadOnlyList<ChatLogRow>? WrappedRows;
+        internal string? WrappedText;
     }
 
     /// <summary>
@@ -404,9 +541,20 @@ namespace Gordian.Engine.Ui
         public static List<string> Wrap(Func<char, float> advance, string text, float maxWidth)
         {
             var rows = new List<string>();
+            foreach (var row in WrapRows(i => advance(text[i]), text, maxWidth)) rows.Add(text.Substring(row.Start, row.Length));
+            return rows;
+        }
+
+        /// <summary>
+        /// <see cref="Wrap"/> as offsets into <paramref name="text"/>, with each character's advance by its index
+        /// (<paramref name="advanceAt"/>), so a run drawn as an image (an auto-translate marker) is measured as itself.
+        /// </summary>
+        public static List<ChatLogRow> WrapRows(Func<int, float> advanceAt, string text, float maxWidth)
+        {
+            var rows = new List<ChatLogRow>();
             if (string.IsNullOrEmpty(text))
             {
-                rows.Add(string.Empty);
+                rows.Add(new ChatLogRow(0, 0));
                 return rows;
             }
 
@@ -418,24 +566,32 @@ namespace Gordian.Engine.Ui
                 int i = start;
                 for (; i < text.Length; i++)
                 {
-                    float step = advance(text[i]);
+                    float step = advanceAt(i);
                     if (width + step > maxWidth && i > start) break;
                     if (text[i] == ' ') lastSpace = i;
                     width += step;
                 }
                 if (i >= text.Length)
                 {
-                    rows.Add(text.Substring(start));
+                    rows.Add(new ChatLogRow(start, text.Length - start));
                     break;
                 }
 
                 int end = lastSpace > start ? lastSpace : i;
-                rows.Add(text.Substring(start, end - start).TrimEnd());
+                int rowEnd = end;
+                while (rowEnd > start && char.IsWhiteSpace(text[rowEnd - 1])) rowEnd--;
+                rows.Add(new ChatLogRow(start, rowEnd - start));
                 start = end;
                 while (start < text.Length && text[start] == ' ') start++;
             }
             return rows;
         }
+
+        /// <summary>
+        /// The pen advance of an auto-translate marker (layout px): the gaiji's 8-px cell (<c>usgaiji</c> images 8 / 9: an
+        /// 8 x 8 transparent part sets the cell, the visible half-ball is 4 x 16 from x 2).
+        /// </summary>
+        public const float MarkerAdvance = 8;
 
         /// <summary>Characters of the timestamp prefix for a mode (retail draws it white whatever the line's colour).</summary>
         public static int TimestampLength(int timestampMode) => timestampMode switch { 1 => 8, 2 => 11, _ => 0 };
@@ -450,15 +606,62 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// The line's wrapped rows for a width and timestamp mode, cached on the line (call from one thread only:
-        /// the renderer's).
+        /// the renderer's). Each row indexes <see cref="DisplayText"/>; auto-translate markers measure
+        /// <see cref="MarkerAdvance"/>.
         /// </summary>
-        public static IReadOnlyList<string> GetWrappedRows(ChatLogLine line, Func<char, float> advance, float maxWidth, int timestampMode)
+        public static IReadOnlyList<ChatLogRow> GetWrappedRows(ChatLogLine line, Func<char, float> advance, float maxWidth, int timestampMode)
         {
             if (line.WrappedRows != null && line.WrapKey == (maxWidth, timestampMode)) return line.WrappedRows;
-            var rows = Wrap(advance, WithTimestamp(line, timestampMode), maxWidth);
+            string text = WithTimestamp(line, timestampMode);
+            int stamp = text.Length - line.Text.Length;
+            var rows = WrapRows(i => i >= stamp && line.RunAt(i - stamp) is { Kind: not ChatLogRunKind.Text } ? MarkerAdvance : advance(text[i]),
+                text, maxWidth);
             line.WrappedRows = rows;
+            line.WrappedText = text;
             line.WrapKey = (maxWidth, timestampMode);
             return rows;
+        }
+
+        /// <summary>The text the wrapped rows of <see cref="GetWrappedRows"/> index (the line with its timestamp).</summary>
+        public static string DisplayText(ChatLogLine line, int timestampMode) =>
+            line.WrappedText != null && line.WrapKey.TimestampMode == timestampMode ? line.WrappedText : WithTimestamp(line, timestampMode);
+
+        /// <summary>A piece of a row drawn in one style: <paramref name="Start"/> / <paramref name="Length"/> index the displayed text.</summary>
+        public readonly record struct Piece(int Start, int Length, ChatLogRun? Run, bool Timestamp);
+
+        /// <summary>
+        /// Splits a wrapped row into the pieces drawn in one style each: the timestamp (first row only), then the text by
+        /// its runs (null run = the line's colour). <paramref name="stamp"/> is the timestamp's length in the displayed text.
+        /// </summary>
+        public static void Pieces(ChatLogLine line, ChatLogRow row, int stamp, List<Piece> destination)
+        {
+            destination.Clear();
+            int pos = row.Start, end = row.Start + row.Length;
+            if (pos < stamp)
+            {
+                int stampEnd = Math.Min(stamp, end);
+                destination.Add(new Piece(pos, stampEnd - pos, null, true));
+                pos = stampEnd;
+            }
+            var runs = line.Runs;
+            int r = 0;
+            while (pos < end)
+            {
+                int index = pos - stamp;
+                while (r < runs.Count && runs[r].End <= index) r++;
+                if (r < runs.Count && runs[r].Start <= index)
+                {
+                    int pieceEnd = Math.Min(end, runs[r].End + stamp);
+                    destination.Add(new Piece(pos, pieceEnd - pos, runs[r], false));
+                    pos = pieceEnd;
+                }
+                else
+                {
+                    int pieceEnd = r < runs.Count ? Math.Min(end, runs[r].Start + stamp) : end;
+                    destination.Add(new Piece(pos, pieceEnd - pos, null, false));
+                    pos = pieceEnd;
+                }
+            }
         }
     }
 }

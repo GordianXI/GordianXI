@@ -29,7 +29,7 @@ namespace Gordian.Engine.Ui
     /// reaction such as spikes), the message id and the action's category and resolution.
     /// </summary>
     public readonly record struct CombatLogLine(string Text, uint ActorId, uint TargetId, ushort MessageId, ActionCategory Category,
-        ActionResolution Resolution, CombatLogLinePart Part);
+        ActionResolution Resolution, CombatLogLinePart Part, IReadOnlyList<ChatLogRun>? Runs = null);
 
     public static class CombatLogFormatter
     {
@@ -170,7 +170,7 @@ namespace Gordian.Engine.Ui
                 && (battleMessages ?? BattleMessages)?.Invoke(record.MessageId) is { } message
                 && FormatFromTable(message, record, caster, target, resolveSpellName, resolveAbilityName, entityTakesArticle, catalog, entityIsFemale) is { } fromTable)
             {
-                return fromTable;
+                return JoinLines(fromTable);
             }
 
             return record.MessageId switch
@@ -262,10 +262,52 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
+        /// <see cref="FormatBattleMessage"/> as log lines with their styled runs (the table's colour codes and substitutions,
+        /// #633); the hand-written fallback text has none.
+        /// </summary>
+        public static List<ChatLogText> FormatBattleMessageLines(
+            CombatMessageRecord record,
+            Func<uint, string?> resolveEntityName,
+            Func<ushort, string?>? resolveSpellName = null,
+            Func<ushort, string?>? resolveAbilityName = null,
+            Func<uint, bool>? entityTakesArticle = null,
+            Func<int, EventMessage?>? battleMessages = null,
+            ActionCatalog? catalog = null,
+            Func<uint, bool?>? entityIsFemale = null)
+        {
+            ArgumentNullException.ThrowIfNull(record);
+            ArgumentNullException.ThrowIfNull(resolveEntityName);
+            if (record.MessageId is < 170 or > 178 && (battleMessages ?? BattleMessages)?.Invoke(record.MessageId) is { } message)
+            {
+                string caster = resolveEntityName(record.CasterId) ?? $"Entity_{record.CasterId:X}";
+                string target = resolveEntityName(record.TargetId) ?? $"Entity_{record.TargetId:X}";
+                if (FormatFromTable(message, record, caster, target, resolveSpellName, resolveAbilityName, entityTakesArticle,
+                        CatalogOrDefault(catalog), entityIsFemale) is { } fromTable)
+                {
+                    return fromTable;
+                }
+            }
+            var lines = new List<ChatLogText>();
+            foreach (string line in FormatBattleMessage(record, resolveEntityName, resolveSpellName, resolveAbilityName, entityTakesArticle,
+                         battleMessages, catalog, entityIsFemale).Split('\n'))
+            {
+                lines.Add(ChatLogText.Plain(line));
+            }
+            return lines;
+        }
+
+        private static string JoinLines(List<ChatLogText> lines)
+        {
+            var texts = new string[lines.Count];
+            for (int i = 0; i < texts.Length; i++) texts[i] = lines[i].Text;
+            return string.Join('\n', texts);
+        }
+
+        /// <summary>
         /// A basic-message table line with the packet's values: null when the message is empty or reads a number parameter
         /// the packet does not carry (S2C 0x029 has two, Data and Data2), so the caller falls back to its own text.
         /// </summary>
-        private static string? FormatFromTable(EventMessage message, CombatMessageRecord record, string caster, string target,
+        private static List<ChatLogText>? FormatFromTable(EventMessage message, CombatMessageRecord record, string caster, string target,
             Func<ushort, string?>? resolveSpellName, Func<ushort, string?>? resolveAbilityName, Func<uint, bool>? entityTakesArticle,
             ActionCatalog? catalog, Func<uint, bool?>? entityIsFemale) =>
             FormatFromTable(message, new[] { unchecked((int)record.Param), unchecked((int)record.Value) }, record.CasterId, caster,
@@ -283,7 +325,7 @@ namespace Gordian.Engine.Ui
         /// "with his weapon" for every fixed-model monster ("The Vanguard Defender parries ...", "The Satellite Scythes ...").
         /// </para>
         /// </summary>
-        private static string? FormatFromTable(EventMessage message, int[] numbers, uint casterId, string caster, uint targetId, string target,
+        private static List<ChatLogText>? FormatFromTable(EventMessage message, int[] numbers, uint casterId, string caster, uint targetId, string target,
             Func<ushort, string?>? resolveSpellName, Func<ushort, string?>? resolveAbilityName, Func<uint, bool>? entityTakesArticle,
             ActionResultFlags flags, ActionCatalog? catalog, Func<uint, bool?>? entityIsFemale)
         {
@@ -305,9 +347,12 @@ namespace Gordian.Engine.Ui
                     _ => null,
                 },
             };
-            var lines = EventMessageFormatter.FormatLines(message, context);
-            string text = string.Join('\n', lines);
-            return text.Length > 0 ? text : null;
+            var lines = EventMessageFormatter.FormatRichLines(message, context);
+            foreach (var line in lines)
+            {
+                if (line.Text.Length > 0) return lines;
+            }
+            return null;
         }
 
         /// <summary>
@@ -334,16 +379,15 @@ namespace Gordian.Engine.Ui
         /// message entities 0 / 1. Each line break of the message is its own log line. Null when there is no table, the
         /// message id is 0, or the message is missing, so the caller writes its own text.
         /// </summary>
-        private static string[]? ActionLinesFromTable(Func<int, EventMessage?>? table, ushort messageId, CombatActionRecord record,
+        private static List<ChatLogText>? ActionLinesFromTable(Func<int, EventMessage?>? table, ushort messageId, CombatActionRecord record,
             in CombatActionResult result, uint targetId, string actor, string target, Func<ushort, string?>? resolveSpellName,
             Func<ushort, string?>? resolveAbilityName, Func<uint, bool>? entityTakesArticle, ActionResultFlags flags, ActionCatalog? catalog,
             Func<uint, bool?>? entityIsFemale)
         {
             if (table == null || messageId == 0 || table(messageId) is not { } message) return null;
             int[] numbers = { unchecked((int)record.ActionId), result.Param, result.ProcParam, result.ReactionParam };
-            string? text = FormatFromTable(message, numbers, record.ActorId, actor, targetId, target, resolveSpellName, resolveAbilityName,
+            return FormatFromTable(message, numbers, record.ActorId, actor, targetId, target, resolveSpellName, resolveAbilityName,
                 entityTakesArticle, flags, catalog, entityIsFemale);
-            return text?.Split('\n');
         }
 
         /// <summary>Whether any code of <paramref name="message"/> reads a number parameter above <paramref name="highest"/>.</summary>
@@ -421,12 +465,18 @@ namespace Gordian.Engine.Ui
             var lines = new List<CombatLogLine>(record.Targets.Count);
             string actor = resolveEntityName(record.ActorId) ?? $"Entity_{record.ActorId:X}";
 
-            void AddAll(IEnumerable<string> texts, uint about, uint takes, ushort messageId, ActionResolution resolution, CombatLogLinePart part)
+            void AddAll(IEnumerable<ChatLogText> texts, uint about, uint takes, ushort messageId, ActionResolution resolution, CombatLogLinePart part)
             {
-                foreach (string text in texts)
+                foreach (var text in texts)
                 {
-                    if (!string.IsNullOrEmpty(text)) lines.Add(new CombatLogLine(text, about, takes, messageId, record.Category, resolution, part));
+                    if (!string.IsNullOrEmpty(text.Text))
+                        lines.Add(new CombatLogLine(text.Text, about, takes, messageId, record.Category, resolution, part, text.Runs.Count > 0 ? text.Runs : null));
                 }
+            }
+
+            static IEnumerable<ChatLogText> Plain(IEnumerable<string> texts)
+            {
+                foreach (string text in texts) yield return ChatLogText.Plain(text);
             }
 
             for (int t = 0; t < record.Targets.Count; t++)
@@ -442,7 +492,7 @@ namespace Gordian.Engine.Ui
                     // Primary action resolution line(s)
                     var primary = ActionLinesFromTable(table, result.MessageId, record, result, targetId, actor, target,
                             resolveSpellName, resolveAbilityName, entityTakesArticle, result.Flags, catalog, entityIsFemale)
-                        ?? FormatActionResult(record, actor, target, result, resolveSpellName, resolveAbilityName, catalog).Split('\n');
+                        ?? Plain(FormatActionResult(record, actor, target, result, resolveSpellName, resolveAbilityName, catalog).Split('\n'));
                     AddAll(primary, record.ActorId, targetId, result.MessageId, result.Resolution, CombatLogLinePart.Primary);
 
                     // Additional effect proc
@@ -451,14 +501,14 @@ namespace Gordian.Engine.Ui
                         // On a weapon skill the proc kind is the skillchain, not an additional effect.
                         var proc = ActionLinesFromTable(table, result.ProcMessageId, record, result, targetId, actor, target,
                                 resolveSpellName, resolveAbilityName, entityTakesArticle, ActionResultFlags.None, catalog, entityIsFemale)
-                            ?? new[]
+                            ?? Plain(new[]
                             {
                                 record.Category == ActionCategory.SkillFinish
                                     ? FormatSkillchain(target, result)
                                     : result.ProcParam > 0
                                         ? $"Additional effect: {target} takes {result.ProcParam} points of {result.ProcKind} damage."
                                         : $"Additional effect: {result.ProcKind}.",
-                            };
+                            });
                         AddAll(proc, record.ActorId, targetId, result.ProcMessageId, ActionResolution.Hit, CombatLogLinePart.AddedEffect);
                     }
 
@@ -467,12 +517,12 @@ namespace Gordian.Engine.Ui
                     {
                         var react = ActionLinesFromTable(table, result.ReactionMessageId, record, result, targetId, actor, target,
                                 resolveSpellName, resolveAbilityName, entityTakesArticle, ActionResultFlags.None, catalog, entityIsFemale)
-                            ?? new[]
+                            ?? Plain(new[]
                             {
                                 result.ReactionKind == ActionReactKind.Counter
                                     ? $"{target} counters {actor}'s attack for {result.ReactionParam} points of damage."
                                     : $"{target}'s {result.ReactionKind} deals {result.ReactionParam} damage to {actor}.",
-                            };
+                            });
                         AddAll(react, targetId, record.ActorId, result.ReactionMessageId, ActionResolution.Hit, CombatLogLinePart.Reaction);
                     }
                 }

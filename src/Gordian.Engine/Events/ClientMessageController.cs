@@ -64,17 +64,20 @@ namespace Gordian.Engine.Events
         #region System messages (S2C 0x053)
 
         /// <summary>The lines of a system message, or the standard message text when the table is not available.</summary>
-        public IReadOnlyList<string> FormatSystemMessage(SystemMessageInfo message)
+        public IReadOnlyList<string> FormatSystemMessage(SystemMessageInfo message) => FormatSystemMessageRich(message).ConvertAll(l => l.Text);
+
+        /// <summary><see cref="FormatSystemMessage"/> with each line's styled runs (the table's colour codes, #633).</summary>
+        public List<ChatLogText> FormatSystemMessageRich(SystemMessageInfo message)
         {
             var decoded = _tables.SystemMessages?.GetMessage(message.MessageId);
             if (decoded == null)
             {
                 // No DAT (tests, a broken install): the few standard texts the client knows, else the id.
-                return new[] { StandardMessages.TryGetMessage(message.MessageId, out string known) ? known : $"Msg#{message.MessageId}" };
+                return new List<ChatLogText> { ChatLogText.Plain(StandardMessages.TryGetMessage(message.MessageId, out string known) ? known : $"Msg#{message.MessageId}") };
             }
             var context = new SimpleMessageContext(new[] { unchecked((int)message.Para), unchecked((int)message.Para2) }, _playerName(), string.Empty,
                 EventDialogController.NameResolver);
-            return EventMessageFormatter.FormatLines(decoded, context);
+            return EventMessageFormatter.FormatRichLines(decoded, context);
         }
 
         /// <summary>
@@ -99,9 +102,9 @@ namespace Gordian.Engine.Events
         {
             var chat = _chat;
             if (chat == null) return;
-            foreach (string line in FormatSystemMessage(message))
+            foreach (var line in FormatSystemMessageRich(message))
             {
-                if (line.Length > 0) chat.Log.Add(ChatLogChannel.System, line);
+                if (line.Text.Length > 0) chat.Log.Add(new ChatLogLine(ChatLogChannel.System, line, DateTime.Now));
             }
         }
 
@@ -114,10 +117,13 @@ namespace Gordian.Engine.Events
         /// (<see cref="ClientMessageTables.EmoteMessageId"/>), with the caster and target as message entities 0 and 1.
         /// Empty when the table is missing or the emote has no line (the table's empty slots, e.g. ids 39-42).
         /// </summary>
-        public IReadOnlyList<string> FormatEmote(EmoteEcho emote)
+        public IReadOnlyList<string> FormatEmote(EmoteEcho emote) => FormatEmoteRich(emote).ConvertAll(l => l.Text);
+
+        /// <summary><see cref="FormatEmote"/> with each line's styled runs (#633).</summary>
+        public List<ChatLogText> FormatEmoteRich(EmoteEcho emote)
         {
             var decoded = _tables.EmoteMessages?.GetMessage(ClientMessageTables.EmoteMessageId(emote.EmoteId, emote.HasTarget));
-            if (decoded == null) return Array.Empty<string>();
+            if (decoded == null) return new List<ChatLogText>();
             var caster = FindEntity(emote.CasterId, emote.CasterIndex);
             var target = emote.HasTarget ? FindEntity(emote.TargetId, emote.TargetIndex) : null;
             var context = new SimpleMessageContext(null, _playerName(), string.Empty, EventDialogController.NameResolver)
@@ -129,16 +135,16 @@ namespace Gordian.Engine.Events
                 },
                 HeadingText = caster != null ? CompassName(caster.Direction) : null,
             };
-            return EventMessageFormatter.FormatLines(decoded, context);
+            return EventMessageFormatter.FormatRichLines(decoded, context);
         }
 
         private void OnEmote(EmoteEcho emote)
         {
             if (emote.ShowsText && _chat is { } chat)
             {
-                foreach (string line in FormatEmote(emote))
+                foreach (var line in FormatEmoteRich(emote))
                 {
-                    if (line.Length > 0) chat.Log.Add(ChatLogChannel.Emote, line);
+                    if (line.Text.Length > 0) chat.Log.Add(new ChatLogLine(ChatLogChannel.Emote, line, DateTime.Now));
                 }
             }
             if (emote.PlaysMotion) PlayEmoteMotion(emote);

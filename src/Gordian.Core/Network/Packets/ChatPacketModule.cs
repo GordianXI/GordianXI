@@ -3,6 +3,7 @@
 // and Atom0s XiPackets research (https://github.com/atom0s/XiPackets).
 
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Gordian.Core.Diagnostics;
 
@@ -14,6 +15,8 @@ namespace Gordian.Core.Network.Packets
     /// Represents an immutable decoded in-game chat message. <see cref="ZoneId"/> is set only for Yell and the ranks
     /// only for the assist channels. <see cref="Formatted"/> is set when the packet's <c>Attr</c> 0x08 makes the
     /// message a DAT message reference (<see cref="Message"/> then holds the raw value list, which retail never shows).
+    /// <see cref="Phrases"/> are the auto-translate phrases of <see cref="Message"/> (each span covers "{label}" with its
+    /// braces, with the phrase's key), so the log can tell them from typed braces (#650); null when there are none.
     /// </summary>
     public sealed record ChatMessage(
         ChatMessageType Type,
@@ -26,7 +29,8 @@ namespace Gordian.Core.Network.Packets
         DateTime Timestamp,
         bool HasAutoTranslate,
         byte Attr = 0,
-        ChatFormattedMessage? Formatted = null);
+        ChatFormattedMessage? Formatted = null,
+        IReadOnlyList<ChatPhraseSpan>? Phrases = null);
 
     /// <summary>
     /// Represents an immutable decoded general-purpose system message.
@@ -184,10 +188,11 @@ namespace Gordian.Core.Network.Packets
                 else GordianLog.Warn(LogCategories.Chat, $"[{chat.Kind}] Attr 0x08 message with an unreadable body: '{chat.GetMessage()}'");
             }
 
+            List<ChatPhraseSpan>? phrases = chat.IsFormatted ? null : new List<ChatPhraseSpan>();
             var model = new ChatMessage(
                 Type: chat.Kind,
                 Sender: chat.GetSenderName(),
-                Message: chat.IsFormatted ? chat.GetMessage() : ChatText.Decode(chat.RawMessageSpan, AutoTranslate),
+                Message: chat.IsFormatted ? chat.GetMessage() : ChatText.Decode(chat.RawMessageSpan, AutoTranslate, phrases),
                 ZoneId: chat.ZoneId,
                 IsGm: chat.IsGm,
                 MasteryRank: chat.MasteryRank,
@@ -195,7 +200,8 @@ namespace Gordian.Core.Network.Packets
                 Timestamp: DateTime.UtcNow,
                 HasAutoTranslate: chat.HasAutoTranslate(),
                 Attr: chat.Attr,
-                Formatted: formatted
+                Formatted: formatted,
+                Phrases: phrases is { Count: > 0 } ? phrases : null
             );
 
             GordianLog.Debug(LogCategories.Chat, formatted is { } f

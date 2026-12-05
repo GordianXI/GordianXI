@@ -1228,7 +1228,7 @@ namespace Gordian.Engine.Events
 
         private long _dialogMark1, _dialogMark2;
 
-        private void PrintLines(IReadOnlyList<string> lines, string? speaker, ChatLogChannel channel)
+        private void PrintLines(IReadOnlyList<ChatLogText> lines, string? speaker, ChatLogChannel channel)
         {
             var chat = _chat;
             if (chat == null) return;
@@ -1239,8 +1239,8 @@ namespace Gordian.Engine.Events
             }
             for (int i = 0; i < lines.Count; i++)
             {
-                string line = i == 0 && !string.IsNullOrEmpty(speaker) ? $"{speaker} : {lines[i]}" : lines[i];
-                chat.Log.Add(channel, line);
+                var line = i == 0 && !string.IsNullOrEmpty(speaker) ? lines[i].Prefixed($"{speaker} : ") : lines[i];
+                chat.Log.Add(new ChatLogLine(channel, line, DateTime.Now));
             }
         }
 
@@ -1261,7 +1261,7 @@ namespace Gordian.Engine.Events
                 Strings = message.Strings,
                 ActionNames = DialogActionName,
             };
-            var lines = EventMessageFormatter.FormatLines(decoded, context);
+            var lines = EventMessageFormatter.FormatRichLines(decoded, context);
             PrintLines(lines, speaker, message.HideName ? ChatLogChannel.Message : ChatLogChannel.Dialog);
         }
 
@@ -1285,7 +1285,8 @@ namespace Gordian.Engine.Events
                 return 0;
             }
             string name = speaker == EventSpeaker.Entity ? EntityName(speakerServerId, speakerIndex) : string.Empty;
-            var lines = EventMessageFormatter.FormatLines(decoded, EventContext(name));
+            var rich = EventMessageFormatter.FormatRichLines(decoded, EventContext(name));
+            var lines = rich.ConvertAll(l => l.Text);
             _talker = null;
             if (speaker == EventSpeaker.Entity && SpeakingEntity(speakerServerId, speakerIndex) is { } talker)
             {
@@ -1306,7 +1307,7 @@ namespace Gordian.Engine.Events
             }
             else
             {
-                PrintLines(lines, speaker == EventSpeaker.Entity ? name : null, ChatLogChannel.Dialog);
+                PrintLines(rich, speaker == EventSpeaker.Entity ? name : null, ChatLogChannel.Dialog);
             }
             int length = 0;
             foreach (string line in lines) length += line.Length;

@@ -180,11 +180,11 @@ namespace Gordian.App.Graphics
             // Collect wrapped rows from the newest line back until the window is full (and a little past it, for the
             // rows leaving the top while the content slides).
             int collect = rows + SlideExtraRows;
-            var visible = new List<(string Text, ChatLogLine Line, bool FirstRow)>(collect);
+            var visible = new List<(ChatLogRow Row, ChatLogLine Line)>(collect);
             for (int i = lines.Count - 1; i >= 0 && visible.Count < collect; i--)
             {
                 var wrapped = StockUiChatLog.GetWrappedRows(lines[i], logFont.GetAdvance, textWidth, timestampMode);
-                for (int r = wrapped.Count - 1; r >= 0 && visible.Count < collect; r--) visible.Add((wrapped[r], lines[i], r == 0));
+                for (int r = wrapped.Count - 1; r >= 0 && visible.Count < collect; r--) visible.Add((wrapped[r], lines[i]));
             }
 
             float slide = scrolledBack ? 0 : UpdateSlide(scroll, lines, logFont, textWidth, timestampMode, rows);
@@ -194,21 +194,13 @@ namespace Gordian.App.Graphics
             bool clipped = slide > 0 || riseRows > 0;
             if (clipped) renderer.SetClip(placement.X, placement.Y + RowTop * s, frameWidth * s, Math.Max(0, rows - riseRows) * RowPitch * s);
 
-            // A line's timestamp has its own colour whatever the line's (retail).
-            int stamp = StockUiChatLog.TimestampLength(timestampMode);
             float newestEnd = 0, newestY = 0;
             for (int k = 0; k < visible.Count; k++)
             {
                 float row = rows - 1 - k + slide;
                 if (row >= rows || row <= -1) continue;
                 float x = placement.X + TextLeft * s, y = placement.Y + (RowTop + (row - riseRows) * RowPitch) * s;
-                var text = visible[k].Text.AsSpan();
-                if (visible[k].FirstRow && stamp > 0 && text.Length >= stamp)
-                {
-                    x = logFont.Draw(renderer, text[..stamp], x, y, s, TimestampColor);
-                    text = text[stamp..];
-                }
-                float end = logFont.Draw(renderer, text, x, y, s, LineColor(visible[k].Line, settings));
+                float end = DrawRow(renderer, library, logFont, visible[k].Line, visible[k].Row, timestampMode, x, y, s, settings);
                 if (k == 0)
                 {
                     newestEnd = end;
@@ -235,6 +227,64 @@ namespace Gordian.App.Graphics
                 renderer.DrawImage(marker.Images[0], placement.X + (frameWidth - MoreMarkerInset) * s,
                     placement.Y + (bottom - MoreMarkerInset + 2) * s, s);
             }
+        }
+
+        private static readonly List<StockUiChatLog.Piece> RowPieces = new();
+
+        /// <summary>
+        /// The gaiji group the auto-translate markers come from: image 8 is 0xEF 0x27 (the opening marker, the left half of
+        /// <c>markgree</c>), image 9 is 0xEF 0x28 (the closing one, the right half of <c>markred</c>); images 0-7 are the
+        /// element icons 0xEF 0x1F-0x26. Read from the English menu DAT (#650).
+        /// </summary>
+        public const string GaijiGroup = "usgaiji";
+        public const int AutoTranslateOpenImage = 8, AutoTranslateCloseImage = 9;
+
+        /// <summary>
+        /// The colours of the markers when the gaiji group is missing (a font mod without it): braces from the log font in
+        /// the markers' greens and reds (the half-balls' middle texels, 3C9E4C and BD3020 at full scale). An interim fallback
+        /// only: retail draws the gaiji images.
+        /// </summary>
+        public static readonly UiColor FallbackOpenColor = new(0x1E, 0x4F, 0x26, 0x80), FallbackCloseColor = new(0x5E, 0x18, 0x10, 0x80);
+
+        /// <summary>
+        /// Draws one wrapped row of a log line from <paramref name="x"/>: the timestamp in its own colour on the first row
+        /// (retail draws it pale yellow whatever the line's colour), then the text run by run: a run's colour, else the
+        /// line's; auto-translate markers as their gaiji images (8 px each). Returns the pen position after the row.
+        /// </summary>
+        public static float DrawRow(StockUiRenderer renderer, UiResourceLibrary library, StockUiLogFont logFont, ChatLogLine line, ChatLogRow row,
+            int timestampMode, float x, float y, float s, StockUiSettings? settings)
+        {
+            string text = StockUiChatLog.DisplayText(line, timestampMode);
+            if (row.Start + row.Length > text.Length) return x;
+            int stamp = text.Length - line.Text.Length;
+            UiColor lineColor = LineColor(line, settings);
+            StockUiChatLog.Pieces(line, row, stamp, RowPieces);
+            foreach (var piece in RowPieces)
+            {
+                var span = text.AsSpan(piece.Start, piece.Length);
+                if (piece.Timestamp)
+                {
+                    x = logFont.Draw(renderer, span, x, y, s, TimestampColor);
+                    continue;
+                }
+                if (piece.Run is { Kind: not ChatLogRunKind.Text } marker)
+                {
+                    int image = marker.Kind == ChatLogRunKind.AutoTranslateOpen ? AutoTranslateOpenImage : AutoTranslateCloseImage;
+                    if (library.TryGetGroup(GaijiGroup, out var gaiji) && image < gaiji.Images.Count)
+                    {
+                        renderer.DrawImage(gaiji.Images[image], x, y, s);
+                        x += StockUiChatLog.MarkerAdvance * s;
+                    }
+                    else
+                    {
+                        x = logFont.Draw(renderer, span, x, y, s,
+                            marker.Kind == ChatLogRunKind.AutoTranslateOpen ? FallbackOpenColor : FallbackCloseColor);
+                    }
+                    continue;
+                }
+                x = logFont.Draw(renderer, span, x, y, s, piece.Run?.Color ?? lineColor);
+            }
+            return x;
         }
 
         /// <summary>The full-screen log's window (16,48, 366 x 384 authored, no title; its button 1 at (3,3) 64 x 16 is the selected tab's place).</summary>
@@ -302,23 +352,16 @@ namespace Gordian.App.Graphics
             int rows = Math.Max(1, (int)Math.Floor((height - RowTop - bottomRoom) / RowPitch));
             float textWidth = width - TextLeft - TextRight - ScrollbarRoom;
             int total = chat.Log.CopyTab(chat.FullLogTab, chat.FullLogScroll, rows, FullLogLines);
-            var visible = new List<(string Text, ChatLogLine Line, bool FirstRow)>(rows);
+            var visible = new List<(ChatLogRow Row, ChatLogLine Line)>(rows);
             for (int i = FullLogLines.Count - 1; i >= 0 && visible.Count < rows; i--)
             {
                 var wrapped = StockUiChatLog.GetWrappedRows(FullLogLines[i], logFont.GetAdvance, textWidth, timestampMode);
-                for (int r = wrapped.Count - 1; r >= 0 && visible.Count < rows; r--) visible.Add((wrapped[r], FullLogLines[i], r == 0));
+                for (int r = wrapped.Count - 1; r >= 0 && visible.Count < rows; r--) visible.Add((wrapped[r], FullLogLines[i]));
             }
-            int stamp = StockUiChatLog.TimestampLength(timestampMode);
             for (int k = 0; k < visible.Count; k++)
             {
                 float rx = x + TextLeft * s, ry = top + (RowTop + (rows - 1 - k) * RowPitch) * s;
-                var text = visible[k].Text.AsSpan();
-                if (visible[k].FirstRow && stamp > 0 && text.Length >= stamp)
-                {
-                    rx = logFont.Draw(renderer, text[..stamp], rx, ry, s, TimestampColor);
-                    text = text[stamp..];
-                }
-                logFont.Draw(renderer, text, rx, ry, s, LineColor(visible[k].Line, settings));
+                DrawRow(renderer, library, logFont, visible[k].Line, visible[k].Row, timestampMode, rx, ry, s, settings);
             }
 
             // The scrollbar (retail: a pale pink thumb at the right edge): the track over the text area, the thumb as

@@ -77,6 +77,30 @@ public class AutoTranslateTests
         Assert.Empty(AutoTranslateCatalog.Parse(Dictionary("@Cbad!"), (_, _) => "fake").Phrases);
     }
 
+    /// <summary>
+    /// Received phrases keep their identity (#650): a span over "{label}" with the phrase key for every well-formed phrase,
+    /// the unknown one included; typed braces and a malformed marker get none.
+    /// </summary>
+    [Fact]
+    public void IncomingPhrasesKeepTheirIdentityAsSpans()
+    {
+        var catalog = AutoTranslateCatalog.Parse(Dictionary());
+        var phrases = new System.Collections.Generic.List<ChatPhraseSpan>();
+        byte[] wire = [253, 2, 2, 1, 5, 253, .. Encoding.ASCII.GetBytes(" {typed} "), 253, 2, 7, 1, 5, 253, 253, 120];
+        string text = ChatText.Decode(wire, catalog, phrases);
+        Assert.Equal("{Synthetic greeting} {typed} {Unknown phrase}[invalid phrase]x", text);
+        Assert.Equal(new[] { new ChatPhraseSpan(0, 20, 0x05010202), new ChatPhraseSpan(29, 16, 0x05010702) }, phrases);
+        Assert.Equal(text, ChatText.Decode(wire, catalog));
+    }
+
+    [Fact]
+    public void DisplayPhrasesCoverTheBracesOfTheDisplay()
+    {
+        var text = new ChatText("x greeting y greeting", [new(2, 8, 0x05010202), new(13, 8, 0x05010202)]);
+        Assert.Equal("x {greeting} y {greeting}", text.Display);
+        Assert.Equal(new[] { new ChatPhraseSpan(2, 10, 0x05010202), new ChatPhraseSpan(15, 10, 0x05010202) }, text.DisplayPhrases);
+    }
+
     [Fact]
     public void IncomingLanguageUsesLocalLabelAndMalformedMarkersStayVisible()
     {

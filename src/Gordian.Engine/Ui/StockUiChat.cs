@@ -99,13 +99,13 @@ namespace Gordian.Engine.Ui
                 if (ExpandTokens is { } expand) body = body.TransformPlain(expand);
                 // Check after expansion, before any send; no marker or multibyte text is truncated.
                 body.Encode(new byte[128]);
-                if (parsed.Kind == ChatCommandResultKind.LocalEcho) { Log.Add(ChatLogChannel.Echo, body.Display); return; }
+                if (parsed.Kind == ChatCommandResultKind.LocalEcho) { AddPhraseLine(ChatLogChannel.Echo, body.Display, body); return; }
                 if (ExecuteRich == null) { Log.Add(ChatLogChannel.Error, "Auto-translate sending is unavailable."); return; }
                 var result = await ExecuteRich(parsed, body).ConfigureAwait(false);
                 if (!result.Success) { Log.Add(ChatLogChannel.Error, result.Message); return; }
                 if (parsed.Kind == ChatCommandResultKind.SendTell)
-                { Input.TellTarget = parsed.Recipient; Log.Add(ChatLogChannel.Tell, $">>{parsed.Recipient} : {body.Display}"); }
-                else Log.Add(ChannelOf(parsed.SpeechKind), FormatOutgoing(parsed.SpeechKind, CharacterName(), body.Display));
+                { Input.TellTarget = parsed.Recipient; AddPhraseLine(ChatLogChannel.Tell, $">>{parsed.Recipient} : {body.Display}", body); }
+                else AddPhraseLine(ChannelOf(parsed.SpeechKind), FormatOutgoing(parsed.SpeechKind, CharacterName(), body.Display), body);
                 if (!command && mode == ChatInputMode.Shout) Input.SetMode(ChatInputMode.Say);
             }
             catch (Exception ex) when (ex is ArgumentException or System.Text.EncoderFallbackException)
@@ -403,9 +403,9 @@ namespace Gordian.Engine.Ui
             {
                 // A message may span lines (a monster check prints its level, then its defense and evasion).
                 uint me = LocalPlayerId();
-                foreach (string line in CombatLogFormatter.FormatBattleMessage(record, resolveEntityName, entityTakesArticle: entityTakesArticle, entityIsFemale: entityIsFemale).Split('\n'))
+                foreach (var line in CombatLogFormatter.FormatBattleMessageLines(record, resolveEntityName, entityTakesArticle: entityTakesArticle, entityIsFemale: entityIsFemale))
                 {
-                    if (line.Length > 0) Log.Add(StockUiCombatLog.LineFor(line, record.MessageId, record.TargetId, me, DateTime.Now));
+                    if (line.Text.Length > 0) Log.Add(StockUiCombatLog.LineFor(line, record.MessageId, record.TargetId, me, DateTime.Now));
                 }
             };
             menus.NoticePosted += message => Log.Add(ChatLogChannel.Notice, message);
@@ -478,7 +478,7 @@ namespace Gordian.Engine.Ui
             if (HasSystemBanner(msg.Type)) Log.Add(channel, SystemMessageBanner);
             if (lines == null)
             {
-                Log.Add(channel, FormatIncoming(msg.Type, msg.Sender, msg.Message));
+                Log.Add(new ChatLogLine(channel, PhraseText(FormatIncoming(msg.Type, msg.Sender, msg.Message), msg.Message, msg.Phrases), DateTime.Now));
                 return;
             }
             foreach (string line in lines) Log.Add(channel, line);
@@ -814,6 +814,26 @@ namespace Gordian.Engine.Ui
                 _ => message,
             };
         }
+
+        /// <summary>
+        /// A chat line whose message part (<paramref name="message"/>, at the line's end after the sender prefix) holds
+        /// auto-translate phrases at <paramref name="phrases"/> (spans of the message covering "{label}" with its braces):
+        /// the line with a green opening and a red closing marker around each phrase and the phrase in the line's colour.
+        /// Without phrases, or when the line does not end with the message, the plain line: typed braces stay text (#650).
+        /// </summary>
+        public static ChatLogText PhraseText(string line, string message, IReadOnlyList<ChatPhraseSpan>? phrases)
+        {
+            if (phrases is not { Count: > 0 } || string.IsNullOrEmpty(message) || !line.EndsWith(message, StringComparison.Ordinal))
+                return ChatLogText.Plain(line);
+            int offset = line.Length - message.Length;
+            var spans = new List<(int, int)>(phrases.Count);
+            foreach (var phrase in phrases) spans.Add((phrase.Start + offset, phrase.Length));
+            return ChatLogText.WithPhrases(line, spans);
+        }
+
+        /// <summary>Logs your own chat line with the phrases of <paramref name="body"/> (its <see cref="ChatText.Display"/> ends the line).</summary>
+        private void AddPhraseLine(ChatLogChannel channel, string line, ChatText body) =>
+            Log.Add(new ChatLogLine(channel, PhraseText(line, body.Display, body.DisplayPhrases), DateTime.Now));
 
         /// <summary>Your own line as the log shows it (the incoming format with your name).</summary>
         public static string FormatOutgoing(ChatSendKind kind, string name, string message) => kind switch
