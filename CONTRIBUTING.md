@@ -8,8 +8,9 @@ under [docs/](docs/README.md).
 
 - Open a [GitHub issue](https://github.com/jimmy58663/GordianXI/issues). Include the GordianXI version or commit, your OS,
   the server (retail or a LandSandBoat build), what you did, what you expected, and what happened.
-- Attach the log for the session: `logs/gordian_system_<date>.log` next to the app (or under `%APPDATA%\GordianXI` when it
-  is installed in Program Files). Remove anything private first.
+- Attach the log for the session: `logs/system/gordian_<date>.log` in GordianXI's data folder: next to the app, or, when it
+  is installed (Program Files, `/Applications`, `/opt`), `%APPDATA%\GordianXI`, `~/Library/Application Support/GordianXI`
+  or `~/.local/share/GordianXI`. The Logs tab's Open logs folder button opens it. Remove anything private first.
 - **Security problems are not reported in public issues.** Follow [SECURITY.md](SECURITY.md).
 
 ## Sending a change

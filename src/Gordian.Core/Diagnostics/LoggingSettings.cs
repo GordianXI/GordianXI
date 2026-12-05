@@ -8,13 +8,14 @@ using Gordian.Core.Config;
 namespace Gordian.Core.Diagnostics
 {
     /// <summary>
-    /// The user's logging overrides, stored in <c>logging.json</c> under <see cref="GordianStorage.UserSettingsDirectory"/>.
-    /// Every property is optional: an unset one keeps the built-in default, so a later release can change a default
+    /// The user's logging overrides. The desktop shell keeps them in the <c>logging</c> section of <c>app_settings.json</c>
+    /// (#693; earlier builds used <c>logging.json</c> under <see cref="GordianStorage.UserSettingsDirectory"/>, which it
+    /// migrates once); a headless client on Core can keep them in a file of its own (<see cref="Load"/>). Every property is optional: an unset one keeps the built-in default, so a later release can change a default
     /// without the file freezing the old one. See <c>docs/app/logging.md</c>.
     /// </summary>
     public sealed class LoggingSettings
     {
-        /// <summary>The file name of the settings file.</summary>
+        /// <summary>The file name earlier builds of the desktop shell used, and a headless client may still use.</summary>
         public const string FileName = "logging.json";
 
         /// <summary>Default for <see cref="RetentionDays"/>: system, network and status logs older than this are deleted at startup.</summary>
@@ -30,6 +31,7 @@ namespace Gordian.Core.Diagnostics
             Converters = { new JsonStringEnumConverter() },
             ReadCommentHandling = JsonCommentHandling.Skip,
             AllowTrailingCommas = true,
+            PropertyNameCaseInsensitive = true,
         };
 
         /// <summary>
@@ -56,24 +58,30 @@ namespace Gordian.Core.Diagnostics
         /// <summary>Size at which a system or network log rolls to its next file. Unset: <see cref="DefaultMaxFileBytes"/>.</summary>
         public long? MaxFileBytes { get; set; }
 
-        /// <summary>The settings file's path.</summary>
-        public static string DefaultPath => Path.Combine(GordianStorage.UserSettingsDirectory, FileName);
-
         /// <summary>Reads the settings file; a missing or unreadable file gives empty settings (all defaults).</summary>
         public static LoggingSettings Load(string path)
         {
             try
             {
                 if (!File.Exists(path)) return new LoggingSettings();
-                var loaded = JsonSerializer.Deserialize<LoggingSettings>(File.ReadAllText(path), JsonOptions) ?? new LoggingSettings();
-                // Re-key case-insensitively: the deserializer builds its own dictionary with the default comparer.
-                loaded.Categories = new Dictionary<string, LogLevel>(loaded.Categories ?? new(), StringComparer.OrdinalIgnoreCase);
-                return loaded;
+                return Parse(File.ReadAllText(path));
             }
             catch (Exception)
             {
                 return new LoggingSettings();
             }
+        }
+
+        /// <summary>
+        /// Reads settings from JSON (property names in any case, comments and trailing commas allowed). Throws
+        /// <see cref="JsonException"/> on JSON it cannot read, so a caller can tell a bad file from an empty one.
+        /// </summary>
+        public static LoggingSettings Parse(string json)
+        {
+            var loaded = JsonSerializer.Deserialize<LoggingSettings>(json, JsonOptions) ?? new LoggingSettings();
+            // Re-key case-insensitively: the deserializer builds its own dictionary with the default comparer.
+            loaded.Categories = new Dictionary<string, LogLevel>(loaded.Categories ?? new(), StringComparer.OrdinalIgnoreCase);
+            return loaded;
         }
 
         /// <summary>Writes the settings file, creating its folder.</summary>

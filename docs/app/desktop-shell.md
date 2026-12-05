@@ -23,9 +23,53 @@ dotnet run --project src/Gordian.App/Gordian.App.csproj -- --profiles-dir <path>
 
 `--profile` takes retail and private server profiles alike, with the same checks as the Launch button; a retail profile logs in to Square Enix's live servers. Profile passwords are encrypted with the per-user key in `~/.gordian_key`, so a shared folder works from every build under the same user. Selection state for the launch list is not changed.
 
+**Avalonia DevTools (Debug builds only, #676)** opens with **Ctrl+Alt+Shift+D** (`Program.DevToolsGesture`). Its default, F12, is a gameplay key (#669), and Ctrl+F12 / Ctrl+Shift+F12 are viewport shortcuts. Release builds do not include DevTools.
+
+## Data folder (#567)
+
+Everything GordianXI writes lives under one data root, `GordianStorage.RootDataDirectory`, with the same layout whether the copy is portable or installed; only the root differs:
+
+```
+<root>/
+  settings/       app_settings.json, input_profile.json, viewport_settings.json, sound_settings.json,
+                  window_placements.json, known_servers.json   (GordianStorage.UserSettingsDirectory)
+  profiles/       account profiles
+  CharConfig/     per-character config (below)
+  addons/  scripts/  screenshots/
+  logs/           status, system, network, chat (logging.md)
+```
+
+| Where the executable is | Root |
+|---|---|
+| Any folder the user owns (portable) | the executable's own folder |
+| Windows: Program Files, Program Files (x86), the Windows folder | `%APPDATA%\GordianXI` |
+| macOS: inside an `.app` bundle, or under `/Applications`, `~/Applications`, `/Library`, `/System`, `/usr`, `/opt` | `~/Library/Application Support/GordianXI` (logs included) |
+| Linux: under `/usr`, `/opt`, `/var`, `/etc` | `$XDG_DATA_HOME/GordianXI`, else `~/.local/share/GordianXI` |
+
+- **Portable copies are self-contained.** Settings sit in the copy's own `settings/` folder, so two copies (say one for retail and one for a private server) run side by side without sharing the input profile, viewport, sound or window placements. Two installed copies share the per-user root. A system folder matches only as a whole path segment (`/optional` is not `/opt`).
+- **Testable on any OS.** `GordianStorage.IsProtectedSystemDirectory(directory, StorageEnvironment)` and `ResolveRootDataDirectory(StorageEnvironment)` take the platform and its folders as a `StorageEnvironment`; `StorageEnvironment.Current` reads the running system. Tested in `GordianStorageRootTests`.
+- **Migrations at startup** (`LegacyStorageMigration.Run`, before logging starts; each step is logged under `STORAGE` once it does, and does nothing once the files are in place; tested in `LegacyStorageMigrationTests`):
+  1. *Linux and macOS, installed copies:* an earlier build installed in a protected folder kept all its data in `~/.config/GordianXI` (or `$XDG_CONFIG_HOME/GordianXI`), what .NET returns for `SpecialFolder.ApplicationData` there. Each entry moves into the new root unless the root already has one of that name (then the old one stays, with a warning); a move across file systems copies instead and keeps the original. The old folder is removed once empty. Portable copies leave it alone: it belongs to the installed copy.
+  2. *Every platform:* when `settings/` has no settings file yet, the settings files are **copied** (never moved, never overwritten) from the folder earlier builds kept them in: what .NET returns for `SpecialFolder.LocalApplicationData` plus `GordianXI` (`%LOCALAPPDATA%\GordianXI` on Windows, `~/.local/share/GordianXI` on Linux, `~/Library/Application Support/GordianXI` on macOS), then `~/.config/GordianXI`. Copying lets a second portable copy, or an installed one, find them too. Only the known settings file names are copied.
+  3. `logging.json` then moves into `app_settings.json` ([logging.md](logging.md#settings)).
+- The startup log says which root is in use and why (`STORAGE: Data folder: ... (portable | per-user)`), and the Application tab shows the data and settings folders.
+
+## App Settings and the Application tab (#693)
+
+`app_settings.json` in the settings folder holds settings that belong to the whole client (`AppSettings`, `src/Gordian.App/Services`): the Linux windowing backend and the logging overrides (`logging` section, [logging.md](logging.md#settings)). `Program.Main` loads it before Avalonia starts, since the windowing backend is fixed for the process once it does; the loader is plain .NET. Each top-level section loads on its own: a malformed section falls back to its defaults with a warning and the others keep their values; a missing or unreadable file means all defaults and never blocks startup. Saving writes one section and keeps the rest of the file (a section from a newer build survives); a file that is not JSON is copied to `app_settings.json.bad` first. Tested in `AppSettingsTests`.
+
+The **Application** tab (last tab) shows the data folder, whether it is portable or per-user, and the settings folder. On Linux it also shows:
+
+- **Windowing backend:** Auto / X11 / Wayland, saved at once (`windowingBackend`). Auto means X11 for now; it becomes "Wayland when a compositor answers" once Wayland has been tested more widely (#687), as a separate change. Precedence: `GORDIAN_X11=1` (the recovery switch for a black screen), then `GORDIAN_WAYLAND=1`, then the file, then the default (`WindowingBackendChoice.Resolve`).
+- **Running: Wayland / X11:** the backend the main window actually got, also in the startup log (`APP: Windowing: ...`).
+- **No compositor:** on a desktop with no Wayland compositor socket (`$WAYLAND_DISPLAY`, default `wayland-0`, under `$XDG_RUNTIME_DIR`) the choice is greyed out with a line saying so. When Wayland is asked for and no compositor answers, the client starts on X11 and the tab says "Wayland requested, no compositor found, running X11".
+- **Restart to apply:** when the saved choice differs from the backend running (and no environment variable overrides it), a notice warns that relaunching logs every character out, since all characters share one process, and **Relaunch** closes this copy cleanly and then starts a new one with the same executable and arguments (`Program.RequestRelaunch`). Window placements are saved on the way out, so windows reopen where they were. A line explains why this needs a restart when the GPU backend (Graphics & Viewport) only needs the viewports reopened. Switching backends without logging characters out is out of scope (Avalonia fixes the backend per process).
+
+Tested in `WindowingBackendChoiceTests` and `ApplicationSettingsViewModelTests`.
+
 ## Native Wayland (opt-in, #687)
 
-On Linux the shell runs on Avalonia's X11 backend (Xwayland on a Wayland desktop) unless `GORDIAN_WAYLAND=1` is set. Then it uses Avalonia's native Wayland backend when a compositor answers, and X11 otherwise:
+On Linux the shell runs on Avalonia's X11 backend (Xwayland on a Wayland desktop) unless the Application tab's windowing backend is Wayland or `GORDIAN_WAYLAND=1` is set (#693). Then it uses Avalonia's native Wayland backend when a compositor answers, and X11 otherwise. `GORDIAN_X11=1` forces X11 whatever is saved:
 
 ```bash
 GORDIAN_WAYLAND=1 dotnet run --project src/Gordian.App/Gordian.App.csproj
@@ -41,9 +85,9 @@ The **status box** under the Profiles and Launch tab lists this launch's latest 
 
 The **Logs** tab is the second tab (`MainWindowViewModel.LogsTabIndex`):
 
-- **Left: the logs folder.** **Open logs folder** opens `GordianLog.LogsDirectory` in the OS file manager through Avalonia's `Launcher.LaunchDirectoryInfoAsync`: the folder the logger writes to, next to the exe or in the user's application data folder when the exe is in a protected folder such as Program Files (`GordianStorage.ResolveRootDataDirectory`). It is never a path built from `%LOCALAPPDATA%` or `%APPDATA%`. **Status (this session)** is pinned above the tree. The tree (`LogTreeBuilder`) lists `status`, `system`, `network` and `chat` first, then other folders, then loose files (the pre-#564 logs); files are newest first. A `FileSystemWatcher` marks it for rebuild when files appear or go, keeping expanded folders and the highlighted file; **Refresh** rebuilds it by hand.
+- **Left: the logs folder.** **Open logs folder** opens `GordianLog.LogsDirectory` in the OS file manager through Avalonia's `Launcher.LaunchDirectoryInfoAsync`: the folder the logger writes to, `logs/` in the data root ([Data folder](#data-folder-567)), next to the exe or in the per-user data folder when the exe is in a protected folder (`GordianStorage.ResolveRootDataDirectory`). It is never a path built from `%LOCALAPPDATA%` or `%APPDATA%`. **Status (this session)** is pinned above the tree. The tree (`LogTreeBuilder`) lists `status`, `system`, `network` and `chat` first, then other folders, then loose files (the pre-#564 logs); files are newest first. A `FileSystemWatcher` marks it for rebuild when files appear or go, keeping expanded folders and the highlighted file; **Refresh** rebuilds it by hand.
 - **Right: a terminal-style viewer.** 13 px monospace on near-black, virtualized. A file loads off the UI thread (`LogFileReader`); one larger than 32 MB loads only its last 32 MB, which the header line says. While the file grows (this launch's status file, today's system or chat file) the view's half-second timer calls `LogsViewModel.Poll`, which reads only the appended lines; **Follow** keeps the newest in view. Search filters lines as you type and highlights the matching text (`LogLineSegments`, drawn by `LogLineTextBlock`); the level filter (system and network files) keeps a stack trace with the error above it. Each line is coloured per token: timestamp sage green, level by severity, category purple, character or channel teal, message by level. A newly shown file or filter starts at the top, then follows to the newest line, so a short file always sits at the top. **Copy** copies the selected lines, or all shown lines when none is selected.
-- **Logging settings** (expander): the default level, per-category levels (each shows its built-in default), the network packet log and chat logs. **Save and apply** writes `logging.json` with only what differs from the defaults and applies it to the running logger at once (`LoggingSettingsViewModel`); retention and file size keep the file's values and apply at the next launch. Details: [logging.md](logging.md).
+- **Logging settings** (expander): the default level, per-category levels (each shows its built-in default), the network packet log and chat logs. **Save and apply** writes the `logging` section of `app_settings.json` with only what differs from the defaults and applies it to the running logger at once (`LoggingSettingsViewModel`); retention and file size keep the file's values and apply at the next launch. Details: [logging.md](logging.md).
 
 ## Character config folders (CharConfig)
 
