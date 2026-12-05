@@ -70,6 +70,18 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
+        /// A run's colour: its own, else its Font Colors row as the player has set it (a <c>1F c</c> code naming a chat mode
+        /// with a row), else the line's.
+        /// </summary>
+        public static UiColor RunColor(ChatLogRun? run, UiColor lineColor, StockUiSettings? settings)
+        {
+            if (run is not { } r) return lineColor;
+            if (r.Color is { } color) return color;
+            if (r.FontColor is { } id) return (settings?.GetFontColor(id) ?? StockUiFontColors.Get(id).Default).ToUiColor();
+            return lineColor;
+        }
+
+        /// <summary>
         /// Advances a window's slide: the offset decays at one row per <see cref="RowSlideSeconds"/>, and the rows of
         /// lines added since the last frame are added to it, so they start below the window's bottom edge. Returns
         /// the offset in rows (0 when idle or without a state).
@@ -282,7 +294,7 @@ namespace Gordian.App.Graphics
                     }
                     continue;
                 }
-                x = logFont.Draw(renderer, span, x, y, s, piece.Run?.Color ?? lineColor);
+                x = logFont.Draw(renderer, span, x, y, s, RunColor(piece.Run, lineColor, settings));
             }
             return x;
         }

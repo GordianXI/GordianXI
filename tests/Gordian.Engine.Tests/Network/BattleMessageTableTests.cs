@@ -229,6 +229,58 @@ namespace Gordian.Engine.Tests.Network
         }
 
         /// <summary>
+        /// An interrupted start (LSB's "spwh" / "spit" / "splg" with message 0) prints no line; it used to fall back to
+        /// "Gemini acts on Gemini (MagicStart): 0 points." (GordianXI chat logs, 2026-11-28 to 12-02; #633 audit).
+        /// </summary>
+        [Theory]
+        [InlineData(ActionCategory.MagicStart)]
+        [InlineData(ActionCategory.ItemStart)]
+        [InlineData(ActionCategory.RangedStart)]
+        [InlineData(ActionCategory.SkillStart)]
+        public void InterruptedStart_PrintsNothing(ActionCategory category)
+        {
+            Assert.Empty(ActionLines(Action(category, 0x6B627073, new CombatActionResult { MessageId = 0 })));
+        }
+
+        /// <summary>
+        /// A monster TP move on LandSandBoat (#633): category 7 (SkillStart) with message 43 (MsgBasic ReadiesWeaponskill) and
+        /// the skill id as the result's value, sent when the move has a prepare time (LSB <c>CMobSkillState</c>; Fafnir's
+        /// Dragon Breath, mob skill 953, prepares 2 s), then category 11 with the move's id as the action id. Read from the
+        /// retail table and monster ability names: "The Fafnir readies Dragon Breath." then "... uses Dragon Breath." and the
+        /// damage line. Skipped without the game install.
+        /// </summary>
+        [Fact]
+        public void RetailTable_MonsterTpMovePrintsReadiesThenUsesAndItsResult()
+        {
+            RetailData.SkipIfMissing();
+            var rm = new ResourceManager(GameDirectory);
+            rm.InitializeFileTable();
+            var table = new ClientMessageTables(rm.LoadDatBytesByFileId).BattleMessages!;
+            var catalog = Gordian.Engine.Actions.ActionCatalog.Load(rm);
+            const uint Fafnir = 0x01104801;
+            string? Name(uint id) => id == Fafnir ? "Fafnir" : id == Knot ? "Gemini" : null;
+
+            var readies = CombatLogFormatter.FormatActionLines(
+                new CombatActionRecord
+                {
+                    ActorId = Fafnir, Category = ActionCategory.SkillStart, ActionId = 1702125923, // FourCC SkillUse
+                    Targets = { new CombatActionTargetRecord { TargetId = Knot, Results = new() { new CombatActionResult { Param = 953, MessageId = 43 } } } },
+                },
+                Name, entityTakesArticle: id => id == Fafnir, battleMessages: table.GetMessage, catalog: catalog);
+            Assert.Equal(new[] { "The Fafnir readies Dragon Breath." }, readies.Select(l => l.Text));
+            Assert.Contains(readies[0].Runs!, r => r.Category == ChatLogRunCategory.Ability && readies[0].Text.Substring(r.Start, r.Length) == "Dragon Breath");
+
+            var uses = CombatLogFormatter.FormatActionLines(
+                new CombatActionRecord
+                {
+                    ActorId = Fafnir, Category = ActionCategory.MobSkillFinish, ActionId = 953,
+                    Targets = { new CombatActionTargetRecord { TargetId = Knot, Results = new() { new CombatActionResult { Param = 312, MessageId = 185 } } } },
+                },
+                Name, entityTakesArticle: id => id == Fafnir, battleMessages: table.GetMessage, catalog: catalog);
+            Assert.Equal(new[] { "The Fafnir uses Dragon Breath.", "Gemini takes 312 points of damage." }, uses.Select(l => l.Text));
+        }
+
+        /// <summary>
         /// The retail table (ROM/27/72): message 38 against the retail wording "Gemini's bonecraft skill rises 0.1 points."
         /// (capture 2026-10-07), and a monster's hit. Skipped without the game install.
         /// </summary>

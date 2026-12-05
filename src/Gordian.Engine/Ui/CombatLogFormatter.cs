@@ -489,6 +489,11 @@ namespace Gordian.Engine.Ui
                 {
                     var result = targetRecord.Results[r];
 
+                    // A start category's result with no message (an interrupted cast, item or ranged attack: LSB sends the
+                    // interrupt FourCC, "spwh", "spit", "splg", with message 0) prints nothing; the interruption's own line
+                    // comes as a battle message. Before #633 these fell back to "X acts on X (MagicStart): 0 points."
+                    if (result.MessageId == 0 && IsStartCategory(record.Category) && !result.HasProc && !result.HasReaction) continue;
+
                     // Primary action resolution line(s)
                     var primary = ActionLinesFromTable(table, result.MessageId, record, result, targetId, actor, target,
                             resolveSpellName, resolveAbilityName, entityTakesArticle, result.Flags, catalog, entityIsFemale)
@@ -530,6 +535,10 @@ namespace Gordian.Engine.Ui
 
             return lines;
         }
+
+        /// <summary>The categories that start an action (7 weapon skill / TP move, 8 magic, 9 item, 10 ability, 12 ranged).</summary>
+        public static bool IsStartCategory(ActionCategory category) => category is ActionCategory.SkillStart or ActionCategory.MagicStart
+            or ActionCategory.ItemStart or ActionCategory.AbilityStart or ActionCategory.RangedStart;
 
         /// <summary>
         /// The skillchain line of a weapon skill result: LandSandBoat sets the proc kind to the skillchain id, the proc param to
