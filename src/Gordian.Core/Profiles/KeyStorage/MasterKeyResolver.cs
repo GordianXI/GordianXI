@@ -68,7 +68,7 @@ namespace Gordian.Core.Profiles.KeyStorage
                 {
                     // The key is there but not for this session: make no new key anywhere and touch no file, so the next
                     // unlocked start finds everything as it was (#531, PR #830).
-                    string refused = $"{vault.Name} is locked or refused access to the profile master key ({error}). Unlock it (or allow GordianXI access) and restart GordianXI. Until then the saved passwords and authenticator keys stay as they are, and the profiles that use them can't launch.";
+                    string refused = $"The profile master key is in {vault.Name}, which is locked or refused access ({error}). Unlock it (or allow GordianXI access) and restart GordianXI. Until then the saved passwords and authenticator keys stay as they are, and the profiles that use them can't launch.";
                     GordianLog.Warn(LogCategories.Profile, refused);
                     return new MasterKeyResolution(null, vault.Name, refused, Locked: true);
                 }
