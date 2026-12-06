@@ -336,6 +336,45 @@ namespace Gordian.App.Tests.Audio
             Assert.Equal(new[] { 48, 55, 62 }, cues!.Where(c => c.Choices.Contains(3037)).Select(c => c.Tick));
         }
 
+        /// <summary>
+        /// #812: a KO'd character accepting a Raise plays the presentation on itself (its op 0x09 <c>stnd</c> on its own body),
+        /// so its sound is found while the character still lies dead.
+        /// </summary>
+        [Fact]
+        public void Snapshot_FindsTheRaisesSounds_OnTheDeadCharacter()
+        {
+            byte[] dat = PresentationDatBuilder.Dat(
+                PresentationDatBuilder.Routine("main", 296,
+                    MotionRoutineBuilder.Link(0x03, "none", 3), PresentationDatBuilder.TargetSound("0303", 26),
+                    MotionRoutineBuilder.Link(0x09, "stnd", 214), MotionRoutineBuilder.Link(0x03, "mdam", 0)),
+                PresentationDatBuilder.SoundPointer("0303", 3095));
+            var raise = new ActionMotionLibrary(id => id == 3311 ? dat : null).Resolve(ActionCategory.MagicFinish, 511, Gordian.Core.Resources.Tables.CharacterRace.Unknown)!;
+            var character = PresentationDatBuilder.Caster();
+            character.Animations["std"] = new AnimationClip { Name = "std", KeyFrameDuration = 1f / 30f, NumFrames = 101 };
+            character.RawMotionRoutines["stnd"] = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(200,
+                MotionRoutineBuilder.PlayClip("std?", 0, 200, 0, 20, 1)), "stnd")!;
+            character.RebuildMotionRoutines();
+            var entity = new WorldEntity(1, 1, EntityType.Player);
+            entity.Animation.Advance(0f, AnimationCategory.Death, 0, character);
+            entity.Animation.EnqueueAction(new ActionRequest
+            {
+                ActorId = 1,
+                Motion = ActionMotion.Routine,
+                Routine = "stnd",
+                Category = ActionCategory.MagicFinish,
+                Asset = raise,
+                Hits = [new ActionHit(1, default)],
+                IsRaiseAccept = true,
+                ReceivedTimestamp = System.Diagnostics.Stopwatch.GetTimestamp(),
+            });
+            entity.Animation.Advance(1f / 60f, AnimationCategory.Death, 0, character);
+
+            var cues = ActionSoundTracker.Snapshot(entity).Cues;
+
+            Assert.NotNull(cues);
+            Assert.Equal(3, Assert.Single(cues!, c => c.Choices.Contains(3095)).Tick);
+        }
+
         /// <summary>#804: the shared ROM/0/0 routines a chant and a release link: the circle's held sound, the flash's.</summary>
         private static readonly Dictionary<string, RoutineSoundCue[]> SharedSounds = new()
         {

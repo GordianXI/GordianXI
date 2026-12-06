@@ -611,9 +611,9 @@ namespace Gordian.Engine.Graphics
         /// </summary>
         public static IReadOnlyList<RoutineEffectCue> CuesOf(EntityModel model, MotionRoutine routine, ActionRequest? request)
         {
-            if (request?.Asset?.Motion is { } bank && ReferenceEquals(bank.BuildOnModel(model, ActionAsset.MainRoutine, request.HasSeveralTargets), routine))
+            if (request != null && ReferenceEquals(request.PresentationOn(model), routine))
             {
-                return bank.GetEffectsOnModel(model, ActionAsset.MainRoutine, request.HasSeveralTargets);
+                return request.PresentationEffectsOn(model);
             }
             return model.MotionRoutines.TryGetValue(routine.Name, out var own) && ReferenceEquals(own, routine)
                 ? model.GetRoutineEffects(routine.Name)

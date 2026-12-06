@@ -113,12 +113,15 @@ namespace Gordian.Core.Animation
         }
 
         /// <summary>
-        /// What the bank's routines give per actor model as one action plays them, cached for
-        /// <see cref="ActionAsset.MainRoutine"/>: on the authored clock for an action on one target, or on the faster clock of
-        /// an action on several (<see cref="Scaled"/>, <see cref="TargetPasses.SeveralTargetsTimeScale"/>, #773).
+        /// The bank's routines as one action plays them, with what they give per actor model, cached for
+        /// <see cref="ActionAsset.MainRoutine"/>: on the authored clock for an action on one target, on the faster clock of
+        /// an action on several (<see cref="Scaled"/>, <see cref="TargetPasses.SeveralTargetsTimeScale"/>, #773), or with its
+        /// links to the target's routines run on the actor for an action on itself (<see cref="OnItself"/>, #812).
         /// </summary>
         private sealed class View
         {
+            /// <summary>The routines it reads: the bank's own, or <see cref="OnItself"/>'s for an action on itself.</summary>
+            public required IReadOnlyDictionary<string, RawMotionRoutine> Raw;
             /// <summary>Whether what it gives is on a several-target presentation's clock (<see cref="TargetPasses.ScaleTicks"/>).</summary>
             public bool Scaled;
             public readonly System.Runtime.CompilerServices.ConditionalWeakTable<EntityModel, MotionRoutine?[]> OnModel = new();
@@ -128,15 +131,46 @@ namespace Gordian.Core.Animation
 
         private View? _oneTarget;
         private View? _severalTargets;
+        private View? _onItself;
 
         /// <summary>
         /// The view an action plays, made once per bank: the render thread and the network thread (the level-change sounds,
         /// <c>GameAudioService</c>) both ask, and a second view would hold second copies of the cached routines, which the
         /// sound and effect trackers match by reference.
         /// </summary>
-        private View ViewFor(bool severalTargets) => severalTargets
-            ? System.Threading.LazyInitializer.EnsureInitialized(ref _severalTargets, () => new View { Scaled = true })
-            : System.Threading.LazyInitializer.EnsureInitialized(ref _oneTarget, () => new View());
+        private View ViewFor(bool severalTargets, bool onItself = false) => onItself
+            ? System.Threading.LazyInitializer.EnsureInitialized(ref _onItself, () => new View { Raw = OnItself(_raw) })
+            : severalTargets
+                ? System.Threading.LazyInitializer.EnsureInitialized(ref _severalTargets, () => new View { Raw = _raw, Scaled = true })
+                : System.Threading.LazyInitializer.EnsureInitialized(ref _oneTarget, () => new View { Raw = _raw });
+
+        /// <summary>
+        /// The routines as an action whose actor is its own target plays them on the actor: each op 0x09 link, which runs a
+        /// routine on the action's other actor, also runs it on the actor's body, as a plain link (op 0x03) at the same tick.
+        /// A KO'd character accepting a Raise is the one such action (#812): Raise's <c>main</c> (file 3311) runs the
+        /// character's get-up <c>stnd</c> with op 0x09 at tick 29, and the retail client stands the raised character up on
+        /// that clock (retail client on LandSandBoat, 2026-12-05: its body rises 1.75-2.0 s after the 0x028, the
+        /// presentation's rainbow wings at 1.25 s, its flash at 2 s). Among the 1,099 spell presentations only 496, 511, 512
+        /// and 847 call <c>stnd</c> that way (LandSandBoat sends 511, 512 and 496 for Raise, Raise II and Raise III; 496 calls it
+        /// at tick 64), and op 0x09 calls nothing else there but the hit <c>mdam</c> (scan of the retail
+        /// DATs, 2026-12-05). The sound commands are kept as read, so the action's sounds and effects (collected from them) are
+        /// those of the one-target view.
+        /// </summary>
+        private static IReadOnlyDictionary<string, RawMotionRoutine> OnItself(Dictionary<string, RawMotionRoutine> raw)
+        {
+            var result = new Dictionary<string, RawMotionRoutine>(raw.Count, StringComparer.Ordinal);
+            foreach (var (name, routine) in raw)
+            {
+                var links = routine.SoundCommands.Where(c => c.Op == MotionRoutineDecoder.OpLinkTarget && c.Name.Length > 0)
+                    .Select(c => new MotionRoutineCommand(MotionRoutineDecoder.OpLink, c.StartTick, 0, c.Name, 0, 0, 0, 1f, -1, 0))
+                    .ToArray();
+                result[name] = links.Length == 0 ? routine : routine with
+                {
+                    Commands = routine.Commands.Concat(links).OrderBy(c => c.StartTick).ToArray(),
+                };
+            }
+            return result;
+        }
 
         /// <summary>
         /// Routine <paramref name="name"/> flattened for one actor: links reach the bank's routines first, then the actor's
@@ -144,19 +178,20 @@ namespace Gordian.Core.Animation
         /// references resolve against the bank's clips, then the actor's (a job ability's <c>cm0?</c> is the actor's).
         /// With <paramref name="severalTargets"/>, as an action on several targets plays it: its results come on the faster
         /// clock (<see cref="TargetPasses.SeveralTargetsTimeScale"/>, #773), while the clips, the actor's own motion, keep
-        /// their ticks. Null when it plays no clip, hit or reaction. Cached per model, for <see cref="ActionAsset.MainRoutine"/> only.
+        /// their ticks; with <paramref name="onItself"/>, as an action on its own actor plays it
+        /// (<see cref="OnItself"/>). Null when it plays no clip, hit or reaction. Cached per model, for <see cref="ActionAsset.MainRoutine"/> only.
         /// </summary>
-        public MotionRoutine? BuildOnModel(EntityModel model, string name, bool severalTargets = false)
+        public MotionRoutine? BuildOnModel(EntityModel model, string name, bool severalTargets = false, bool onItself = false)
         {
             ArgumentNullException.ThrowIfNull(model);
-            var view = ViewFor(severalTargets);
+            var view = ViewFor(severalTargets, onItself);
             // GetValue hands every thread the one stored routine: the trackers match the playing routine by reference.
             return name == ActionAsset.MainRoutine ? view.OnModel.GetValue(model, m => [Build(view, m, name)])[0] : Build(view, model, name);
         }
 
         private MotionRoutine? Build(View view, EntityModel model, string name)
         {
-            var lookup = new LayeredRoutines(_raw, model.RawMotionRoutines);
+            var lookup = new LayeredRoutines(view.Raw, model.RawMotionRoutines);
             int joints = model.Skeleton?.Joints.Count ?? int.MaxValue;
             var built = MotionRoutineDecoder.Build(lookup, name,
                 clip => _clips.TryGetValue(clip, out var own) ? FitsSkeleton(own, joints) : model.Animations.ContainsKey(clip), model.RangedType);

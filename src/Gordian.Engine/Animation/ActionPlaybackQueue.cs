@@ -99,6 +99,14 @@ namespace Gordian.Engine.Animation
         public static byte KnockbackLevelOf(byte scale) => (byte)((scale >> 2) & 7);
 
         /// <summary>
+        /// The routine a KO'd character's body plays when it accepts a Raise (#812) and its presentation cannot be read: its
+        /// get-up (a race's <c>std?</c> clip, 200 ticks), not the release a finished spell plays. The raise presentations run
+        /// it on the character with op 0x09, at tick 29 (Raise III at 64; <see cref="EventMotionBank.BuildOnModel"/>'s
+        /// <c>onItself</c>).
+        /// </summary>
+        public const string RaiseStandRoutine = "stnd";
+
+        /// <summary>
         /// Reads a 0x028 <c>cmd_arg</c> as the routine FourCC it carries (little-endian ASCII, e.g. 812348513 = <c>atk0</c>),
         /// or an empty string when it is an id instead.
         /// </summary>
@@ -154,6 +162,10 @@ namespace Gordian.Engine.Animation
 
             // Start packets name the actor as their only target; they show nothing on it.
             if (IsStart(record.Category)) hits.Clear();
+            if (record.IsRaiseAccept)
+            {
+                GordianLog.Debug(LogCategories.Anim, $"Action MagicFinish on {record.ActorId:X8}: raise accept, plays on the dead body ({(asset != null ? "presentation" : routine)}).");
+            }
 
             Post(actor, new ActionRequest
             {
@@ -164,6 +176,7 @@ namespace Gordian.Engine.Animation
                 SubKind = subKind,
                 Hits = hits,
                 Asset = asset,
+                IsRaiseAccept = record.IsRaiseAccept,
                 ReceivedTimestamp = now,
                 Sink = this
             });
@@ -216,7 +229,7 @@ namespace Gordian.Engine.Animation
                     return fourCc.StartsWith("sp", StringComparison.Ordinal) ? (ActionMotion.Interrupt, fourCc) : (ActionMotion.Routine, fourCc);
 
                 case ActionCategory.MagicFinish:
-                    return (ActionMotion.CastRelease, string.Empty);
+                    return record.IsRaiseAccept ? (ActionMotion.Routine, RaiseStandRoutine) : (ActionMotion.CastRelease, string.Empty);
 
                 case ActionCategory.ItemFinish:
                     return (ActionMotion.Routine, "shit");

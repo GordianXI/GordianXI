@@ -73,6 +73,53 @@ namespace Gordian.Core.Tests.Network
         }
 
         [Fact]
+        public void S2C_0x028_RaiseAccept_IsTheRaisedCharactersSpellZero()
+        {
+            // The 0x028 the retail client got when Astrolabe (server id 4) accepted Raise on LandSandBoat (2026-12-05, #812),
+            // from its packet log; the payload starts after the 4-byte header.
+            byte[] packet = Convert.FromHexString("2812A1012304000000011000000000000000000100004080FF0000000000000000000000");
+            var record = new S2C_0x028_CombatAction(packet.AsSpan(4)).ToRecord();
+
+            Assert.Equal(4u, record.ActorId);
+            Assert.Equal(ActionCategory.MagicFinish, record.Category);
+            Assert.Equal(0u, record.ActionId);
+            Assert.Equal(4u, Assert.Single(record.Targets).TargetId);
+            var result = Assert.Single(record.Targets[0].Results);
+            Assert.Equal(511, result.Animation);
+            Assert.Equal(0, result.MessageId);
+            Assert.True(record.IsRaiseAccept);
+        }
+
+        [Theory]
+        [InlineData(ActionCategory.MagicFinish, 43u, 4u)]   // a spell cast on oneself (Protect)
+        [InlineData(ActionCategory.MagicFinish, 0u, 5u)]    // spell 0 on someone else
+        [InlineData(ActionCategory.AbilityFinish, 0u, 4u)]
+        public void IsRaiseAccept_OnlyForSpellZeroOnTheActorItself(ActionCategory category, uint actionId, uint targetId)
+        {
+            var record = new CombatActionRecord
+            {
+                ActorId = 4,
+                Category = category,
+                ActionId = actionId,
+                Targets = new List<CombatActionTargetRecord> { new() { TargetId = targetId } },
+            };
+            Assert.False(record.IsRaiseAccept);
+        }
+
+        [Fact]
+        public void IsRaiseAccept_NotWithASecondTarget()
+        {
+            var record = new CombatActionRecord
+            {
+                ActorId = 4,
+                Category = ActionCategory.MagicFinish,
+                ActionId = 0,
+                Targets = new List<CombatActionTargetRecord> { new() { TargetId = 4 }, new() { TargetId = 5 } },
+            };
+            Assert.False(record.IsRaiseAccept);
+        }
+
+        [Fact]
         public void S2C_0x028_CombatAction_DecodesMultiTargetWithProcAndReaction()
         {
             byte[] payload = new byte[128];

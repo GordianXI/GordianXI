@@ -343,6 +343,12 @@ Dates in the evidence column are the dates the docs give.
 | lobby layouts fitted into a 4:3 rectangle, scaled to its height | `StockUiLobby.Fit`, `Place` | guessed | settle with a retail capture of the lobby on a wide screen | [character-lobby](../design/character-lobby.md#drawing-stockuilobby-lobbyframerenderer) |
 | preview: feet at 640-space y 372, 2.4 yalms to y 160, x 150 (list) / 290 (creation), 30° view | `StockUiLobby.PreviewArea`, `PreviewCamera` | guessed | settle with retail captures of the character list and of creation | [character-lobby](../design/character-lobby.md#drawing-stockuilobby-lobbyframerenderer) |
 
+## Audio
+
+| Value | Where | Status | Evidence or what would settle it | Doc |
+|---|---|---|---|---|
+| death music: track 111 when the server left the dead slot (5) at 0 | `MusicDirector.DefaultDeathTrack` | measured | retail client on LandSandBoat, 2026-12-05, West Ronfaure: the recording after a KO matches `music111` (normalised correlation 0.94, no other track above 0.11); with `!setmusic 5 101` the KO plays 101. Whether the retail server fills slot 5 is not checked (#708) | [audio](../design/audio.md#music-and-ambience-42-114) |
+
 ## Suggested next captures
 
 The open items above cluster around a few recordings, each of which would settle several rows:

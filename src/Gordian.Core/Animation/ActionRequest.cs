@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using Gordian.Core.Network.Packets;
+using Gordian.Core.Resources.Models;
 
 namespace Gordian.Core.Animation
 {
@@ -134,6 +135,39 @@ namespace Gordian.Core.Animation
         /// lands would otherwise cut the dig short (#540 rounds 3-4).
         /// </summary>
         public bool KeepsBodyWhileMoving { get; init; }
+
+        /// <summary>
+        /// Whether the action is a KO'd character accepting a Raise (<see cref="CombatActionRecord.IsRaiseAccept"/>, #812). It
+        /// plays while its actor lies dead, where every other action waits for it to be alive, and its presentation plays on
+        /// the character as on its own target (<see cref="EventMotionBank.BuildOnModel"/>'s <c>onItself</c>), so the
+        /// presentation's op 0x09 <c>stnd</c> stands it up before the server's status says it is alive (retail client on
+        /// LandSandBoat, 2026-12-05).
+        /// </summary>
+        public bool IsRaiseAccept { get; init; }
+
+        /// <summary>
+        /// The presentation's <c>main</c> on <paramref name="model"/> as this action plays it: on one target, on several
+        /// (<see cref="HasSeveralTargets"/>) or on itself (<see cref="IsRaiseAccept"/>), from <see cref="EventMotionBank.BuildOnModel"/>.
+        /// The body plays it, and the effect and sound trackers match the playing routine against it by reference, so they
+        /// all take it from here. Null without a presentation.
+        /// </summary>
+        public MotionRoutine? PresentationOn(EntityModel model) =>
+            Asset?.Motion?.BuildOnModel(model, ActionAsset.MainRoutine, HasSeveralTargets, IsRaiseAccept);
+
+        /// <summary>
+        /// The effects <see cref="PresentationOn"/>'s routine starts on <paramref name="model"/> (<see cref="EventMotionBank.GetEffectsOnModel"/>).
+        /// An action on itself starts the same ones as on one target: its view changes only the body's links.
+        /// </summary>
+        public IReadOnlyList<RoutineEffectCue> PresentationEffectsOn(EntityModel model) =>
+            Asset?.Motion?.GetEffectsOnModel(model, ActionAsset.MainRoutine, HasSeveralTargets) ?? Array.Empty<RoutineEffectCue>();
+
+        /// <summary>
+        /// The sounds <see cref="PresentationOn"/>'s routine plays on <paramref name="model"/>, its audio generators included
+        /// (<see cref="ActionAsset.GetSoundsOnModel"/>), those of its per-target block once per target (#773); for an action on
+        /// itself the same as on one target.
+        /// </summary>
+        public IReadOnlyList<RoutineSoundCue> PresentationSoundsOn(EntityModel model) =>
+            Asset?.GetSoundsOnModel(model, TargetCount) ?? Array.Empty<RoutineSoundCue>();
 
         /// <summary>Where the hits go; null for a request that only moves its actor.</summary>
         public IActionHitSink? Sink { get; init; }

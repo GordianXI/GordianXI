@@ -57,7 +57,11 @@ namespace Gordian.Core.Resources.Graphics
         private const byte OpEnd = 0x00;
         private const byte OpStartGenerator = 0x02;
         private const byte OpPlayClip = 0x05;
-        private const byte OpLink = 0x03;
+        /// <summary>Op 0x03: run a routine without waiting.</summary>
+        internal const byte OpLink = 0x03;
+
+        /// <summary>Op 0x09: run a routine on the action's other actor (xi-tools docs/fx/effect_system.md).</summary>
+        internal const byte OpLinkTarget = 0x09;
         private const byte OpLinkWait = 0x3B;
         /// <summary>Op 0x57: run the actor's own routine without waiting.</summary>
         internal const byte OpLinkActor = 0x57;
