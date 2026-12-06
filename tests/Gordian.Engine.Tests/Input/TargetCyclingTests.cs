@@ -123,6 +123,29 @@ namespace Gordian.Engine.Tests.Input
         private static WorldEntity Mob(uint id, Vector3 position) =>
             new(id, (ushort)id, EntityType.Monster) { Name = $"Mob{id}", Position = position, IsSpawned = true };
 
+        /// <summary>
+        /// #747: Sea Serpent Grotto's door <c>_4w0</c> (0x010B01ED) has no name in the zone's entity list, and retail targets
+        /// it with Tab and opens it on Enter. A nameless door with LandSandBoat's untargetable flag (TargetOff) stays out.
+        /// </summary>
+        [Fact]
+        public void Gather_TakesANamelessDoor_UnlessTheServerMakesItUntargetable()
+        {
+            var player = new Vector3(0, 0, 0);
+            var camera = CameraAt(player);
+            var door = new WorldEntity(0x010B01ED, 493, EntityType.Door)
+            {
+                Position = InView(camera, player, 2, 0),
+                IsSpawned = true,
+                IsListedUnnamed = true,
+            };
+            Assert.True(TargetCycling.IsTargetable(door));
+            Assert.Equal(0x010B01EDu, TargetCycling.Pick(TargetCycling.Gather([door], Self, 0, player, camera), Self, 0, TargetCycleMode.TabRight));
+
+            door.IsTargetOff = true;
+            Assert.False(TargetCycling.IsTargetable(door));
+            Assert.Empty(TargetCycling.Gather([door], Self, 0, player, camera));
+        }
+
         [Fact]
         public void Gather_KeepsOnScreenTargetables_WithScreenSide()
         {

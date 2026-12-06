@@ -160,9 +160,11 @@ namespace Gordian.App.Graphics
                     var (r, g, b) = StockUiLinkshellColors.Rgb(person.LinkshellColor);
                     StockUiMenuWindow.DrawItemIcon(renderer, menu, item, areaX + IconX * s, ry, IconSize * s, StockUiNamePlates.PearlTint(r, g, b));
                 }
+                // A linkshell member's rank icon has the seeker's and the anonymous player's place: retail's Link List shows a
+                // seeking member's rank icon only (#803; the retail client on local LSB, 2026-12-05).
                 float iconY = ry + ((firstRow.Height - IconSize * SeekIconScale) * 0.5f + SeekIconDrop) * s;
-                if (person.IsSeeking) DrawSeekIcon(renderer, font, areaX + SeekIconX * s, iconY, s * SeekIconScale);
-                else if (person.IsAnonymous && person.LinkshellRank == 0) // a linkshell member's rank icon has that place
+                if (person.LinkshellRank == 0 && person.IsSeeking) DrawSeekIcon(renderer, font, areaX + SeekIconX * s, iconY, s * SeekIconScale);
+                else if (person.LinkshellRank == 0 && person.IsAnonymous)
                     StockUiMenuWindow.DrawImageInBox(renderer, library, AnonymousIconGroup, AnonymousIconImage, areaX + SeekIconX * s, iconY, IconSize * SeekIconScale, s);
                 if (person.Jobs is { Length: > 0 } jobs)
                 {

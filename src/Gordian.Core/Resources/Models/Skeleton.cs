@@ -32,6 +32,18 @@ namespace Gordian.Core.Resources.Models
     public readonly record struct JointReference(ushort Index, Vector3 Offset);
 
     /// <summary>
+    /// A box a skeleton section carries after its references (raw DAT axes, Y down), in model units.
+    /// </summary>
+    public readonly record struct SkeletonBox(Vector3 Min, Vector3 Max)
+    {
+        /// <summary>The box's extent along X.</summary>
+        public float Width => Max.X - Min.X;
+
+        /// <summary>The box's extent along Y.</summary>
+        public float Height => Max.Y - Min.Y;
+    }
+
+    /// <summary>
     /// Complete skeletal structure containing joint nodes and socket references.
     /// </summary>
     public sealed class Skeleton
@@ -39,10 +51,18 @@ namespace Gordian.Core.Resources.Models
         public IReadOnlyList<SkeletonJoint> Joints { get; }
         public IReadOnlyList<JointReference> References { get; }
 
-        public Skeleton(IReadOnlyList<SkeletonJoint> joints, IReadOnlyList<JointReference>? references = null)
+        /// <summary>
+        /// The boxes after the references (<see cref="SkeletonDecoder"/>), the first the body's: Hume male 1.4 wide and 1.9
+        /// tall, Tarutaru 0.8 x 1.04, Galka 2 x 2.5, the geomancy models' <c>toum</c> 8 x 2 (read 2026-12-05, #813). The
+        /// first sizes the particles of a generator scaled by its actor (<c>ActorEffectScale</c>).
+        /// </summary>
+        public IReadOnlyList<SkeletonBox> Boxes { get; }
+
+        public Skeleton(IReadOnlyList<SkeletonJoint> joints, IReadOnlyList<JointReference>? references = null, IReadOnlyList<SkeletonBox>? boxes = null)
         {
             Joints = joints ?? Array.Empty<SkeletonJoint>();
             References = references ?? Array.Empty<JointReference>();
+            Boxes = boxes ?? Array.Empty<SkeletonBox>();
             BodyReach = ComputeBodyReach(this);
         }
 

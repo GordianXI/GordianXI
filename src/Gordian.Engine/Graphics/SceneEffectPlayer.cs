@@ -1,6 +1,7 @@
 // src/Gordian.Engine/Graphics/SceneEffectPlayer.cs
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Gordian.Core.Resources.Events;
 using Gordian.Core.Resources.Graphics;
 
@@ -23,6 +24,12 @@ namespace Gordian.Engine.Graphics
     /// 0x5F (<c>loop</c>, <c>tama</c>), so 0x03 starts a routine, 0x73 starts one repeating and 0x5F stops one. A stopped
     /// routine starts nothing more; its particles live out their life.
     /// </para>
+    /// <para>
+    /// An action's presentation plays the commands of its per-target block (ops 0x31 / 0x32,
+    /// <see cref="SceneCommand.TargetStepTicks"/>) once for each of the action's targets (#773, <see cref="TargetCount"/>):
+    /// this player runs the first target's pass and hands the others to its owner (<see cref="TargetPassDue"/>), each the
+    /// block's length after the one before.
+    /// </para>
     /// </summary>
     public sealed class SceneEffectPlayer
     {
@@ -34,11 +41,35 @@ namespace Gordian.Engine.Graphics
             public bool Loop;
             public float Clock;
             public int Next;
+
+            /// <summary>
+            /// Whether it plays for one target only: started from a per-target block (or by a routine that was), so its own
+            /// block does not run once per target again (#773: the outer block's passes already do).
+            /// </summary>
+            public bool OneTarget;
+        }
+
+        /// <summary>A further target's pass of a per-target block command, waiting for its frame (#773).</summary>
+        private sealed class PendingPass
+        {
+            public required SceneCommand Command;
+
+            /// <summary>The pass: the index of its target among the action's (1 and up; pass 0 runs on this player).</summary>
+            public int Pass;
+
+            /// <summary>Frames until it is due (0 or less: due).</summary>
+            public float Remaining;
         }
 
         private readonly EventSceneResource _resource;
         private readonly Dictionary<string, ZoneParticleEmitter> _byName = new(StringComparer.OrdinalIgnoreCase);
         private readonly List<Running> _running = new();
+
+        /// <summary>The further targets' passes not yet due, in the order they were handed over.</summary>
+        private readonly List<PendingPass> _passes = new();
+
+        /// <summary>The passes found due in one <see cref="Advance"/>, reported once the walk is over.</summary>
+        private readonly List<PendingPass> _due = new();
 
         /// <summary>Routine nesting limit, so routines that start each other cannot grow without end.</summary>
         public const int MaxRunning = 64;
@@ -65,15 +96,42 @@ namespace Gordian.Engine.Graphics
         /// </summary>
         public Func<string, int>? ActorRoutineFrames { get; set; }
 
+        /// <summary>
+        /// How many targets the action has (#773, <c>ActionRequest.TargetCount</c>), at least 1: a command inside a per-target
+        /// block (<see cref="SceneCommand.TargetStepTicks"/>) runs here for the first target and is handed over through
+        /// <see cref="TargetPassDue"/> for each further one. 1 (the default) plays every block once, on this player.
+        /// </summary>
+        public int TargetCount { get; set; } = 1;
+
+        /// <summary>
+        /// Called when a further target's pass of a per-target block command is due (#773): the command and the pass, the
+        /// index of its target in the action's target order (1 to <see cref="TargetCount"/> - 1). Pass k comes k times the
+        /// block's length (<see cref="SceneCommand.TargetStepTicks"/>) after the first target's, on the clock of the routine
+        /// that ran it, and still comes when that routine has ended. Its owner runs it for that target
+        /// (<see cref="Run(SceneCommand)"/> on a player of its own). Null drops the further passes.
+        /// </summary>
+        public Action<SceneCommand, int>? TargetPassDue { get; set; }
+
+        /// <summary>
+        /// Called when a routine not bound to one target kills or stops something outside its per-target block (ops 0x1E,
+        /// 0x2D, 0x5F, and the kill half of 0x3F, handed over as a 0x1E) while the action has several targets: what the
+        /// block started on the further targets' players goes too, so the owner runs the command on each pass handed over so
+        /// far (#773). One presentation of 3,507 does this (scan of 2026-12-05).
+        /// </summary>
+        public Action<SceneCommand>? PassesCommand { get; set; }
+
         /// <summary>Routines still running (looping ones until they are stopped).</summary>
         public int RunningCount => _running.Count;
 
-        /// <summary>Whether nothing runs and no particle is alive: the player can be dropped.</summary>
+        /// <summary>Further targets' passes handed over in time to come (<see cref="TargetPassDue"/>).</summary>
+        public int PendingPassCount => _passes.Count;
+
+        /// <summary>Whether nothing runs, no target's pass is still to come and no particle is alive: the player can be dropped.</summary>
         public bool IsIdle
         {
             get
             {
-                if (_running.Count > 0) return false;
+                if (_running.Count > 0 || _passes.Count > 0) return false;
                 foreach (var (_, emitter) in Instance.Emitters)
                 {
                     if (emitter.Particles.Count > 0) return false;
@@ -108,9 +166,15 @@ namespace Gordian.Engine.Graphics
         public bool Start(int taskId, string routine)
         {
             if (!_resource.TryGetRoutine(routine, out var scene)) return false;
-            Add(taskId, scene, loop: false);
+            Add(taskId, scene, loop: false, oneTarget: false);
             return true;
         }
+
+        /// <summary>
+        /// Runs one command at once, as one target's pass of a per-target block (#773, <see cref="TargetPassDue"/>): a routine
+        /// it starts plays for that target only, and a waiting link (op 0x3C) holds nothing.
+        /// </summary>
+        public void Run(SceneCommand command) => Execute(null, command);
 
         /// <summary>
         /// Stops the routine task <paramref name="taskId"/> runs (0x52 / 0xA3). Routines it started go on: the scene files
@@ -164,6 +228,7 @@ namespace Gordian.Engine.Graphics
         public void Kill()
         {
             _running.Clear();
+            _passes.Clear();
             foreach (var (_, emitter) in Instance.Emitters) emitter.Kill();
         }
 
@@ -191,6 +256,7 @@ namespace Gordian.Engine.Graphics
         /// <summary>Runs the commands due in the next <paramref name="frames"/> frames (without moving particles).</summary>
         public void Advance(float frames)
         {
+            foreach (var pass in _passes) pass.Remaining -= frames;
             // Routines a command starts run from this frame on, in the same pass.
             for (int i = 0; i < _running.Count; i++)
             {
@@ -211,10 +277,53 @@ namespace Gordian.Engine.Graphics
                 }
             }
             _running.RemoveAll(r => !r.Loop && r.Next >= r.Routine.Commands.Count);
+            ReportDuePasses();
         }
 
-        private void Execute(Running run, SceneCommand command)
+        /// <summary>
+        /// Hands over the further targets' passes now due (<see cref="TargetPassDue"/>), the earliest first, after the routine
+        /// walk, so one handed over in this frame that is already due (a block shorter than the frame) is not a frame late.
+        /// </summary>
+        private void ReportDuePasses()
         {
+            if (_passes.Count == 0) return;
+            _due.Clear();
+            foreach (var pass in _passes)
+            {
+                if (pass.Remaining <= 0f) _due.Add(pass);
+            }
+            if (_due.Count == 0) return;
+            _passes.RemoveAll(p => p.Remaining <= 0f);
+            // Stable: two commands of one pass due together keep their order (a spawn before the kill at its tick).
+            foreach (var pass in _due.OrderBy(p => p.Remaining)) TargetPassDue?.Invoke(pass.Command, pass.Pass);
+            _due.Clear();
+        }
+
+        /// <summary>
+        /// Runs <paramref name="command"/> for the routine <paramref name="run"/> (null: one target's pass run from outside,
+        /// <see cref="Run(SceneCommand)"/>). A command of a per-target block in a routine not bound to one target runs here
+        /// for the first target and is queued for the others (#773).
+        /// </summary>
+        private void Execute(Running? run, SceneCommand command)
+        {
+            bool inBlock = command.TargetStepTicks > 0;
+            if (inBlock && run is { OneTarget: false } && TargetCount > 1)
+            {
+                // Pass k is due k steps after this command's own frame on the routine's clock, which may lie a little behind.
+                float late = run.Clock - command.StartFrame;
+                for (int k = 1; k < TargetCount; k++)
+                {
+                    _passes.Add(new PendingPass { Command = command, Pass = k, Remaining = k * command.TargetStepTicks - late });
+                }
+            }
+            else if (!inBlock && run is { OneTarget: false } && TargetCount > 1 && command.Kind is SceneCommandKind.KillGenerator
+                     or SceneCommandKind.ReplaceGenerator or SceneCommandKind.StopGenerator or SceneCommandKind.StopRoutine)
+            {
+                // A 0x3F's new generator belongs to this routine and plays once; only its kill reaches the passes.
+                PassesCommand?.Invoke(command.Kind == SceneCommandKind.ReplaceGenerator ? command with { Kind = SceneCommandKind.KillGenerator, Reference2 = string.Empty } : command);
+            }
+            // What a block starts plays for one target; what a one-target routine (or a pass run from outside) starts, too.
+            bool oneTarget = inBlock || run == null || run.OneTarget;
             switch (command.Kind)
             {
                 case SceneCommandKind.SpawnGenerator:
@@ -234,10 +343,10 @@ namespace Gordian.Engine.Graphics
                 case SceneCommandKind.LoopRoutine:
                     if (_running.Count < MaxRunning && _resource.TryGetRoutine(command.Reference, out var routine))
                     {
-                        Add(-1, routine, command.Kind == SceneCommandKind.LoopRoutine);
+                        Add(-1, routine, command.Kind == SceneCommandKind.LoopRoutine, oneTarget);
                     }
                     break;
-                case SceneCommandKind.LinkActorRoutine when command.Waits && ActorRoutineFrames != null:
+                case SceneCommandKind.LinkActorRoutine when command.Waits && ActorRoutineFrames != null && run != null:
                     // The routine's clock holds while the actor's routine runs: its later commands come that much later.
                     run.Clock -= Math.Max(0, ActorRoutineFrames(command.Reference));
                     break;
@@ -251,14 +360,14 @@ namespace Gordian.Engine.Graphics
             }
         }
 
-        private void Add(int taskId, SceneRoutine routine, bool loop)
+        private void Add(int taskId, SceneRoutine routine, bool loop, bool oneTarget)
         {
             // The same routine started again on this actor starts over (the old run is dropped after this pass).
             foreach (var run in _running)
             {
                 if (ReferenceEquals(run.Routine, routine)) End(run);
             }
-            _running.Add(new Running { Routine = routine, TaskId = taskId, Loop = loop });
+            _running.Add(new Running { Routine = routine, TaskId = taskId, Loop = loop, OneTarget = oneTarget });
         }
 
         private static void End(Running run)

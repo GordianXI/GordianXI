@@ -1271,5 +1271,55 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal((5u, ContainerId.MogSafe, (byte)3, ContainerId.Inventory, StockUiItems.AnyFreeSlot), h.Moves[1]);
             Assert.Same(safe, h.Menus.Top);
         }
+
+        /// <summary>The tests that set the process-wide augment sources: run on their own (<see cref="Gordian.Engine.Tests.Ui.AugmentSourcesCollection"/>).</summary>
+        [Collection(Gordian.Engine.Tests.Ui.AugmentSourcesCollection.Name)]
+        public class AugmentPages
+        {
+            /// <summary>
+            /// #800: our own item's description pages follow its extra data: the augment page appears, and changes when the same
+            /// item in the same slot gets other augments (the pages are cached per item and extra data).
+            /// </summary>
+            [Fact]
+            public void DescriptionPages_FollowTheItemsAugments_InTheSameSlot()
+            {
+                var previous = StockUiAugments.Strings;
+                StockUiAugments.Strings = row => row switch { 9 => "HP%+d ", 18 => "Accuracy%+d ", _ => null };
+                try
+                {
+                    var h = new Harness();
+                    h.Inventory.SetItemAttributes(ContainerId.Inventory, 4, BronzeCap, 1, 0, ItemLockFlag.Normal, ItemExtDataBuilder.OneAugment());
+                    var list = h.OpenFromMainMenu(4);
+                    h.SelectItem(list, BronzeCap);
+                    Assert.Equal("HP+4", list.DescriptionPages[^1].Lines[^1]);
+
+                    var accuracy = ItemExtDataBuilder.OneAugment();
+                    accuracy[2] = 23; // augment 23 (Accuracy) at 3: "Accuracy+4"
+                    h.Inventory.SetItemAttributes(ContainerId.Inventory, 4, BronzeCap, 1, 0, ItemLockFlag.Normal, accuracy);
+                    Assert.Equal("Accuracy+4", list.DescriptionPages[^1].Lines[^1]);
+                }
+                finally
+                {
+                    StockUiAugments.Strings = previous;
+                }
+            }
+
+            /// <summary>Without the augment string table (no HUD yet), an augmented item describes no augments.</summary>
+            [Fact]
+            public void NoStringTable_DescribesNoAugments()
+            {
+                var previous = StockUiAugments.Strings;
+                StockUiAugments.Strings = null;
+                try
+                {
+                    var record = new ItemRecord { ItemId = BronzeCap, Name = "Bronze Cap", EquipSlotsMask = 1 << (int)EquipSlotId.Head };
+                    Assert.Same(StockUiAugmentText.None, StockUiAugments.Describe(record, ItemExtDataBuilder.OneAugment()));
+                }
+                finally
+                {
+                    StockUiAugments.Strings = previous;
+                }
+            }
+        }
     }
 }

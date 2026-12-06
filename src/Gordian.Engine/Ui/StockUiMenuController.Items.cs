@@ -221,40 +221,44 @@ namespace Gordian.Engine.Ui
             {
                 var described = Described();
                 if (described.ItemId == 0 || ItemLookup?.Invoke(described.ItemId) is not { } record) return StockUiItemMarks.None;
-                byte augmentKind = AugmentKindOf(described);
+                var extData = ExtDataOf(described);
+                byte augmentKind = StockUiItems.AugmentKindOf(extData);
                 bool own = described.Origin == DescribedOrigin.Own;
                 bool temporary = described.Origin == DescribedOrigin.Own && described.Container == ContainerId.TempItems;
                 return StockUiItemDescription.Marks(record, augmentKind, temporary, own);
             }
         }
 
-        /// <summary>The trade partner's augment kind last read (<see cref="AugmentKindOf"/>), for the offer and trade slot it was read for.</summary>
-        private (StockUiTradeSlot?[]? Offer, byte Slot, byte Kind) _partnerAugment;
+        /// <summary>The trade partner's item extra data last read (<see cref="ExtDataOf"/>), for the offer and trade slot it was read for.</summary>
+        private (StockUiTradeSlot?[]? Offer, byte Slot, ItemExtData ExtData) _partnerExtData;
 
-        /// <summary>The described item's augment kind (its extra data's first byte), 0 where the window does not know it.</summary>
-        private byte AugmentKindOf(DescribedInstance described)
+        /// <summary>
+        /// The described item's 24 bytes of extra data (its augments, #657, #800): ours from the inventory, the trade partner's
+        /// from their offer, the checked player's from the check packet; all 0 where the window knows the item by id only.
+        /// </summary>
+        private ItemExtData ExtDataOf(DescribedInstance described)
         {
             var inventory = ItemOwner?.Inventory ?? Inventory;
             switch (described.Origin)
             {
                 case DescribedOrigin.Checked:
-                    return Check is { } check ? check.Info.AugmentKindIn((EquipSlotId)described.Slot) : (byte)0;
+                    return Check is { } check ? check.Info.ExtDataIn((EquipSlotId)described.Slot) : default;
                 case DescribedOrigin.Partner:
                     // Read once per offer and slot: PartnerSlots is a new array on every trade refresh. The read is a copy
                     // taken under the inventory's lock, since the network thread changes the offer as S2C 0x023 arrives.
-                    if (!ReferenceEquals(_partnerAugment.Offer, PartnerSlots) || _partnerAugment.Slot != described.Slot)
+                    if (!ReferenceEquals(_partnerExtData.Offer, PartnerSlots) || _partnerExtData.Slot != described.Slot)
                     {
-                        byte kind = inventory != null && inventory.SnapshotTrade().Partner.TryGetValue(described.Slot, out var theirs) && theirs.ItemId == described.ItemId
-                            ? StockUiItems.AugmentKindOf(theirs.ExtData) : (byte)0;
-                        _partnerAugment = (PartnerSlots, described.Slot, kind);
+                        var extData = inventory != null && inventory.SnapshotTrade().Partner.TryGetValue(described.Slot, out var theirs) && theirs.ItemId == described.ItemId
+                            ? ItemExtData.From(theirs.ExtData) : default;
+                        _partnerExtData = (PartnerSlots, described.Slot, extData);
                     }
-                    return _partnerAugment.Kind;
+                    return _partnerExtData.ExtData;
                 case DescribedOrigin.Own:
                     // The item must still be the one described (a slot can change under a window between refreshes).
                     return inventory != null && ItemAt(inventory, described.Container, described.Slot) is { } item && item.ItemId == described.ItemId
-                        ? StockUiItems.AugmentKindOf(item.ExtData) : (byte)0;
+                        ? ItemExtData.From(item.ExtData) : default;
                 default:
-                    return 0;
+                    return default;
             }
         }
 
@@ -280,25 +284,37 @@ namespace Gordian.Engine.Ui
         }
 
         private ushort _pagesItem;
+        private ItemExtData _pagesExtData;
         private Func<string, float>? _pagesMeasure;
         private IReadOnlyList<StockUiItemDescriptionPage> _pages = Array.Empty<StockUiItemDescriptionPage>();
 
         /// <summary>
-        /// The description pages of <see cref="DescribedItem"/> (empty without an item or its record), built once per item
-        /// (and again when the HUD's font measure arrives) rather than on every read.
+        /// The description pages of <see cref="DescribedItem"/> (empty without an item or its record), its augment page last
+        /// (#800), built once per item and extra data (and again when the HUD's font measure arrives) rather than on every read.
         /// </summary>
         public IReadOnlyList<StockUiItemDescriptionPage> DescriptionPages
         {
             get
             {
-                ushort id = DescribedItem;
+                var described = Described();
+                ushort id = described.ItemId;
+                var extData = ExtDataOf(described);
                 var measure = StockUiItemDescription.FontMeasure;
-                if (id != _pagesItem || !ReferenceEquals(measure, _pagesMeasure) || (id != 0 && _pages.Count == 0))
+                if (id != _pagesItem || extData != _pagesExtData || !ReferenceEquals(measure, _pagesMeasure)
+                    || (id != 0 && _pages.Count == 0))
                 {
-                    _pages = id != 0 && ItemLookup?.Invoke(id) is { } record
-                        ? StockUiItemDescription.Pages(record)
-                        : Array.Empty<StockUiItemDescriptionPage>();
+                    _pages = Array.Empty<StockUiItemDescriptionPage>();
+                    if (id != 0 && ItemLookup?.Invoke(id) is { } record)
+                    {
+                        var augments = StockUiAugments.Describe(record, extData);
+                        if (augments.Unknown > 0)
+                        {
+                            GordianLog.Debug(LogCategories.Item, $"Item {id}: {augments.Unknown} augment id(s) or index(es) no table knows; extra data {Convert.ToHexString(extData[..12])}.");
+                        }
+                        _pages = StockUiItemDescription.Pages(record, augments: augments);
+                    }
                     _pagesItem = id;
+                    _pagesExtData = extData;
                     _pagesMeasure = measure;
                 }
                 return _pages;

@@ -1,18 +1,19 @@
-// tests/Gordian.Engine.Tests/Architecture/TypeDependencyScanner.cs
+// tests/Gordian.Core.Tests/Shared/TypeDependencyScanner.cs
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Reflection.Emit;
 
-namespace Gordian.Engine.Tests.Architecture
+namespace Gordian.Tests.Shared
 {
     /// <summary>
     /// Lists the types each type in an assembly refers to: base types, interfaces, fields,
     /// method signatures, locals and every type, field or method token in the IL of its
     /// methods (which covers lambdas, iterators and async state machines, since those are
     /// nested types of the type that declares them). Used by the layering tests to find
-    /// references that point the wrong way between layers.
+    /// references that point the wrong way between layers, and by the App's tests to check
+    /// that only <c>GraphicsDeviceFactory</c> creates graphics devices (#771).
     /// </summary>
     internal static class TypeDependencyScanner
     {

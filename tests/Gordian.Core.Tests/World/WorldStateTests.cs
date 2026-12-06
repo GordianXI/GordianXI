@@ -179,6 +179,8 @@ namespace Gordian.Core.Tests.World
             byte[] statusPayload = new byte[0x60];
             statusPayload[0] = 33; // Haste buff
             statusPayload[1] = 40; // Protect buff
+            statusPayload[2] = 0xE5; // slot 2: Unbridled Learning (485 = 0x1E5), its high bits below
+            statusPayload[72] = 1 << 4;
 
             var charStatus = new S2C_0x037_CharStatus(statusPayload);
             state.UpdateFromCharStatus(charStatus);
@@ -187,6 +189,8 @@ namespace Gordian.Core.Tests.World
             Assert.True(state.HasStatusEffect(33));
             Assert.True(state.HasStatusEffect(40));
             Assert.False(state.HasStatusEffect(99));
+            Assert.True(state.HasStatusEffect(485));
+            Assert.False(state.HasStatusEffect(0xE5));
         }
 
         /// <summary>

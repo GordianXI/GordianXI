@@ -526,5 +526,247 @@ namespace Gordian.Engine.Tests.Graphics
             for (int i = 0; i < 240; i++) instance.Update(1f, RetailFrame);
             Assert.Contains(instance.Emitters, e => e.Layer.Name == "gp00" && e.Emitter.Particles.Count > 0);
         }
+
+        // ── geomancy bubbles (#813) ──────────────────────────────────────────────
+
+        /// <summary>
+        /// A model DAT shaped like a geomancy model's (models 1916-1931 / 2850-2865): <c>star</c> starts <c>kill</c> (nothing
+        /// to spawn) and, 10 frames on, <c>eff0</c>, which spawns the one-off burst <c>brst</c> and, 5 frames later, the
+        /// auto-running <c>keep</c> (as the real <c>eff0</c> starts <c>sen8</c>, <c>pk01</c>...); <c>idle</c> auto-runs and no
+        /// routine starts it (as model 1920's <c>tb01</c>).
+        /// </summary>
+        private static byte[] BuildBubbleDat() => ZoneWaterGeneratorTests.Concat(
+            ZoneWaterGeneratorTests.BuildChunk(DatSectionType.ParticleMesh, ParticleMeshBuilder.BuildParticleMeshPayload("effect  umi1", 0x40), "umi1"),
+            ZoneWaterGeneratorTests.BuildChunk(DatSectionType.ParticleGenerator,
+                ZoneWaterGeneratorTests.BuildSyntheticWaterGeneratorPayload("brst", "umi1", new Vector3(0f, -1f, 0f), Vector2.Zero,
+                    maxLifeSpan: 20, attach: ParticleAttachType.TargetActor), "brst"),
+            ZoneWaterGeneratorTests.BuildChunk(DatSectionType.ParticleGenerator,
+                ZoneWaterGeneratorTests.BuildSyntheticWaterGeneratorPayload("keep", "umi1", new Vector3(0f, -1f, 0f), Vector2.Zero,
+                    maxLifeSpan: 20, autoRun: true, attach: ParticleAttachType.TargetActor), "keep"),
+            ZoneWaterGeneratorTests.BuildChunk(DatSectionType.ParticleGenerator,
+                ZoneWaterGeneratorTests.BuildSyntheticWaterGeneratorPayload("idle", "umi1", new Vector3(0f, -1f, 0f), Vector2.Zero,
+                    maxLifeSpan: 20, autoRun: true, attach: ParticleAttachType.TargetActor), "idle"),
+            ZoneWaterGeneratorTests.BuildChunk(DatSectionType.EffectRoutine, EffectRoutineBuilder.BuildRoutinePayload(60, ("brst", 5, 0), ("keep", 0, 0)), "eff0"),
+            ZoneWaterGeneratorTests.BuildChunk(DatSectionType.EffectRoutine, EffectRoutineBuilder.BuildPayload(0, new() { EffectRoutineBuilder.Command(0x1E, 0, 0, "brst") }), "kill"),
+            ZoneWaterGeneratorTests.BuildChunk(DatSectionType.EffectRoutine,
+                EffectRoutineBuilder.BuildPayload(0, new() { EffectRoutineBuilder.Command(0x03, 10, 0, "kill"), EffectRoutineBuilder.Command(0x03, 0, 0, "eff0") }), "star"));
+
+        [Fact]
+        public void RoutineChain_FollowsTheLinksToTheRoutinesThatSpawn()
+        {
+            var effects = ActorEffectLoader.Load(BuildBubbleDat())!;
+
+            var start = Assert.Single(effects.RoutineChain(GeomancyModels.BubbleRoutine));
+            Assert.Equal(("eff0", 10, false), (start.RoutineId, start.StartFrame, start.Repeats));
+            Assert.Equal(("eff0", 0), (effects.RoutineChain("eff0")[0].RoutineId, effects.RoutineChain("eff0")[0].StartFrame));
+            Assert.Empty(effects.RoutineChain("kill"));
+            Assert.Empty(effects.RoutineChain("none"));
+        }
+
+        /// <summary>
+        /// The bubble's auto-running generator waits for <c>eff0</c> to start it instead of emitting from spawn (retail draws
+        /// nothing of an Indi- aura before its burst, #813), then emits until the bubble is stopped; the burst plays once.
+        /// </summary>
+        [Fact]
+        public void PlayChain_HoldsTheAutoRunGeneratorsUntilTheChainStartsThem_ThenKeepsThemUntilStopped()
+        {
+            var instance = new ActorEffectInstance(ActorEffectLoader.Load(BuildBubbleDat())!);
+            var frame = new ZoneParticleFrame(new Vector3(0f, -1f, 5f), 0.5f, Vector3.One);
+            var burst = instance.Emitters.Single(e => e.Layer.Name == "brst").Emitter;
+            var keep = instance.Emitters.Single(e => e.Layer.Name == "keep").Emitter;
+
+            Assert.True(instance.PlayChain(GeomancyModels.BubbleRoutine));
+            for (int i = 0; i < 8; i++) instance.Update(1f, frame);
+            Assert.Empty(keep.Particles);
+            Assert.Empty(burst.Particles);
+
+            for (int i = 0; i < 10; i++) instance.Update(1f, frame);
+            Assert.NotEmpty(keep.Particles);
+            Assert.NotEmpty(burst.Particles);
+
+            // Long after the burst has died out, the lasting part is still up.
+            for (int i = 0; i < 300; i++) instance.Update(1f, frame);
+            Assert.Empty(burst.Particles);
+            Assert.NotEmpty(keep.Particles);
+
+            instance.Stop();
+            for (int i = 0; i < 30; i++) instance.Update(1f, frame);
+            Assert.Empty(keep.Particles);
+        }
+
+        /// <summary>
+        /// A stopped instance empties, an idle generator that no routine starts included (#813: model 1920's <c>tb01</c> kept
+        /// emitting, so an ended aura never went).
+        /// </summary>
+        [Fact]
+        public void Stop_EndsIdleGeneratorsThatNoRoutineStarted()
+        {
+            var instance = new ActorEffectInstance(ActorEffectLoader.Load(BuildBubbleDat())!);
+            var frame = new ZoneParticleFrame(new Vector3(0f, -1f, 5f), 0.5f, Vector3.One);
+            for (int i = 0; i < 10; i++) instance.Update(1f, frame);
+            Assert.Contains(instance.Emitters, e => e.Layer.Name == "idle" && e.Emitter.Particles.Count > 0);
+
+            instance.Stop();
+            for (int i = 0; i < 30; i++) instance.Update(1f, frame);
+            Assert.False(instance.HasParticles);
+        }
+
+        [Fact]
+        public void PlayChain_WithoutTheRoutine_ReturnsFalse()
+        {
+            Assert.False(new ActorEffectInstance(ActorEffectLoader.Load(BuildModelDat())!).PlayChain(GeomancyModels.BubbleRoutine));
+        }
+
+        /// <summary>
+        /// A DAT with no skeleton or <c>info</c> section: its own joint references are the origin and its size scale is 1.
+        /// </summary>
+        [Fact]
+        public void OwnJointReferenceAndSizeScale_WithoutASkeletonOrInfo_AreTheOriginAndOne()
+        {
+            var effects = ActorEffectLoader.Load(BuildBubbleDat())!;
+
+            Assert.Null(effects.Skeleton);
+            Assert.Null(effects.SizeScales);
+            Assert.Equal(Vector3.Zero, effects.OwnJointReference(0));
+            Assert.Equal(Vector3.Zero, effects.OwnJointReference(43));
+            Assert.Equal(Vector3.Zero, effects.OwnJointReference(-1));
+            Assert.Equal(1f, effects.SizeScaleFor(1));
+        }
+
+        /// <summary>
+        /// The retail geomancy models (#813): the Indi- aura of light (model 1922, file 52217, <c>glig</c>) and LandSandBoat's
+        /// Geo-Regen luopan (model 2856, file 53151, <c>gsli</c>). <c>star</c> starts <c>eff0</c> at 70 (and the luopan's
+        /// <c>mh00</c> at 120); the luopan skeleton puts reference 0 at its origin and 43 1.8 up; the medium size class is
+        /// 0.75 of the DAT's size.
+        /// </summary>
+        [Fact]
+        public void RetailGeomancyModels_ChainTheirBubble_OnTheLuopanSkeleton()
+        {
+            RetailData.SkipIfMissing();
+            var rm = new ResourceManager(GameDirectory);
+            rm.InitializeFileTable();
+
+            var aura = rm.GetActorEffects(GeomancyModels.IndiAuraModelId(6))!;
+            Assert.Equal(new[] { ("eff0", 70) }, aura.RoutineChain(GeomancyModels.BubbleRoutine).Select(s => (s.RoutineId, s.StartFrame)).ToArray());
+            Assert.Equal(Vector3.Zero, aura.OwnJointReference(0));
+            Assert.Equal(-1.8f, aura.OwnJointReference(43).Y, 3);
+            Assert.Equal(0.75f, aura.SizeScaleFor(1), 3);
+            Assert.Equal(1.12f, aura.SizeScaleFor(2), 3);
+
+            var luopan = rm.GetActorEffects(2856)!;
+            Assert.Equal(new[] { ("eff0", 70), ("mh00", 120) }, luopan.RoutineChain(GeomancyModels.BubbleRoutine).Select(s => (s.RoutineId, s.StartFrame)).ToArray());
+
+            // eff0 starts the aura's six auto-running generators; before it nothing of them shows.
+            var instance = new ActorEffectInstance(aura);
+            Assert.True(instance.PlayChain(GeomancyModels.BubbleRoutine));
+            for (int i = 0; i < 60; i++) instance.Update(1f, RetailFrame);
+            Assert.False(instance.HasParticles);
+            for (int i = 0; i < 120; i++) instance.Update(1f, RetailFrame);
+            Assert.Contains(instance.Emitters, e => e.Layer.Name == "sen8" && e.Emitter.Particles.Count > 0);
+        }
+
+        public static TheoryData<byte> IndiElements()
+        {
+            var elements = new TheoryData<byte>();
+            for (byte element = 0; element < GeomancyModels.SetSize; element++) elements.Add(element);
+            return elements;
+        }
+
+        /// <summary>Every retail Indi- aura keeps up while it lasts and empties once stopped, model 1920's idle <c>tb01</c> included (#813).</summary>
+        [Theory]
+        [MemberData(nameof(IndiElements))]
+        public void RetailIndiAura_LastsUntilStopped_ThenEmpties(byte element)
+        {
+            RetailData.SkipIfMissing();
+            var rm = new ResourceManager(GameDirectory);
+            rm.InitializeFileTable();
+            var instance = new ActorEffectInstance(rm.GetActorEffects(GeomancyModels.IndiAuraModelId(element))!);
+
+            instance.PlayChain(GeomancyModels.BubbleRoutine);
+            for (int i = 0; i < 600; i++) instance.Update(1f, RetailFrame);
+            Assert.True(instance.HasParticles);
+            instance.Stop();
+            for (int i = 0; i < 600; i++) instance.Update(1f, RetailFrame);
+            Assert.False(instance.HasParticles);
+        }
+
+        // ── keyed actor effects (#8, #813) ───────────────────────────────────────
+
+        [Fact]
+        public void KeyedActorEffects_KeepAnInstancePerKey_AndReplaceItWhenTheEffectsChange()
+        {
+            var a = ActorEffectLoader.Load(BuildBubbleDat())!;
+            var b = ActorEffectLoader.Load(BuildBubbleDat())!;
+            var attached = new KeyedActorEffects<uint>();
+
+            Assert.Null(attached.Show(7, a));
+            var first = attached.Attach(7, 7, new ActorEffectInstance(a));
+            attached.EndFrame(_ => true);
+            Assert.Same(first, attached.Show(7, a));
+            attached.EndFrame(_ => true);
+
+            // Another element's model: the old aura stops (it has nothing live yet, so nothing is left to finish).
+            Assert.Null(attached.Show(7, b));
+            Assert.True(first.Instance.IsStopping);
+            attached.Attach(7, 7, new ActorEffectInstance(b));
+            Assert.Single(attached.Live);
+            Assert.Equal(1, attached.Count);
+        }
+
+        private static (KeyedActorEffects<uint> Effects, KeyedActorEffects<uint>.Attached OnDrawn, KeyedActorEffects<uint>.Attached OnGone) TwoKeysWithParticles()
+        {
+            var bubble = ActorEffectLoader.Load(BuildBubbleDat())!;
+            var frame = new ZoneParticleFrame(new Vector3(0f, -1f, 5f), 0.5f, Vector3.One);
+            var effects = new KeyedActorEffects<uint>();
+            var onDrawn = effects.Attach(1, 1, new ActorEffectInstance(bubble));
+            var onGone = effects.Attach(2, 2, new ActorEffectInstance(bubble));
+            for (int i = 0; i < 10; i++)
+            {
+                onDrawn.Instance.Update(1f, frame);
+                onGone.Instance.Update(1f, frame);
+            }
+            effects.EndFrame(serverId => serverId == 1); // both shown this frame
+            return (effects, onDrawn, onGone);
+        }
+
+        /// <summary>
+        /// A key not shown in a frame stops; on an actor still drawn its particles finish there, on an actor no longer drawn
+        /// it goes at once.
+        /// </summary>
+        [Fact]
+        public void KeyedActorEffects_StopAKeyNotShown_AndKeepItOnlyOnADrawnActor()
+        {
+            var (effects, onDrawn, onGone) = TwoKeysWithParticles();
+            Assert.Equal(2, effects.Live.Count);
+
+            effects.EndFrame(serverId => serverId == 1); // neither shown since
+            Assert.Empty(effects.Live);
+            Assert.Same(onDrawn, Assert.Single(effects.Stopping));
+            Assert.True(onDrawn.Instance.IsStopping);
+            Assert.DoesNotContain(onGone, effects.Stopping);
+        }
+
+        /// <summary>A stopping instance is dropped once its particles are gone.</summary>
+        [Fact]
+        public void KeyedActorEffects_DropAStoppingInstanceOnceItsParticlesAreGone()
+        {
+            var (effects, onDrawn, _) = TwoKeysWithParticles();
+            var frame = new ZoneParticleFrame(new Vector3(0f, -1f, 5f), 0.5f, Vector3.One);
+            effects.EndFrame(serverId => serverId == 1);
+
+            for (int i = 0; i < 30; i++) onDrawn.Instance.Update(1f, frame);
+            effects.EndFrame(serverId => serverId == 1);
+            Assert.Empty(effects.Stopping);
+            Assert.Equal(0, effects.Count);
+        }
+
+        [Fact]
+        public void KeyedActorEffects_Clear_ForgetsEverything()
+        {
+            var (effects, _, _) = TwoKeysWithParticles();
+            effects.EndFrame(serverId => serverId == 1);
+            effects.Clear();
+            Assert.Equal(0, effects.Count);
+        }
 }
 }

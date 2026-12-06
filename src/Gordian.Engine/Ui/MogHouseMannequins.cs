@@ -9,7 +9,7 @@ namespace Gordian.Engine.Ui
 {
     /// <summary>
     /// The mannequins standing in the Mog House (#93). A mannequin is a character model, not a furniture mesh, so each placed one is a
-    /// client-side entity, as the room's door is: no name (nothing targets it), the race of its item, what it wears from S2C 0x026
+    /// client-side entity, as the room's door is: no name, kept out of targeting (<see cref="IsMannequin"/>), the race of its item, what it wears from S2C 0x026
     /// (LandSandBoat sends that at zone-in and after 0x03B). Faces are the mannequins' own carved head, which also gives the model
     /// its held pose in place of the breathing idle (<c>CharacterEquipmentResolver.MannequinFace</c>). While its window is open it
     /// spins, clockwise from above (retail capture <c>Mog_House_Mannequin_Spin.mp4</c>, 2026-11-06).
@@ -46,6 +46,15 @@ namespace Gordian.Engine.Ui
             _inventory = inventory;
             _layout = layout;
         }
+
+        /// <summary>The ids after <see cref="FirstServerId"/> the mannequins take: a slot of either safe (<see cref="IdOf"/>).</summary>
+        private const uint IdSpan = 0x200;
+
+        /// <summary>
+        /// Whether an entity is one of these client-side mannequins. Targeting skips them (<c>TargetCycling.IsTargetable</c>): the
+        /// server has no such entity to talk to, and a nameless entity is otherwise a target (#747).
+        /// </summary>
+        public static bool IsMannequin(WorldEntity entity) => entity.ServerId - FirstServerId < IdSpan;
 
         private static uint IdOf(FurniturePlacement piece) => FirstServerId + (piece.Container == ContainerId.MogSafe2 ? 0x100u : 0u) + piece.Slot;
 

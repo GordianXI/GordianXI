@@ -164,7 +164,13 @@ namespace Gordian.Core.Network
         /// <summary><c>/coords [on|off]</c>: the viewport's position overlay (your X, height, Y and the distance to your target); client only.</summary>
         PositionOverlay,
         /// <summary><c>/campose look|fov|off|get ...</c>: holds the viewport camera at an exact eye, aim and field of view (#766); client only, <see cref="ChatCommandResult.Message"/> is the arguments.</summary>
-        CameraPose
+        CameraPose,
+        /// <summary>
+        /// <c>/anon [on|off]</c>: hides the player from all searches except name searches and shows their name in blue (C2S
+        /// 0x0DC <c>AnonymityFlg</c>, #802); no mode toggles it. <see cref="ChatCommandResult.Rest"/> is the mode. The command and its subcommands are the
+        /// retail client's own (its help text in <c>ROM/119/65.DAT</c>); the flag from XiPackets world/client/0x00DC.
+        /// </summary>
+        Anonymity
     }
 
     public sealed class ChatCommandResult
@@ -317,6 +323,9 @@ namespace Gordian.Core.Network
                     "mentor" => TryParseRestMode(args.Trim(), out var mentorMode)
                         ? new ChatCommandResult { Kind = ChatCommandResultKind.Mentor, Rest = mentorMode }
                         : new ChatCommandResult { Kind = ChatCommandResultKind.LocalNotice, Message = "Usage: /mentor [on|off]" },
+                    "anon" => TryParseRestMode(args.Trim(), out var anonMode)
+                        ? new ChatCommandResult { Kind = ChatCommandResultKind.Anonymity, Rest = anonMode }
+                        : new ChatCommandResult { Kind = ChatCommandResultKind.LocalNotice, Message = "Usage: /anon [on|off]" },
 
                     // Macros and their commands (#339, #362)
                     "macro" => new ChatCommandResult { Kind = ChatCommandResultKind.Macro, Message = args },

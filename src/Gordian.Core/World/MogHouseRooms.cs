@@ -84,7 +84,7 @@ namespace Gordian.Core.World
 
         /// <summary>
         /// The room's door entity for its first door record (<c>_720</c>): a closed door (status 9) at the record's centre,
-        /// named "Door", so it is targetable, blocks (<see cref="ZoneDoors.EvaluateClosed"/>) and holds its leaves shut. Null
+        /// named "Door" (its target window name), blocks (<see cref="ZoneDoors.EvaluateClosed"/>) and holds its leaves shut. Null
         /// when the room has no door record.
         /// </summary>
         public static WorldEntity? CreateExitDoor(Collision.ZoneCollisionMesh? room)

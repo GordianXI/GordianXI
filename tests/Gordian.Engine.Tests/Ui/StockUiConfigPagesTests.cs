@@ -400,5 +400,50 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal((uint)PlayerConfigFlags.Mentor, BitConverter.ToUInt32(packet, 4));
             Assert.Equal(1, packet[16]); // on
         }
+
+        /// <summary>
+        /// #802: <c>/anon [on|off]</c> sets 0x0DC AnonymityFlg (bit 2), toggling without a mode; it prints nothing itself (the
+        /// server's 0x053 does) and sends nothing before the character configuration has arrived.
+        /// </summary>
+        [Fact]
+        public async Task Anon_SetsTheAnonymityFlag()
+        {
+            var profile = new SessionProfile();
+            var world = new WorldState();
+            var localPlayer = new LocalPlayerState { ServerId = 0x01020304 };
+            var sent = new List<byte[]>();
+            Task Send(ReadOnlyMemory<byte> chunk, bool urgent) { sent.Add(chunk.ToArray()); return Task.CompletedTask; }
+            var service = new PlayerActionService(profile, world, localPlayer,
+                new CombatPacketModule(new CombatState(), localPlayer, Send), new ChatPacketModule(Send),
+                new PartyPacketModule(new PartyState(), Send), new EntityPacketModule(world, localPlayer, Send),
+                new LifecyclePacketModule(profile, Send), Send);
+            var state = new PlayerConfigState();
+            service.ConfigModule = new ConfigPacketModule(state, Send);
+
+            Assert.Equal(ChatCommandResultKind.Anonymity, ChatCommandRouter.Parse("/anon").Kind);
+            Assert.Equal(RestMode.On, ChatCommandRouter.Parse("/ANON On").Rest);
+            Assert.Equal(RestMode.Off, ChatCommandRouter.Parse("/anon off").Rest);
+            Assert.Equal(ChatCommandResultKind.LocalNotice, ChatCommandRouter.Parse("/anon maybe").Kind);
+
+            Assert.False((await service.ExecuteCommandAsync("/anon")).Success);
+            Assert.Empty(sent);
+
+            state.Apply(new S2C_0x0B4_Config(new byte[20]));
+            var result = await service.ExecuteCommandAsync("/anon");
+            Assert.True(result.Success);
+            Assert.Equal(string.Empty, result.Message);
+            var packet = Assert.Single(sent);
+            Assert.Equal(0x0DC, BitConverter.ToUInt16(packet, 0) & 0x1FF);
+            Assert.Equal((uint)PlayerConfigFlags.Anonymity, BitConverter.ToUInt32(packet, 4));
+            Assert.Equal(1, packet[16]); // on
+
+            Assert.True((await service.ExecuteCommandAsync("/anon")).Success);
+            Assert.Equal(2, sent[^1][16]); // toggled back off
+            Assert.True((await service.ExecuteCommandAsync("/anon off")).Success);
+            Assert.Equal(2, sent[^1][16]); // off
+
+            Assert.Contains("/anon [on|off]", service.GetStandardCommandsSummary());
+            Assert.Contains("Usage: /anon", service.GetStandardCommandsSummary("anon"));
+        }
     }
 }

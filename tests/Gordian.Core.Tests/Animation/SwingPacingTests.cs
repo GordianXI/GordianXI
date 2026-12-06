@@ -21,7 +21,7 @@ namespace Gordian.Core.Tests.Animation
         private sealed class CountingSink : IActionHitSink
         {
             public int Deliveries { get; private set; }
-            public void DeliverHits(ActionRequest request) => Deliveries++;
+            public void DeliverHits(ActionRequest request, int first, int count) => Deliveries++;
         }
 
         private static AnimationClip Clip(string name, float seconds) => new()
