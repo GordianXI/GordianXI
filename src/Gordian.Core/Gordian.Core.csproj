@@ -18,4 +18,9 @@
     <InternalsVisibleTo Include="Gordian.App.Tests" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- DPAPI for the profile master key on Windows (#531); THIRD_PARTY_NOTICES.md. -->
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.15" />
+  </ItemGroup>
+
 </Project>
