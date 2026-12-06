@@ -86,7 +86,11 @@ namespace Gordian.Engine.Events
         /// codes ask for them: items by id, a count of 1 as "a" / "an". Null when the table or the message is not
         /// available, so the caller can fall back to its own text.
         /// </summary>
-        public IReadOnlyList<string>? FormatTableMessage(int messageId, IReadOnlyList<int> numbers, IReadOnlyList<string>? strings = null)
+        public IReadOnlyList<string>? FormatTableMessage(int messageId, IReadOnlyList<int> numbers, IReadOnlyList<string>? strings = null) =>
+            FormatTableMessageRich(messageId, numbers, strings)?.ConvertAll(l => l.Text);
+
+        /// <summary><see cref="FormatTableMessage"/> with each line's styled runs (the item's name as an item run, #633).</summary>
+        public List<ChatLogText>? FormatTableMessageRich(int messageId, IReadOnlyList<int> numbers, IReadOnlyList<string>? strings = null)
         {
             var decoded = _tables.SystemMessages?.GetMessage(messageId);
             if (decoded == null) return null;
@@ -95,7 +99,7 @@ namespace Gordian.Engine.Events
                 Strings = strings,
                 CountOneIsArticle = true,
             };
-            return EventMessageFormatter.FormatLines(decoded, context);
+            return EventMessageFormatter.FormatRichLines(decoded, context);
         }
 
         private void OnSystemMessage(SystemMessageInfo message)

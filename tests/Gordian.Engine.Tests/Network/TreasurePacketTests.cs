@@ -250,6 +250,46 @@ namespace Gordian.Engine.Tests.Network
                 log.FormatFound(new TreasureFound(1250, 4096, 1, MobId, 0x200, false, false)));
         }
 
+        /// <summary>
+        /// The item's name in the treasure lines is an item run, drawn green as retail draws "You find a [item] on the
+        /// [target]." and "[Player] obtains a [item]." (#633 round 2, 2026-12-05); article, count and names keep the line's colour.
+        /// </summary>
+        [Fact]
+        public void Log_ItemNamesAreItemRuns()
+        {
+            var log = Log();
+            var green = Gordian.Engine.Ui.StockUiTextColors.ForCategory(Gordian.Engine.Ui.ChatLogRunCategory.Item);
+            Assert.NotNull(green);
+            string ItemOf(Gordian.Engine.Ui.ChatLogText line)
+            {
+                var run = Assert.Single(line.Runs);
+                Assert.Equal(Gordian.Engine.Ui.ChatLogRunCategory.Item, run.Category);
+                Assert.Equal(green, run.Color);
+                return line.Text.Substring(run.Start, run.Length);
+            }
+
+            var found = log.FormatFoundRich(new TreasureFound(1250, 4096, 1, MobId, 0x200, false, false)).ToList();
+            Assert.Empty(found[0].Runs); // gil
+            Assert.Equal("fire crystal", ItemOf(found[1]));
+            Assert.Equal("fire crystal", ItemOf(log.FormatSolutionRich(new TreasureSolution(0, 4096, TreasureJudge.Progress, 0x99, "Ayame", 0x99, "Ayame", true, 512)).Single()));
+            Assert.Equal("fire crystal", ItemOf(log.FormatSolutionRich(new TreasureSolution(0, 4096, TreasureJudge.Win, 0x99, "Ayame", 0, "", false, 0)).Single()));
+            var lost = log.FormatSolutionRich(new TreasureSolution(0, 4096, TreasureJudge.WinError, 0x99, "Ayame", 0, "", false, 0)).ToList();
+            Assert.Equal("fire crystal", ItemOf(lost[0]));
+            Assert.Equal("Fire crystal", ItemOf(lost[1]));
+        }
+
+        [Fact]
+        public void ItemText_CountsStayInTheLineColour()
+        {
+            var record = new Gordian.Core.Resources.Models.ItemRecord { ItemId = 4096, Name = "Fire Crystal", LogName = "fire crystal", LogPlural = "fire crystals" };
+            var many = Gordian.Engine.Ui.ChatLogItemText.Describe("You buy ", record, 12, " from the guild.");
+            Assert.Equal("You buy 12 fire crystals from the guild.", many.Text);
+            Assert.Equal((11, 13), (many.Runs[0].Start, many.Runs[0].Length));
+            var one = Gordian.Engine.Ui.ChatLogItemText.Describe(string.Empty, record, 1, " was lost.", capitalize: true);
+            Assert.Equal("A fire crystal was lost.", one.Text);
+            Assert.Equal((2, 12), (one.Runs[0].Start, one.Runs[0].Length));
+        }
+
         [Fact]
         public void Log_LotWinAndLossMessages()
         {

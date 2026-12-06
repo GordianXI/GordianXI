@@ -30,18 +30,24 @@ namespace Gordian.Engine.Ui
         /// "You find 100 gil on the Goblin.", "You find a fire crystal on the Goblin." ("in the" for a container;
         /// no "the" before a named monster). Gil comes first when a packet carries both.
         /// </summary>
-        public IEnumerable<string> FormatFound(TreasureFound found)
+        public IEnumerable<string> FormatFound(TreasureFound found) => ChatLogItemText.Texts(FormatFoundRich(found));
+
+        /// <summary><see cref="FormatFound"/> with the item's name as an item run (retail draws it green, #633).</summary>
+        public IEnumerable<ChatLogText> FormatFoundRich(TreasureFound found)
         {
             string where = (found.IsContainer ? "in " : "on ") + Dropper(found);
-            if (found.Gold > 0) yield return $"You find {StockUiShop.FormatGil(found.Gold)} gil {where}.";
+            if (found.Gold > 0) yield return ChatLogText.Plain($"You find {StockUiShop.FormatGil(found.Gold)} gil {where}.");
             if (found.ItemId != 0)
             {
-                yield return $"You find {StockUiShop.DescribeCount(Item(found.ItemId), 1)} {where}.";
+                yield return ChatLogItemText.Describe("You find ", Item(found.ItemId), 1, $" {where}.");
             }
         }
 
         /// <summary>The lines for a lot, pass or judgement; a pass and a silent clear print nothing.</summary>
-        public IEnumerable<string> FormatSolution(TreasureSolution solution)
+        public IEnumerable<string> FormatSolution(TreasureSolution solution) => ChatLogItemText.Texts(FormatSolutionRich(solution));
+
+        /// <summary><see cref="FormatSolution"/> with the item's name as an item run.</summary>
+        public IEnumerable<ChatLogText> FormatSolutionRich(TreasureSolution solution)
         {
             var item = solution.ItemId != 0 ? Item(solution.ItemId) : null;
             string name = item != null ? StockUiShop.LongName(item) : "item";
@@ -52,20 +58,22 @@ namespace Gordian.Engine.Ui
                 case TreasureJudge.Progress:
                     if (solution.EntryIsLot && solution.EntryLot > 0 && solution.EntryName.Length > 0)
                     {
-                        yield return $"{solution.EntryName}'s lot for the {name}: {solution.EntryLot} points.";
+                        yield return ChatLogItemText.Build($"{solution.EntryName}'s lot for the ", item != null ? name : string.Empty,
+                            item != null ? $": {solution.EntryLot} points." : $"item: {solution.EntryLot} points.");
                     }
                     break;
 
                 case TreasureJudge.Win:
-                    string what = item != null ? StockUiShop.DescribeCount(item, 1) : "an item";
-                    yield return leaderIsMe ? $"You obtain {what}." : $"{solution.LeaderName} obtains {what}.";
+                    string who = leaderIsMe ? "You obtain " : $"{solution.LeaderName} obtains ";
+                    yield return item != null ? ChatLogItemText.Describe(who, item, 1, ".") : ChatLogText.Plain(who + "an item.");
                     break;
 
                 case TreasureJudge.WinError:
-                    yield return leaderIsMe
-                        ? $"You do not meet the requirements to obtain the {name}."
-                        : $"{solution.LeaderName} does not meet the necessary requirements to obtain the {name}.";
-                    yield return $"{Capitalize(name)} lost.";
+                    string itemName = item != null ? name : string.Empty, fallback = item != null ? string.Empty : "item";
+                    yield return ChatLogItemText.Build(leaderIsMe
+                        ? "You do not meet the requirements to obtain the " + fallback
+                        : $"{solution.LeaderName} does not meet the necessary requirements to obtain the " + fallback, itemName, ".");
+                    yield return ChatLogItemText.Build(string.Empty, item != null ? name : string.Empty, item != null ? " lost." : "Item lost.", capitalize: true);
                     break;
             }
         }
@@ -78,7 +86,5 @@ namespace Gordian.Engine.Ui
         }
 
         private ItemRecord Item(ushort itemId) => StockUiShop.Lookup(_itemLookup, itemId);
-
-        private static string Capitalize(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s.Substring(1);
     }
 }

@@ -30,37 +30,42 @@ namespace Gordian.Engine.Ui
         /// stock and <c>Trade</c> the amount bought or sold; a sale of 0 means the guild's stock is full, and a negative
         /// amount a partial sale. The texts of the failures are the ones XiPackets quotes from the client.
         /// </summary>
-        public static IEnumerable<string> FormatTransaction(GuildTransaction t, Func<ushort, ItemRecord?>? itemLookup, ClientMessageController? messages = null)
+        public static IEnumerable<string> FormatTransaction(GuildTransaction t, Func<ushort, ItemRecord?>? itemLookup, ClientMessageController? messages = null) =>
+            ChatLogItemText.Texts(FormatTransactionRich(t, itemLookup, messages));
+
+        /// <summary><see cref="FormatTransaction"/> with the item's name as an item run (#633).</summary>
+        public static IEnumerable<ChatLogText> FormatTransactionRich(GuildTransaction t, Func<ushort, ItemRecord?>? itemLookup, ClientMessageController? messages = null)
         {
             ArgumentNullException.ThrowIfNull(t);
             if (t.ItemId == 0)
             {
-                yield return t.IsPurchase && t.Trade == -3 ? "Please wait longer before making another purchase."
+                yield return ChatLogText.Plain(t.IsPurchase && t.Trade == -3 ? "Please wait longer before making another purchase."
                     : t.IsPurchase && t.Trade == -5 ? "Transaction cancelled. You can only hold one item of that type."
-                    : "You were unable to carry out that transaction.";
+                    : "You were unable to carry out that transaction.");
                 yield break;
             }
 
             if (!t.IsPurchase && t.Trade == 0)
             {
-                yield return "The guild would not buy that from you. Its stock of that item is full.";
+                yield return ChatLogText.Plain("The guild would not buy that from you. Its stock of that item is full.");
                 yield break;
             }
 
             int quantity = Math.Max(1, Math.Abs((int)t.Trade));
             int id = t.IsPurchase ? (quantity == 1 ? BuyOneMessage : BuyManyMessage) : (quantity == 1 ? SellOneMessage : SellManyMessage);
-            var lines = messages?.FormatTableMessage(id, new[] { (int)t.ItemId, quantity });
+            var lines = messages?.FormatTableMessageRich(id, new[] { (int)t.ItemId, quantity });
             if (lines is { Count: > 0 })
             {
-                foreach (string line in lines) yield return line;
+                foreach (var line in lines) yield return line;
             }
             else
             {
-                string what = StockUiShop.DescribeCount(StockUiShop.Lookup(itemLookup, t.ItemId), (uint)quantity);
-                yield return t.IsPurchase ? $"You buy {what} from the guild." : $"You sell {what} to the guild.";
+                var record = StockUiShop.Lookup(itemLookup, t.ItemId);
+                yield return t.IsPurchase ? ChatLogItemText.Describe("You buy ", record, (uint)quantity, " from the guild.")
+                    : ChatLogItemText.Describe("You sell ", record, (uint)quantity, " to the guild.");
             }
 
-            if (!t.IsPurchase && t.Trade < 0) yield return "The guild could not purchase the full amount. Its stock of that item became full.";
+            if (!t.IsPurchase && t.Trade < 0) yield return ChatLogText.Plain("The guild could not purchase the full amount. Its stock of that item became full.");
         }
 
         /// <summary>Lines for a complete stock list: what the guild sells (<paramref name="sells"/>) or buys.</summary>

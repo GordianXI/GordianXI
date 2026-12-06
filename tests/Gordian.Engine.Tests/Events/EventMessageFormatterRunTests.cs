@@ -77,6 +77,22 @@ namespace Gordian.Engine.Tests.Events
         }
 
         [Fact]
+        public void ItemNames_KeepTheItemColourInsideAColourCode()
+        {
+            // The system table's message 18: "1F 7F 1C 02 obtains 01 01 01 <item 0x27>." (another player's treasure win).
+            var raw = Bytes(new byte[] { 0x1F, 0x7F, 0x1C, 0x02 }, " obtains ", new byte[] { 0x01, 0x01, 0x01, 0x20, 0x01, 0x05, 0x27, 0x82, 0x80, 0x80, 0x80 }, ".");
+            var context = new SimpleMessageContext(new[] { 4096 }, resolveName: (kind, id) => id == 4096 ? "fire crystal" : null)
+            {
+                Strings = new[] { string.Empty, string.Empty, "Ayame" },
+            };
+            var line = Single(raw, context);
+            Assert.Equal("Ayame obtains a fire crystal.", line.Text);
+            var item = Assert.Single(line.Runs, r => r.Category == ChatLogRunCategory.Item);
+            Assert.Equal("fire crystal", line.Text.Substring(item.Start, item.Length));
+            Assert.Equal(StockUiTextColors.ForCategory(ChatLogRunCategory.Item), item.Color);
+        }
+
+        [Fact]
         public void ActionNames_AreSpellsAndAbilities()
         {
             // 7027 message 2's first line: "{caster} casts 10 00." and message 43: "readies 16 01."

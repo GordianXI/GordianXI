@@ -49,44 +49,52 @@ namespace Gordian.Engine.Ui
         private static int GradeOffset(sbyte grade) => grade is >= 0 and <= 3 ? grade : 0;
 
         /// <summary>Lines for the character's own synthesis.</summary>
-        public static IEnumerable<string> FormatOwn(SynthesisOutcome outcome, Func<ushort, ItemRecord?>? itemLookup, ClientMessageController? messages = null)
+        public static IEnumerable<string> FormatOwn(SynthesisOutcome outcome, Func<ushort, ItemRecord?>? itemLookup, ClientMessageController? messages = null) =>
+            ChatLogItemText.Texts(FormatOwnRich(outcome, itemLookup, messages));
+
+        /// <summary><see cref="FormatOwn"/> with the item's name as an item run (#633).</summary>
+        public static IEnumerable<ChatLogText> FormatOwnRich(SynthesisOutcome outcome, Func<ushort, ItemRecord?>? itemLookup, ClientMessageController? messages = null)
         {
             ArgumentNullException.ThrowIfNull(outcome);
             if (outcome.IsSuccess)
             {
                 if (outcome.ItemId == 0) yield break;
                 byte count = Math.Max(outcome.Count, (byte)1);
-                var lines = messages?.FormatTableMessage(OwnSynthesizedMessage + GradeOffset(outcome.Grade), new[] { (int)outcome.ItemId, count });
+                var lines = messages?.FormatTableMessageRich(OwnSynthesizedMessage + GradeOffset(outcome.Grade), new[] { (int)outcome.ItemId, count });
                 if (lines is { Count: > 0 })
                 {
-                    foreach (string line in lines) yield return line;
+                    foreach (var line in lines) yield return line;
                 }
                 else
                 {
-                    yield return $"You synthesized {StockUiShop.DescribeCount(StockUiShop.Lookup(itemLookup, outcome.ItemId), count)}.";
+                    yield return ChatLogItemText.Describe("You synthesized ", StockUiShop.Lookup(itemLookup, outcome.ItemId), count, ".");
                 }
                 yield break;
             }
 
             string? text = ResultText(outcome.Result, outcome.ResultId);
-            if (text != null) yield return text;
+            if (text != null) yield return ChatLogText.Plain(text);
             foreach (ushort lost in outcome.LostItemIds)
             {
                 if (lost == 0) continue;
-                var lines = messages?.FormatTableMessage(OwnLostMessage, new[] { (int)lost });
+                var lines = messages?.FormatTableMessageRich(OwnLostMessage, new[] { (int)lost });
                 if (lines is { Count: > 0 })
                 {
-                    foreach (string line in lines) yield return line;
+                    foreach (var line in lines) yield return line;
                 }
                 else
                 {
-                    yield return Capitalize($"{StockUiShop.DescribeCount(StockUiShop.Lookup(itemLookup, lost), 1)} was lost.");
+                    yield return ChatLogItemText.Describe(string.Empty, StockUiShop.Lookup(itemLookup, lost), 1, " was lost.", capitalize: true);
                 }
             }
         }
 
         /// <summary>Lines for another character's synthesis.</summary>
-        public static IEnumerable<string> FormatOther(OtherSynthesisOutcome outcome, Func<ushort, ItemRecord?>? itemLookup, ClientMessageController? messages = null)
+        public static IEnumerable<string> FormatOther(OtherSynthesisOutcome outcome, Func<ushort, ItemRecord?>? itemLookup, ClientMessageController? messages = null) =>
+            ChatLogItemText.Texts(FormatOtherRich(outcome, itemLookup, messages));
+
+        /// <summary><see cref="FormatOther"/> with the item's name as an item run (#633).</summary>
+        public static IEnumerable<ChatLogText> FormatOtherRich(OtherSynthesisOutcome outcome, Func<ushort, ItemRecord?>? itemLookup, ClientMessageController? messages = null)
         {
             ArgumentNullException.ThrowIfNull(outcome);
             var strings = new[] { string.Empty, string.Empty, outcome.Name };
@@ -96,15 +104,15 @@ namespace Gordian.Engine.Ui
                 byte count = Math.Max(outcome.Count, (byte)1);
                 // Result 0x0C shows the "obtained" line, any other success the grade's "synthesized" line.
                 int id = outcome.Result == SynthesisAnswer.SuccessDesynth ? OtherObtainedMessage : OtherSynthesizedMessage + GradeOffset(outcome.Grade);
-                var lines = messages?.FormatTableMessage(id, new[] { (int)outcome.ItemId, count }, strings);
+                var lines = messages?.FormatTableMessageRich(id, new[] { (int)outcome.ItemId, count }, strings);
                 if (lines is { Count: > 0 })
                 {
-                    foreach (string line in lines) yield return line;
+                    foreach (var line in lines) yield return line;
                 }
                 else
                 {
                     string verb = outcome.Result == SynthesisAnswer.SuccessDesynth ? "obtained" : "synthesized";
-                    yield return $"{outcome.Name} {verb} {StockUiShop.DescribeCount(StockUiShop.Lookup(itemLookup, outcome.ItemId), count)}.";
+                    yield return ChatLogItemText.Describe($"{outcome.Name} {verb} ", StockUiShop.Lookup(itemLookup, outcome.ItemId), count, ".");
                 }
                 yield break;
             }
@@ -112,18 +120,17 @@ namespace Gordian.Engine.Ui
             foreach (ushort lost in outcome.LostItemIds)
             {
                 if (lost == 0) continue;
-                var lines = messages?.FormatTableMessage(OtherLostMessage, new[] { (int)lost }, strings);
+                var lines = messages?.FormatTableMessageRich(OtherLostMessage, new[] { (int)lost }, strings);
                 if (lines is { Count: > 0 })
                 {
-                    foreach (string line in lines) yield return line;
+                    foreach (var line in lines) yield return line;
                 }
                 else
                 {
-                    yield return $"{outcome.Name} lost {StockUiShop.DescribeCount(StockUiShop.Lookup(itemLookup, lost), 1)}.";
+                    yield return ChatLogItemText.Describe($"{outcome.Name} lost ", StockUiShop.Lookup(itemLookup, lost), 1, ".");
                 }
             }
         }
 
-        private static string Capitalize(string text) => text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text.Substring(1);
     }
 }

@@ -420,7 +420,8 @@ namespace Gordian.Engine.Sessions
                 foreach (var item in Inventory.SnapshotShopItems())
                 {
                     if (item.ShopIndex != index) continue;
-                    Chat.Log.Add(Ui.ChatLogChannel.System, Ui.StockUiShop.BuyMessage(Ui.StockUiShop.Lookup(ActionService.Menus.ItemLookup, item.ItemId), count));
+                    Chat.Log.Add(new Ui.ChatLogLine(Ui.ChatLogChannel.System,
+                        Ui.ChatLogItemText.Describe("You buy ", Ui.StockUiShop.Lookup(ActionService.Menus.ItemLookup, item.ItemId), count, " from the shop."), DateTime.Now));
                     return;
                 }
             };
@@ -499,20 +500,20 @@ namespace Gordian.Engine.Sessions
             var treasureLog = new Ui.StockUiTreasure(id => ActionService.Menus.ItemLookup?.Invoke(id), ResolveEntityName, () => LocalPlayer.ServerId);
             Treasure.Found += found =>
             {
-                foreach (string line in treasureLog.FormatFound(found)) Chat.Log.Add(Ui.ChatLogChannel.System, line);
+                foreach (var line in treasureLog.FormatFoundRich(found)) Chat.Log.Add(new Ui.ChatLogLine(Ui.ChatLogChannel.System, line, DateTime.Now));
             };
             Treasure.Solved += solution =>
             {
-                foreach (string line in treasureLog.FormatSolution(solution)) Chat.Log.Add(Ui.ChatLogChannel.System, line);
+                foreach (var line in treasureLog.FormatSolutionRich(solution)) Chat.Log.Add(new Ui.ChatLogLine(Ui.ChatLogChannel.System, line, DateTime.Now));
             };
             // Synthesis results print to the message log as the retail client does.
             Crafting.SynthesisCompleted += outcome =>
             {
-                foreach (string line in Ui.CraftingLog.FormatOwn(outcome, id => ActionService.Menus.ItemLookup?.Invoke(id), Messages)) Chat.Log.Add(Ui.ChatLogChannel.System, line);
+                foreach (var line in Ui.CraftingLog.FormatOwnRich(outcome, id => ActionService.Menus.ItemLookup?.Invoke(id), Messages)) Chat.Log.Add(new Ui.ChatLogLine(Ui.ChatLogChannel.System, line, DateTime.Now));
             };
             Crafting.OtherSynthesisCompleted += outcome =>
             {
-                foreach (string line in Ui.CraftingLog.FormatOther(outcome, id => ActionService.Menus.ItemLookup?.Invoke(id), Messages)) Chat.Log.Add(Ui.ChatLogChannel.System, line);
+                foreach (var line in Ui.CraftingLog.FormatOtherRich(outcome, id => ActionService.Menus.ItemLookup?.Invoke(id), Messages)) Chat.Log.Add(new Ui.ChatLogLine(Ui.ChatLogChannel.System, line, DateTime.Now));
             };
             // The synthesis animation (S2C 0x030) plays on the crafters. The guild shop's purchases and sales print to the log;
             // its lists and the open status print only for /guild while the guild shop window (#330) is not up.
@@ -529,7 +530,7 @@ namespace Gordian.Engine.Sessions
             };
             Inventory.GuildTransactionReceived += t =>
             {
-                foreach (string line in Ui.GuildShopLog.FormatTransaction(t, id => ActionService.Menus.ItemLookup?.Invoke(id), Messages)) Chat.Log.Add(Ui.ChatLogChannel.System, line);
+                foreach (var line in Ui.GuildShopLog.FormatTransactionRich(t, id => ActionService.Menus.ItemLookup?.Invoke(id), Messages)) Chat.Log.Add(new Ui.ChatLogLine(Ui.ChatLogChannel.System, line, DateTime.Now));
             };
             Inventory.GuildListCompleted += (sells, items) =>
             {
