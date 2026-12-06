@@ -548,7 +548,9 @@ namespace Gordian.Engine.Tests.Ui
             var mannequins = new MogHouseMannequins(world, h.Inventory, h.Menus.MogHouseLayout);
             mannequins.Sync(inRoom: true);
             var shown = world.Entities.Single();
-            Assert.Equal(string.Empty, shown.Name); // nothing targets it
+            Assert.Equal(string.Empty, shown.Name);
+            Assert.True(MogHouseMannequins.IsMannequin(shown));
+            Assert.False(Gordian.Engine.Input.TargetCycling.IsTargetable(shown)); // client-side: nothing targets it (#747)
             Assert.Equal((1 << 8) | MogHouseMannequins.FaceModel, shown.Appearance.FaceModel);
             Assert.Equal(0x1000, shown.Appearance.Head);
 

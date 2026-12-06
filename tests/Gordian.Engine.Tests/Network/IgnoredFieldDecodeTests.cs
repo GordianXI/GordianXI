@@ -494,9 +494,7 @@ namespace Gordian.Engine.Tests.Network
             Assert.Equal(0x0102, pc.MonstrosityFlags);
             Assert.Equal(11, pc.MonstrosityNameId1);
             Assert.Equal(12, pc.MonstrosityNameId2);
-            Assert.True(pc.HasGeoIndi);
-            Assert.Equal(5, pc.GeoIndiElement);
-            Assert.Equal(2, pc.GeoIndiSize);
+            Assert.Equal(new GeoIndiAura(true, 5, 2), pc.GeoIndiAura);
             Assert.Equal(25, pc.ModelHitboxSize);
             Assert.Equal(2.5f, pc.ModelHitboxRadius, 3);
             Assert.Equal(17, pc.MountIndex);

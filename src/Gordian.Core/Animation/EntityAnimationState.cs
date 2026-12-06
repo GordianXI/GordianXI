@@ -610,8 +610,9 @@ namespace Gordian.Core.Animation
 
             AdvanceReactions(dt, model, now);
 
-            // An action keeps the body until it ends. Death and a new model end it at once; moving ends a standing swing,
-            // chant or gesture, and stopping ends a moving swing once its hit has landed (so it does not slide in place).
+            // An action keeps the body until it ends. Death (but for a raise being accepted, #812) and a new model end it at
+            // once; moving ends a standing swing, chant or gesture, and stopping ends a moving swing once its hit has landed
+            // (so it does not slide in place).
             // Weapon draws and sheathes, presentations and finish routines keep the body while the entity moves: it slides
             // across the ground in the action's motion, as retail shows an action used while moving (#511 round 1).
             if (ActiveRoutine != null)
@@ -619,7 +620,10 @@ namespace Gordian.Core.Animation
                 bool movingSwingStopped = !isLocomotion && _actionAllowsLocomotion && (_actionHitTick < 0 || _actionTicks >= _actionHitTick);
                 bool scheduleLeft = _isWorkSchedule && !PlaysWorkSchedule(newCategory, subAnimation);
                 bool movedOff = isLocomotion && !_actionAllowsLocomotion && !SlidesWhileMoving;
-                if (modelChanged || newCategory == AnimationCategory.Death || movedOff || movingSwingStopped || scheduleLeft)
+                // A raise being accepted plays on the dead body, until the character has come alive: a second KO then ends it.
+                bool diedUnder = newCategory == AnimationCategory.Death
+                    && !(_actionRequest?.IsRaiseAccept == true && Current == AnimationCategory.Death);
+                if (modelChanged || diedUnder || movedOff || movingSwingStopped || scheduleLeft)
                 {
                     if (modelChanged) _lastModel = model;
                     EndAction(model, blend: !modelChanged);
@@ -729,8 +733,8 @@ namespace Gordian.Core.Animation
                 }
             }
 
-            // 3. Start the next action once the body is free (not dying, not changing stance).
-            if (!IsPlayingTransition && newCategory != AnimationCategory.Death && TryStartNextAction(model, isLocomotion, now))
+            // 3. Start the next action once the body is free (not changing stance; while dead, only a raise being accepted).
+            if (!IsPlayingTransition && TryStartNextAction(model, isLocomotion, now, dead: newCategory == AnimationCategory.Death))
             {
                 AdvanceAction(dt, model);
                 return;
@@ -932,7 +936,11 @@ namespace Gordian.Core.Animation
             return Math.Clamp(speed, 1f, MaxSwingSpeed);
         }
 
-        private bool TryStartNextAction(EntityModel model, bool isMoving, long now)
+        /// <summary>
+        /// Starts the oldest queued action that is not stale. While the entity is <paramref name="dead"/>, only one that
+        /// <see cref="ActionRequest.IsRaiseAccept"/> starts (#812); any other waits at the head.
+        /// </summary>
+        private bool TryStartNextAction(EntityModel model, bool isMoving, long now, bool dead)
         {
             while (_queuedActions.Count > 0)
             {
@@ -947,6 +955,11 @@ namespace Gordian.Core.Animation
                 {
                     request.DeliverHits();
                     continue;
+                }
+                if (dead && !request.IsRaiseAccept)
+                {
+                    _queuedActions.Insert(0, request);
+                    return false;
                 }
 
                 EventMotionBank? bank = null;
@@ -1077,7 +1090,7 @@ namespace Gordian.Core.Animation
             _weaponChangeIndex = 0;
             ApplyWeaponChanges(routine);
             AddControlLocks(routine, request, weaponMotion == WeaponMotion.None ? ActionFreezeSource.Actions : ActionFreezeSource.Engage, now);
-            request?.MarkStarted(now, _actionHitTick);
+            request?.MarkStarted(now, _actionHitTick, routine.HitTicks.Count > 0 ? routine.HitTargetStepTicks : 0);
             EnterSegment(model, 0);
         }
 
@@ -1374,8 +1387,7 @@ namespace Gordian.Core.Animation
         /// </summary>
         internal static MotionRoutine? ResolvePresentation(EntityModel model, ActionRequest request)
         {
-            if (request.Asset?.Motion is not { } bank) return null;
-            var routine = bank.BuildOnModel(model, ActionAsset.MainRoutine, request.HasSeveralTargets);
+            var routine = request.PresentationOn(model);
             return routine != null && routine.Segments.Count > 0 ? routine : null;
         }
 

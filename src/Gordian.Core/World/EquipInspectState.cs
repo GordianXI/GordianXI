@@ -63,8 +63,8 @@ namespace Gordian.Core.World
         /// <summary>The item in a slot, or 0 when the slot is empty.</summary>
         public ushort ItemIn(EquipSlotId slot) => Equipment.TryGetValue(slot, out var item) ? item.ItemId : (ushort)0;
 
-        /// <summary>The augment kind of the item in a slot (<see cref="EquipInspectItem.AugmentKind"/>), 0 for none.</summary>
-        public byte AugmentKindIn(EquipSlotId slot) => Equipment.TryGetValue(slot, out var item) ? item.AugmentKind : (byte)0;
+        /// <summary>The extra data of the item in a slot (<see cref="EquipInspectItem.ExtData"/>), all 0 for an empty slot.</summary>
+        public ItemExtData ExtDataIn(EquipSlotId slot) => Equipment.TryGetValue(slot, out var item) ? item.ExtData : default;
 
         /// <summary>
         /// The linkshell colour's 4-bit channels widened as the entity updates carry them ((c &lt;&lt; 4) + 15, LandSandBoat

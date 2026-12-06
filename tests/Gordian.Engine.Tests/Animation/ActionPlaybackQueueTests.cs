@@ -122,6 +122,38 @@ namespace Gordian.Engine.Tests.Animation
             Assert.Single(_landed); // shown once
         }
 
+        /// <summary>
+        /// A presentation whose result comes from its per-target block shows the first target's at the hit and each next
+        /// target's one step later (#773): the queue delivers the later ones as they fall due.
+        /// </summary>
+        [Fact]
+        public void Update_ShowsTheLaterTargetsHitsOneStepApart()
+        {
+            const uint second = 0x02000003;
+            _world.UpsertEntity(new WorldEntity(second, 3, EntityType.Player) { Position = new Vector3(0f, 0f, 2f), Hpp = 100 });
+            var record = Record(ActionCategory.MagicFinish, 7, Result());
+            var other = new CombatActionTargetRecord { TargetId = second };
+            other.Results.Add(Result());
+            record.Targets.Add(other);
+            _world.RemoveEntity(ActorId); // no animation state takes the request: it waits in the queue alone
+            _queue.Dispatch(record);
+            var posted = Assert.Single(_queue.Outstanding());
+
+            long start = Stopwatch.GetTimestamp();
+            long tick = Stopwatch.Frequency / 60;
+            posted.MarkAccepted(start);
+            posted.MarkStarted(start, 0, hitTargetStepTicks: 100);
+            posted.DeliverHits(start); // the actor's routine reached its hit
+            Assert.Equal(new[] { TargetId }, _landed.ConvertAll(l => l.Target.ServerId));
+
+            _queue.Update(start + 99 * tick);
+            Assert.Single(_landed);
+            Assert.Equal(1, _queue.OutstandingCount);
+            _queue.Update(start + 100 * tick);
+            Assert.Equal(new[] { TargetId, second }, _landed.ConvertAll(l => l.Target.ServerId));
+            Assert.Equal(0, _queue.OutstandingCount);
+        }
+
         [Fact]
         public void AnimatedActorWithNothingToPlay_LandsTheHitAtOnce()
         {

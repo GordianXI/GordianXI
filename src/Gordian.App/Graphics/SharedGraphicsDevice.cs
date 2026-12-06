@@ -195,12 +195,7 @@ namespace Gordian.App.Graphics
                 try
                 {
                     if (!GraphicsDevice.IsBackendSupported(backend)) continue;
-                    return backend switch
-                    {
-                        GraphicsBackend.Direct3D11 => GraphicsDevice.CreateD3D11(options),
-                        GraphicsBackend.Vulkan => GraphicsDevice.CreateVulkan(options),
-                        _ => throw new PlatformNotSupportedException($"Backend {backend} is not supported.")
-                    };
+                    return GraphicsDeviceFactory.Create(backend, options);
                 }
                 catch (Exception ex)
                 {

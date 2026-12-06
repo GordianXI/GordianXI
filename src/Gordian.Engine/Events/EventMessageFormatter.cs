@@ -30,7 +30,8 @@ namespace Gordian.Engine.Events
         /// The name of the thing a 0x01 block refers to: <paramref name="kind"/> is its type byte and
         /// <paramref name="id"/> the thing's id. The formatter asks only for '#' (0x23) item name, 0x24 item log name
         /// (singular), 0x25 item log name (plural), '3' (0x33) key item name, '5' (0x35) key item plural, '8' (0x38) zone
-        /// name, 0x17 weather adjective, 0x18 weather noun; the other kinds are mapped onto these first. Null when unknown.
+        /// name, 0x17 weather adjective, 0x18 weather noun, 'A' (0x41) Records of Eminence objective; the other kinds are
+        /// mapped onto these first. Null when unknown.
         /// </summary>
         string? ResolveName(byte kind, int id);
 
@@ -138,7 +139,11 @@ namespace Gordian.Engine.Events
         /// <summary>A job point category's name by number (0x7F 0xB1: job x 32 + k).</summary>
         public const byte JobPointKind = 0xB1;
 
-        /// <summary>A Records of Eminence objective's name by objective id (0x01 kind 0x41; messages 697, 704, 705).</summary>
+        /// <summary>
+        /// A Records of Eminence objective's name by objective id: 0x01 kind 0x41 in the basic-message table (messages 697,
+        /// 704, 705), kind 0x40 in the zone tables (402 lines, every one naming an objective; Rabao 11914 "Y-you have yet
+        /// to complete the Records of Eminence objective ...?").
+        /// </summary>
         public const byte RoeObjectiveKind = (byte)'A';
 
         /// <summary>The 0x01 kind with no value (01 01 01) that stands for the article of the item tag after it.</summary>
@@ -417,7 +422,8 @@ namespace Gordian.Engine.Events
         /// The text of a 0x01 tag. Item kinds 0x23-0x2A (xi-tools docs/dialog/format.md): 0x23 the item's name, 0x24 and
         /// 0x26-0x28 its singular log name, 0x25 its plural log name, 0x29 / 0x2A (two values: count parameter, item
         /// parameter) the singular or plural log name by the count; 0x03 / 0x04 a number; 0x33 / 0x36 a key item's name,
-        /// 0x35 its plural; 0x37 / 0x38 a zone's name; 0x17 a weather's adjective, 0x18 its noun. Others, and names the context cannot resolve, print as
+        /// 0x35 its plural; 0x37 / 0x38 a zone's name; 0x17 a weather's adjective, 0x18 its noun; 0x40 / 0x41 a Records of
+        /// Eminence objective's name. Others, and names the context cannot resolve, print as
         /// &lt;kind id&gt;.
         /// </summary>
         private static string FormatName(EventMessageSegment segment, IEventMessageContext context)
@@ -459,6 +465,9 @@ namespace Gordian.Engine.Events
                     break;
                 case 0x37:
                     resolveAs = ZoneKind;
+                    break;
+                case 0x40:
+                    resolveAs = RoeObjectiveKind;
                     break;
             }
             // A kind that is not a printable character (0x17, 0x84...) shows as hex, never as a control character.

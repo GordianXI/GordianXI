@@ -58,7 +58,11 @@ namespace Gordian.Engine.Ui
 
         public Func<ChatCommandResult, ChatText, Task<PlayerActionResult>>? ExecuteRich { get; set; }
 
-        /// <summary>Resolves a canonical leading command phrase; preserves all chat-body identities.</summary>
+        /// <summary>
+        /// Sends a line holding auto-translate phrases. Resolves a canonical leading command phrase; preserves all
+        /// chat-body identities. Chat, tells, <c>/echo</c> and server <c>!</c> commands carry phrases; any other
+        /// command with a phrase is refused.
+        /// </summary>
         public async Task SubmitAsync(ChatText line, ChatInputMode mode)
         {
             if (line.Phrases.Count == 0) { await SubmitAsync(line.Text, mode).ConfigureAwait(false); return; }
@@ -88,7 +92,10 @@ namespace Gordian.Engine.Ui
             }
             var parsed = command || defaultTell ? ChatCommandRouter.Parse(rich.Text, SendKindOf(mode))
                 : new ChatCommandResult { Kind = ChatCommandResultKind.SendChat, SpeechKind = SendKindOf(mode), Message = rich.Text };
+            // A server !command keeps the phrases in its arguments: LSB's !zone reads a zone name phrase's marker bytes (#779).
+            bool serverCommand = parsed.Kind == ChatCommandResultKind.ServerCommand;
             if (parsed.Kind is not (ChatCommandResultKind.SendChat or ChatCommandResultKind.SendTell or ChatCommandResultKind.LocalEcho)
+                    && !serverCommand
                 || !rich.Text.EndsWith(parsed.Message, StringComparison.Ordinal))
             { Log.Add(ChatLogChannel.Error, "Auto-translate phrases are supported in chat message bodies only."); return; }
             var body = rich.Slice(rich.Text.Length - parsed.Message.Length, parsed.Message.Length);
@@ -96,7 +103,8 @@ namespace Gordian.Engine.Ui
             { Log.Add(ChatLogChannel.Error, "A phrase cannot be used as a command or recipient."); return; }
             try
             {
-                if (ExpandTokens is { } expand) body = body.TransformPlain(expand);
+                // A !command goes out as typed, as on the plain-text path.
+                if (ExpandTokens is { } expand && !serverCommand) body = body.TransformPlain(expand);
                 // Check after expansion, before any send; no marker or multibyte text is truncated.
                 body.Encode(new byte[128]);
                 if (parsed.Kind == ChatCommandResultKind.LocalEcho) { AddPhraseLine(ChatLogChannel.Echo, body.Display, body); return; }

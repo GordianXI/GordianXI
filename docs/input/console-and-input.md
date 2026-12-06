@@ -56,13 +56,17 @@ incoming dispatcher. Incoming fixed phrases resolve into the local English label
 unknown and malformed markers remain visible placeholders, not dropped bytes.
 
 Chat routing supports default channels, channel slash aliases, tells (including
-last partner) and local `/echo`. The router's message-body suffix is projected back
+last partner), local `/echo` and server `!` commands. The router's message-body suffix is projected back
 onto the identity spans; phrase identities in the recipient are rejected.
+A `!` command line keeps the phrases in its arguments and goes out as say text (C2S 0x0B5), whole and
+unexpanded, as a plain `!` command does ([#779](https://github.com/jimmy58663/GordianXI/issues/779)):
+LandSandBoat's `!zone` takes a zone name phrase, finding its `FD` marker after `!zone ` and reading the group and
+id bytes that follow it (`scripts/commands/zone.lua`).
 A complete leading slash-command phrase is consumed as syntax **only** when its
 identity resolves in the installed catalog to the exact displayed local English
 label, and the entire verb ends at whitespace or end-of-line. On explicit submission
 it uses the ordinary command dispatcher and its existing policy; Tab never executes
-it. No Unicode/braces stripping, guessed aliases, `!` phrase commands, partial verbs
+it. No Unicode/braces stripping, guessed aliases, a phrase as a `!` command's verb, partial verbs
 or arbitrary recipient/action-argument conversion is performed. A command phrase
 inside `/party`, `/tell`, `/say`, `/echo` or ordinary text remains a binary body token.
 Use `/say ` explicitly to send a leading command phrase as conversation. Unknown or
@@ -139,12 +143,20 @@ the failure and can retry on the next load. Clone never migrates again. Unsuppor
 profile versions, catalog revisions and modes are not migrated or reinterpreted.
 
 Switching layouts never resets explicit overrides. A separately confirmed **Restore
-selected defaults** releases known keyboard overrides to inheritance, preserving
+default keys** releases known keyboard overrides to inheritance, preserving
 unknown entries/chords, the archive, mouse/gamepad bindings and all camera settings.
 There is no Convert button or frozen-legacy mode. Cancellation changes nothing;
 a profile/layout change while confirmation is pending invalidates that confirmation.
 Older builds cannot promise lossless editing of this schema: keep the archive when
 downgrading. The retained bindings map is not a flattened modern keyboard export.
+
+The Keyboard Layouts card names the layouts Compact 1, Compact 2 and Full, as the
+in-game Keyboard Size row does (`ControlsInputViewModel.DisplayName`), and shows
+"Unknown (saved by a newer version)" for a profile version, catalog revision or mode
+this build cannot edit; its buttons then change nothing. The restore question sits in
+a box under the buttons with Restore and Cancel, and keeps its own text while other
+status lines (a save, a gamepad reset) go to the status line; choosing a layout, on
+the card or in game (Keyboard Size), closes it (#677).
 
 Sessions resolve deep copies, then apply their own camera choices. Shared changes
 refresh both assignment displays and open config rows, and block held keys until
@@ -300,7 +312,7 @@ Outside menus, `TargetPartyUp` / `TargetPartyDown` start at self when no own-par
 
 `TargetCycling` (Engine) picks the target for the targeting keys, matching retail (checked in retail by the maintainer, 2026-09-29, #134).
 
-- **Candidates:** spawned, not hidden or invisible, named entities other than elevators and ships, within 50 yalms of the player (the monster draw distance) and inside the camera's horizontal field of view, ordered left to right on screen (at the same position, nearest first). The screen side is worked out on the ground plane in the renderer's mirrored display space ((-x, z); the camera's yaw is a display-space yaw, `TargetCycling.ViewBasis`), with the orbital eye `Distance` behind the player; projecting raw world positions instead mirrors left and right and misplaces the eye (the first in-game test: d-pad reversed, only a Rarab 5 yalms away targetable). `Gather_ScreenSideMatchesTheRenderedCamera` checks the side against the display camera's own matrices.
+- **Candidates:** spawned entities the server's flags leave targetable (`WorldEntity.IsServerTargetable`: not hidden, invisible, asleep, TargetOff, auto-target only or a dead monster) other than elevators and ships, with or without a name ([#747](https://github.com/jimmy58663/GordianXI/issues/747): retail on local LSB, 2026-12-05, Tabs to Sea Serpent Grotto's nameless door `_4w0`, shows it in the target window with no name and opens it on Enter, and Tabs to Al Zahbi's nameless model-52 point; the nameless banners and doors it skips carry LandSandBoat's untargetable flag, TargetOff), within 50 yalms of the player (the monster draw distance) and inside the camera's horizontal field of view, ordered left to right on screen (at the same position, nearest first). The screen side is worked out on the ground plane in the renderer's mirrored display space ((-x, z); the camera's yaw is a display-space yaw, `TargetCycling.ViewBasis`), with the orbital eye `Distance` behind the player; projecting raw world positions instead mirrors left and right and misplaces the eye (the first in-game test: d-pad reversed, only a Rarab 5 yalms away targetable). `Gather_ScreenSideMatchesTheRenderedCamera` checks the side against the display camera's own matrices.
 - **A current target that leaves the screen** (or the 50-yalm range) stays in the order past the edge it left by, so the next press carries on from that side (maintainer's in-game test).
 - **Tab / Shift+Tab** (`TargetNearest` / `TargetPrevious`, also the right / left triggers): with nothing targeted, the closest candidate by distance; otherwise the next candidate to the right / left of the current target, wrapping to the left-most / right-most. Your own character is never picked.
 - **D-pad right / left** (`TargetCursorRight` / `TargetCursorLeft`): with nothing targeted, yourself; otherwise the next candidate to the right / left, with you in the order at your own screen position (the centre in first person); past the edge of the screen it returns to you. Profiles saved before these actions existed have the d-pad moved onto them on load (`InputProfile.EnsureTargetCursorBindings`).

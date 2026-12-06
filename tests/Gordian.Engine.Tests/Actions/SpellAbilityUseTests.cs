@@ -660,6 +660,49 @@ namespace Gordian.Engine.Tests.Actions
             Assert.True(menus.Top!.IsCommandMenu);
         }
 
+        /// <summary>
+        /// #686: the service builds the Magic lists from the Blue Mage slots of S2C 0x044 and the status effects of S2C 0x037,
+        /// and an open list follows a new 0x044 and the effects.
+        /// </summary>
+        [Fact]
+        public void CommandMenuMagic_FollowsTheBlueMageSlotsAndUnbridledLearning()
+        {
+            const ushort VenomShell = 513, Sandspin = 524, Thunderbolt = 736;
+            LoadMenus();
+            _service.Catalog = Gordian.Engine.Tests.Ui.StockUiBlueMagicTests.Catalog();
+            Learn(VenomShell, Sandspin, Thunderbolt);
+            var job = new byte[92];
+            job[4] = (byte)JobId.BlueMage;
+            job[68 + (int)JobId.BlueMage] = 99;
+            _localPlayer.UpdateFromJobInfo(new S2C_0x01B_JobInfo(job));
+            _localPlayer.UpdateVitals(100, 500, 0);
+            void SetSpells(params byte[] slots)
+            {
+                var payload = new byte[S2C_0x044_ExtendedJob.FullPayloadLength];
+                payload[0] = (byte)JobId.BlueMage;
+                slots.CopyTo(payload, 4);
+                Assert.True(_localPlayer.ApplyExtendedJob(new S2C_0x044_ExtendedJob(payload)));
+            }
+            SetSpells(Sandspin - 512);
+
+            var menus = _service.Menus;
+            Assert.True(menus.OpenCommandMenu(new StockUiTargetContext(StockUiTargetKind.Monster, HareId, "Forest_Hare")));
+            var magic = menus.OpenActionList(StockUiActionList.Spells, 0, menus.Top!)!;
+            Assert.Equal(new[] { "Sandspin" }, magic.ActionRows.Select(r => r.Name));
+
+            // The server's answer to a set (a new S2C 0x044) reaches the open list.
+            SetSpells(Sandspin - 512, VenomShell - 512);
+            Assert.Equal(new[] { "Sandspin", "Venom Shell" }, magic.ActionRows.Select(r => r.Name));
+
+            // Unbridled Learning (485: low byte 0xE5 in slot 0, its high bits 1) brings Thunderbolt in.
+            var status = new byte[0x60];
+            Array.Fill(status, (byte)0xFF, 0, 32);
+            status[0] = 0xE5;
+            status[72] = 1;
+            _localPlayer.UpdateFromCharStatus(new S2C_0x037_CharStatus(status));
+            Assert.Equal(new[] { "Sandspin", "Venom Shell", "Thunderbolt" }, magic.ActionRows.Select(r => r.Name));
+        }
+
         private const uint RabbitId = 0x02020203, GuardId = 0x01100101;
         private const ushort RabbitIndex = 26, GuardIndex = 257;
 

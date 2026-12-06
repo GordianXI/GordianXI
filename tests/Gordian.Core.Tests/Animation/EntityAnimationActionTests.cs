@@ -18,7 +18,7 @@ namespace Gordian.Core.Tests.Animation
         private sealed class CountingSink : IActionHitSink
         {
             public int Deliveries { get; private set; }
-            public void DeliverHits(ActionRequest request) => Deliveries++;
+            public void DeliverHits(ActionRequest request, int first, int count) => Deliveries++;
         }
 
         private static AnimationClip Clip(string name, float seconds) => new()
@@ -94,10 +94,11 @@ namespace Gordian.Core.Tests.Animation
         /// <summary>
         /// #772: a spell's <c>main</c> waits (0x3C) on the caster's release <c>shwh</c> (1 tick, then the shared <c>wash</c>'s 60)
         /// before its target stage <c>tgt0</c>, so the result <c>tgt0</c> shows at once lands at 4 + 61. An action on several
-        /// targets runs the release without waiting: the result lands at 4, and the release's own clip is the same either way.
+        /// targets waits too, on its faster clock (#773: 0.72 of each tick), so the result lands at 47; the release's own clip
+        /// is the same either way.
         /// </summary>
         [Fact]
-        public void Presentation_WaitsOnTheReleaseForOneTarget_AndNotForSeveral()
+        public void Presentation_WaitsOnTheRelease_OnTheFasterClockForSeveral()
         {
             var model = Model([("mw1", 1f)],
                 ("shwh", MotionRoutineBuilder.Routine(1, MotionRoutineBuilder.Link(0x03, "sswh", 1), MotionRoutineBuilder.Link(0x3B, "wash", 0))),
@@ -110,7 +111,7 @@ namespace Gordian.Core.Tests.Animation
             var one = bank.BuildOnModel(model, ActionAsset.MainRoutine)!;
             var several = bank.BuildOnModel(model, ActionAsset.MainRoutine, severalTargets: true)!;
             Assert.Equal(new[] { 65 }, one.HitTicks);
-            Assert.Equal(new[] { 4 }, several.HitTicks);
+            Assert.Equal(new[] { 47 }, several.HitTicks); // 65 x 0.72 (#773)
             Assert.Equal(one.Segments, several.Segments);
             Assert.Same(one, bank.BuildOnModel(model, ActionAsset.MainRoutine));
             Assert.Same(several, bank.BuildOnModel(model, ActionAsset.MainRoutine, severalTargets: true));
@@ -118,23 +119,28 @@ namespace Gordian.Core.Tests.Animation
 
         /// <summary>
         /// #772: the playing routine is matched by reference (the sound and effect trackers), so threads that build a bank's
-        /// <c>main</c> on a model for the first time at once all get the one cached routine, for each view.
+        /// <c>main</c> on a model for the first time at once all get the one cached routine, for each view. Each builder has
+        /// its own thread, so all of them reach the barrier (#831: a thread-pool loop could hand one worker two builders and
+        /// hang); a barrier that still does not fill fails the test instead of hanging it.
         /// </summary>
         [Fact]
-        public void Presentation_FirstBuiltOnSeveralThreadsAtOnce_IsOneRoutine()
+        public async System.Threading.Tasks.Task Presentation_FirstBuiltOnSeveralThreadsAtOnce_IsOneRoutine()
         {
             var main = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(200,
                 MotionRoutineBuilder.Link(0x3C, "shwh", 4), MotionRoutineBuilder.Link(0x03, "mdam", 0)), "main")!;
             var bank = new EventMotionBank(2801, [], [main]);
             var model = PresentationDatBuilder.Caster();
-            using var start = new System.Threading.Barrier(8);
+            const int builders = 16;
+            using var start = new System.Threading.Barrier(builders);
 
-            var built = new MotionRoutine?[16];
-            System.Threading.Tasks.Parallel.For(0, 16, new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = 8 }, i =>
+            var built = new MotionRoutine?[builders];
+            var threads = Enumerable.Range(0, builders).Select(i => System.Threading.Tasks.Task.Factory.StartNew(() =>
             {
-                if (i < 8) start.SignalAndWait();
+                if (!start.SignalAndWait(System.TimeSpan.FromSeconds(10))) throw new System.TimeoutException("the builders never all started");
                 built[i] = bank.BuildOnModel(model, ActionAsset.MainRoutine, severalTargets: i % 2 == 1);
-            });
+            }, TestContext.Current.CancellationToken, System.Threading.Tasks.TaskCreationOptions.LongRunning,
+                System.Threading.Tasks.TaskScheduler.Default)).ToArray();
+            await System.Threading.Tasks.Task.WhenAll(threads);
 
             Assert.All(built.Where((_, i) => i % 2 == 0), r => Assert.Same(built[0], r));
             Assert.All(built.Where((_, i) => i % 2 == 1), r => Assert.Same(built[1], r));
@@ -365,6 +371,141 @@ namespace Gordian.Core.Tests.Animation
             state.Advance(Tick, AnimationCategory.Death, 0, model);
             Assert.False(state.IsPlayingAction);
             Assert.Equal(1, sink2.Deliveries);
+        }
+
+        /// <summary>A KO'd character's get-up: the raise presentation links its <c>stnd</c>, the <c>std?</c> clip for 200 ticks (#812).</summary>
+        private static EntityModel KnockedOutModel() =>
+            Model([("std", 3.4f), ("ded", 1f), ("at0", 1f)],
+                ("stnd", MotionRoutineBuilder.Routine(200, MotionRoutineBuilder.PlayClip("std?", 0, 200, 0, 20, 1))),
+                Swing("ati0", "at0", 60, 30));
+
+        private static ActionRequest RaiseAccept(ActionAsset? asset = null) => new()
+        {
+            Motion = ActionMotion.Routine,
+            Routine = "stnd",
+            Asset = asset,
+            IsRaiseAccept = true,
+            ReceivedTimestamp = Stopwatch.GetTimestamp()
+        };
+
+        /// <summary>Raise's <c>main</c> as file 3311 has it: op 0x09 <c>stnd</c> (on its target) at tick 29, the hit at 243.</summary>
+        private static EventMotionBank RaiseBank() => new(3311, [],
+        [
+            MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(296,
+                MotionRoutineBuilder.Link(0x03, "none", 29), MotionRoutineBuilder.Link(0x09, "stnd", 214), MotionRoutineBuilder.Link(0x03, "mdam", 0)), "main")!
+        ]);
+
+        /// <summary>
+        /// #812: an action on its own actor runs its presentation's op 0x09 links (which run on the other actor) on the
+        /// actor's body as well, at their ticks: Raise stands the character up from tick 29. Played on one target, the
+        /// presentation moves no body (its hit alone).
+        /// </summary>
+        [Fact]
+        public void Presentation_OnItself_RunsItsTargetLinksOnTheActor()
+        {
+            var model = KnockedOutModel();
+            var bank = RaiseBank();
+
+            Assert.Empty(bank.BuildOnModel(model, ActionAsset.MainRoutine)!.Segments);
+            var self = bank.BuildOnModel(model, ActionAsset.MainRoutine, onItself: true)!;
+            Assert.Equal([("std", 29)], self.Segments.Select(s => (s.ClipName, s.StartTick)));
+            Assert.Equal(new[] { 243 }, self.HitTicks);
+            Assert.Same(self, bank.BuildOnModel(model, ActionAsset.MainRoutine, onItself: true));
+        }
+
+        /// <summary>
+        /// #812: a raise accept with its presentation plays the presentation's <c>main</c> on the dead body. The get-up clip
+        /// holds its first frame (the body lying) until <c>stnd</c> starts at tick 29, then plays (retail: the body rises after
+        /// the presentation's first sparkles).
+        /// </summary>
+        [Fact]
+        public void RaiseAccept_PlaysThePresentation_AndGetsUpAtItsTick()
+        {
+            var model = KnockedOutModel();
+            var bank = RaiseBank();
+            var state = new EntityAnimationState();
+            Run(state, model, AnimationCategory.Death, 5);
+
+            state.EnqueueAction(RaiseAccept(asset: new ActionAsset(ActionAssetKind.Spell, 511, 3311, bank, null)));
+            Run(state, model, AnimationCategory.Death, 1);
+            Assert.Same(bank.BuildOnModel(model, ActionAsset.MainRoutine, onItself: true), state.ActiveRoutine);
+            Assert.Equal("std", state.CurrentClip!.Name);
+            Run(state, model, AnimationCategory.Death, 27);
+            Assert.Equal(0f, state.ElapsedSeconds);
+            Run(state, model, AnimationCategory.Death, 4);
+            Assert.True(state.ElapsedSeconds > 0f);
+        }
+
+        /// <summary>
+        /// Accepting a Raise (#812): the action starts while the character still lies dead and keeps the body until it ends,
+        /// through the server's status turning alive about 2 s later, as the retail client stands the character up before
+        /// that status arrives.
+        /// </summary>
+        [Fact]
+        public void RaiseAccept_StartsWhileDead_AndKeepsTheBodyWhenTheStatusComesBack()
+        {
+            var model = KnockedOutModel();
+            var state = new EntityAnimationState();
+            Run(state, model, AnimationCategory.Death, 5);
+
+            state.EnqueueAction(RaiseAccept());
+            Run(state, model, AnimationCategory.Death, 1);
+            Assert.True(state.IsPlayingAction);
+            Assert.Equal("std", state.CurrentClip!.Name);
+
+            Run(state, model, AnimationCategory.Death, 120);
+            Assert.True(state.IsPlayingAction);
+            Run(state, model, AnimationCategory.Idle, 60);
+            Assert.True(state.IsPlayingAction);
+            Run(state, model, AnimationCategory.Idle, 40);
+            Assert.False(state.IsPlayingAction);
+        }
+
+        /// <summary>
+        /// #812: once the raised character has come alive, a second KO before the raise's routine ends ends it, as death
+        /// ends any action.
+        /// </summary>
+        [Fact]
+        public void RaiseAccept_IsEndedByASecondKOOnceAlive()
+        {
+            var model = KnockedOutModel();
+            var state = new EntityAnimationState();
+            Run(state, model, AnimationCategory.Death, 5);
+
+            state.EnqueueAction(RaiseAccept());
+            Run(state, model, AnimationCategory.Death, 60);
+            Run(state, model, AnimationCategory.Idle, 30);
+            Assert.True(state.IsPlayingAction);
+            Run(state, model, AnimationCategory.Death, 1);
+            Assert.False(state.IsPlayingAction);
+        }
+
+        /// <summary>While the entity lies dead, a routine that is not a raise accept waits, as before #812.</summary>
+        [Fact]
+        public void WhileDead_ARoutineThatIsNotARaiseWaits()
+        {
+            var model = KnockedOutModel();
+            var state = new EntityAnimationState();
+            Run(state, model, AnimationCategory.Death, 5);
+
+            state.EnqueueAction(Request(ActionMotion.Routine, routine: "stnd"));
+            Run(state, model, AnimationCategory.Death, 10);
+            Assert.False(state.IsPlayingAction);
+        }
+
+        /// <summary>A swing queued while the entity lies dead waits, and plays once it is alive again.</summary>
+        [Fact]
+        public void WhileDead_ASwingWaitsUntilTheEntityIsAlive()
+        {
+            var model = KnockedOutModel();
+            var state = new EntityAnimationState();
+            Run(state, model, AnimationCategory.Death, 5);
+
+            state.EnqueueAction(Request(ActionMotion.Swing));
+            Run(state, model, AnimationCategory.Death, 10);
+            Assert.False(state.IsPlayingAction);
+            Run(state, model, AnimationCategory.Combat, 1);
+            Assert.True(state.IsPlayingAction);
         }
 
         /// <summary>

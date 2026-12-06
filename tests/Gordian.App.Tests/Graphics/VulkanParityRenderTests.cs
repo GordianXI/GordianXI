@@ -40,7 +40,7 @@ namespace Gordian.App.Tests.Graphics
             try
             {
                 if (!GraphicsDevice.IsBackendSupported(backend)) return null;
-                gd = backend == GraphicsBackend.Vulkan ? GraphicsDevice.CreateVulkan(options) : GraphicsDevice.CreateD3D11(options);
+                gd = GraphicsDeviceFactory.Create(backend, options);
             }
             catch
             {

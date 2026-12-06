@@ -58,6 +58,22 @@ namespace Gordian.Tests.Shared
             }.Concat(more).Append(MotionRoutineBuilder.Link(0x03, "mdam", 0)).ToArray());
 
         /// <summary>
+        /// The commands of a spell <c>main</c> with a per-target block (ops 0x31 / 0x32, #773): it waits (0x3C) on the caster's
+        /// release <c>shwh</c>, opens the block at tick 4, starts <c>tgt0</c> in it at tick 5 and closes it at 14 (a 10-tick
+        /// step), then runs <paramref name="more"/>.
+        /// </summary>
+        internal static byte[][] TargetBlockMainCommands(params byte[][] more) => new[]
+        {
+            MotionRoutineBuilder.Link(0x3C, "shwh", 4),
+            MotionRoutineBuilder.Command(0x31, 2, 1, 0),
+            MotionRoutineBuilder.Link(0x03, "tgt0", 9),
+            MotionRoutineBuilder.Command(0x32, 2, 0, 0),
+        }.Concat(more).ToArray();
+
+        /// <summary>The <c>main</c> section of <see cref="TargetBlockMainCommands"/>.</summary>
+        internal static byte[] SpellMainWithTargetBlock(params byte[][] more) => Routine("main", 200, TargetBlockMainCommands(more));
+
+        /// <summary>
         /// A caster whose release <c>shwh</c> says 1 tick, links the shared stop <c>stwh</c> and then waits (0x3B) on the
         /// shared <c>wash</c> (60 ticks), so a spell waiting on it waits 61.
         /// </summary>

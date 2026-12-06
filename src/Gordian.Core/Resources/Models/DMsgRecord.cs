@@ -117,6 +117,14 @@ namespace Gordian.Core.Resources.Models
         /// </summary>
         MountHelp,
         /// <summary>
+        /// The augment strings (ROM/220/58.DAT, EN, 2048 rows; JP ROM/220/57): printf formats the item description fills
+        /// in ("HP%+d", "\"Store TP\"%+d", "{FIR}%+d" with <c>{FIR}</c> ... <c>{DKN}</c> standing for the element icons),
+        /// the pet headings (128 "Pet:"), weapon skill names (640-757), Magian trial objectives (1024-1145), the crafting
+        /// shields' objectives (1949-1977) and 2047 "[Trial %d]" (#800). Found 2026-12-04 by searching the DATs for an
+        /// augment's text; its id order is not the augment ids' (LandSandBoat <c>sql/augments.sql</c>).
+        /// </summary>
+        AugmentStrings,
+        /// <summary>
         /// The rest of the quest log's name tables (#488), each record an id (the quest's bit in its area's S2C 0x056 block),
         /// a name and the Client / Summary text: Outlands (ROM/176/65, file 55711), Aht Urhgan (ROM/176/66, 55712), Abyssea
         /// (ROM/242/64, 55713), Crystal War (ROM/196/6, 55722), Adoulin (ROM/293/70, 55739) and Coalition assignments

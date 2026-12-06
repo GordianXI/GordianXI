@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using Gordian.Engine.Graphics;
+using Gordian.Engine.Ui;
 using Gordian.Core.World;
 
 namespace Gordian.Engine.Input
@@ -51,13 +52,17 @@ namespace Gordian.Engine.Input
         public readonly record struct Candidate(uint ServerId, float ScreenX, float DistanceSquared, bool IsSelf);
 
         /// <summary>
-        /// Whether an entity can be picked by cycling at all: spawned, named, not a transport, and targetable by the server's
-        /// state (<see cref="WorldEntity.IsServerTargetable"/>: not hidden, invisible, asleep, TargetOff, auto-target only or
-        /// a dead monster).
+        /// Whether an entity can be picked by cycling at all: spawned, not a transport, and targetable by the server's state
+        /// (<see cref="WorldEntity.IsServerTargetable"/>: not hidden, invisible, asleep, TargetOff, auto-target only or a dead
+        /// monster). A name is not needed (#747): retail on local LSB (2026-12-05) targets Sea Serpent Grotto's nameless door
+        /// <c>_4w0</c> (index 493) with Tab, shows it in the target window with no name and opens it with C2S 0x01A on
+        /// Enter, and targets Al Zahbi's nameless model-52 point (index 580) too. The nameless scenery NPCs retail skips
+        /// (conquest banners, most doors) carry LandSandBoat's untargetable entity flag (TargetOff). The Mog House's client-side
+        /// mannequins are never targets (<see cref="MogHouseMannequins.IsMannequin"/>).
         /// </summary>
         public static bool IsTargetable(WorldEntity entity) =>
-            entity.IsSpawned && entity.IsServerTargetable && !string.IsNullOrWhiteSpace(entity.Name)
-            && entity.Type is not (EntityType.Elevator or EntityType.Ship);
+            entity.IsSpawned && entity.IsServerTargetable && entity.Type is not (EntityType.Elevator or EntityType.Ship)
+            && !MogHouseMannequins.IsMannequin(entity);
 
         /// <summary>
         /// A world position on the ground plane in the space the camera's angles are in: the renderer draws the world

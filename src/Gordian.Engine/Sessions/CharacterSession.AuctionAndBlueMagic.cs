@@ -73,8 +73,7 @@ namespace Gordian.Engine.Sessions
             var player = LocalPlayer;
             bool main = player.MainJob == JobId.BlueMage, sub = !main && player.SubJob == JobId.BlueMage;
             if (!main && !sub) return null;
-            var data = main ? player.MainJobData : player.SubJobData;
-            IReadOnlyList<byte> slots = data is { IsBlueMage: true } ? data.BlueSpells : new byte[StockUiBlueMagic.SlotCount];
+            IReadOnlyList<byte> slots = player.BlueMageJobData?.BlueSpells ?? new byte[StockUiBlueMagic.SlotCount];
             int level = main ? player.MainJobLevel : player.SubJobLevel;
             return new StockUiBlueMagicState(level, sub, slots, Progression.BluSpellPointBonus, player.HasSpell);
         }

@@ -666,6 +666,20 @@ namespace Gordian.Engine.Tests.Network
             Assert.Equal(25, f.Sent[0][4]);
         }
 
+        /// <summary>#747: a nameless door can be targeted and locked on to; the reply names it by its index, as /track does.</summary>
+        [Fact]
+        public async Task Command_LockOn_NamesANamelessTargetByIndex()
+        {
+            var f = new ServiceFixture();
+            f.World.UpsertEntity(new WorldEntity(0x010B01ED, 493, EntityType.Door) { IsSpawned = true, IsListedUnnamed = true });
+            f.Service.SetTargetByServerId(0x010B01ED);
+
+            var locked = await f.Service.ExecuteCommandAsync("/lockon");
+
+            Assert.True(f.Service.IsLockedOn);
+            Assert.Equal("Locked on to #493.", locked.Message);
+        }
+
         [Fact]
         public async Task Command_ProposeAndVote()
         {

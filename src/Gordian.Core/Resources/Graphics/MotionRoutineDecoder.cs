@@ -34,6 +34,8 @@ namespace Gordian.Core.Resources.Graphics
     /// (<see cref="SharedControlLocks"/>). The swings and the cast chants carry none, so the player moves while attacking or
     /// casting. Named <c>IdleLockCasterControl</c> in xi-tools docs/reference/ps2_beta_2001.md and read as "the player
     /// cannot act" in docs/ability/mixer.md; the routines above were read from the retail DATs (2026-11-12, #511).</item>
+    /// <item>0x31 / 0x32 open and close the per-target block (<see cref="TargetSteps"/>, #773): the commands between them
+    /// play once for each target of the action.</item>
     /// <item>0x76 / 0x77 ranged start / finish: run the actor's <c>lc&lt;NN&gt;</c> / <c>ls&lt;NN&gt;</c> (xi-tools
     /// docs/fx/effect_system.md op list, docs/ability/mixer.md "lc&lt;NN&gt; (RangedStart) then ls&lt;NN&gt; (RangedFinish)"),
     /// NN from the u32 kind at +0x08 and the ranged slot's RangeType (<see cref="RangedRoutineName"/>): the ranged attack's
@@ -55,7 +57,11 @@ namespace Gordian.Core.Resources.Graphics
         private const byte OpEnd = 0x00;
         private const byte OpStartGenerator = 0x02;
         private const byte OpPlayClip = 0x05;
-        private const byte OpLink = 0x03;
+        /// <summary>Op 0x03: run a routine without waiting.</summary>
+        internal const byte OpLink = 0x03;
+
+        /// <summary>Op 0x09: run a routine on the action's other actor (xi-tools docs/fx/effect_system.md).</summary>
+        internal const byte OpLinkTarget = 0x09;
         private const byte OpLinkWait = 0x3B;
         /// <summary>Op 0x57: run the actor's own routine without waiting.</summary>
         internal const byte OpLinkActor = 0x57;
@@ -73,6 +79,12 @@ namespace Gordian.Core.Resources.Graphics
         internal const byte OpRangedFinish = 0x77;
         private const byte OpSpellEffect = 0x19;
         private const byte OpControlLock = 0x2E;
+
+        /// <summary>Op 0x31: opens the per-target block (<see cref="TargetSteps"/>).</summary>
+        internal const byte OpTargetBlockStart = 0x31;
+
+        /// <summary>Op 0x32: closes the per-target block (<see cref="TargetSteps"/>).</summary>
+        internal const byte OpTargetBlockEnd = 0x32;
         private const byte OpSetStance = 0x8C;
         private const byte OpBaseModel = 0x98;
 
@@ -81,6 +93,56 @@ namespace Gordian.Core.Resources.Graphics
         /// (magic) and <c>ldad</c> (ranged: the <c>ls??</c> finishes link it, e.g. <c>ls06</c> at tick 30).
         /// </summary>
         private static bool IsHitLink(string reference) => reference is "dada" or "mdam" or "ldad";
+
+        /// <summary>
+        /// The per-target step of each command of a routine's command list (starting at <paramref name="commandsOffset"/>),
+        /// by its position in the list, or null when the routine has no per-target block. Ops 0x31 and 0x32 bracket the
+        /// commands an action plays once for each of its targets, in the S2C 0x028's target order, each target's pass
+        /// starting the block's length (the ticks from the 0x31 to the 0x32) after the one before; a command between them
+        /// gets that length, every other command (the two markers included) 0. Nearly every block holds one routine start
+        /// (0x03): 575 of the 578 blocks of the spell presentations 2800-3899, 1,073 of 1,082 of the job abilities' and
+        /// monster moves' (scan of 2026-12-04), single-target spells included; Curaga II starts <c>tgt0</c> inside an 8-tick
+        /// block, Protectra IV (file 2930) inside a 120-tick one.
+        /// <para>
+        /// Read against retail (LSB, West Sarutabaruta, 2026-12-04, #773, the camera rig): a white mage cast on herself and
+        /// two party members. Curaga III (file 2809, a 10-tick block) lit its targets 1.97, 2.17 and about 2.30 s after the
+        /// finish packet, and Protectra IV's per-target sound (file 2930, a 120-tick block) came 1.82, 3.25 and 4.70 s after
+        /// it, each in the packet's target order: the third target twice the step after the first, so the delay follows the
+        /// target's place, not one fixed wait. The step is on the several-target clock (Protectra IV's 120 ticks last 86,
+        /// <c>TargetPasses.SeveralTargetsTimeScale</c>). The commands after the 0x32 are read as keeping their own
+        /// clock rather than waiting for the last target's pass (PROVISIONAL: of every presentation only spell 218's
+        /// <c>proc</c> follows a block long enough to tell). <b>Beyond xi-tools</b>, whose op tables leave 0x31 and 0x32 out.
+        /// </para>
+        /// </summary>
+        internal static int[]? TargetSteps(ReadOnlySpan<byte> payload, int commandsOffset)
+        {
+            List<(byte Op, int Start)>? commands = null;
+            int clock = 0;
+            for (int p = commandsOffset; p >= 0 && p + 8 <= payload.Length;)
+            {
+                byte op = payload[p];
+                if (op == OpEnd) break;
+                (commands ??= new List<(byte, int)>()).Add((op, clock));
+                clock += BinaryPrimitives.ReadUInt16LittleEndian(payload.Slice(p + 4));
+                p += Math.Max(1, BinaryPrimitives.ReadUInt16LittleEndian(payload.Slice(p + 1)) & 0x1F) * 4;
+            }
+            if (commands == null) return null;
+
+            int[]? steps = null;
+            for (int open = 0; open < commands.Count; open++)
+            {
+                if (commands[open].Op != OpTargetBlockStart) continue;
+                int close = open + 1;
+                while (close < commands.Count && commands[close].Op is not (OpTargetBlockEnd or OpTargetBlockStart)) close++;
+                if (close >= commands.Count || commands[close].Op != OpTargetBlockEnd) continue;
+                int step = commands[close].Start - commands[open].Start;
+                if (step <= 0) continue;
+                steps ??= new int[commands.Count];
+                for (int i = open + 1; i < close; i++) steps[i] = step;
+                open = close;
+            }
+            return steps;
+        }
 
         /// <summary>
         /// Reads a routine's commands. Returns null when the payload is too short or its command offset is out of range.
@@ -92,6 +154,8 @@ namespace Gordian.Core.Resources.Graphics
             int commandsOffset = BinaryPrimitives.ReadInt32LittleEndian(payload.Slice(0x14)) - 16;
             int totalTicks = BinaryPrimitives.ReadInt32LittleEndian(payload.Slice(0x1C));
             if (commandsOffset < 0 || commandsOffset >= payload.Length) return null;
+            int[]? targetSteps = TargetSteps(payload, commandsOffset);
+            int index = 0;
 
             var commands = new List<MotionRoutineCommand>();
             var sounds = new List<RoutineSoundCommand>();
@@ -111,7 +175,9 @@ namespace Gordian.Core.Resources.Graphics
                 clock += BinaryPrimitives.ReadUInt16LittleEndian(payload.Slice(p + 4));
                 int duration = BinaryPrimitives.ReadUInt16LittleEndian(payload.Slice(p + 6));
                 var command = payload.Slice(p, Math.Min(sizeBytes, payload.Length - p));
-                RoutineSoundCollector.ReadCommand(op, command, start, sounds, ref choiceGroup, ref choiceGroups);
+                int targetStep = targetSteps?[index] ?? 0;
+                index++;
+                RoutineSoundCollector.ReadCommand(op, command, start, sounds, ref choiceGroup, ref choiceGroups, targetStep);
                 if (op == OpSpellEffect && command.Length >= 12)
                 {
                     (spellEffects ??= new List<RoutineSpellEffect>()).Add(new RoutineSpellEffect(start, (int)BinaryPrimitives.ReadUInt32LittleEndian(command.Slice(8))));
@@ -134,7 +200,8 @@ namespace Gordian.Core.Resources.Graphics
                         break;
 
                     case OpLink or OpLinkWait or OpLinkActor or OpLinkActorWait when command.Length >= 12:
-                        commands.Add(new MotionRoutineCommand(op, start, duration, ReadId(command.Slice(8, 4)), 0, 0, 1, 1.0f, -1, 0));
+                        commands.Add(new MotionRoutineCommand(op, start, duration, ReadId(command.Slice(8, 4)), 0, 0, 1, 1.0f, -1, 0,
+                            TargetStepTicks: targetStep));
                         break;
 
                     case OpFlinchSource or OpFlinchTarget when command.Length >= 0x1C:
@@ -295,7 +362,9 @@ namespace Gordian.Core.Resources.Graphics
         }
 
         /// <summary>
-        /// Flattens one routine (see <see cref="BuildAll"/>); null when it has no clip, hit or reaction.
+        /// Flattens one routine (see <see cref="BuildAll"/>); null when it has no clip, hit or reaction. A hit reached from a
+        /// per-target block (<see cref="TargetSteps"/>; a link inside one carries the step on to everything it reaches) gives
+        /// its step to <see cref="MotionRoutine.HitTargetStepTicks"/> when it is the first.
         /// </summary>
         public static MotionRoutine? Build(IReadOnlyDictionary<string, RawMotionRoutine> routines, string name, Func<string, bool> clipExists,
             int rangeType = -1)
@@ -303,13 +372,14 @@ namespace Gordian.Core.Resources.Graphics
             if (!routines.TryGetValue(name, out var root)) return null;
 
             var segments = new List<MotionSegment>();
-            var hits = new List<int>();
+            var hits = new List<(int Tick, int Step)>();
             var weaponChanges = new List<WeaponVisibilityChange>();
             var controlLocks = new List<ControlLock>();
             int flinchTicks = 0, poseIndex = -1, poseTicks = 0;
-            int end = Flatten(root, 0, 0);
+            int end = Flatten(root, 0, 0, 0);
 
-            int Flatten(RawMotionRoutine routine, int baseTick, int depth)
+            // targetStep: the per-target step of the block the link reaching this routine was in (an outer block's wins), or 0.
+            int Flatten(RawMotionRoutine routine, int baseTick, int depth, int targetStep)
             {
                 int shift = 0; // blocking links push the rest of the routine back by the child's length
                 int routineEnd = baseTick;
@@ -347,19 +417,20 @@ namespace Gordian.Core.Resources.Graphics
                             string ranged = RangedRoutineName(command.Op == OpRangedFinish, command.RangedKind, rangeType);
                             if (ranged.Length > 0 && depth < MaxLinkDepth && routines.TryGetValue(ranged, out var rangedChild))
                             {
-                                routineEnd = Math.Max(routineEnd, Flatten(rangedChild, at, depth + 1));
+                                routineEnd = Math.Max(routineEnd, Flatten(rangedChild, at, depth + 1, targetStep));
                             }
                             break;
 
                         default:
+                            int step = targetStep != 0 ? targetStep : command.TargetStepTicks;
                             if (IsHitLink(command.Reference))
                             {
-                                hits.Add(at);
+                                hits.Add((at, step));
                             }
                             else if (depth < MaxLinkDepth && command.Reference != routine.Name
                                      && routines.TryGetValue(command.Reference, out var child))
                             {
-                                int childEnd = Flatten(child, at, depth + 1);
+                                int childEnd = Flatten(child, at, depth + 1, step);
                                 routineEnd = Math.Max(routineEnd, childEnd);
                                 if (command.Op is OpLinkWait or OpLinkActorWait) shift += WaitTicks(child, routines);
                             }
@@ -389,7 +460,8 @@ namespace Gordian.Core.Resources.Graphics
                 Name = name,
                 TotalTicks = end,
                 Segments = segments,
-                HitTicks = hits,
+                HitTicks = hits.ConvertAll(h => h.Tick),
+                HitTargetStepTicks = hits.Count > 0 ? hits[0].Step : 0,
                 FlinchTicks = flinchTicks,
                 PoseFlashIndex = poseIndex,
                 PoseFlashTicks = poseTicks,

@@ -34,6 +34,7 @@ public class AutoTranslateInputTests
     [Theory]
     [InlineData("/p Syn", 6)]
     [InlineData("/tell Fixture Syn", 21)]
+    [InlineData("!zone Syn", 12)]
     public async System.Threading.Tasks.Task SelectedPhraseTravelsThroughRouterAndRealPacketBuilder(string draft, int offset)
     {
         byte[]? sent = null;
