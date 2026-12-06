@@ -108,6 +108,60 @@ namespace Gordian.Core.Tests.Profiles
             Assert.Equal(json, File.ReadAllText(copy));
         }
 
+        /// <summary>
+        /// With the key store locked or refusing access (PR #830): secrets load as empty without being marked for
+        /// re-entry, the profile can't launch, and saving writes every stored value back exactly as it was. No
+        /// <c>.undecryptable</c> copy is made.
+        /// </summary>
+        [Fact]
+        public void LockedStore_LeavesTheSavedSecretsUntouched()
+        {
+            string cipher = ProfileCrypto.Encrypt("hunter2");
+            string json = $$"""{ "Profiles": [ {{ProfileJson(cipher, "JBSWY3DPEHPK3PXP", name: "Waiting")}} ] }""";
+            string storePath = Path.Combine(_folder, ProfileStorageService.StoreFileName);
+            File.WriteAllText(storePath, json);
+
+            using (MasterKeyStore.LockedStoreForTests())
+            {
+                var loaded = ProfileStorageService.Load(_folder); // assigns an id and saves
+                var profile = loaded.Profiles.Single();
+                Assert.Equal(string.Empty, profile.Password);
+                Assert.Equal("JBSWY3DPEHPK3PXP", profile.OtpSeed); // legacy plain text needs no key
+                Assert.True(profile.SecretsLocked);
+                Assert.False(profile.SecretsNeedReentry);
+                Assert.Contains("key store is locked", profile.GetLaunchProblem());
+                Assert.False(File.Exists(Path.Combine(_folder, ProfileStorageService.UndecryptableCopyFileName)));
+
+                // Typed over while locked: never saved, the old values go back as they were.
+                profile.Password = "typed while locked";
+                profile.Clone().SaveToFile(_folder);
+                ProfileStorageService.Save(_folder, loaded);
+                string saved = File.ReadAllText(storePath);
+                using var parsed = JsonDocument.Parse(saved);
+                var savedProfile = parsed.RootElement.GetProperty("Profiles")[0];
+                Assert.Equal(cipher, savedProfile.GetProperty("Password").GetString());
+                Assert.Equal("JBSWY3DPEHPK3PXP", savedProfile.GetProperty("OtpSeed").GetString());
+                Assert.DoesNotContain("typed while locked", saved);
+                Assert.DoesNotContain(nameof(AccountProfile.SecretsNeedReentry), saved);
+            }
+
+            // Unlocked again: the same file decrypts.
+            var unlocked = ProfileStorageService.Load(_folder).Profiles.Single();
+            Assert.Equal("hunter2", unlocked.Password);
+            Assert.False(unlocked.SecretsLocked);
+        }
+
+        /// <summary>A secret typed into a new profile while the store is locked is not saved, and never as plain text.</summary>
+        [Fact]
+        public void LockedStore_NeverWritesANewSecretAsPlainText()
+        {
+            using (MasterKeyStore.LockedStoreForTests())
+            {
+                string json = JsonSerializer.Serialize(new AccountProfile { ProfileName = "New", Password = "fresh secret" });
+                Assert.DoesNotContain("fresh secret", json);
+            }
+        }
+
         [Fact]
         public void HealthyProfile_DoesNotWriteTheMark()
         {

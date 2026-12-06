@@ -14,11 +14,18 @@ namespace Gordian.Core.Profiles.KeyStorage
         NotFound,
 
         /// <summary>
-        /// The store holds an entry for GordianXI that cannot be used: it does not decrypt (DPAPI after a Windows password
-        /// reset), is not a key, or the user refused access. It must never be overwritten unless
-        /// <see cref="IMasterKeyVault.TryQuarantine"/> moved it aside first.
+        /// The store holds an entry for GordianXI that is damaged: it does not decrypt (DPAPI after a Windows password
+        /// reset) or is not a key. It must never be overwritten unless <see cref="IMasterKeyVault.TryQuarantine"/> moved it
+        /// aside first.
         /// </summary>
         Unreadable,
+
+        /// <summary>
+        /// The store holds GordianXI's key but won't give it this session: the keyring is locked and its unlock prompt was
+        /// cancelled, the player clicked Deny, or the store can't ask now (an SSH session on macOS). Nothing may be created,
+        /// moved or saved over; the key is read again at the next start.
+        /// </summary>
+        Refused,
 
         /// <summary>The store cannot be used on this system (library missing, no Secret Service running).</summary>
         Unavailable,

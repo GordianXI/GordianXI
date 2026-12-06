@@ -9,10 +9,14 @@ using Gordian.Core.Diagnostics;
 namespace Gordian.Core.Profiles.KeyStorage
 {
     /// <summary>The master key in use, where it is kept, and what went wrong finding it (shown to the player).</summary>
-    /// <param name="Key">The 32-byte master key.</param>
+    /// <param name="Key">The 32-byte master key, or null when <paramref name="Locked"/>.</param>
     /// <param name="Location">The OS key store's name, or the fallback file's path.</param>
-    /// <param name="Problem">A key that could not be read and was set aside, or null.</param>
-    internal sealed record MasterKeyResolution(byte[] Key, string Location, string? Problem);
+    /// <param name="Problem">A key that could not be read and was set aside, a store that refused it, or null.</param>
+    /// <param name="Locked">
+    /// The OS key store holds the key but refused it this session (<see cref="VaultReadStatus.Refused"/>): there is no key,
+    /// nothing may be encrypted or decrypted, and the profiles' secrets stay exactly as saved.
+    /// </param>
+    internal sealed record MasterKeyResolution(byte[]? Key, string Location, string? Problem, bool Locked = false);
 
     /// <summary>
     /// Finds or makes the profile master key (#531). The OS key store (<see cref="IMasterKeyVault"/>) comes first. Without
@@ -60,6 +64,14 @@ namespace Gordian.Core.Profiles.KeyStorage
                         vault = null;
                     }
                 }
+                else if (status == VaultReadStatus.Refused)
+                {
+                    // The key is there but not for this session: make no new key anywhere and touch no file, so the next
+                    // unlocked start finds everything as it was (#531, PR #830).
+                    string refused = $"{vault.Name} is locked or refused access to the profile master key ({error}). Unlock it (or allow GordianXI access) and restart GordianXI. Until then the saved passwords and authenticator keys stay as they are, and the profiles that use them can't launch.";
+                    GordianLog.Warn(LogCategories.Profile, refused);
+                    return new MasterKeyResolution(null, vault.Name, refused, Locked: true);
+                }
                 else if (status == VaultReadStatus.Unavailable)
                 {
                     GordianLog.Warn(LogCategories.Profile, $"{vault.Name} is not available ({error}).");
@@ -94,10 +106,10 @@ namespace Gordian.Core.Profiles.KeyStorage
 
             if (fileKey != null)
             {
-                GordianLog.Warn(LogCategories.Profile, $"No OS key store: the profile master key stays in '{keyFilePath}'.");
+                GordianLog.Warn(LogCategories.Profile, $"No OS key store is available: the profile master key stays in '{keyFilePath}'.");
                 return new MasterKeyResolution(fileKey, keyFilePath, problem);
             }
-            GordianLog.Warn(LogCategories.Profile, $"No OS key store: creating a new profile master key in '{keyFilePath}'.");
+            GordianLog.Warn(LogCategories.Profile, $"No OS key store is available: creating a new profile master key in '{keyFilePath}'.");
             return KeepInFile(keyFilePath, NewKey(), fileStuck, problem);
         }
 
@@ -148,7 +160,11 @@ namespace Gordian.Core.Profiles.KeyStorage
             try
             {
                 byte[]? key = MasterKeyText.TryDecode(File.ReadAllText(path));
-                if (key != null) return key;
+                if (key != null)
+                {
+                    RestrictToOwner(path);
+                    return key;
+                }
                 why = "it is not 64 hex digits";
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -200,16 +216,35 @@ namespace Gordian.Core.Profiles.KeyStorage
             return false;
         }
 
+        /// <summary>The key file's mode on Linux and macOS: owner read and write only (chmod 600).</summary>
+        internal const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+
+        /// <summary>
+        /// Sets an existing key file to <see cref="OwnerOnly"/> on Unix when it is anything else (an older build or a copy
+        /// may have left it 644), logging the change. Windows files keep the user profile folder's ACL.
+        /// </summary>
+        private static void RestrictToOwner(string path)
+        {
+            if (OperatingSystem.IsWindows()) return;
+            try
+            {
+                UnixFileMode mode = File.GetUnixFileMode(path);
+                if (mode == OwnerOnly) return;
+                File.SetUnixFileMode(path, OwnerOnly);
+                GordianLog.Info(LogCategories.Profile, $"Set '{path}' to owner read/write only (was {Convert.ToString((int)mode, 8)}).");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                GordianLog.Warn(LogCategories.Profile, $"Could not restrict '{path}' to its owner: {ex.Message}");
+            }
+        }
+
         private static void WriteKeyFile(string path, byte[] key)
         {
             try
             {
                 File.WriteAllText(path, MasterKeyText.Encode(key));
-                if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS() || OperatingSystem.IsFreeBSD())
-                {
-                    // Owner read/write only (chmod 600).
-                    File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-                }
+                if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, OwnerOnly);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

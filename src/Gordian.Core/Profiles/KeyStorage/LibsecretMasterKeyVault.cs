@@ -13,6 +13,13 @@ namespace Gordian.Core.Profiles.KeyStorage
     /// P/Invoke), with the attributes in a GLib hash table. No <c>libsecret-1.so.0</c>, or no Secret Service on the
     /// session bus (a minimal window manager, SSH, a container), reads as <see cref="VaultReadStatus.Unavailable"/> and the
     /// key stays in the fallback file. An entry that is not a key can't be set aside here and is left alone.
+    /// <para>
+    /// A read first searches without unlocking (<c>secret_password_searchv_sync</c>, <c>SECRET_SEARCH_ALL</c>), which
+    /// never prompts and finds a locked item too. No item: <see cref="VaultReadStatus.NotFound"/>, with no prompt. An item:
+    /// the lookup, which may ask to unlock the keyring once; a cancelled prompt (gnome-keyring answers with no password
+    /// and no error, ksecretd with an error) then reads as <see cref="VaultReadStatus.Refused"/>, so no new key is made
+    /// and no second prompt follows (PR #830).
+    /// </para>
     /// <para>Function signatures and the <c>SecretSchema</c> layout from the libsecret and GLib reference manuals.</para>
     /// </summary>
     [SupportedOSPlatform("linux")]
@@ -20,8 +27,12 @@ namespace Gordian.Core.Profiles.KeyStorage
     {
         private const string LibSecret = "libsecret-1.so.0";
         private const string LibGlib = "libglib-2.0.so.0";
+        private const string LibGobject = "libgobject-2.0.so.0";
         private const string SchemaName = "net.gordianxi.MasterKey";
         private const string AttributeName = "application";
+
+        /// <summary><c>SECRET_SEARCH_ALL</c> (1 &lt;&lt; 1): every matching item, locked ones included, without unlocking.</summary>
+        private const int SecretSearchAll = 1 << 1;
 
         // struct SecretSchema { const gchar *name; SecretSchemaFlags flags; SecretSchemaAttribute attributes[32];
         //                       gint reserved; gpointer reserved1..reserved7; }
@@ -46,6 +57,17 @@ namespace Gordian.Core.Profiles.KeyStorage
             IntPtr gerror;
             try
             {
+                // Is there an item at all? Searching without SECRET_SEARCH_UNLOCK never prompts and lists locked items too.
+                IntPtr found = secret_password_searchv_sync(call.Schema, call.Attributes, SecretSearchAll, IntPtr.Zero, out gerror);
+                if (gerror != IntPtr.Zero)
+                {
+                    if (found != IntPtr.Zero) Glib.FreeObjectList(found);
+                    error = TakeError(gerror);
+                    return VaultReadStatus.Unavailable;
+                }
+                if (found == IntPtr.Zero) return VaultReadStatus.NotFound;
+                Glib.FreeObjectList(found);
+
                 password = secret_password_lookupv_sync(call.Schema, call.Attributes, IntPtr.Zero, out gerror);
             }
             catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
@@ -53,12 +75,17 @@ namespace Gordian.Core.Profiles.KeyStorage
                 error = $"{LibSecret} could not be loaded: {ex.Message}";
                 return VaultReadStatus.Unavailable;
             }
+            // The item exists, so a lookup that brings nothing back was refused: the unlock prompt cancelled.
             if (gerror != IntPtr.Zero)
             {
-                error = TakeError(gerror);
-                return VaultReadStatus.Unavailable;
+                error = $"the keyring is locked: {TakeError(gerror)}";
+                return VaultReadStatus.Refused;
             }
-            if (password == IntPtr.Zero) return VaultReadStatus.NotFound;
+            if (password == IntPtr.Zero)
+            {
+                error = "the keyring is locked and was not unlocked";
+                return VaultReadStatus.Refused;
+            }
             byte[]? decoded = MasterKeyText.TryDecode(Marshal.PtrToStringUTF8(password));
             secret_password_free(password);
             if (decoded == null)
@@ -162,6 +189,14 @@ namespace Gordian.Core.Profiles.KeyStorage
             private static string? s_error;
             public static IntPtr StrHash;
             public static IntPtr StrEqual;
+            private static IntPtr s_objectUnref;
+
+            /// <summary>Frees a <c>GList</c> of GObjects (the search's <c>SecretRetrievable</c> items).</summary>
+            public static void FreeObjectList(IntPtr list)
+            {
+                if (s_objectUnref != IntPtr.Zero) g_list_free_full(list, s_objectUnref);
+                else g_list_free(list); // leaks the items, never crashes
+            }
 
             public static bool TryLoad(out string? error)
             {
@@ -180,6 +215,10 @@ namespace Gordian.Core.Profiles.KeyStorage
                         {
                             s_error = $"{LibGlib} could not be loaded";
                         }
+                        else if (NativeLibrary.TryLoad(LibGobject, out IntPtr gobject))
+                        {
+                            NativeLibrary.TryGetExport(gobject, "g_object_unref", out s_objectUnref);
+                        }
                     }
                     error = s_error;
                     return s_error == null;
@@ -189,6 +228,15 @@ namespace Gordian.Core.Profiles.KeyStorage
 
         [DllImport(LibSecret)]
         private static extern IntPtr secret_password_lookupv_sync(IntPtr schema, IntPtr attributes, IntPtr cancellable, out IntPtr error);
+
+        [DllImport(LibSecret)]
+        private static extern IntPtr secret_password_searchv_sync(IntPtr schema, IntPtr attributes, int flags, IntPtr cancellable, out IntPtr error);
+
+        [DllImport(LibGlib)]
+        private static extern void g_list_free_full(IntPtr list, IntPtr freeFunc);
+
+        [DllImport(LibGlib)]
+        private static extern void g_list_free(IntPtr list);
 
         [DllImport(LibSecret)]
         private static extern int secret_password_storev_sync(IntPtr schema, IntPtr attributes, IntPtr collection, IntPtr label, IntPtr password, IntPtr cancellable, out IntPtr error);

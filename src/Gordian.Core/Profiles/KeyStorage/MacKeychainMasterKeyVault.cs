@@ -12,9 +12,11 @@ namespace Gordian.Core.Profiles.KeyStorage
     /// macOS: the master key as a generic password item in the user's login Keychain (#531), service
     /// <c>GordianXI_MasterAppKey</c>, account <c>MasterKey</c>, through Security.framework's <c>SecItem*</c> functions
     /// called directly (no package). The item holds the key as 64 hex digits. macOS may ask once to let GordianXI read
-    /// it, and again after an update changes the app's signature; refusing reads as
-    /// <see cref="VaultReadStatus.Unreadable"/>, so the key is never replaced behind the player's back. An unreadable
-    /// item is set aside by renaming its account to <c>MasterKey.corrupt-&lt;time&gt;</c>.
+    /// it, and again after an update changes the app's signature. Deny (<c>errSecUserCanceled</c>, -128), a failed
+    /// keychain password (<c>errSecAuthFailed</c>) and no way to ask (<c>errSecInteractionNotAllowed</c>, -25308, e.g.
+    /// started over SSH) read as <see cref="VaultReadStatus.Refused"/>: the item is left exactly as it is and no new key
+    /// is made (PR #830). Only an item that is not a key is <see cref="VaultReadStatus.Unreadable"/>, and is set aside by
+    /// renaming its account to <c>MasterKey.corrupt-&lt;time&gt;</c>.
     /// <para>Function signatures and constants from Apple's Security and Core Foundation documentation.</para>
     /// </summary>
     [SupportedOSPlatform("macos")]
@@ -55,9 +57,13 @@ namespace Gordian.Core.Profiles.KeyStorage
             if (status != ErrSecSuccess)
             {
                 error = $"SecItemCopyMatching returned {status.ToString(CultureInfo.InvariantCulture)}";
-                // Access refused or the Keychain locked with no way to ask: the item may be fine, so it must not be replaced.
+                // Access refused, or the Keychain locked with no way to ask: the item is there and may be fine, so this
+                // session makes no key and moves nothing.
+                if (status == ErrSecUserCanceled) error = "access was denied (errSecUserCanceled, -128)";
+                else if (status == ErrSecInteractionNotAllowed) error = "the Keychain can't ask for access now (errSecInteractionNotAllowed, -25308)";
+                else if (status == ErrSecAuthFailed) error = "the Keychain could not be unlocked (errSecAuthFailed, -25293)";
                 return status is ErrSecUserCanceled or ErrSecAuthFailed or ErrSecInteractionNotAllowed
-                    ? VaultReadStatus.Unreadable
+                    ? VaultReadStatus.Refused
                     : VaultReadStatus.Unavailable;
             }
             cf.Own(result);

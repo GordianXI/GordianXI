@@ -37,13 +37,14 @@ namespace Gordian.Core.Tests.Profiles
             public bool CanQuarantine = true;
             public int Writes;
             public byte[]? Quarantined;
+            public int QuarantineAttempts;
 
             public string Name => "the fake store";
 
             public VaultReadStatus TryRead(out byte[] key, out string? error)
             {
                 key = Array.Empty<byte>();
-                error = ForcedStatus is VaultReadStatus.Unreadable or VaultReadStatus.Unavailable ? "forced" : null;
+                error = ForcedStatus is VaultReadStatus.Unreadable or VaultReadStatus.Unavailable or VaultReadStatus.Refused ? "forced" : null;
                 if (ForcedStatus is { } forced) return forced;
                 if (Stored == null) return VaultReadStatus.NotFound;
                 key = ReadBackWrong ? RandomNumberGenerator.GetBytes(32) : (byte[])Stored.Clone();
@@ -62,6 +63,7 @@ namespace Gordian.Core.Tests.Profiles
 
             public bool TryQuarantine(out string? keptAs)
             {
+                QuarantineAttempts++;
                 keptAs = CanQuarantine ? "the fake store's corrupt slot" : null;
                 if (!CanQuarantine) return false;
                 Quarantined = Stored;
@@ -242,6 +244,43 @@ namespace Gordian.Core.Tests.Profiles
             Assert.Equal(new byte[] { 1, 2, 3 }, File.ReadAllBytes(blob + ".corrupt"));
             Assert.Equal(VaultReadStatus.Found, vault.TryRead(out byte[] stored, out _));
             Assert.Equal(replaced.Key, stored);
+        }
+
+        /// <summary>
+        /// A store that holds the key but refuses it this session (a cancelled unlock, Deny, no way to ask; PR #830):
+        /// no key at all, no key file made, nothing written to or moved in the store, an existing file left as it is.
+        /// </summary>
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void RefusedStore_MakesNoKey_AndTouchesNothing(bool keyFileExists)
+        {
+            string? fileText = keyFileExists ? Convert.ToHexString(WriteKeyFile()) : null;
+            byte[] stored = RandomNumberGenerator.GetBytes(32);
+            var vault = new FakeVault { Stored = stored, ForcedStatus = VaultReadStatus.Refused };
+
+            var result = MasterKeyResolver.Resolve(vault, _keyFile);
+
+            Assert.True(result.Locked);
+            Assert.Null(result.Key);
+            Assert.Contains("locked or refused access", result.Problem);
+            Assert.Equal(0, vault.Writes);
+            Assert.Equal(0, vault.QuarantineAttempts);
+            Assert.Equal(stored, vault.Stored);
+            if (keyFileExists) Assert.Equal(fileText, File.ReadAllText(_keyFile));
+            else Assert.False(File.Exists(_keyFile));
+            Assert.Empty(Directory.GetFiles(_folder, "*.corrupt*"));
+        }
+
+        /// <summary>An existing key file that anyone can read (644) is set to owner-only (600) when it is used (PR #830).</summary>
+        [Fact]
+        public void ExistingKeyFile_IsRestrictedToItsOwner()
+        {
+            if (OperatingSystem.IsWindows()) return;
+            byte[] key = WriteKeyFile();
+            File.SetUnixFileMode(_keyFile, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
+            Assert.Equal(key, MasterKeyResolver.Resolve(null, _keyFile).Key);
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(_keyFile));
         }
 
         [Fact]
