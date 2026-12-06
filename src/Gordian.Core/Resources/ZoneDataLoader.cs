@@ -1860,6 +1860,7 @@ namespace Gordian.Core.Resources
                     IsParticleMesh = isParticleMesh || isSprite,
                     FadeNear = gen.FadeNear,
                     FadeFar = gen.FadeFar,
+                    DistanceBand = gen.DistanceBand,
                     IsBlend = true,
                     NoCull = true
                 };

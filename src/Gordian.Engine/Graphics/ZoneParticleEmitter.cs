@@ -1397,16 +1397,11 @@ namespace Gordian.Engine.Graphics
         }
 
         /// <summary>
-        /// Band visibility: fades in across [nearStart, nearEnd], stays visible to farStart, fades out by farEnd.
+        /// Band visibility: fades in across [nearStart, nearEnd], stays visible to farStart, fades out by farEnd
+        /// (<see cref="DistanceBand.Weight"/>, which static zone layers use too).
         /// </summary>
-        public static float DoubleRangeWeight(float distance, float nearStart, float nearEnd, float farStart, float farEnd)
-        {
-            if (distance < nearStart) return 0f;
-            if (distance < nearEnd) return 1f - (nearEnd - distance) / (nearEnd - nearStart);
-            if (distance < farStart) return 1f;
-            if (distance < farEnd) return 1f - (distance - farStart) / (farEnd - farStart);
-            return 0f;
-        }
+        public static float DoubleRangeWeight(float distance, float nearStart, float nearEnd, float farStart, float farEnd) =>
+            new DistanceBand(nearStart, nearEnd, farStart, farEnd).Weight(distance);
 
         /// <summary>
         /// Point-light multiplier encoding: 2^x for x >= 0, 1 + x for -1 <= x < 0, otherwise 0.

@@ -4,7 +4,7 @@
 
 ## Particle-mesh water surfaces (0x1F)
 
-- **Step: 0x1F Particle-Mesh Water Surfaces (persistent):** `ParticleMeshDecoder` decodes Section 0x1F meshes; `ZoneDataLoader` turns every zone-anchored, infinite-life (max life span 0) Section 0x05 generator linked to a 0x1F/0x2E mesh into a `ZoneGeometry.EffectLayers` world effect (replacing the name-based Phase 2b water instancing). `ZoneTerrainRenderer` draws them with the particle modulate-2x stages, generator color/alpha/clock curves, UV scroll, per-vertex particle lighting, fog, distance fade (0x2E near/far), depth mask and the client's opaque snap for blended particle meshes. Restores Bibiki Bay's open sea (`umi1`), shoreline caustic bands (`umat`/`uma3`), sunset glints (`yuhi`) and hillside fog patches.
+- **Step: 0x1F Particle-Mesh Water Surfaces (persistent):** `ParticleMeshDecoder` decodes Section 0x1F meshes; `ZoneDataLoader` turns every zone-anchored, infinite-life (max life span 0) Section 0x05 generator linked to a 0x1F/0x2E mesh into a `ZoneGeometry.EffectLayers` world effect (replacing the name-based Phase 2b water instancing). `ZoneTerrainRenderer` draws them with the particle modulate-2x stages, generator color/alpha/clock curves, UV scroll, per-vertex particle lighting, fog, distance fade (0x2E near/far, and since #636 the 0x48 distance band, as particles take it), depth mask and the client's opaque snap for blended particle meshes. Restores Bibiki Bay's open sea (`umi1`), shoreline caustic bands (`umat`/`uma3`), sunset glints (`yuhi`) and hillside fog patches.
 
 ## Finite-life emitters
 

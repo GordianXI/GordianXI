@@ -272,6 +272,12 @@ namespace Gordian.Core.Resources.Graphics
         public float FadeFar { get; set; }
 
         /// <summary>
+        /// Camera-distance band from the generator (Section 3 Opcode 0x48), applied to static layers like
+        /// <see cref="FadeNear"/>; null when the generator has none.
+        /// </summary>
+        public DistanceBand? DistanceBand { get; set; }
+
+        /// <summary>
         /// For a finite-life particle emitter (e.g. shoreline surf), the generator to simulate; its particles supply
         /// position, orientation, scale, color and UV per frame. Null for static layers.
         /// </summary>

@@ -209,6 +209,16 @@ namespace Gordian.Core.Resources.Graphics
         /// <inheritdoc cref="FadeNear"/>
         public float FadeFar { get; set; }
 
+        /// <summary>
+        /// Distance band from Section 3 Opcode 0x48 (DoubleRangeDrawDistanceUpdater): the generator is drawn only inside a
+        /// band of camera distances, fading in between the first two values and out between the last two
+        /// (<see cref="DistanceBand.Weight"/>). Null when the generator has none.
+        /// Opcode layout referenced from xi-model-viewer (https://github.com/vekien/xi-model-viewer,
+        /// ui/js/particle/ops/updaters.js DoubleRangeDrawDistanceUpdater, after xim) and xi-tools
+        /// (docs/fx/effects.md, "a second, per-particle draw-distance fade").
+        /// </summary>
+        public DistanceBand? DistanceBand { get; set; }
+
         // Blend state from Section 2 Opcode 0x1E (default Src_One_Add / additive)
         public ParticleBlendFunc BlendFunc { get; set; } = ParticleBlendFunc.SrcOneAdd;
         public byte? AlphaOverride { get; set; }
@@ -694,6 +704,17 @@ namespace Gordian.Core.Resources.Graphics
         {
             switch (opCode)
             {
+                case 0x48: // DoubleRangeDrawDistanceUpdater: four floats after the opcode word (near in, near full, far full, far out)
+                    if (opPayload.Length >= 20)
+                    {
+                        def.DistanceBand = new DistanceBand(
+                            BinaryPrimitives.ReadSingleLittleEndian(opPayload.Slice(4, 4)),
+                            BinaryPrimitives.ReadSingleLittleEndian(opPayload.Slice(8, 4)),
+                            BinaryPrimitives.ReadSingleLittleEndian(opPayload.Slice(12, 4)),
+                            BinaryPrimitives.ReadSingleLittleEndian(opPayload.Slice(16, 4)));
+                    }
+                    break;
+
                 case 0x05: // RotationUpdater: rotation += velocity per frame
                     if (rotationVelocities.TryGetValue(allocationOffset, out var rotationVelocity))
                     {

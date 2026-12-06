@@ -2917,6 +2917,12 @@ namespace Gordian.App.Graphics
                 {
                     textureFactor.W *= ZoneParticleEmitter.FallOff(Vector3.Distance(camera.Position, center), layer.FadeNear, layer.FadeFar);
                 }
+                // The 0x48 band (#636): Bastok Mines' Auction House plane grid (20, 100, 50, 40) is not drawn within 20 yalms,
+                // so retail shows no sheet across the arches up close, only the warm openings from the plaza.
+                if (layer.DistanceBand is { } band)
+                {
+                    textureFactor.W *= band.Weight(Vector3.Distance(camera.Position, center) + DistanceBand.ScaleAllowance * MathF.Abs(scale.X));
+                }
                 if (layer.IsParticleMesh && layer.BlendFunc == ParticleBlendFunc.SrcInvSrcAdd && textureFactor.W >= 127.0f / 255.0f)
                 {
                     textureFactor.W = 1.0f;
