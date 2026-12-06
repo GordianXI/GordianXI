@@ -60,9 +60,14 @@ namespace Gordian.App.Graphics
         /// 0x81C0-0x81C7, 0x81CF-0x81D9 and 0x81E9-0x81EF, checked on a dump of the cells; #385, retail capture on local LSB
         /// 2026-11-08, <c>385-key-items-mount-note-glyph.png</c>: one eighth note about 8 px wide in the log font, no gap after it), and
         /// the reference mark of a search's truncation note (U+203B, CP932 0x81A6, cell 197: "(※ Note: The list of people found has
-        /// been truncated.)", #643).
+        /// been truncated.)", #643), and the evolith shapes of an Evolith's description footer (#800: ☆ ★ ○ ● ◎ ◇ ◆ □ ■ △ ▲ ▽ ▼,
+        /// CP932 0x8199-0x81A5, cells 184-196; retail draws shape 1 as "▼" and 5 as "□", local LSB 2026-12-04).
         /// </summary>
-        private static readonly (char Char, int Cell)[] Symbols = { ('→', 199), ('♪', 238), ('※', 197) };
+        private static readonly (char Char, int Cell)[] Symbols =
+        {
+            ('→', 199), ('♪', 238), ('※', 197), ('☆', 184), ('★', 185), ('○', 186), ('●', 187), ('◎', 188), ('◇', 189), ('◆', 190),
+            ('□', 191), ('■', 192), ('△', 193), ('▲', 194), ('▽', 195), ('▼', 196),
+        };
 
         private readonly float[] _advances = new float[AsciiCount + Symbols.Length];
         private readonly int _columns;

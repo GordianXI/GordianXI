@@ -19,7 +19,7 @@ namespace Gordian.App.Tests.Graphics
             try
             {
                 if (!GraphicsDevice.IsBackendSupported(GraphicsBackend.Vulkan)) return;
-                gd = GraphicsDevice.CreateVulkan(SharedGraphicsDevice.CreateOptions(debug: false, vsync: false));
+                gd = GraphicsDeviceFactory.Create(GraphicsBackend.Vulkan, SharedGraphicsDevice.CreateOptions(debug: false, vsync: false));
             }
             catch
             {

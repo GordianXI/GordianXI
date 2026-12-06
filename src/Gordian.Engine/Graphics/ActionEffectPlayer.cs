@@ -16,9 +16,16 @@ namespace Gordian.Engine.Graphics
     /// generator starts 0x02, routine starts 0x03 / 0x73, kills 0x1E / 0x3F / 0x5F), with each generator placed on the
     /// actor it attaches to: source-side ones on the actor (its attach bits 4-9 joint reference), target-side ones
     /// (<see cref="ParticleAttachType.TargetActor"/>, <see cref="ParticleAttachType.TargetActorSourceFacing"/>,
-    /// <see cref="ParticleAttachType.TargetToSourceBasis"/>) on the action's first target (bits 10-15).
+    /// <see cref="ParticleAttachType.TargetToSourceBasis"/>) on its target (bits 10-15).
     /// Attach semantics referenced from xi-model-viewer (https://github.com/vekien/xi-model-viewer, ui/js/renderer.js
     /// getActorAttachPosition) and xi-tools (docs/fx/effect_system.md).
+    /// <para>
+    /// A player has one target, the action's first. On an action with several targets (#773) the commands of the
+    /// presentation's per-target block (ops 0x31 / 0x32, <see cref="SceneCommand.TargetStepTicks"/>) play once per target,
+    /// in the S2C 0x028's target order, each pass the block's length after the one before: this player plays the first
+    /// target's, and each further target's runs on a follower of its own (<see cref="TakeTargetPasses"/>), made when its pass
+    /// is due, bound to that target and the same actor.
+    /// </para>
     /// </summary>
     public sealed class ActionEffectPlayer
     {
@@ -26,15 +33,16 @@ namespace Gordian.Engine.Graphics
         /// <param name="asset">The presentation.</param>
         /// <param name="effects">Its generators.</param>
         /// <param name="actorId">The actor performing the action.</param>
-        /// <param name="targetId">The action's first target.</param>
+        /// <param name="targetId">The action's first target (<see cref="TargetId"/>).</param>
         /// <param name="seed">The particles' random seed.</param>
         /// <param name="actor">
         /// The actor's model, whose routines the presentation's waiting links run (a spell's <c>main</c> waits on the caster's
         /// release before its target stages, #772: <see cref="SceneEffectPlayer.ActorRoutineFrames"/>); null waits for none.
         /// </param>
         /// <param name="severalTargets">
-        /// Whether the action shows results on several targets (<see cref="ActionRequest.HasSeveralTargets"/>): its links do not
-        /// wait then, as its body and sounds do not (<see cref="EventMotionBank.BuildOnModel"/>).
+        /// Whether the action shows results on several targets (<see cref="ActionRequest.HasSeveralTargets"/>): its routines
+        /// then run on the faster clock (<see cref="ClockSpeed"/>, <see cref="TargetPasses.SeveralTargetsTimeScale"/>, #773),
+        /// as its sounds and results do (<see cref="EventMotionBank.BuildOnModel"/>).
         /// </param>
         public ActionEffectPlayer(ActionAsset asset, ActorEffectSet effects, uint actorId, uint targetId, int seed = 0, EntityModel? actor = null,
             bool severalTargets = false)
@@ -42,8 +50,15 @@ namespace Gordian.Engine.Graphics
                    ?? throw new ArgumentException("The presentation has no effect routines.", nameof(asset)), effects, actorId, targetId, seed)
         {
             Asset = asset;
-            if (actor != null) Player.ActorRoutineFrames = asset.Motion?.ActorWaitOnModel(actor, severalTargets);
+            if (actor != null && asset.Motion is { } bank) Player.ActorRoutineFrames = bank.ActorWaitOnModel(actor);
+            if (severalTargets) ClockSpeed = 1f / TargetPasses.SeveralTargetsTimeScale;
         }
+
+        /// <summary>
+        /// How many routine frames pass per 60 Hz frame: 1, or more for the presentation of an action on several targets, whose
+        /// routines run faster (<see cref="TargetPasses.SeveralTargetsTimeScale"/>, #773). Its particles keep their own pace.
+        /// </summary>
+        public float ClockSpeed { get; private init; } = 1f;
 
         /// <summary>
         /// A player for any effect file's routines on one actor: a presentation DAT, or the shared effects DAT <c>ROM/0/0</c>
@@ -56,24 +71,130 @@ namespace Gordian.Engine.Graphics
             Effects = effects ?? throw new ArgumentNullException(nameof(effects));
             ActorId = actorId;
             TargetId = targetId != 0 ? targetId : actorId;
+            _seed = seed;
             Player = new SceneEffectPlayer(routines, effects, seed);
         }
 
+        /// <summary>The particles' random seed (a follower's is offset by its pass).</summary>
+        private readonly int _seed;
+
+        /// <summary>The target of each pass of the per-target block (#773), pass 0 first; empty for one target.</summary>
+        private uint[] _passTargets = Array.Empty<uint>();
+
+        /// <summary>The follower playing each further pass (index 1 and up), once made.</summary>
+        private ActionEffectPlayer?[] _followers = Array.Empty<ActionEffectPlayer?>();
+
+        /// <summary>Followers made since the renderer last took them (<see cref="TakeTargetPasses"/>).</summary>
+        private readonly List<ActionEffectPlayer> _newFollowers = new();
+
         /// <summary>
         /// The player for an action's presentation (<paramref name="effect"/>: the tracker's or a scheduler's): it waits on the
-        /// actor's routines through the actor's model (<paramref name="findActor"/>), unless the action has several targets
-        /// (<see cref="ActionRequest.HasSeveralTargets"/>, #772) or the actor has no model.
+        /// actor's routines through the actor's model (<paramref name="findActor"/>; none without one, #772), on the faster
+        /// clock of an action on several targets (<see cref="ClockSpeed"/>, #773), and plays its per-target block once per target.
         /// </summary>
         public static ActionEffectPlayer ForAction(ActionAsset asset, ActorEffectSet effects, in ActionEffectEvent effect,
             Func<uint, WorldEntity?> findActor, int seed = 0)
         {
             ArgumentNullException.ThrowIfNull(findActor);
-            return new ActionEffectPlayer(asset, effects, effect.ActorId, effect.TargetId, seed, findActor(effect.ActorId)?.Animation.Model,
+            var player = new ActionEffectPlayer(asset, effects, effect.ActorId, effect.TargetId, seed, findActor(effect.ActorId)?.Animation.Model,
                 effect.Request?.HasSeveralTargets == true);
+            if (effect.Request is { TargetCount: > 1 } request) player.PlayPerTarget(request);
+            return player;
+        }
+
+        /// <summary>
+        /// Plays the per-target block once for each of <paramref name="request"/>'s targets (#773): this player keeps the
+        /// first, and each further pass, when due (<see cref="SceneEffectPlayer.TargetPassDue"/>), runs on its target's follower.
+        /// </summary>
+        private void PlayPerTarget(ActionRequest request)
+        {
+            int count = request.TargetCount;
+            // Pass 0 is this player's own; a follower made with target 0 rides the actor (the constructor's rule).
+            _passTargets = new uint[count];
+            for (int k = 1; k < count; k++) _passTargets[k] = request.TargetIdOf(k);
+            _followers = new ActionEffectPlayer?[count];
+            Player.TargetCount = count;
+            Player.TargetPassDue = RunTargetPass;
+            Player.PassesCommand = command =>
+            {
+                foreach (var follower in _followers) follower?.Player.Run(command);
+            };
+        }
+
+        /// <summary>
+        /// Runs a further target's pass of a per-target block command on that target's follower, made on its first pass (or
+        /// again once the last has played out, as the renderer drops a finished player). The follower plays for that one
+        /// target and waits on none of the actor's routines.
+        /// </summary>
+        private void RunTargetPass(SceneCommand command, int pass)
+        {
+            if (pass <= 0 || pass >= _followers.Length) return;
+            var follower = _followers[pass];
+            // One made this frame and not yet taken has run nothing a frame could show (a spawn only queues its trigger), so
+            // it is not finished; one the renderer dropped is drawn by nothing.
+            if (follower == null || follower.IsDropped || (follower.IsFinished && !_newFollowers.Contains(follower)))
+            {
+                follower = new ActionEffectPlayer(Routines, Effects, ActorId, _passTargets[pass], unchecked(_seed + pass * 7919))
+                {
+                    Asset = Asset,
+                    TargetPass = pass,
+                    ClockSpeed = ClockSpeed,
+                };
+                _followers[pass] = follower;
+                _newFollowers.Add(follower);
+            }
+            follower.Player.Run(command);
+        }
+
+        /// <summary>
+        /// Moves the followers made since the last call into <paramref name="into"/>: each plays one further target's pass of
+        /// the per-target block (#773, <see cref="TargetPass"/>) and is placed and advanced like any player, with its own
+        /// <see cref="TargetId"/>.
+        /// </summary>
+        public void TakeTargetPasses(List<ActionEffectPlayer> into)
+        {
+            ArgumentNullException.ThrowIfNull(into);
+            if (_newFollowers.Count == 0) return;
+            into.AddRange(_newFollowers);
+            _newFollowers.Clear();
+        }
+
+        /// <summary>
+        /// The pass of the per-target block this player plays (#773): 0 for the action's own player (the first target's), k
+        /// for the follower of the action's k-th target.
+        /// </summary>
+        public int TargetPass { get; private init; }
+
+        /// <summary>
+        /// Whether the renderer dropped this player before it finished (<see cref="Drop"/>): its action's later commands for
+        /// its pass go to a new follower then (#773).
+        /// </summary>
+        public bool IsDropped { get; private set; }
+
+        /// <summary>Marks the player dropped by the renderer (<see cref="IsDropped"/>).</summary>
+        public void Drop() => IsDropped = true;
+
+        /// <summary>
+        /// Which of <paramref name="items"/> (oldest first) to drop to make room for one more action effect (#773: an action on
+        /// many targets takes a slot per target): the oldest action's own player with no further target's pass still to come,
+        /// else the oldest target's pass, else the oldest (0).
+        /// </summary>
+        public static int IndexToDrop<T>(IReadOnlyList<T> items, Func<T, ActionEffectPlayer> playerOf)
+        {
+            ArgumentNullException.ThrowIfNull(items);
+            ArgumentNullException.ThrowIfNull(playerOf);
+            int follower = -1;
+            for (int i = 0; i < items.Count; i++)
+            {
+                var player = playerOf(items[i]);
+                if (player.TargetPass == 0 && player.Player.PendingPassCount == 0) return i;
+                if (player.TargetPass > 0 && follower < 0) follower = i;
+            }
+            return Math.Max(0, follower);
         }
 
         /// <summary>The presentation this player was made for, or null for a shared effects player.</summary>
-        public ActionAsset? Asset { get; }
+        public ActionAsset? Asset { get; private init; }
 
         /// <summary>The routines the player runs.</summary>
         public EventSceneResource Routines { get; }
@@ -102,7 +223,10 @@ namespace Gordian.Engine.Graphics
         /// <summary>The actor performing the action (source-side generators ride it).</summary>
         public uint ActorId { get; }
 
-        /// <summary>The action's first target (target-side generators ride it); the actor itself when there is none.</summary>
+        /// <summary>
+        /// The target its target-side generators ride: the action's first, or for a follower its pass's target
+        /// (<see cref="TargetPass"/>, #773); the actor itself when there is none.
+        /// </summary>
         public uint TargetId { get; set; }
 
         public SceneEffectPlayer Player { get; }
@@ -253,14 +377,15 @@ namespace Gordian.Engine.Graphics
         }
 
         /// <summary>
-        /// Runs the commands due in the next <paramref name="frames"/> 60 Hz frames and advances the generators, each in its
-        /// own actor's model space (<paramref name="actorFrame"/> / <paramref name="targetFrame"/> carry the camera there) or
-        /// the camera's (<paramref name="cameraFrame"/>, for camera-following generators).
+        /// Runs the commands due in the next <paramref name="frames"/> 60 Hz frames (on the routines' clock, <see cref="ClockSpeed"/>)
+        /// and advances the generators, each in its own actor's model space (<paramref name="actorFrame"/> /
+        /// <paramref name="targetFrame"/> carry the camera there) or the camera's (<paramref name="cameraFrame"/>, for
+        /// camera-following generators).
         /// </summary>
         public void Update(float frames, in ZoneParticleFrame actorFrame, in ZoneParticleFrame targetFrame, in ZoneParticleFrame cameraFrame)
         {
             Age += frames;
-            Player.Advance(frames);
+            Player.Advance(frames * ClockSpeed);
             foreach (var (_, emitter) in Player.Instance.Emitters)
             {
                 var template = emitter.Template;
@@ -480,14 +605,15 @@ namespace Gordian.Engine.Graphics
 
         /// <summary>
         /// The effects the playing routine starts: a presentation's <c>main</c> through its DAT and the actor
-        /// (<see cref="EventMotionBank.GetEffectsOnModel"/>), else the model's own routine of that name; none for an event
-        /// gesture from a motion bank.
+        /// (<see cref="EventMotionBank.GetEffectsOnModel"/>, on the faster clock of an action on several targets, #773), else
+        /// the model's own routine of that name; none for an event gesture from a motion bank. No retail presentation reaches
+        /// one of these from its per-target block, so they play once; the block's passes come from the effect players.
         /// </summary>
         public static IReadOnlyList<RoutineEffectCue> CuesOf(EntityModel model, MotionRoutine routine, ActionRequest? request)
         {
-            if (request?.Asset?.Motion is { } bank && ReferenceEquals(bank.BuildOnModel(model, ActionAsset.MainRoutine, request.HasSeveralTargets), routine))
+            if (request != null && ReferenceEquals(request.PresentationOn(model), routine))
             {
-                return bank.GetEffectsOnModel(model, ActionAsset.MainRoutine, request.HasSeveralTargets);
+                return request.PresentationEffectsOn(model);
             }
             return model.MotionRoutines.TryGetValue(routine.Name, out var own) && ReferenceEquals(own, routine)
                 ? model.GetRoutineEffects(routine.Name)

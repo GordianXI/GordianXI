@@ -1231,7 +1231,7 @@ namespace Gordian.Core.Resources
         /// malformed section is skipped, as <see cref="ParseDatContainer"/> skips it (#310), so the read and the built model
         /// take the same skeleton.
         /// </summary>
-        /// <param name="source">The DAT's label or path, for the log line.</param>
+        /// <param name="source">The DAT's label or path and the read it serves, for the log line.</param>
         internal static Skeleton? ReadSkeleton(ReadOnlySpan<byte> dat, string source)
         {
             var headers = DatSectionWalker.ReadHeaders(dat);
@@ -1245,7 +1245,7 @@ namespace Gordian.Core.Resources
                 }
                 catch (Exception ex) when (ex is ArgumentException or IndexOutOfRangeException or InvalidOperationException or OverflowException)
                 {
-                    GordianLog.Warn(LogCategories.Res, $"{source}: body read skipped malformed skeleton section '{h.DatId}' at 0x{h.Offset:X}: {ex.GetType().Name}.");
+                    GordianLog.Warn(LogCategories.Res, $"{source}: skeleton read skipped malformed skeleton section '{h.DatId}' at 0x{h.Offset:X}: {ex.GetType().Name}.");
                     continue;
                 }
                 if (skeleton != null) return skeleton;

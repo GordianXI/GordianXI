@@ -26,7 +26,7 @@ namespace Gordian.App.Tests.Graphics
             try
             {
                 if (!GraphicsDevice.IsBackendSupported(GraphicsBackend.Vulkan)) return;
-                gd = GraphicsDevice.CreateVulkan(options);
+                gd = GraphicsDeviceFactory.Create(GraphicsBackend.Vulkan, options);
             }
             catch
             {
@@ -69,7 +69,7 @@ namespace Gordian.App.Tests.Graphics
             try
             {
                 if (!GraphicsDevice.IsBackendSupported(GraphicsBackend.Vulkan)) return;
-                gd = GraphicsDevice.CreateVulkan(options);
+                gd = GraphicsDeviceFactory.Create(GraphicsBackend.Vulkan, options);
             }
             catch
             {

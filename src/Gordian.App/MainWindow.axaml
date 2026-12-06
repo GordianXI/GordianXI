@@ -1885,12 +1885,15 @@
 
                                 <TextBlock Text="Active Keyboard Layout:" Foreground="#A0A0A0" FontSize="12" Margin="0,4,0,0"/>
                                 <TextBlock Text="{Binding Controls.ActivePresetName}" Foreground="#4EC9B0" FontSize="13" FontWeight="Bold"/>
-                                <TextBlock Text="Layout and keyboard overrides are shared by all characters. Existing profiles migrate automatically, preserving every binding. Restore defaults separately to opt into inherited keys. Controller, mouse and camera settings never reset here. Compact 1 is a partial fallback; retail verification remains pending."
+                                <TextBlock Text="Every character uses the same layout. Switching layouts keeps keys you changed yourself; Restore default keys clears them. Compact 1's keys come from community guides and may not match the original game."
                                            Foreground="#707585" FontSize="10" TextWrapping="Wrap"/>
 
                                 <Separator Background="#333337" Margin="0,4"/>
 
-                                <Button Content="Select Compact 1 (partial fallback)" Command="{Binding Controls.LoadCompact1PresetCommand}"/>
+                                <Button Content="Select Compact 1"
+                                        Command="{Binding Controls.LoadCompact1PresetCommand}"
+                                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                        Background="#3E3E42" Foreground="White" FontSize="12" Margin="0,2"/>
                                 <Button Content="Select Compact 2"
                                         Command="{Binding Controls.LoadCompactPresetCommand}"
                                         HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
@@ -1902,7 +1905,7 @@
                                         Background="#3E3E42" Foreground="White" FontSize="12" Margin="0,2"/>
 
                                 <Grid ColumnDefinitions="*, *" Margin="0,4,0,0">
-                                    <Button Grid.Column="0" Content="Restore selected defaults..."
+                                    <Button Grid.Column="0" Content="Restore default keys..."
                                             Command="{Binding Controls.ResetDefaultsCommand}"
                                             HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                                             Background="#2D2D30" Foreground="#A0A0A0" FontSize="11" Margin="0,0,4,0"/>
@@ -1913,11 +1916,22 @@
                                             Background="#512BD4" Foreground="White" FontSize="11" Margin="4,0,0,0"/>
                                 </Grid>
 
-                                <StackPanel IsVisible="{Binding Controls.KeyboardChangePending}" Spacing="6">
-                                    <TextBlock Text="{Binding Controls.StatusMessage}" TextWrapping="Wrap" Foreground="White"/>
-                                    <Button Content="Confirm keyboard change" Command="{Binding Controls.ConfirmKeyboardChangeCommand}"/>
-                                    <Button Content="Cancel" Command="{Binding Controls.CancelKeyboardChangeCommand}"/>
-                                </StackPanel>
+                                <Border IsVisible="{Binding Controls.KeyboardChangePending}"
+                                        Background="#1E1E1E" BorderBrush="#3E3E42" BorderThickness="1" CornerRadius="4" Padding="10,8">
+                                    <StackPanel Spacing="8">
+                                        <TextBlock Text="{Binding Controls.KeyboardChangeQuestion}" TextWrapping="Wrap" Foreground="#E0E0E0" FontSize="12"/>
+                                        <Grid ColumnDefinitions="*, *">
+                                            <Button Grid.Column="0" Content="Restore"
+                                                    Command="{Binding Controls.ConfirmKeyboardChangeCommand}"
+                                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                                    Background="#512BD4" Foreground="White" FontSize="11" Margin="0,0,4,0"/>
+                                            <Button Grid.Column="1" Content="Cancel"
+                                                    Command="{Binding Controls.CancelKeyboardChangeCommand}"
+                                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                                    Background="#3E3E42" Foreground="White" FontSize="11" Margin="4,0,0,0"/>
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
                             </StackPanel>
                         </Border>
 

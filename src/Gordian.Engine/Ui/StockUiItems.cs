@@ -407,13 +407,17 @@ namespace Gordian.Engine.Ui
         /// <summary>
         /// Whether an equipment piece's augment kind (its extra data's first byte) marks it augmented: 2 (augments: standard,
         /// Magian trial, serialized, crafting shield, evolith) or 3 (bundled: Odyssey, Dynamis-Divergence necks), LandSandBoat
-        /// <c>Exdata::AugmentKindFlags</c> (https://github.com/LandSandBoat/server/blob/base/src/map/enums/exdata.h). PROVISIONAL:
-        /// only kind 2 with standard augments was seen in retail (2026-12-03).
+        /// <c>Exdata::AugmentKindFlags</c> (https://github.com/LandSandBoat/server/blob/base/src/map/enums/exdata.h). Retail marks
+        /// both with Aug: kind 2 with every sub-kind and kind 3 (the Nyame helm, bundled; local LSB, 2026-12-04/05, #800).
         /// </summary>
-        public static bool IsAugmentKind(byte augmentKind) => augmentKind is 2 or 3;
+        public static bool IsAugmentKind(byte augmentKind) => augmentKind is StockUiAugments.KindAugments or StockUiAugments.KindBundled;
 
-        /// <summary>An item's augment kind: the first byte of its extra data, 0 without any.</summary>
-        public static byte AugmentKindOf(ReadOnlySpan<byte> extData) => extData.IsEmpty ? (byte)0 : extData[0];
+        /// <summary>
+        /// The augment kind the Aug mark reads from an item's extra data: its first byte, but 0 for a serial number (kind 2,
+        /// sub-kind 0x10), which retail does not mark Aug (Lu Shang's fishing rod +1 shows Rare, Ex; local LSB, 2026-12-04, #800).
+        /// </summary>
+        public static byte AugmentKindOf(ReadOnlySpan<byte> extData) =>
+            extData.Length < 2 || (extData[0] == StockUiAugments.KindAugments && (extData[1] & StockUiAugments.SubSerialized) != 0) ? (byte)0 : extData[0];
 
         /// <summary>The timer record's byte 3 flag "ready to use" (LandSandBoat <c>0x020_item_attr.cpp</c>): bytes 4-7 then hold no wait.</summary>
         public const byte TimerReadyFlag = 0x40;

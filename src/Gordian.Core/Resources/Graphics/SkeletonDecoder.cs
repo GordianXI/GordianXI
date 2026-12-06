@@ -78,7 +78,34 @@ namespace Gordian.Core.Resources.Graphics
                 }
             }
 
-            return new Skeleton(joints, references);
+            return new Skeleton(joints, references, ReadBoxes(payload, pos));
+        }
+
+        /// <summary>
+        /// The boxes after the references: six floats each, Y max and min, X max and min, Z max and min, up to the end of
+        /// the section or a 0xCDCDCDCD filler word. Layout referenced from xim (https://github.com/Heyrio/FFXI-BROWSER-GAME,
+        /// src/jsMain/kotlin/xim/resource/SkeletonSection.kt);
+        /// read from the retail race and geomancy skeletons (2026-12-05, #813): every one carries four.
+        /// </summary>
+        private static List<SkeletonBox> ReadBoxes(ReadOnlySpan<byte> payload, int pos)
+        {
+            const uint Filler = 0xCDCDCDCD;
+            var boxes = new List<SkeletonBox>();
+            Span<float> v = stackalloc float[6];
+            while (pos + 24 <= payload.Length)
+            {
+                for (int i = 0; i < 6; i++)
+                {
+                    uint word = BinaryPrimitives.ReadUInt32LittleEndian(payload.Slice(pos + i * 4, 4));
+                    if (word == Filler) return boxes;
+                    v[i] = BitConverter.UInt32BitsToSingle(word);
+                }
+                pos += 24;
+                var a = new Vector3(v[3], v[1], v[5]);
+                var b = new Vector3(v[2], v[0], v[4]);
+                boxes.Add(new SkeletonBox(Vector3.Min(a, b), Vector3.Max(a, b)));
+            }
+            return boxes;
         }
     }
 }

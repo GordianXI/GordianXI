@@ -41,6 +41,21 @@ namespace Gordian.Core.Resources.Graphics
     }
 
     /// <summary>
+    /// The actor whose size scales a generator's particles (<see cref="ParticleGeneratorDefinition.ScalePositionActor"/>,
+    /// <see cref="ParticleGeneratorDefinition.ScaleSizeActor"/>). Referenced from xi-model-viewer
+    /// (https://github.com/vekien/xi-model-viewer, ui/js/particle/types.js ActorScaleTarget, after xim).
+    /// </summary>
+    public enum ParticleActorScale
+    {
+        /// <summary>No actor: the particles keep their authored size.</summary>
+        None,
+        /// <summary>The actor the effect comes from.</summary>
+        Source,
+        /// <summary>The actor the effect is aimed at.</summary>
+        Target
+    }
+
+    /// <summary>
     /// Particle blend function selected by Section 2 Opcode 0x1E.
     /// Mapping referenced from xi-model-viewer (https://github.com/vekien/xi-model-viewer,
     /// ui/js/particle/ops/initializers.js BlendFuncInitializer, after xim).
@@ -164,6 +179,16 @@ namespace Gordian.Core.Resources.Graphics
         public int AttachedJoint0 { get; set; }
         public int AttachedJoint1 { get; set; }
         public bool AttachSourceOriented { get; set; }
+
+        /// <summary>
+        /// The actor whose size scales the particles' positions (<see cref="ScalePositionAmount"/>): additional attach flags
+        /// (+0x02) bit 6 the source, bit 7 the target. Layout referenced from xi-model-viewer
+        /// (https://github.com/vekien/xi-model-viewer, ui/js/particle/parser.js, after xim).
+        /// </summary>
+        public ParticleActorScale ScalePositionActor { get; set; }
+
+        /// <summary>The actor whose size scales the particles' sizes (<see cref="ScaleSizeAmount"/>): bit 10 the source, bit 11 the target.</summary>
+        public ParticleActorScale ScaleSizeActor { get; set; }
 
         // Scale parameters (+0x10)
         public float ScalePositionAmount { get; set; }
@@ -403,6 +428,8 @@ namespace Gordian.Core.Resources.Graphics
 
             ushort additionalAttachFlags = BinaryPrimitives.ReadUInt16LittleEndian(payload.Slice(0x02, 2));
             def.AttachSourceOriented = (additionalAttachFlags & 0x0001) != 0;
+            def.ScalePositionActor = ActorScaleFrom(additionalAttachFlags >> 6);
+            def.ScaleSizeActor = ActorScaleFrom(additionalAttachFlags >> 10);
 
             // Offset +0x10: Actor scale amounts
             def.ScalePositionAmount = BinaryPrimitives.ReadSingleLittleEndian(payload.Slice(0x10, 4));
@@ -798,6 +825,10 @@ namespace Gordian.Core.Resources.Graphics
                     break;
             }
         }
+
+        /// <summary>The actor a generator's position or size scales with, from two bits of its additional attach flags.</summary>
+        private static ParticleActorScale ActorScaleFrom(int bits) =>
+            (bits & 0x1) != 0 ? ParticleActorScale.Source : (bits & 0x2) != 0 ? ParticleActorScale.Target : ParticleActorScale.None;
 
         private static ParticleOpcode ToParticleOpcode(byte opCode, ushort allocationOffset, ReadOnlySpan<byte> opPayload)
         {

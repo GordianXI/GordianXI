@@ -27,7 +27,18 @@ namespace Gordian.App.Graphics
     /// <param name="ModelToWorld">Raw model space (Y down) to display space: the entity's model transform.</param>
     /// <param name="Skeleton">The model's skeleton (null until a skinned model was drawn).</param>
     /// <param name="Pose">The skeleton's last drawn pose, in model space.</param>
-    public readonly record struct ActorAnchor(Matrix4x4 ModelToWorld, Skeleton? Skeleton, SkeletonPoseEvaluator.EvaluatedPose Pose);
+    public readonly record struct ActorAnchor(Matrix4x4 ModelToWorld, Skeleton? Skeleton, SkeletonPoseEvaluator.EvaluatedPose Pose)
+    {
+        /// <summary>
+        /// The entity's frame on the ground: <see cref="ModelToWorld"/> before a rider's seat shift, kept current while the body
+        /// is off screen (#813: an Indi- aura stands on the ground under a riding geomancer); the default (all zero) for an
+        /// anchor that does not set it, such as a mount's own.
+        /// </summary>
+        public Matrix4x4 GroundToWorld { get; init; }
+
+        /// <summary><see cref="GroundToWorld"/> where it is set, else <see cref="ModelToWorld"/>.</summary>
+        public Matrix4x4 Ground => GroundToWorld == default ? ModelToWorld : GroundToWorld;
+    }
 
     /// <summary>An entity's overhead point this frame (display space), where its name plate is centred.</summary>
     public readonly record struct OverheadAnchor(uint ServerId, Vector3 Point);
@@ -728,7 +739,8 @@ namespace Gordian.App.Graphics
 
                 // Actor effects follow the entity even while its body is off screen; the pose is the last one drawn.
                 _actorAnchors.TryGetValue(entity.ServerId, out var previousAnchor);
-                _actorAnchors[entity.ServerId] = previousAnchor with { ModelToWorld = EntityRotMatrix * sizeScale * headingRot * Matrix4x4.CreateTranslation(pos) };
+                var groundFrame = EntityRotMatrix * sizeScale * headingRot * Matrix4x4.CreateTranslation(pos);
+                _actorAnchors[entity.ServerId] = previousAnchor with { ModelToWorld = groundFrame, GroundToWorld = groundFrame };
 
                 // Resolve the model, on screen or off. The local player's model is built here if it has to be; everyone else's
                 // is built on a worker (#573), so a newly seen player appears a few frames later instead of stalling the frame.
@@ -756,7 +768,8 @@ namespace Gordian.App.Graphics
                 if (drawScale != anchorScale)
                 {
                     sizeScale = Matrix4x4.CreateScale(drawScale);
-                    _actorAnchors[entity.ServerId] = _actorAnchors[entity.ServerId] with { ModelToWorld = EntityRotMatrix * sizeScale * headingRot * Matrix4x4.CreateTranslation(pos) };
+                    var scaledGround = EntityRotMatrix * sizeScale * headingRot * Matrix4x4.CreateTranslation(pos);
+                    _actorAnchors[entity.ServerId] = _actorAnchors[entity.ServerId] with { ModelToWorld = scaledGround, GroundToWorld = scaledGround };
                 }
                 // An entity drawn with a model for the first time fades in (#575), timed from its first frame on or off
                 // screen: turning to an entity that came into range behind the camera shows it as it is by now.

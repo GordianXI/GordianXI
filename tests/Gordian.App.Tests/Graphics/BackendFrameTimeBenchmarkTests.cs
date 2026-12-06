@@ -54,7 +54,7 @@ namespace Gordian.App.Tests.Graphics
             GraphicsDevice gd;
             try
             {
-                gd = backend == GraphicsBackend.Vulkan ? GraphicsDevice.CreateVulkan(options) : GraphicsDevice.CreateD3D11(options);
+                gd = GraphicsDeviceFactory.Create(backend, options);
             }
             catch
             {

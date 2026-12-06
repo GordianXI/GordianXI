@@ -129,6 +129,18 @@ namespace Gordian.Engine.Tests.Events
         }
 
         [Fact]
+        public void FormatLines_ZoneTableObjectiveTagNamesTheRecordsOfEminenceObjective()
+        {
+            // "... the Records of Eminence objective " {01 05 40 p0} "?" (Rabao 11914, #817): the zone tables' kind 0x40
+            // names the objective as the basic-message table's 0x41 does.
+            string? Objective(byte kind, int id) => kind == EventMessageFormatter.RoeObjectiveKind && id == 1 ? "First Step Forward" : null;
+            var line = EventMessageDecoder.Decode(Ascii("objective ").Concat(Tag(0x40, 0)).Concat(Ascii("?")).ToArray());
+            Assert.Equal("objective First Step Forward?",
+                Assert.Single(EventMessageFormatter.FormatLines(line, new SimpleMessageContext(new[] { 1 }, resolveName: Objective))));
+            Assert.Equal("objective <@7>?", Assert.Single(EventMessageFormatter.FormatLines(line, new SimpleMessageContext(new[] { 7 }, resolveName: Objective))));
+        }
+
+        [Fact]
         public void FormatLines_WeatherTagsNameTheWeather()
         {
             // "will be " {01 05 17 p0} " with a chance of " {01 05 18 p1} (the weather reporters' forecast lines, #125).

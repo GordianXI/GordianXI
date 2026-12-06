@@ -19,10 +19,10 @@ namespace Gordian.Core.Network.Packets
     /// <summary>
     /// One equipped item of a checked character (S2C 0x0C9): its id and slot. The slot numbers are the client's
     /// <c>SAVE_EQUIP_KIND</c>, the same order as <see cref="EquipSlotId"/> (11-14 = Ear1, Ear2, Ring1, Ring2).
-    /// <see cref="AugmentKind"/> is the first byte of the item's extra data (mode 3 only, else 0): 2 or 3 for augmented
-    /// equipment (LandSandBoat <c>Exdata::AugmentKindFlags</c>), which the item info window marks "Aug" (#657).
+    /// <see cref="ExtData"/> is the item's 24 bytes of extra data (mode 3 only, else all 0): the item info window marks
+    /// "Aug" from its first byte (#657) and lists the augments it holds (#800).
     /// </summary>
-    public readonly record struct EquipInspectItem(ushort ItemId, EquipSlotId Slot, byte AugmentKind = 0);
+    public readonly record struct EquipInspectItem(ushort ItemId, EquipSlotId Slot, ItemExtData ExtData = default);
 
     /// <summary>
     /// S2C 0x0C9 (GP_SERV_COMMAND_EQUIP_INSPECT): the reply to checking another player (C2S 0x0DD kind 0). LandSandBoat
@@ -35,7 +35,8 @@ namespace Gordian.Core.Network.Packets
     /// when the character is anonymous), 34 the mastery job, 35 its level, 36 mastery flags (1 = unlocked, 2 = capped), 40
     /// u32 Ballista chevrons, 44 chevron flags, 46 u16 Ballista flags, 48 u32 message id, 52 five s32 parameters.</item>
     /// <item>3 (Equipment): 7 u8 <c>EquipCount</c>, then that many 28-byte <c>checkitem_t</c> from 8: u16 item id, u8 slot,
-    /// a pad byte, 24 bytes of the item's extra data (charges and timers or augments, the signature at 12).</item>
+    /// a pad byte, 24 bytes of the item's extra data (charges and timers or augments, the signature at 12), kept whole
+    /// (<see cref="EquipInspectItem.ExtData"/>).</item>
     /// <item>2 (ItemList, older): 7 u16 item ids[8], 23 u8 slots[8], ending at the first id of 0.</item>
     /// <item>else (single item, older): 8 u16 item id, 10 u8 slot.</item>
     /// </list>
@@ -102,8 +103,8 @@ namespace Gordian.Core.Network.Packets
                         if (id == 0) break;
                         byte slot = _payload[at + 2];
                         if (slot > (byte)EquipSlotId.Back) continue;
-                        byte augmentKind = at + 4 < _payload.Length ? _payload[at + 4] : (byte)0;
-                        destination[count++] = new EquipInspectItem(id, (EquipSlotId)slot, augmentKind);
+                        var extData = at + 4 < _payload.Length ? ItemExtData.From(_payload.Slice(at + 4)) : default;
+                        destination[count++] = new EquipInspectItem(id, (EquipSlotId)slot, extData);
                     }
                     break;
                 }

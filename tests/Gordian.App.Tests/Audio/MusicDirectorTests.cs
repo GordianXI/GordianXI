@@ -50,12 +50,15 @@ namespace Gordian.App.Tests.Audio
             Assert.Equal(expected, MusicDirector.ChooseSlot(new MusicContext(status, party, hour)));
 
         [Theory]
-        [InlineData(0, false, 0)]
-        [InlineData(1, false, 1)]  // S2C 0x037 says engaged
-        [InlineData(0, true, 1)]   // engaged locally before the server's status arrives
-        [InlineData(3, true, 3)]   // dead wins
-        public void MusicStatus_ComesFromTheLocalPlayersServerStatus(byte server, bool engaged, byte expected) =>
-            Assert.Equal(expected, GameAudioService.MusicStatus(server, engaged));
+        [InlineData(0, false, false, 0)]
+        [InlineData(1, false, false, 1)]  // S2C 0x037 says engaged
+        [InlineData(0, false, true, 1)]   // engaged locally before the server's status arrives
+        [InlineData(3, true, true, 3)]    // dead wins
+        [InlineData(2, true, false, 2)]   // retail's death out of battle
+        [InlineData(3, false, false, 0)]  // status 3 with HP: an event's zone change, or raised before the status (#708)
+        [InlineData(3, false, true, 1)]   // the same while engaged locally
+        public void MusicStatus_ComesFromTheLocalPlayersServerStatus(byte server, bool dead, bool engaged, byte expected) =>
+            Assert.Equal(expected, GameAudioService.MusicStatus(server, dead, engaged));
 
         [Fact]
         public void EmptySlot_FallsBackToTheZoneMusic()
@@ -65,6 +68,40 @@ namespace Gordian.App.Tests.Audio
             Assert.Equal(MusicSlot.ZoneDay, slot);
             Assert.Equal(101, MusicDirector.ChooseTrack(music, new MusicContext(1, false, 12f), out _));
             Assert.Equal(107, MusicDirector.ChooseTrack(Zone(107, 0), new MusicContext(0, false, 22f), out _));
+        }
+
+        [Theory]
+        [InlineData(3)]
+        [InlineData(2)]
+        public void EmptyDeadSlot_PlaysTheClientsDeathTrack(byte status)
+        {
+            // West Ronfaure as LandSandBoat fills it: slots 0-4 only (#708).
+            ZoneMusicState music = Zone(109, 109, 101, 103, 0);
+            Assert.Equal(111, MusicDirector.ChooseTrack(music, new MusicContext(status, false, 12f), out MusicSlot slot));
+            Assert.Equal(MusicSlot.Dead, slot);
+        }
+
+        [Fact]
+        public void FilledDeadSlot_PlaysTheServersTrack()
+        {
+            // !setmusic 5 101 on the retail client: 101, not 111.
+            ZoneMusicState music = Zone(109, 109, 101, 103, 0, 101);
+            Assert.Equal(101, MusicDirector.ChooseTrack(music, new MusicContext(3, false, 12f), out MusicSlot slot));
+            Assert.Equal(MusicSlot.Dead, slot);
+        }
+
+        [Fact]
+        public void KnockedOut_FadesTheZoneTrackThenStartsTheDeathTrack()
+        {
+            var (director, opened, _) = Make();
+            ZoneMusicState music = Zone(109, 109, 101, 103, 0);
+            director.Update(music, new MusicContext(0, false, 12f), 0.016);
+            Assert.Equal(new[] { 109 }, opened);
+
+            director.Update(music, new MusicContext(3, false, 12f), 0.016);
+            director.Update(music, new MusicContext(3, false, 12f), MusicDirector.TrackFadeSeconds + 0.1);
+            Assert.Equal(new[] { 109, 111 }, opened);
+            Assert.Equal(MusicSlot.Dead, director.CurrentSlot);
         }
 
         [Fact]

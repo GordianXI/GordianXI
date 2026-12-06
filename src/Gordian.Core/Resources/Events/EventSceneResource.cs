@@ -310,9 +310,12 @@ namespace Gordian.Core.Resources.Events
     /// One command of a scene routine, starting <see cref="StartFrame"/> 60 Hz frames into it and lasting
     /// <see cref="Duration"/> frames. <see cref="Color"/> is B, G, R, A from the low byte, 0x80 = unchanged.
     /// <see cref="Reference2"/> is the second FourCC of op 0x3F, <see cref="Factor"/> the float of op 0x0E,
-    /// <see cref="Number"/> the u32 operand of ops 0x7B, 0x7D and 0xAF.
+    /// <see cref="Number"/> the u32 operand of ops 0x7B, 0x7D and 0xAF. <see cref="TargetStepTicks"/>: for a command inside
+    /// the routine's per-target block (ops 0x31 / 0x32, <see cref="Graphics.MotionRoutineDecoder.TargetSteps"/>), the frames
+    /// between one target's pass of it and the next's; 0 outside one (#773).
     /// </summary>
-    public readonly record struct SceneCommand(byte Opcode, SceneCommandKind Kind, int StartFrame, int Duration, string Reference, uint Color, string Reference2 = "", float Factor = 1f, uint Number = 0)
+    public readonly record struct SceneCommand(byte Opcode, SceneCommandKind Kind, int StartFrame, int Duration, string Reference, uint Color, string Reference2 = "", float Factor = 1f, uint Number = 0,
+        int TargetStepTicks = 0)
     {
         /// <summary>Whether the command runs a particle generator or a routine (what <c>SceneEffectPlayer</c> plays).</summary>
         public bool IsEffect => Kind is SceneCommandKind.SpawnGenerator or SceneCommandKind.KillGenerator or SceneCommandKind.ReplaceGenerator
@@ -382,6 +385,7 @@ namespace Gordian.Core.Resources.Events
             if (commandsOffset < 0 || commandsOffset >= payload.Length) return null;
 
             var commands = new List<SceneCommand>();
+            int[]? targetSteps = Graphics.MotionRoutineDecoder.TargetSteps(payload, commandsOffset);
             int clock = 0;
             int p = commandsOffset;
             while (p + 8 <= payload.Length)
@@ -462,7 +466,7 @@ namespace Gordian.Core.Resources.Events
                     if (op == 0x3F && size >= 20 && p + 20 <= payload.Length) reference2 = ReadFourCc(payload.Slice(p + 16, 4));
                     if (reference.Length > 0) kind = effect;
                 }
-                commands.Add(new SceneCommand(op, kind, start, duration, reference, color, reference2, factor, number));
+                commands.Add(new SceneCommand(op, kind, start, duration, reference, color, reference2, factor, number, targetSteps?[commands.Count] ?? 0));
                 p += size;
             }
             return new SceneRoutine { Name = name, TotalFrames = total > 0 ? total : clock, Commands = commands };

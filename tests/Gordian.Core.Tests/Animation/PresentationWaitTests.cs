@@ -13,7 +13,8 @@ namespace Gordian.Core.Tests.Animation
 {
     /// <summary>
     /// A spell's <c>main</c> waits (0x3C) on the caster's release, 1 tick and then the shared <c>wash</c>'s 60, before its
-    /// target stages, when it has one target, and not when it has several (#772). Synthetic spell DATs, no game data.
+    /// target stages (#772); with several targets the whole presentation, wait included, runs on a faster clock
+    /// (<see cref="TargetPasses.SeveralTargetsTimeScale"/>, #773). Synthetic spell DATs, no game data.
     /// </summary>
     public class PresentationWaitTests
     {
@@ -49,22 +50,22 @@ namespace Gordian.Core.Tests.Animation
         }
 
         [Fact]
-        public void Sounds_DoNotWaitOnTheRelease_ForSeveralTargets()
+        public void Sounds_WaitOnTheReleaseOnTheFasterClock_ForSeveralTargets()
         {
             var spell = Spell();
             var caster = PresentationDatBuilder.Caster();
 
-            var sounds = spell.GetSoundsOnModel(caster, severalTargets: true);
+            var sounds = spell.GetSoundsOnModel(caster, targets: 2);
 
-            Assert.Equal(4, TickOf(sounds, 3037));
-            Assert.Equal(4, TickOf(sounds, 3032));
-            Assert.Same(sounds, spell.GetSoundsOnModel(caster, severalTargets: true));
+            Assert.Equal(47, TickOf(sounds, 3037)); // 65 x 0.72
+            Assert.Equal(47, TickOf(sounds, 3032));
+            Assert.Same(sounds, spell.GetSoundsOnModel(caster, targets: 2));
             Assert.NotSame(sounds, spell.GetSoundsOnModel(caster));
         }
 
-        /// <summary>The release's own stop <c>stwh</c> starts with it either way; the spell's <c>eis9</c> after the release only for one target.</summary>
+        /// <summary>The release's own stop <c>stwh</c> starts with it either way; the spell's <c>eis9</c> after the release, sooner for several targets.</summary>
         [Fact]
-        public void EffectCues_AfterTheReleaseWaitItOut_OnlyForOneTarget()
+        public void EffectCues_AfterTheReleaseWaitItOut_OnTheFasterClockForSeveralTargets()
         {
             var bank = Spell().Motion!;
             var caster = PresentationDatBuilder.Caster();
@@ -73,18 +74,17 @@ namespace Gordian.Core.Tests.Animation
             var several = bank.GetEffectsOnModel(caster, ActionAsset.MainRoutine, severalTargets: true);
 
             Assert.Equal(new[] { new RoutineEffectCue(0, "stwh"), new RoutineEffectCue(65, "eis9") }, one.Where(c => c.Routine != "wash"));
-            Assert.Equal(new[] { new RoutineEffectCue(0, "stwh"), new RoutineEffectCue(4, "eis9") }, several.Where(c => c.Routine != "wash"));
+            Assert.Equal(new[] { new RoutineEffectCue(0, "stwh"), new RoutineEffectCue(47, "eis9") }, several.Where(c => c.Routine != "wash"));
         }
 
         [Fact]
-        public void ActorWait_IsTheReleasesLength_AndNoneForSeveralTargets()
+        public void ActorWait_IsTheReleasesLength()
         {
             var bank = Spell().Motion!;
             var caster = PresentationDatBuilder.Caster();
 
-            Assert.Equal(61, bank.ActorWaitOnModel(caster, severalTargets: false)!("shwh"));
-            Assert.Equal(0, bank.ActorWaitOnModel(caster, severalTargets: false)!("none"));
-            Assert.Null(bank.ActorWaitOnModel(caster, severalTargets: true));
+            Assert.Equal(61, bank.ActorWaitOnModel(caster)("shwh"));
+            Assert.Equal(0, bank.ActorWaitOnModel(caster)("none"));
         }
     }
 }

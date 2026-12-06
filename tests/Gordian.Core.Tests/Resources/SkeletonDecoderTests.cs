@@ -76,6 +76,35 @@ namespace Gordian.Core.Tests.Resources
             Assert.Equal(new Vector3(0f, 0.5f, 0f), skeleton.References[0].Offset);
         }
 
+        /// <summary>
+        /// The boxes after the references: Y max / min, X max / min, Z max / min each, read up to a 0xCDCDCDCD filler word
+        /// (#813; the geomancy models' first box is 8 wide and 2 tall).
+        /// </summary>
+        [Fact]
+        public void SkeletonDecoder_DecodeSkeleton_ReadsTheBoxesAfterTheReferences()
+        {
+            byte[] payload = new byte[4 + 30 + 4 + 24 * 2 + 4];
+            payload[2] = 1;
+            BinaryPrimitives.WriteSingleLittleEndian(payload.AsSpan(4 + 14, 4), 1f); // qw
+            int box = 4 + 30 + 4; // no references
+            float[] first = [-2f, 0f, 4f, -4f, 4f, -4f];
+            float[] second = [-0.5f, 0.25f, 1f, -1f, 3f, -3f];
+            for (int i = 0; i < 6; i++)
+            {
+                BinaryPrimitives.WriteSingleLittleEndian(payload.AsSpan(box + i * 4, 4), first[i]);
+                BinaryPrimitives.WriteSingleLittleEndian(payload.AsSpan(box + 24 + i * 4, 4), second[i]);
+            }
+            BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(box + 48, 4), 0xCDCDCDCD);
+
+            var skeleton = SkeletonDecoder.DecodeSkeleton(payload)!;
+
+            Assert.Equal(2, skeleton.Boxes.Count);
+            Assert.Equal(new SkeletonBox(new Vector3(-4f, -2f, -4f), new Vector3(4f, 0f, 4f)), skeleton.Boxes[0]);
+            Assert.Equal(8f, skeleton.Boxes[0].Width);
+            Assert.Equal(2f, skeleton.Boxes[0].Height);
+            Assert.Equal(new Vector3(-1f, -0.5f, -3f), skeleton.Boxes[1].Min);
+        }
+
         [Fact]
         public void SkeletonDecoder_DecodeSkeleton_HandlesTruncatedPayload()
         {

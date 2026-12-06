@@ -79,6 +79,13 @@ namespace Gordian.Engine.Ui
         public Func<ushort, bool> HasWeaponSkill { get; init; } = _ => false;
         public Func<ushort, bool> HasTrait { get; init; } = _ => false;
         public Func<ushort, bool> HasPetAbility { get; init; } = _ => false;
+
+        /// <summary>Whether a blue spell is set in the Blue Mage slots (S2C 0x044); only set blue spells can be cast (#686).</summary>
+        public Func<ushort, bool> IsBlueSpellSet { get; init; } = _ => false;
+
+        /// <summary>Whether a status effect is on the character (the Unbridled spells need Unbridled Learning or Wisdom).</summary>
+        public Func<ushort, bool> HasStatusEffect { get; init; } = _ => false;
+
         public JobId MainJob { get; init; }
         public int MainJobLevel { get; init; }
         public JobId SubJob { get; init; }
@@ -201,6 +208,34 @@ namespace Gordian.Engine.Ui
 
         public const int TrustKind = 8, BlueMagicKind = 6;
 
+        /// <summary>Why an unset blue spell is greyed in the main menu's Blue Magic list (#686: retail on local LandSandBoat, 2026-12-05).</summary>
+        public const string BlueSpellNotSetText = "You cannot cast blue magic spells that have not been set.";
+
+        /// <summary>
+        /// The Unbridled spells, Thunderbolt (736) to Tearing Gust (753): blue spells no slot takes, cast only while
+        /// Unbridled Learning (<see cref="UnbridledLearningEffect"/>) or Unbridled Wisdom (<see cref="UnbridledWisdomEffect"/>)
+        /// is on. LandSandBoat marks 736-743 with <c>spell_list.requirements</c> 16 and names the two effects in
+        /// <c>scripts/enum/effect.lua</c>; retail on local LandSandBoat (#686, 2026-12-05, Blue Mage 99 with nothing set) greys
+        /// 736-743 in the main menu with <see cref="UnbridledInactiveText"/>, and under Unbridled Learning lists them in the
+        /// command menu and in white. PROVISIONAL: 744-753, which LandSandBoat has no rows for.
+        /// </summary>
+        public const int FirstUnbridledSpell = 736, LastUnbridledSpell = 753;
+
+        /// <summary>The status effects that let the Unbridled spells be cast (LandSandBoat <c>scripts/enum/effect.lua</c>).</summary>
+        public const ushort UnbridledLearningEffect = 485, UnbridledWisdomEffect = 505;
+
+        /// <summary>Why an Unbridled spell is greyed without the effect (#686: retail on local LandSandBoat, 2026-12-05).</summary>
+        public const string UnbridledInactiveText = "Incorrect job, job level too low, or required ability not activated.";
+
+        /// <summary>
+        /// Why a blue spell the jobs can cast is still not castable: an Unbridled spell without Unbridled Learning or Wisdom,
+        /// any other spell while it is not set (#686); null when it can be cast.
+        /// </summary>
+        private static string? BlueSpellBlock(int id, StockUiActionState state)
+            => id is >= FirstUnbridledSpell and <= LastUnbridledSpell
+                ? state.HasStatusEffect(UnbridledLearningEffect) || state.HasStatusEffect(UnbridledWisdomEffect) ? null : UnbridledInactiveText
+                : state.IsBlueSpellSet((ushort)id) ? null : BlueSpellNotSetText;
+
         /// <summary>The category names, by spell kind, for notices.</summary>
         public static string CategoryName(int kind) => kind switch
         {
@@ -253,8 +288,10 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// The spells of a kind (0: every kind but Trust). From the main menu (<paramref name="usableOnly"/> false) every
-        /// learned spell, greyed when neither job can cast it at its level; from the command menu every spell your jobs can
-        /// cast, whatever its target can take (retail note C5, 2026-10-12: the cursor then picks a valid target). Sorted
+        /// learned spell, greyed when neither job can cast it at its level or, for blue magic, when it is not set (an Unbridled
+        /// spell: without Unbridled Learning or Wisdom); from the command menu every spell your jobs can cast, whatever its
+        /// target can take (retail note C5, 2026-10-12: the cursor then picks a valid target), so only the set blue spells
+        /// and, under the effect, the Unbridled ones (#686: retail on local LandSandBoat, 2026-12-05). Sorted
         /// by the spell table's menu index. The icon is the spell's picture (+0x42) when it has one (retail image-39, the
         /// Cures), else its small icon (+0x40: the songs' notes, image-14).
         /// </summary>
@@ -271,8 +308,9 @@ namespace Gordian.Engine.Ui
                 int? main = spell.LevelFor((int)state.MainJob), sub = spell.LevelFor((int)state.SubJob);
                 bool trust = spell.Kind == TrustKind;
                 bool castable = trust || (main is { } m && m <= state.MainJobLevel) || (sub is { } s && s <= state.SubJobLevel);
-                if (usableOnly && !castable) continue;
-                string? reason = !castable ? $"You cannot cast {name} on your current job and level." : null;
+                string? blocked = spell.Kind == BlueMagicKind ? BlueSpellBlock(id, state) : null;
+                if (usableOnly && (!castable || blocked != null)) continue;
+                string? reason = !castable ? $"You cannot cast {name} on your current job and level." : blocked;
                 if (reason == null && spell.MpCost > state.CurrentMp) reason = $"You do not have enough MP to cast {name}.";
                 var flags = (ActionTargetFlags)(spell.TargetFlags & 0x3F);
                 long ends = EndsAt(state, state.SpellRecast((ushort)id));

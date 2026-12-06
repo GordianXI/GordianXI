@@ -56,6 +56,13 @@ namespace Gordian.Core.World
             => (uint)slot < (uint)BlueSpells.Length && BlueSpells[slot] != 0
                 ? (ushort)(BlueSpells[slot] + S2C_0x044_ExtendedJob.BlueSpellIdBase)
                 : (ushort)0;
+
+        /// <summary>Whether spell <paramref name="spellId"/> (512 and up) is set in one of the Blue Mage slots (#686).</summary>
+        public bool HasBlueSpell(ushort spellId)
+        {
+            int value = spellId - S2C_0x044_ExtendedJob.BlueSpellIdBase;
+            return value is > 0 and <= byte.MaxValue && Array.IndexOf(BlueSpells, (byte)value) >= 0;
+        }
     }
 
     /// <summary>

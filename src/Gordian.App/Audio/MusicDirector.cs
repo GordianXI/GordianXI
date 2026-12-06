@@ -14,8 +14,9 @@ namespace Gordian.App.Audio
 
     /// <summary>
     /// Picks the music slot for the player's situation and plays its track: zone day / night, solo or party battle while
-    /// engaged, mount, dead, Mog House, fishing. A slot the server left at 0 falls back to the zone music. A track change
-    /// fades the old track out and then starts the new one from the top; the same track in the new slot keeps playing.
+    /// engaged, mount, dead, Mog House, fishing. A slot the server left at 0 falls back to the zone music; an empty dead
+    /// slot plays the client's own death track instead (<see cref="DefaultDeathTrack"/>, #708). A track change fades the old
+    /// track out and then starts the new one from the top; the same track in the new slot keeps playing.
     /// An event can override the zone's choice (<see cref="SetOverride"/>, opcodes 0x5C / 0x5D). Every logged-in character
     /// has one; they play through a shared <see cref="MusicVoicePool"/>, where only the <see cref="Heard"/> one is audible.
     /// </summary>
@@ -34,6 +35,15 @@ namespace Gordian.App.Audio
 
         /// <summary>Fade-out before a different track starts (provisional).</summary>
         public const float TrackFadeSeconds = 1.5f;
+
+        /// <summary>
+        /// The track the client plays for a KO'd player when the server left the dead slot (5) at 0 (#708). LandSandBoat
+        /// never fills slot 5, and the retail client on it plays track 111 after a KO in West Ronfaure (its recording matched
+        /// <c>music111.bgw</c>, normalised correlation 0.94, every other track 0.11 or less; the zone's 109 before the KO, 0.92),
+        /// but plays the server's track when the slot holds one (<c>!setmusic 5 101</c>: 101, 0.96). Retail client on
+        /// LandSandBoat, 2026-12-05.
+        /// </summary>
+        public const int DefaultDeathTrack = 111;
 
         private readonly AudioMixer _mixer;
         private readonly MusicVoicePool _pool;
@@ -156,11 +166,15 @@ namespace Gordian.App.Audio
         /// <summary>Whether a Vana'diel hour plays the night music.</summary>
         public static bool IsNight(float hour) => hour >= NightStartHour || hour < DayStartHour;
 
-        /// <summary>The track for the situation: the chosen slot's, else the zone's day / night track.</summary>
+        /// <summary>
+        /// The track for the situation: the chosen slot's; for an empty dead slot the client's <see cref="DefaultDeathTrack"/>;
+        /// else the zone's day / night track.
+        /// </summary>
         public static int ChooseTrack(ZoneMusicState music, in MusicContext context, out MusicSlot slot)
         {
             slot = ChooseSlot(context);
             int track = music.Get(slot);
+            if (track == 0 && slot == MusicSlot.Dead) return DefaultDeathTrack;
             if (track == 0 && slot is not (MusicSlot.ZoneDay or MusicSlot.ZoneNight))
             {
                 slot = IsNight(context.VanaHour) ? MusicSlot.ZoneNight : MusicSlot.ZoneDay;

@@ -41,6 +41,9 @@ namespace Gordian.App.Graphics
         private readonly List<ActionEffectEvent> _actionEffectEvents = new();
         private readonly List<uint> _finishedSharedEffects = new();
 
+        /// <summary>The followers the action effect players made this frame, one per further target's pass (#773).</summary>
+        private readonly List<ActionEffectPlayer> _targetPasses = new();
+
         /// <summary>The world whose actors the action effects follow (render thread).</summary>
         private WorldState? _actionEffectsWorld;
 
@@ -65,7 +68,10 @@ namespace Gordian.App.Graphics
         /// skill's <c>eis1</c>), the actor's own effect routines (a casket's opening glow <c>ef00</c>, #710 round 5), op 0x19
         /// spell effects (a Trust appearing), the end of an action (a chant's circle stops), and
         /// a hit's sparks (#699: the attacker's <c>hit1</c> at the target's hit point, a critical hit's <c>hi29</c>).
-        /// Each player advances in its actor's model space, target-side generators in the target's.
+        /// Each player advances in its actor's model space, target-side generators in the target's. An action on several
+        /// targets plays its per-target block once per target (#773): each further target's pass is a follower player the
+        /// action's player hands over when it is due (<see cref="ActionEffectPlayer.TakeTargetPasses"/>), given a slot of its
+        /// own and advanced from that frame.
         /// </summary>
         private void UpdateActionEffects(ViewportCamera camera, ZoneEnvironmentSettings environment, IEnumerable<WorldEntity>? entities,
             ResourceManager? resourceManager, float deltaSeconds)
@@ -121,10 +127,29 @@ namespace Gordian.App.Graphics
                 return true;
             }
 
+            _targetPasses.Clear();
             for (int i = _actionEffects.Count - 1; i >= 0; i--)
             {
                 var slot = _actionEffects[i];
-                if (!Advance(slot) || slot.Player.IsFinished || slot.Player.Age > MaxActionEffectFrames) _actionEffects.RemoveAt(i);
+                bool advanced = Advance(slot);
+                // Taken before the slot may go: its last pass can come due in the frame it finishes.
+                slot.Player.TakeTargetPasses(_targetPasses);
+                // A player with target passes still to come outlives the age cap: the passes are few and end (#773).
+                if (!advanced || slot.Player.IsFinished || (slot.Player.Age > MaxActionEffectFrames && slot.Player.Player.PendingPassCount == 0)) RemoveActionEffectAt(i);
+            }
+
+            // The further targets' passes that came due in this frame start in it, as the first target's did in its player.
+            foreach (var pass in _targetPasses)
+            {
+                if (!_entityRenderer.ActorAnchors.ContainsKey(pass.TargetId))
+                {
+                    GordianLog.Debug(LogCategories.Graphics, $"Effects of {pass.Asset} on {pass.ActorId:X8}, pass {pass.TargetPass}: target {pass.TargetId:X8} not drawn, dropped.");
+                    continue;
+                }
+                if (_actionEffects.Count >= MaxActionEffects) DropOldestActionEffect();
+                var slot = new ActionEffectSlot { Player = pass };
+                _actionEffects.Add(slot);
+                if (!Advance(slot) || pass.IsFinished) RemoveActionEffectAt(_actionEffects.Count - 1);
             }
 
             _finishedSharedEffects.Clear();
@@ -245,13 +270,35 @@ namespace Gordian.App.Graphics
                 unchecked(asset.FileId * 31 + (int)effect.ActorId + _actionEffects.Count));
             if (!player.Start()) return;
             UploadActorEffectMeshes(effects);
-            if (_actionEffects.Count >= MaxActionEffects) _actionEffects.RemoveAt(0);
+            if (_actionEffects.Count >= MaxActionEffects) DropOldestActionEffect();
             var slot = new ActionEffectSlot { Player = player };
             PlaceActionEffect(slot);
             _actionEffects.Add(slot);
             // What decides whether its waiting links (a spell's on the caster's release, #772) hold its later stages back.
-            string waits = $"{(effect.Request?.HasSeveralTargets == true ? "several targets" : "one target")}, actor waits {(player.Player.ActorRoutineFrames != null ? "on" : "off")}";
+            string waits = $"{(effect.Request?.HasSeveralTargets == true ? $"{player.Player.TargetCount} targets, clock x{player.ClockSpeed:F2}" : "one target")}, actor waits {(player.Player.ActorRoutineFrames != null ? "on" : "off")}";
             GordianLog.Debug(LogCategories.Graphics, $"Effects of {asset} on {effect.ActorId:X8} (target {player.TargetId:X8}, {(_entityRenderer?.ActorAnchors.ContainsKey(player.TargetId) == true ? "drawn" : "not drawn")}, {waits}).");
+        }
+
+        /// <summary>
+        /// Makes room for one more action effect (<see cref="ActionEffectPlayer.IndexToDrop"/>), saying so when the one dropped
+        /// still had target passes to come.
+        /// </summary>
+        private void DropOldestActionEffect()
+        {
+            int index = ActionEffectPlayer.IndexToDrop(_actionEffects, slot => slot.Player);
+            var dropped = _actionEffects[index].Player;
+            if (dropped.Player.PendingPassCount > 0)
+            {
+                GordianLog.Debug(LogCategories.Graphics, $"Effects of {dropped.Asset} on {dropped.ActorId:X8} dropped with {dropped.Player.PendingPassCount} target passes to come (at most {MaxActionEffects} play at once).");
+            }
+            RemoveActionEffectAt(index);
+        }
+
+        /// <summary>Removes an action effect's slot, marking its player dropped (<see cref="ActionEffectPlayer.Drop"/>).</summary>
+        private void RemoveActionEffectAt(int index)
+        {
+            _actionEffects[index].Player.Drop();
+            _actionEffects.RemoveAt(index);
         }
 
         /// <summary>Takes the actor's and target's current placement when they are drawn; otherwise keeps the last one.</summary>

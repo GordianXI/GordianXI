@@ -402,6 +402,11 @@ namespace Gordian.Engine.Ui
         /// messages (1 "for {12 01} points", 2 "casts {10 00}", 163 "Additional effect: {12 02} points", 44 spikes
         /// "{12 03} points"). Without the table, or for a message id 0, the hand-written text below.
         /// </para>
+        /// <para>
+        /// A raise being accepted (<see cref="CombatActionRecord.IsRaiseAccept"/>, #812) prints nothing: LandSandBoat sends
+        /// it with message 0, and the retail client logs no line for it, neither for the raised character nor for others
+        /// (retail client on LandSandBoat, 2026-12-05).
+        /// </para>
         /// </summary>
         public static List<CombatLogLine> FormatActionLines(
             CombatActionRecord record,
@@ -415,6 +420,7 @@ namespace Gordian.Engine.Ui
         {
             ArgumentNullException.ThrowIfNull(record);
             ArgumentNullException.ThrowIfNull(resolveEntityName);
+            if (record.IsRaiseAccept) return new List<CombatLogLine>();
             catalog = CatalogOrDefault(catalog);
 
             var table = battleMessages ?? BattleMessages;

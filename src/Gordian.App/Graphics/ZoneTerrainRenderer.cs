@@ -276,8 +276,10 @@ namespace Gordian.App.Graphics
         /// <paramref name="SpanLength"/> stretches the particles' positions (not their size) along the generator's +X before the
         /// anchor: the line's length for an action effect generator that spans the two actors
         /// (<see cref="ActionEffectPlayer.SpansToTheOtherActor"/>, #731).
+        /// <paramref name="SizeScale"/> multiplies each particle's size before the anchor: what a generator that names an actor
+        /// takes on top of its frame (<see cref="ActorScaledSize"/>, #813).
         /// </summary>
-        internal readonly record struct EffectDraw(GpuWeatherSkySubmesh Mesh, float Distance, ZoneParticleEmitter? Emitter, Matrix4x4? Anchor, bool OnModel = false, bool Surface = false, bool Action = false, float SpanLength = 1f);
+        internal readonly record struct EffectDraw(GpuWeatherSkySubmesh Mesh, float Distance, ZoneParticleEmitter? Emitter, Matrix4x4? Anchor, bool OnModel = false, bool Surface = false, bool Action = false, float SpanLength = 1f, float SizeScale = 1f);
 
         /// <summary>
         /// The largest negative generator z offset (op 0x30) drawn as a pull toward the eye, in yalms. The level up text
@@ -1155,6 +1157,7 @@ namespace Gordian.App.Graphics
             _lightSourceVisibility.Clear();
             _actorEffects.Clear();
             ClearWeaponEffects();
+            ClearIndiAuras();
             ClearActionEffects();
             ResetFootEffects(zone);
             _subEnvironmentUniforms.Clear();
@@ -2234,6 +2237,7 @@ namespace Gordian.App.Graphics
             }
             UpdateActorEffects(camera, environment, entities, resourceManager, deltaSeconds);
             UpdateWeaponEffects(camera, environment, entities, resourceManager, deltaSeconds);
+            UpdateIndiAuras(camera, environment, entities, resourceManager, deltaSeconds);
             UpdateSceneEffects(camera, environment, entities, resourceManager, deltaSeconds);
             UpdateActionEffects(camera, environment, entities, resourceManager, deltaSeconds);
             UpdateFootEffects(camera, environment, entities, resourceManager, deltaSeconds);
@@ -2313,7 +2317,7 @@ namespace Gordian.App.Graphics
 
             // Pass 3a: World-space zone effects (sea surfaces, sunset glints on the water) from Section 0x05 generators.
             // Depth-writing surfaces (e.g. Bibiki Bay's open sea) draw first, then the rest back to front.
-            if (EnableZoneEffects && (_effectSubmeshes.Count > 0 || _actorEffects.Count > 0 || WeaponEffectCount > 0 || _sceneEffects.Count > 0 || ActionEffectCount > 0 ||
+            if (EnableZoneEffects && (_effectSubmeshes.Count > 0 || _actorEffects.Count > 0 || WeaponEffectCount > 0 || IndiAuraCount > 0 || _sceneEffects.Count > 0 || ActionEffectCount > 0 ||
                                       FootEffectCount > 0 || HasInteriorEffects()))
             {
                 string effectWeather = ResolveLayerWeather(_effectSubmeshes, environment.WeatherId ?? "fine");
@@ -2345,6 +2349,7 @@ namespace Gordian.App.Graphics
                 }
                 AddActorEffectDraws(camera);
                 AddWeaponEffectDraws(camera);
+                AddIndiAuraDraws(camera);
                 AddAttachedEffectDraws(camera);
                 AddSceneEffectDraws(camera);
                 AddActionEffectDraws(camera);
@@ -2354,12 +2359,12 @@ namespace Gordian.App.Graphics
 
 
                 Pipeline? currentEffectPipeline = null;
-                foreach (var (effectMesh, _, emitter, anchor, onModel, _, action, spanLength) in _effectDrawList)
+                foreach (var (effectMesh, _, emitter, anchor, onModel, _, action, spanLength, sizeScale) in _effectDrawList)
                 {
                     var effectUniform = EffectSceneUniform(effectMesh.Layer, sceneUniform);
                     if (emitter != null)
                     {
-                        draws += DrawEmitterParticles(effectMesh, emitter, camera, effectUniform, ref currentEffectPipeline, anchor, onModel, action, spanLength);
+                        draws += DrawEmitterParticles(effectMesh, emitter, camera, effectUniform, ref currentEffectPipeline, anchor, onModel, action, spanLength, sizeScale);
                         visible++;
                     }
                     else if (DrawSkyGenerator(effectMesh, camera, effectSunDir, effectUniform, effectDayOfWeek, effectMoonPhase, effectDayFraction, ref currentEffectPipeline))
@@ -2975,7 +2980,7 @@ namespace Gordian.App.Graphics
         /// Draws every live particle of a surf / wave-crest emitter with its own transform, texture factor and UV offset.
         /// Returns the number of draw calls issued.
         /// </summary>
-        private int DrawEmitterParticles(GpuWeatherSkySubmesh skyMesh, ZoneParticleEmitter emitter, ViewportCamera camera, ZoneSceneUniform sceneUniform, ref Pipeline? currentPipeline, Matrix4x4? anchor = null, bool onModel = false, bool action = false, float spanLength = 1f)
+        private int DrawEmitterParticles(GpuWeatherSkySubmesh skyMesh, ZoneParticleEmitter emitter, ViewportCamera camera, ZoneSceneUniform sceneUniform, ref Pipeline? currentPipeline, Matrix4x4? anchor = null, bool onModel = false, bool action = false, float spanLength = 1f, float sizeScale = 1f)
         {
             var layer = skyMesh.Layer;
             int drawn = 0;
@@ -2986,7 +2991,9 @@ namespace Gordian.App.Graphics
             // which face the camera in world space).
             Vector3 eye = camera.Position;
             if (anchor is { } toWorld && Matrix4x4.Invert(toWorld, out var fromWorld)) eye = Vector3.Transform(camera.Position, fromWorld);
-            bool worldFacing = billboard is ParticleBillBoardType.XYZ or ParticleBillBoardType.XZ;
+            bool worldFacing = FacesTheCameraInWorld(emitter.Template.Definition);
+            // Particles turned with the actor's frame take its size too; those facing the camera in world space do not.
+            float frameSize = anchor is { } sized && !worldFacing ? AnchorScale(sized) : 1f;
             foreach (var particle in emitter.Particles)
             {
                 if (particle.IsExpired || particle.IsOcclusionProbe) continue;
@@ -3001,7 +3008,7 @@ namespace Gordian.App.Graphics
                 // Particle rotation is in raw DAT axes; the (-x, -y, z) display flip negates X and Y rotations. It applies Z,
                 // Y, then X, or X, Y, then Z with setup flag 0x0200 (StandardParticleSetup.RotationOrderZyx, #40).
                 Vector3 rotation = particle.NegateRotationY ? particle.Rotation with { Y = -particle.Rotation.Y } : particle.Rotation;
-                Matrix4x4 local = Matrix4x4.CreateScale(particle.Scale) *
+                Matrix4x4 local = Matrix4x4.CreateScale(particle.Scale * sizeScale) *
                                   (emitter.Template.Definition.Setup?.RotationOrderZyx == true
                                       ? Matrix4x4.CreateRotationX(-rotation.X) * Matrix4x4.CreateRotationY(-rotation.Y) * Matrix4x4.CreateRotationZ(rotation.Z)
                                       : Matrix4x4.CreateRotationZ(rotation.Z) * Matrix4x4.CreateRotationY(-rotation.Y) * Matrix4x4.CreateRotationX(-rotation.X));
@@ -3024,7 +3031,7 @@ namespace Gordian.App.Graphics
                 };
                 if (direction is { } towards) local *= ToDisplayRotation(ZoneParticleEmitter.CreateDirectionOrientation(towards));
 
-                float radius = skyMesh.BoundingRadius * MathF.Max(MathF.Abs(particle.Scale.X), MathF.Max(MathF.Abs(particle.Scale.Y), MathF.Abs(particle.Scale.Z)));
+                float radius = sizeScale * frameSize * skyMesh.BoundingRadius * MathF.Max(MathF.Abs(particle.Scale.X), MathF.Max(MathF.Abs(particle.Scale.Y), MathF.Abs(particle.Scale.Z)));
                 Matrix4x4 oriented = local * facing;
                 (DeviceBuffer Buffer, uint Offset)? blended = null;
                 if (skyMesh.Morph is { } morph && skyMesh.MorphVertices is { } morphVertices)
@@ -3259,6 +3266,7 @@ namespace Gordian.App.Graphics
                     if (!_actorEffects.TryGetValue(entity.ServerId, out var instance) || !ReferenceEquals(instance.Effects, effects))
                     {
                         instance = new ActorEffectInstance(effects, unchecked((int)entity.ServerId));
+                        StartLuopanBubble(modelId, instance);
                         _actorEffects[entity.ServerId] = instance;
                         UploadActorEffectMeshes(effects);
                     }
@@ -3320,10 +3328,20 @@ namespace Gordian.App.Graphics
         /// target is drawn, there at the joint frame an action effect's target-side generator takes (the hit point toward
         /// the actor for references 49 / 50, <c>ActionJointFrame</c>).
         /// </summary>
-        private void AddActorInstanceDraws(ViewportCamera camera, uint serverId, ActorEffectInstance instance)
+        /// <param name="camera">The view.</param>
+        /// <param name="serverId">The actor the instance rides.</param>
+        /// <param name="instance">The instance.</param>
+        /// <param name="ownScale">
+        /// For effects drawn away from their model (an Indi- aura, #813): the scale they are drawn at in world units, their
+        /// joint references resolved on their own model's skeleton (<see cref="ActorEffectSet.OwnJointReference"/>) at the
+        /// actor's place on the ground (<see cref="ActorAnchor.Ground"/>: a rider's seat shift left out) instead of on the
+        /// actor's; null for the actor's own effects.
+        /// </param>
+        private void AddActorInstanceDraws(ViewportCamera camera, uint serverId, ActorEffectInstance instance, float? ownScale = null)
         {
             if (_entityRenderer == null || !_entityRenderer.ActorAnchors.TryGetValue(serverId, out var actor) ||
                 !_actorEffectMeshes.TryGetValue(instance.Effects, out var byLayer)) return;
+            if (ownScale is { } scale) actor = actor with { ModelToWorld = RescaledAnchor(actor.Ground, scale) };
             foreach (var (layer, emitter) in instance.Emitters)
             {
                 if (emitter.Particles.Count == 0 || !byLayer.TryGetValue(layer, out var meshes)) continue;
@@ -3333,10 +3351,16 @@ namespace Gordian.App.Graphics
                 var anchor = actor;
                 Matrix4x4 joint;
                 float spanLength = 1f;
+                bool onTarget = false;
                 if (targetId != 0 && targetId != serverId && _entityRenderer.ActorAnchors.TryGetValue(targetId, out var target))
                 {
+                    onTarget = true;
                     anchor = target;
                     joint = ActionJointFrame(definition, targetId, target, target.ModelToWorld, serverId, actor.ModelToWorld, out spanLength);
+                }
+                else if (ownScale != null)
+                {
+                    joint = Matrix4x4.CreateTranslation(instance.Effects.OwnJointReference(ActorEffectInstance.GetJointReference(definition)));
                 }
                 else
                 {
@@ -3345,9 +3369,64 @@ namespace Gordian.App.Graphics
                         ActorEffectInstance.GetJointReference(definition)));
                 }
                 Matrix4x4 frame = DisplayFlip * joint * anchor.ModelToWorld;
+                float sizeScale = 1f;
+                var own = emitter.Template.Definition;
+                if (!onTarget && ActorEffectScale.NamesAnActor(own))
+                {
+                    // A generator that names an actor scales by the model the effects belong to (#813): the actor's own, or
+                    // for effects drawn away from it their own model's skeleton at the scale they are drawn at.
+                    float drawn = AnchorScale(anchor.ModelToWorld);
+                    var skeleton = ownScale != null ? instance.Effects.Skeleton : actor.Skeleton;
+                    float position = ActorEffectScale.Of(own.ScalePositionActor, own.ScalePositionAmount, drawn, skeleton);
+                    float size = ActorEffectScale.Of(own.ScaleSizeActor, own.ScaleSizeAmount, drawn, skeleton);
+                    frame = ActorScaledFrame(joint, anchor.ModelToWorld, position);
+                    sizeScale = ActorScaledSize(own, size, position);
+                }
                 float distance = Vector3.Distance(camera.Position, anchor.ModelToWorld.Translation);
-                foreach (var mesh in meshes) _effectDrawList.Add(new EffectDraw(mesh, distance, emitter, frame, OnModel: true, SpanLength: spanLength));
+                foreach (var mesh in meshes) _effectDrawList.Add(new EffectDraw(mesh, distance, emitter, frame, OnModel: true, SpanLength: spanLength, SizeScale: sizeScale));
             }
+        }
+
+        /// <summary>
+        /// The frame of an actor effect generator that names an actor (<see cref="ActorEffectScale"/>): the joint stays on the
+        /// drawn body, and the particles' positions scale by <paramref name="positionScale"/> in place of the actor's draw
+        /// scale. Particles turned with the frame take their size from it too, so <see cref="ActorScaledSize"/> divides it out.
+        /// </summary>
+        internal static Matrix4x4 ActorScaledFrame(in Matrix4x4 joint, in Matrix4x4 modelToWorld, float positionScale)
+        {
+            float drawn = AnchorScale(modelToWorld);
+            return drawn <= 1e-6f
+                ? DisplayFlip * joint * modelToWorld
+                : DisplayFlip * Matrix4x4.CreateScale(positionScale / drawn) * joint * modelToWorld;
+        }
+
+        /// <summary>
+        /// The size factor a particle of <paramref name="definition"/> takes on top of <see cref="ActorScaledFrame"/> to be
+        /// drawn at <paramref name="sizeScale"/>: all of it for particles facing the camera in world space, which take only
+        /// their position from the frame, the part beyond the frame's <paramref name="positionScale"/> for the rest.
+        /// </summary>
+        internal static float ActorScaledSize(ParticleGeneratorDefinition definition, float sizeScale, float positionScale) =>
+            FacesTheCameraInWorld(definition) || positionScale <= 1e-6f ? sizeScale : sizeScale / positionScale;
+
+        /// <summary>The uniform scale of a model-to-world transform (<c>EntityRenderer</c>'s size class scale): a basis row's length.</summary>
+        internal static float AnchorScale(in Matrix4x4 modelToWorld) => new Vector3(modelToWorld.M11, modelToWorld.M12, modelToWorld.M13).Length();
+
+        /// <summary>
+        /// Whether a generator's particles face the camera in world space (XYZ and XZ billboards): they take only their
+        /// position from the actor's frame (<see cref="DrawEmitterParticles"/>).
+        /// </summary>
+        internal static bool FacesTheCameraInWorld(ParticleGeneratorDefinition definition) =>
+            definition.Setup?.BillBoardType is ParticleBillBoardType.XYZ or ParticleBillBoardType.XZ;
+
+        /// <summary>
+        /// An actor's model-to-world transform with its own size taken out and <paramref name="scale"/> put in: the model's
+        /// size class scale is uniform and stands before its heading and position (<c>EntityRenderer</c>), so it is the
+        /// length of a basis row.
+        /// </summary>
+        internal static Matrix4x4 RescaledAnchor(in Matrix4x4 modelToWorld, float scale)
+        {
+            float size = AnchorScale(modelToWorld);
+            return size <= 1e-6f ? modelToWorld : Matrix4x4.CreateScale(scale / size) * modelToWorld;
         }
 
         /// <summary>

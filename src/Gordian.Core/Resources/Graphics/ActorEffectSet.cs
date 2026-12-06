@@ -108,6 +108,56 @@ namespace Gordian.Core.Resources.Graphics
         /// </para>
         /// </summary>
         public IReadOnlyList<EffectRoutineStart> EquippedRoutines { get; init; } = Array.Empty<EffectRoutineStart>();
+
+        /// <summary>The model's routines with the routines each starts (ops 0x03 / 0x73), by FourCC; read by <see cref="RoutineChain"/>.</summary>
+        internal IReadOnlyDictionary<string, EffectRoutine> RoutineTimelines { get; init; } =
+            new Dictionary<string, EffectRoutine>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// The routines <paramref name="root"/> leads to (#813): itself and each routine it starts once, followed in turn, with
+        /// the frame each starts at; a repeating start (op 0x73) is listed with <see cref="EffectRoutineStart.Repeats"/> and
+        /// not followed. Only routines that spawn generators (or repeat) are listed. A geomancy model's <c>star</c> starts
+        /// <c>kill</c> at 0 (nothing to spawn) and <c>eff0</c>, the bubble, at 70 (<see cref="Gordian.Core.World.GeomancyModels"/>).
+        /// Empty when the model has no such routine.
+        /// </summary>
+        public IReadOnlyList<EffectRoutineStart> RoutineChain(string root) => ActorEffectLoader.RoutineChain(root, RoutineTimelines);
+
+        /// <summary>
+        /// The DAT's own skeleton (its first Section 0x29), or null without one. Effects drawn away from their model resolve
+        /// their joint references on it (<see cref="OwnJointReference"/>): a geomancer's Indi- aura is a luopan model's bubble
+        /// drawn on the player (#813), authored on the luopan's two-joint skeleton, whose reference 0 is its origin on the
+        /// ground and 1, 6, 21 and 43 sit 1.8 up (model 1922, file 52217, read 2026-12-04).
+        /// </summary>
+        public Skeleton? Skeleton { get; init; }
+
+        private Vector3[]? _ownReferences;
+
+        /// <summary>
+        /// The DAT's render scale per size class (<c>info</c> bytes 10-13, <see cref="EntityModel.SizeScales"/>), or null
+        /// without an <c>info</c> section. Effects drawn away from their model take their size from it as the model would
+        /// (<see cref="SizeScaleFor"/>): the geomancy models carry 37 / 75 / 112 / 151 (#813).
+        /// </summary>
+        public float[]? SizeScales { get; init; }
+
+        /// <summary>The render scale for size class <paramref name="sizeClass"/> (<see cref="EntityModel.SizeScaleFor(byte)"/>); 1 without one.</summary>
+        public float SizeScaleFor(byte sizeClass) => EntityModel.SizeScaleFor(SizeScales, sizeClass);
+
+        /// <summary>
+        /// Where joint reference <paramref name="reference"/> lies in model space on the DAT's own skeleton in its bind pose
+        /// (<see cref="Skeleton"/>); the origin without one or for a reference it lacks.
+        /// </summary>
+        public Vector3 OwnJointReference(int reference)
+        {
+            if (Skeleton == null || reference < 0 || reference >= Skeleton.References.Count) return Vector3.Zero;
+            if (_ownReferences == null)
+            {
+                var pose = SkeletonPoseEvaluator.ComputeBindPose(Skeleton);
+                var points = new Vector3[Skeleton.References.Count];
+                for (int i = 0; i < points.Length; i++) points[i] = Skeleton.ResolveJointReference(Skeleton, pose.Translations, pose.Rotations, pose.Scales, i);
+                _ownReferences = points;
+            }
+            return _ownReferences[reference];
+        }
     }
 
     /// <summary>
@@ -148,18 +198,14 @@ namespace Gordian.Core.Resources.Graphics
             }
             if (!hasGenerator) return null;
 
-            // A weapon's equip routine (#8) and the routines it leads to.
-            Dictionary<string, EffectRoutine>? routinesByName = null;
-            if (equipRoutine != null)
+            // The routine timelines with their links: a weapon's equip routine (#8) and a geomancy bubble (#813) lead through them.
+            var routinesByName = new Dictionary<string, EffectRoutine>(StringComparer.OrdinalIgnoreCase);
+            foreach (var header in DatSectionWalker.ReadHeaders(datBytes))
             {
-                routinesByName = new Dictionary<string, EffectRoutine>(StringComparer.OrdinalIgnoreCase);
-                foreach (var header in DatSectionWalker.ReadHeaders(datBytes))
+                if (header.TypeCode == DatSectionType.EffectRoutine &&
+                    EffectRoutineDecoder.Decode(datBytes.Slice(header.DataOffset, header.DataSizeBytes), header.DatId) is { } routine)
                 {
-                    if (header.TypeCode == DatSectionType.EffectRoutine &&
-                        EffectRoutineDecoder.Decode(datBytes.Slice(header.DataOffset, header.DataSizeBytes), header.DatId) is { } routine)
-                    {
-                        routinesByName.TryAdd(header.DatId, routine);
-                    }
+                    routinesByName.TryAdd(header.DatId, routine);
                 }
             }
 
@@ -193,20 +239,21 @@ namespace Gordian.Core.Resources.Graphics
             }
             return new ActorEffectSet(layers, parsed.ActorRoutines, textures)
             {
+                Skeleton = EntityModelLoader.ReadSkeleton(datBytes, $"{datSource ?? "effect DAT"} effects"),
+                SizeScales = EntityModelLoader.ReadSizeScales(datBytes),
                 StateTriggered = stateTriggered,
                 IdleStateLinks = stateDriven ? idleLinks : Array.Empty<string>(),
-                EquippedRoutines = equipRoutine != null && routinesByName != null
-                    ? EquippedRoutineChain(equipRoutine, routinesByName)
-                    : Array.Empty<EffectRoutineStart>(),
+                EquippedRoutines = equipRoutine != null ? RoutineChain(equipRoutine, routinesByName) : Array.Empty<EffectRoutineStart>(),
+                RoutineTimelines = routinesByName,
             };
         }
 
         /// <summary>
-        /// The routines an equip routine (<see cref="ActorEffectSet.EquippedRoutines"/>) leads to: each routine it starts
-        /// once is followed in turn (to a few levels), and each it repeats is listed with <c>Repeats</c>, as is any routine
-        /// on the way that spawns generators itself.
+        /// The routines <paramref name="root"/> leads to (an equip routine, <see cref="ActorEffectSet.EquippedRoutines"/>, or
+        /// <see cref="ActorEffectSet.RoutineChain"/>'s): each routine it starts once is followed in turn (to a few levels),
+        /// and each it repeats is listed with <c>Repeats</c>, as is any routine on the way that spawns generators itself.
         /// </summary>
-        internal static IReadOnlyList<EffectRoutineStart> EquippedRoutineChain(string root, IReadOnlyDictionary<string, EffectRoutine> routines)
+        internal static IReadOnlyList<EffectRoutineStart> RoutineChain(string root, IReadOnlyDictionary<string, EffectRoutine> routines)
         {
             var chain = new List<EffectRoutineStart>();
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
