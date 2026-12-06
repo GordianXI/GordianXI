@@ -140,6 +140,9 @@ namespace Gordian.Core.Tests.Config
         [InlineData("/usr/local/bin")]
         [InlineData("/opt/homebrew/bin")]
         [InlineData("/Library/GordianXI")]
+        [InlineData("/var/folders/x2/abc123/T/GordianXI")] // the user's temp folder (Path.GetTempPath on macOS)
+        [InlineData("/private/var/folders/x2/abc123/T/AppTranslocation/0A1B/d/GordianXI.app/Contents/MacOS")]
+        [InlineData("/private/var/folders/x2/abc123/T/GordianXI")]
         public void Mac_BundleOrSystemFolder_UsesApplicationSupport(string appDirectory)
         {
             StorageEnvironment environment = Mac(appDirectory);
@@ -150,6 +153,24 @@ namespace Gordian.Core.Tests.Config
         }
 
         // ---- Every platform ----
+
+        [Fact]
+        public void TheRunningSystemsTempFolder_DoesNotDecideTheseRules()
+        {
+            // Main's PortableFolder_KeepsDataNextToTheExe used the real temp folder, which is under /var on macOS and so
+            // counted as protected there (AkadenTK's macOS run on PR #830). The rules only read the injected platform.
+            string temp = Path.Combine(Path.GetTempPath(), "Games", "GordianXI");
+
+            Assert.Equal(temp, GordianStorage.ResolveRootDataDirectory(Windows(temp)));
+            Assert.True(GordianStorage.IsProtectedSystemDirectory("/var/folders/x2/T/GordianXI", Mac("/var/folders/x2/T/GordianXI")));
+            Assert.True(GordianStorage.IsProtectedSystemDirectory("/var/tmp/GordianXI", Linux("/var/tmp/GordianXI")));
+        }
+
+        [Fact]
+        public void Linux_PrivateIsNotASystemFolder()
+        {
+            Assert.False(GordianStorage.IsProtectedSystemDirectory("/private/var/GordianXI", Linux("/private/var/GordianXI")));
+        }
 
         [Fact]
         public void NoHomeFolder_KeepsTheExecutableFolder()

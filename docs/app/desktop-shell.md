@@ -43,7 +43,7 @@ Everything GordianXI writes lives under one data root, `GordianStorage.RootDataD
 |---|---|
 | Any folder the user owns (portable) | the executable's own folder |
 | Windows: Program Files, Program Files (x86), the Windows folder | `%APPDATA%\GordianXI` |
-| macOS: inside an `.app` bundle, or under `/Applications`, `~/Applications`, `/Library`, `/System`, `/usr`, `/opt` | `~/Library/Application Support/GordianXI` (logs included) |
+| macOS: inside an `.app` bundle, or under `/Applications`, `~/Applications`, `/Library`, `/System`, `/usr`, `/opt`, `/var` and `/private/var` (the temp folder, where macOS also runs a translocated, read-only copy of a downloaded app) | `~/Library/Application Support/GordianXI` (logs included) |
 | Linux: under `/usr`, `/opt`, `/var`, `/etc` | `$XDG_DATA_HOME/GordianXI`, else `~/.local/share/GordianXI` |
 
 - **Portable copies are self-contained.** Settings sit in the copy's own `settings/` folder, so two copies (say one for retail and one for a private server) run side by side without sharing the input profile, viewport, sound or window placements. Two installed copies share the per-user root. A system folder matches only as a whole path segment (`/optional` is not `/opt`).

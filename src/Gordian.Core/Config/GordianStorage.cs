@@ -43,7 +43,8 @@ namespace Gordian.Core.Config
         /// <item>Windows: Program Files, Program Files (x86) and the Windows folder (they need elevation to write).</item>
         /// <item>Linux and macOS: <c>/usr</c>, <c>/opt</c>, <c>/var</c> and <c>/etc</c> (root-owned).</item>
         /// <item>macOS also: anything inside an <c>.app</c> bundle, and <c>/Applications</c>, <c>~/Applications</c>,
-        /// <c>/Library</c> and <c>/System</c>. An admin can often write to <c>/Applications</c>, but data written into a
+        /// <c>/Library</c>, <c>/System</c> and <c>/private/var</c> (the per-user temp folder <c>/var/folders</c>, where macOS
+        /// also runs a translocated, read-only copy of a downloaded app). An admin can often write to <c>/Applications</c>, but data written into a
         /// bundle breaks its code signature and is lost when the app is replaced (#567).</item>
         /// </list>
         /// A folder matches only as a whole path segment (<c>/optional</c> is not under <c>/opt</c>).
@@ -88,7 +89,9 @@ namespace Gordian.Core.Config
 
         private static readonly char[] PathSeparators = { '/', '\\' };
         private static readonly string[] UnixSystemRoots = { "/usr", "/opt", "/var", "/etc" };
-        private static readonly string[] MacSystemRoots = { "/Applications", "/Library", "/System" };
+        // /private/var and /private/etc are what /var and /etc resolve to: a quarantined app run from Downloads is
+        // translocated to a read-only copy under /private/var/folders/.../AppTranslocation, which must not be portable.
+        private static readonly string[] MacSystemRoots = { "/Applications", "/Library", "/System", "/private/var", "/private/etc" };
 
         /// <summary>
         /// Whether <paramref name="path"/> is <paramref name="root"/> or inside it, matching whole segments. Either
