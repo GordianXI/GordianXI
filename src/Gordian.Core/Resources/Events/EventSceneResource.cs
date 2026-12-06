@@ -635,7 +635,7 @@ namespace Gordian.Core.Resources.Events
                     try
                     {
                         var def = Graphics.ParticleGeneratorDecoder.DecodeGenerator(payload, header.DatId);
-                        if (Graphics.ParticleGeneratorDecoder.SoundPointerOf(def) is { } pointer)
+                        if (def is not null && Graphics.ParticleGeneratorDecoder.SoundPointerOf(def) is { } pointer)
                         {
                             float far = 0f, near = 0f;
                             foreach (var op in def.Initializers)

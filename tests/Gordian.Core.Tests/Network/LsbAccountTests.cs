@@ -149,12 +149,12 @@ namespace Gordian.Core.Tests.Network
                             return Result(0x11, new { recovery_code = account.RecoveryCode });
                         case 0x32:
                             if (!valid || !(CodeOk(otp) || string.Equals(otp, account!.RecoveryCode, StringComparison.OrdinalIgnoreCase))) return Error("Failed to validate credentials");
-                            account.TotpSecret = null;
+                            account!.TotpSecret = null;
                             account.TotpValidated = false;
                             return Result(0x12);
                         case 0x33:
                             if (!valid || !(CodeOk(otp) || string.Equals(otp, account!.RecoveryCode, StringComparison.OrdinalIgnoreCase))) return Error("Failed to validate credentials");
-                            account.RecoveryCode = "NEWRECOVERY56789";
+                            account!.RecoveryCode = "NEWRECOVERY56789";
                             return Result(0x11, new { recovery_code = account.RecoveryCode });
                         default:
                             return Error("Unhandled");

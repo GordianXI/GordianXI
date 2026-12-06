@@ -84,7 +84,7 @@ namespace Gordian.Core.Tests.Profiles
         public void NoStore_CreatesTheKeyFile_AndReadsItBack()
         {
             var first = MasterKeyResolver.Resolve(null, _keyFile);
-            Assert.Equal(32, first.Key.Length);
+            Assert.Equal(32, first.Key!.Length);
             Assert.Equal(_keyFile, first.Location);
             Assert.Null(first.Problem);
             Assert.Equal(Convert.ToHexString(first.Key), File.ReadAllText(_keyFile));
@@ -183,7 +183,7 @@ namespace Gordian.Core.Tests.Profiles
             Assert.Contains(".corrupt", result.Problem);
             Assert.Equal(contents, File.ReadAllText(_keyFile + ".corrupt"));
             // The new key went to a new file, not over the old one.
-            Assert.Equal(Convert.ToHexString(result.Key), File.ReadAllText(_keyFile));
+            Assert.Equal(Convert.ToHexString(result.Key!), File.ReadAllText(_keyFile));
         }
 
         [Fact]
@@ -218,7 +218,7 @@ namespace Gordian.Core.Tests.Profiles
             Assert.Equal(0, vault.Writes);
             Assert.Equal(old, vault.Stored);
             Assert.Equal(_keyFile, result.Location);
-            Assert.Equal(Convert.ToHexString(result.Key), File.ReadAllText(_keyFile));
+            Assert.Equal(Convert.ToHexString(result.Key!), File.ReadAllText(_keyFile));
         }
 
         /// <summary>The real DPAPI store (Windows only): round-trips, and a damaged blob is unreadable and set aside.</summary>
@@ -290,7 +290,7 @@ namespace Gordian.Core.Tests.Profiles
             var result = MasterKeyResolver.Resolve(vault, _keyFile);
             Assert.NotNull(result.Problem);
             Assert.Equal(new byte[16], vault.Quarantined);
-            Assert.Equal(32, result.Key.Length);
+            Assert.Equal(32, result.Key!.Length);
         }
     }
 }
