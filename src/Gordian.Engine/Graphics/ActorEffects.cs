@@ -47,12 +47,24 @@ namespace Gordian.Engine.Graphics
             // A state-driven model appears in its idle state: the routines its ids0 links (the campfire's flames, #425).
             foreach (string link in effects.IdleStateLinks) Play(link);
             // A worn weapon's equip routines (the Afterglow, #8): the repeating ones replay at their own length.
-            foreach (var start in effects.EquippedRoutines)
+            PlayStarts(effects.EquippedRoutines);
+        }
+
+        /// <summary>
+        /// Plays each routine of <paramref name="starts"/> at its start frame; a repeating one replays at its own length until
+        /// <see cref="Stop"/>. Returns whether any of them is a routine of the model.
+        /// </summary>
+        private bool PlayStarts(IReadOnlyList<EffectRoutineStart> starts)
+        {
+            bool played = false;
+            foreach (var start in starts)
             {
                 if (!Effects.Routines.TryGetValue(start.RoutineId, out var routine)) continue;
                 PlayAt(routine, start.StartFrame);
                 if (start.Repeats && routine.TotalFrames > 0) _loops.Add(new RoutineLoop(routine, start.StartFrame));
+                played = true;
             }
+            return played;
         }
 
         private sealed class RoutineLoop(WeatherRoutineVariant routine, float firstStart)
@@ -83,13 +95,19 @@ namespace Gordian.Engine.Graphics
 
         /// <summary>
         /// Ends every loop and every emitter's emission; live particles finish their lives. A weapon taken off plays its
-        /// <c>!kl?</c>, which stops its generators with op 0x2D the same way.
+        /// <c>!kl?</c>, which stops its generators with op 0x2D the same way. An idle generator (auto-running from spawn) is
+        /// held too, or it would emit on and the instance never empty (#813: Indi- aura model 1920's <c>tb01</c>, which no
+        /// routine starts).
         /// </summary>
         public void Stop()
         {
             IsStopping = true;
             _loops.Clear();
-            foreach (var (_, emitter) in _emitters) emitter.StopEmitting();
+            foreach (var (_, emitter) in _emitters)
+            {
+                if (emitter.Template.Definition.AutoRun) emitter.StartsOnTrigger = true;
+                emitter.StopEmitting();
+            }
         }
 
         public ActorEffectSet Effects { get; }
@@ -148,6 +166,31 @@ namespace Gordian.Engine.Graphics
             if (string.IsNullOrEmpty(routineId) || !Effects.Routines.TryGetValue(routineId, out var routine)) return false;
             PlayAt(routine, 0, targetId: targetId);
             return true;
+        }
+
+        /// <summary>
+        /// Plays routine <paramref name="routineId"/> and every routine it starts (<see cref="ActorEffectSet.RoutineChain"/>), each
+        /// at its start frame, all their generators included: a geomancy model's bubble, <c>star</c>, which starts <c>eff0</c>
+        /// 70 frames in (#813). A repeating start replays at its own length, as an equipped weapon's loop does. The chain's
+        /// auto-running generators wait for it to start them and then emit until <see cref="Stop"/>, as a state-driven model's
+        /// state generators do (<see cref="ZoneParticleEmitter.StartsOnTrigger"/>, #257): <c>eff0</c> plays the bubble's burst
+        /// once (every generator of model 1922 has a finite life) and starts the six auto-running ones that keep it up (the
+        /// light shafts <c>sen8</c> / <c>sen9</c>, the sparkles <c>pk01</c>, the glow <c>gl01</c>, the arcs <c>yr01</c> /
+        /// <c>yr02</c>), which the model's <c>stop</c> stops with op 0x2D (read 2026-12-04). Call it on a new instance, before
+        /// its first <see cref="Update"/>. Returns false when the chain spawns nothing.
+        /// </summary>
+        public bool PlayChain(string routineId)
+        {
+            var chain = Effects.RoutineChain(routineId);
+            foreach (var start in chain)
+            {
+                if (!Effects.Routines.TryGetValue(start.RoutineId, out var routine)) continue;
+                foreach (var spawn in routine.Spawns)
+                {
+                    if (spawn.Template.Definition.AutoRun && _byTemplate.TryGetValue(spawn.Template, out var emitter)) emitter.StartsOnTrigger = true;
+                }
+            }
+            return PlayStarts(chain);
         }
 
         /// <summary>

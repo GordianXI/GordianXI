@@ -74,8 +74,9 @@ namespace Gordian.Core.Animation
         public override string ToString() => $"{Kind} {Animation} (file {FileId})";
 
         private IReadOnlyList<RoutineSoundCue>? _generatorSounds;
-        private readonly System.Runtime.CompilerServices.ConditionalWeakTable<EntityModel, IReadOnlyList<RoutineSoundCue>> _soundsOnModel = new();
-        private readonly System.Runtime.CompilerServices.ConditionalWeakTable<EntityModel, IReadOnlyList<RoutineSoundCue>> _soundsOnModelForSeveral = new();
+
+        /// <summary><see cref="GetSoundsOnModel"/> per model, by target count.</summary>
+        private readonly System.Runtime.CompilerServices.ConditionalWeakTable<EntityModel, System.Collections.Concurrent.ConcurrentDictionary<int, IReadOnlyList<RoutineSoundCue>>> _soundsOnModel = new();
 
         /// <summary>
         /// The sounds of the presentation's audio generators (#328): the generators <see cref="MainRoutine"/> and the
@@ -88,25 +89,29 @@ namespace Gordian.Core.Animation
             : Array.Empty<RoutineSoundCue>();
 
         /// <summary>
-        /// Everything the presentation plays on an actor: the sound commands of <see cref="MainRoutine"/> through the DAT's
-        /// and the actor's routines (<see cref="EventMotionBank.GetSoundsOnModel"/>) and the <see cref="GeneratorSounds"/>,
-        /// those after a blocking link to the actor's routine held back until it ends (a spell's 0x3C to the caster's release,
-        /// <see cref="EventMotionBank.ActorWaitOnModel"/>, #772) unless the action has <paramref name="severalTargets"/>
-        /// (<see cref="ActionRequest.HasSeveralTargets"/>), by tick; cached per model.
+        /// Everything the presentation plays on an actor for an action on <paramref name="targets"/> targets
+        /// (<see cref="ActionRequest.TargetCount"/>): the sound commands of <see cref="MainRoutine"/> through the DAT's and
+        /// the actor's routines (<see cref="EventMotionBank.GetSoundsOnModel"/>) and the <see cref="GeneratorSounds"/>, those
+        /// after a blocking link to the actor's routine held back until it ends (a spell's 0x3C to the caster's release,
+        /// <see cref="EventMotionBank.ActorWaitOnModel"/>, #772), on the faster clock of an action on several targets
+        /// (<see cref="ActionRequest.HasSeveralTargets"/>, <see cref="TargetPasses.SeveralTargetsTimeScale"/>), and those of its
+        /// per-target block once per target (<see cref="TargetPasses"/>, #773); by tick, cached per model and target count.
         /// </summary>
-        public IReadOnlyList<RoutineSoundCue> GetSoundsOnModel(EntityModel model, bool severalTargets = false)
+        public IReadOnlyList<RoutineSoundCue> GetSoundsOnModel(EntityModel model, int targets = 1)
         {
             ArgumentNullException.ThrowIfNull(model);
-            var cache = severalTargets ? _soundsOnModelForSeveral : _soundsOnModel;
-            return cache.GetValue(model, m =>
+            var byCount = _soundsOnModel.GetValue(model, _ => new());
+            return byCount.GetOrAdd(Math.Max(1, targets), count => TargetPasses.Of(Collect(count > 1), count));
+
+            IReadOnlyList<RoutineSoundCue> Collect(bool severalTargets)
             {
-                var commands = Motion?.GetSoundsOnModel(m, MainRoutine, severalTargets) ?? Array.Empty<RoutineSoundCue>();
-                var wait = Motion?.ActorWaitOnModel(m, severalTargets);
-                var generators = wait == null || Effects == null ? GeneratorSounds
-                    : Resources.Graphics.RoutineSoundCollector.CollectScene(Effects, MainRoutine, commands: false, actorWait: wait);
+                var commands = Motion?.GetSoundsOnModel(model, MainRoutine, severalTargets) ?? Array.Empty<RoutineSoundCue>();
+                var generators = Motion == null || Effects == null ? GeneratorSounds
+                    : Resources.Graphics.RoutineSoundCollector.CollectScene(Effects, MainRoutine, commands: false, actorWait: Motion.ActorWaitOnModel(model));
+                if (severalTargets) generators = TargetPasses.Scaled(generators);
                 return generators.Count == 0 ? commands
                     : [.. System.Linq.Enumerable.OrderBy(System.Linq.Enumerable.Concat(commands, generators), c => c.Tick)];
-            });
+            }
         }
     }
 

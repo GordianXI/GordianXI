@@ -58,6 +58,13 @@ namespace Gordian.Core.Resources
             LazyInitializer.EnsureInitialized(ref _recordsOfEminence, () => new Lazy<Tables.RecordsOfEminenceTables?>(
                 () => Tables.RecordsOfEminenceTables.Load(LoadDatBytes))).Value;
 
+        private Lazy<Tables.AugmentBundleTable?>? _augmentBundles;
+
+        /// <summary>The bundled augment table (ROM/118/114; #800), read once on first use; null without it.</summary>
+        public Tables.AugmentBundleTable? AugmentBundles =>
+            LazyInitializer.EnsureInitialized(ref _augmentBundles, () => new Lazy<Tables.AugmentBundleTable?>(
+                () => Tables.AugmentBundleTable.Load(LoadDatBytes))).Value;
+
         private Lazy<AutoTranslateCatalog>? _autoTranslate;
         /// <summary>Installed English dictionary; missing/invalid data yields an explicitly empty catalog.</summary>
         public AutoTranslateCatalog AutoTranslate => LazyInitializer.EnsureInitialized(ref _autoTranslate,
@@ -458,6 +465,7 @@ namespace Gordian.Core.Resources
             DMsgCategory.Abilities => Path.Combine("ROM", "181", "72.DAT"),
             DMsgCategory.AbilityHelp => Path.Combine("ROM", "181", "74.DAT"),
             DMsgCategory.StatusNames => Path.Combine("ROM", "180", "102.DAT"),
+            DMsgCategory.AugmentStrings => Path.Combine("ROM", "220", "58.DAT"),
             DMsgCategory.Titles => Path.Combine("ROM", "180", "78.DAT"),
             DMsgCategory.Jobs => Path.Combine("ROM", "165", "86.DAT"),
             DMsgCategory.KeyItems => Path.Combine("ROM", "175", "35.DAT"),

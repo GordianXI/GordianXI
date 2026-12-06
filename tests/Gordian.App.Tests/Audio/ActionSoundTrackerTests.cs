@@ -277,11 +277,11 @@ namespace Gordian.App.Tests.Audio
 
         /// <summary>
         /// #772: an actor playing a spell on several targets is matched to that view of the presentation, so its sounds are
-        /// found and the target sound after the release plays at once (tick 4); on one target it waits the release out (65).
+        /// found; the target sound after the release waits it out (65), on several targets on the faster clock (#773: 47).
         /// </summary>
         [Theory]
         [InlineData(1, 65)]
-        [InlineData(2, 4)]
+        [InlineData(2, 47)]
         public void Snapshot_FindsThePresentationsSounds_ForTheRequestsTargetCount(int targets, int tick)
         {
             byte[] dat = PresentationDatBuilder.Dat(PresentationDatBuilder.SpellMain(), PresentationDatBuilder.SoundPointer("0303", 3037));
@@ -303,6 +303,37 @@ namespace Gordian.App.Tests.Audio
 
             Assert.NotNull(cues);
             Assert.Equal(tick, Assert.Single(cues!, c => c.Choices.Contains(3037)).Tick);
+        }
+
+        /// <summary>
+        /// #773: an actor playing a presentation whose target sound sits in its per-target block (0x31 / 0x32, a 10-tick block
+        /// after the release's wait) gets that sound once per target of its request, on the several-target clock.
+        /// </summary>
+        [Fact]
+        public void Snapshot_PlaysTheBlocksSoundOncePerTarget()
+        {
+            byte[] dat = PresentationDatBuilder.Dat(
+                PresentationDatBuilder.SpellMainWithTargetBlock(),
+                PresentationDatBuilder.Routine("tgt0", 40, PresentationDatBuilder.TargetSound("0303", 0), MotionRoutineBuilder.Link(0x03, "mdam", 0)),
+                PresentationDatBuilder.SoundPointer("0303", 3037));
+            var spell = new ActionMotionLibrary(id => id == 2807 ? dat : null).Resolve(ActionCategory.MagicFinish, 7, Gordian.Core.Resources.Tables.CharacterRace.Unknown)!;
+            var caster = PresentationDatBuilder.Caster();
+            var entity = new WorldEntity(1, 1, EntityType.Player);
+            entity.Animation.Advance(0f, AnimationCategory.Idle, 0, caster);
+            entity.Animation.EnqueueAction(new ActionRequest
+            {
+                Motion = ActionMotion.CastRelease,
+                Category = ActionCategory.MagicFinish,
+                Asset = spell,
+                Hits = Enumerable.Range(2, 3).Select(id => new ActionHit((uint)id, default)).ToArray(),
+                ReceivedTimestamp = System.Diagnostics.Stopwatch.GetTimestamp(),
+            });
+            entity.Animation.Advance(1f / 60f, AnimationCategory.Idle, 0, caster);
+
+            var cues = ActionSoundTracker.Snapshot(entity).Cues;
+
+            // tgt0 at 61 + 5 = 66 x 0.72 = 48, a 10-tick step x 0.72 = 7.
+            Assert.Equal(new[] { 48, 55, 62 }, cues!.Where(c => c.Choices.Contains(3037)).Select(c => c.Tick));
         }
 
         /// <summary>#804: the shared ROM/0/0 routines a chant and a release link: the circle's held sound, the flash's.</summary>

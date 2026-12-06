@@ -57,11 +57,19 @@ namespace Gordian.Core.Animation
     /// One motion for an actor, built from an S2C 0x028 action by <c>ActionPlaybackQueue</c> on the network thread and
     /// played by the actor's <see cref="EntityAnimationState"/> on the render thread. The hits are delivered to the targets once,
     /// either when the actor's routine reaches its hit tick or, when the actor is not animated (off screen, no model), by the
-    /// queue's fallback timer.
+    /// queue's fallback timer (every target's at once then, as no motion started). Once the actor has started the motion and
+    /// the result comes from the presentation's per-target block, the first target's shows at the hit and each further
+    /// target's <see cref="HitTargetStepTicks"/> after the one before (#773, <see cref="DeliverHits(long)"/>).
     /// </summary>
     public sealed class ActionRequest
     {
+        private readonly object _deliveryLock = new();
+
+        /// <summary>How many of <see cref="Hits"/> have been delivered (under <see cref="_deliveryLock"/>).</summary>
         private int _hitsDelivered;
+
+        /// <summary>When the first hit was delivered, or 0 before (under <see cref="_deliveryLock"/>).</summary>
+        private long _firstHitTimestamp;
         private long _acceptedTimestamp;
         private long _startedTimestamp;
 
@@ -94,10 +102,20 @@ namespace Gordian.Core.Animation
         public uint PrimaryTargetId => Hits.Count > 0 ? Hits[0].TargetId : TargetId;
 
         /// <summary>
-        /// Whether the action shows results on more than one target: its presentation then starts its target stages without
-        /// waiting on the actor's release (<see cref="EventMotionBank.BuildOnModel"/>'s <c>severalTargets</c>, #772).
+        /// Whether the action shows results on more than one target: its presentation then runs on a faster clock, the wait on
+        /// the actor's release included (<see cref="TargetPasses.SeveralTargetsTimeScale"/>,
+        /// <see cref="EventMotionBank.BuildOnModel"/>'s <c>severalTargets</c>, #773).
         /// </summary>
         public bool HasSeveralTargets => Hits.Count > 1;
+
+        /// <summary>
+        /// How many targets the action shows results on, at least 1: the passes its presentation's per-target block plays
+        /// (<see cref="TargetPasses"/>, #773). Pass k is <see cref="Hits"/>[k].
+        /// </summary>
+        public int TargetCount => Math.Max(1, Hits.Count);
+
+        /// <summary>The server id of the target of pass <paramref name="index"/> (<see cref="TargetCount"/>): <see cref="PrimaryTargetId"/> for pass 0.</summary>
+        public uint TargetIdOf(int index) => index > 0 && index < Hits.Count ? Hits[index].TargetId : PrimaryTargetId;
 
         /// <summary><see cref="System.Diagnostics.Stopwatch"/> timestamp the request was built at.</summary>
         public long ReceivedTimestamp { get; init; }
@@ -132,7 +150,23 @@ namespace Gordian.Core.Animation
         /// <summary>Ticks (60 Hz) from the start of the motion to its hit, set when the actor starts it (-1 while unknown).</summary>
         public int HitTick { get; private set; } = -1;
 
-        public bool HitsDelivered => Volatile.Read(ref _hitsDelivered) != 0;
+        /// <summary>
+        /// Ticks (60 Hz) between one target's result and the next's, set when the actor starts the motion
+        /// (<see cref="Resources.Models.MotionRoutine.HitTargetStepTicks"/>, #773); 0 shows every target's at once.
+        /// </summary>
+        public int HitTargetStepTicks { get; private set; }
+
+        /// <summary>Whether every target's hit has been delivered.</summary>
+        public bool HitsDelivered
+        {
+            get { lock (_deliveryLock) return _hitsDelivered >= Hits.Count && _firstHitTimestamp != 0; }
+        }
+
+        /// <summary>Whether the first target's hit has been delivered (the rest follow on <see cref="HitTargetStepTicks"/>).</summary>
+        public bool HitsStarted
+        {
+            get { lock (_deliveryLock) return _firstHitTimestamp != 0; }
+        }
 
         /// <summary>
         /// Whether the actor's body motion ended before the routine's hit tick (a presentation whose result shows after its
@@ -148,25 +182,53 @@ namespace Gordian.Core.Animation
         /// <summary>Records that the actor's animation state took the request into its queue.</summary>
         public void MarkAccepted(long timestamp) => Interlocked.CompareExchange(ref _acceptedTimestamp, timestamp, 0);
 
-        /// <summary>Records that the actor started playing the request, and when its routine lands the hit.</summary>
-        public void MarkStarted(long timestamp, int hitTick)
+        /// <summary>
+        /// Records that the actor started playing the request, when its routine lands the hit, and how far apart the targets'
+        /// results come (<see cref="HitTargetStepTicks"/>).
+        /// </summary>
+        public void MarkStarted(long timestamp, int hitTick, int hitTargetStepTicks = 0)
         {
             HitTick = hitTick;
+            HitTargetStepTicks = Math.Max(0, hitTargetStepTicks);
             Interlocked.Exchange(ref _startedTimestamp, timestamp);
         }
 
-        /// <summary>Delivers the hits to their targets, once.</summary>
-        public void DeliverHits()
+        /// <summary>Delivers the hits due now (see <see cref="DeliverHits(long)"/>).</summary>
+        public void DeliverHits() => DeliverHits(System.Diagnostics.Stopwatch.GetTimestamp());
+
+        /// <summary>
+        /// Delivers each target's hit once: the first call delivers the first target's (every target's when
+        /// <see cref="HitTargetStepTicks"/> is 0) and starts the clock; target k's is due k steps after it, and this call,
+        /// or a later one (<c>ActionPlaybackQueue</c> calls it each frame), delivers those due by <paramref name="now"/>.
+        /// In retail each target's result shows with its own pass of the presentation's per-target block (#773).
+        /// </summary>
+        public void DeliverHits(long now)
         {
-            if (Interlocked.Exchange(ref _hitsDelivered, 1) != 0) return;
-            if (Hits.Count > 0) Sink?.DeliverHits(this);
+            int first, count;
+            lock (_deliveryLock)
+            {
+                if (_firstHitTimestamp == 0) _firstHitTimestamp = now != 0 ? now : 1;
+                int due = Hits.Count;
+                if (HitTargetStepTicks > 0)
+                {
+                    double steps = (now - _firstHitTimestamp) / (double)System.Diagnostics.Stopwatch.Frequency * EntityAnimationState.RoutineTicksPerSecond / HitTargetStepTicks;
+                    // A sliver of slack, so a frame landing on the due tick counts despite rounding.
+                    due = Math.Min(Hits.Count, 1 + (int)Math.Floor(Math.Max(0, steps) + 1e-4));
+                }
+                first = _hitsDelivered;
+                count = due - first;
+                if (count <= 0) return;
+                _hitsDelivered = due;
+            }
+            Sink?.DeliverHits(this, first, count);
         }
     }
 
     /// <summary>Receives an action's hits when its motion lands them.</summary>
     public interface IActionHitSink
     {
-        void DeliverHits(ActionRequest request);
+        /// <summary>Shows <paramref name="count"/> of the request's hits from <paramref name="first"/> (by target order, #773).</summary>
+        void DeliverHits(ActionRequest request, int first, int count);
     }
 
     /// <summary>

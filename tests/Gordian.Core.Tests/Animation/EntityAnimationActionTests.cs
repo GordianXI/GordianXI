@@ -18,7 +18,7 @@ namespace Gordian.Core.Tests.Animation
         private sealed class CountingSink : IActionHitSink
         {
             public int Deliveries { get; private set; }
-            public void DeliverHits(ActionRequest request) => Deliveries++;
+            public void DeliverHits(ActionRequest request, int first, int count) => Deliveries++;
         }
 
         private static AnimationClip Clip(string name, float seconds) => new()
@@ -94,10 +94,11 @@ namespace Gordian.Core.Tests.Animation
         /// <summary>
         /// #772: a spell's <c>main</c> waits (0x3C) on the caster's release <c>shwh</c> (1 tick, then the shared <c>wash</c>'s 60)
         /// before its target stage <c>tgt0</c>, so the result <c>tgt0</c> shows at once lands at 4 + 61. An action on several
-        /// targets runs the release without waiting: the result lands at 4, and the release's own clip is the same either way.
+        /// targets waits too, on its faster clock (#773: 0.72 of each tick), so the result lands at 47; the release's own clip
+        /// is the same either way.
         /// </summary>
         [Fact]
-        public void Presentation_WaitsOnTheReleaseForOneTarget_AndNotForSeveral()
+        public void Presentation_WaitsOnTheRelease_OnTheFasterClockForSeveral()
         {
             var model = Model([("mw1", 1f)],
                 ("shwh", MotionRoutineBuilder.Routine(1, MotionRoutineBuilder.Link(0x03, "sswh", 1), MotionRoutineBuilder.Link(0x3B, "wash", 0))),
@@ -110,7 +111,7 @@ namespace Gordian.Core.Tests.Animation
             var one = bank.BuildOnModel(model, ActionAsset.MainRoutine)!;
             var several = bank.BuildOnModel(model, ActionAsset.MainRoutine, severalTargets: true)!;
             Assert.Equal(new[] { 65 }, one.HitTicks);
-            Assert.Equal(new[] { 4 }, several.HitTicks);
+            Assert.Equal(new[] { 47 }, several.HitTicks); // 65 x 0.72 (#773)
             Assert.Equal(one.Segments, several.Segments);
             Assert.Same(one, bank.BuildOnModel(model, ActionAsset.MainRoutine));
             Assert.Same(several, bank.BuildOnModel(model, ActionAsset.MainRoutine, severalTargets: true));
@@ -118,23 +119,28 @@ namespace Gordian.Core.Tests.Animation
 
         /// <summary>
         /// #772: the playing routine is matched by reference (the sound and effect trackers), so threads that build a bank's
-        /// <c>main</c> on a model for the first time at once all get the one cached routine, for each view.
+        /// <c>main</c> on a model for the first time at once all get the one cached routine, for each view. Each builder has
+        /// its own thread, so all of them reach the barrier (#831: a thread-pool loop could hand one worker two builders and
+        /// hang); a barrier that still does not fill fails the test instead of hanging it.
         /// </summary>
         [Fact]
-        public void Presentation_FirstBuiltOnSeveralThreadsAtOnce_IsOneRoutine()
+        public async System.Threading.Tasks.Task Presentation_FirstBuiltOnSeveralThreadsAtOnce_IsOneRoutine()
         {
             var main = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(200,
                 MotionRoutineBuilder.Link(0x3C, "shwh", 4), MotionRoutineBuilder.Link(0x03, "mdam", 0)), "main")!;
             var bank = new EventMotionBank(2801, [], [main]);
             var model = PresentationDatBuilder.Caster();
-            using var start = new System.Threading.Barrier(8);
+            const int builders = 16;
+            using var start = new System.Threading.Barrier(builders);
 
-            var built = new MotionRoutine?[16];
-            System.Threading.Tasks.Parallel.For(0, 16, new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = 8 }, i =>
+            var built = new MotionRoutine?[builders];
+            var threads = Enumerable.Range(0, builders).Select(i => System.Threading.Tasks.Task.Factory.StartNew(() =>
             {
-                if (i < 8) start.SignalAndWait();
+                if (!start.SignalAndWait(System.TimeSpan.FromSeconds(10))) throw new System.TimeoutException("the builders never all started");
                 built[i] = bank.BuildOnModel(model, ActionAsset.MainRoutine, severalTargets: i % 2 == 1);
-            });
+            }, TestContext.Current.CancellationToken, System.Threading.Tasks.TaskCreationOptions.LongRunning,
+                System.Threading.Tasks.TaskScheduler.Default)).ToArray();
+            await System.Threading.Tasks.Task.WhenAll(threads);
 
             Assert.All(built.Where((_, i) => i % 2 == 0), r => Assert.Same(built[0], r));
             Assert.All(built.Where((_, i) => i % 2 == 1), r => Assert.Same(built[1], r));

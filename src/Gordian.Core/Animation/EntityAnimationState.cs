@@ -1077,7 +1077,7 @@ namespace Gordian.Core.Animation
             _weaponChangeIndex = 0;
             ApplyWeaponChanges(routine);
             AddControlLocks(routine, request, weaponMotion == WeaponMotion.None ? ActionFreezeSource.Actions : ActionFreezeSource.Engage, now);
-            request?.MarkStarted(now, _actionHitTick);
+            request?.MarkStarted(now, _actionHitTick, routine.HitTicks.Count > 0 ? routine.HitTargetStepTicks : 0);
             EnterSegment(model, 0);
         }
 

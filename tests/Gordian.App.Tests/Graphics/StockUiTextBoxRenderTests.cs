@@ -104,6 +104,53 @@ namespace Gordian.App.Tests.Graphics
         }
 
         /// <summary>
+        /// #800: an augment page draws its augment lines in the augment colour (pale yellow) and its name and slot line plain;
+        /// a first page puts the augments' footer on a line of its own above the item's own footer, in the highlight colour
+        /// (light blue) at a bundle's top rank. Compared against the same pages drawn untinted, so only the tint is checked
+        /// (GORDIAN_UI_DUMP writes gpu_item_info_augments.png).
+        /// </summary>
+        [Fact]
+        public void ItemInfo_DrawsTheAugmentPageAndFootersInTheirColours()
+        {
+            using var screen = StockUiOffscreen.TryCreate();
+            if (screen == null || screen.LogFont is not { } logFont) return;
+            ItemRecord? Lookup(ushort id) => screen.Resources.TryGetItem(id, out var record) ? record : null;
+            var at = new StockUiPlacement(100, 100, 1, false);
+            var lines = new[] { "Bronze knife", "(Dagger)All Races", "HP+4" };
+            var augmentPage = new StockUiItemDescriptionPage(lines, string.Empty, true, new[] { false, false, true });
+            var plainPage = augmentPage with { AugmentLines = new[] { false, false, false } };
+            byte[] tinted = screen.Render(r => StockUiItemInfoWindow.Draw(r, screen.Library, screen.Font, logFont, Lookup, 16465, augmentPage, at, 0),
+                "gpu_item_info_augments.png");
+            byte[] plain = screen.Render(r => StockUiItemInfoWindow.Draw(r, screen.Library, screen.Font, logFont, Lookup, 16465, plainPage, at, 0));
+            // Lines at the 16-px pitch from y 104: the name (104-119) unchanged, "HP+4" (136-151) yellower where it differs.
+            Assert.Equal(0, Changed(screen, tinted, plain, 104, 136, (_, _) => true));
+            Assert.True(Changed(screen, tinted, plain, 136, 152, (t, p) => t.B < p.B) > 0, "augment line not tinted");
+
+            var first = new StockUiItemDescriptionPage(lines, "<Item Level:119>", true, AugmentFooter: "<Type:A/Rank:15[15]/NextRP:0>", AugmentFooterHighlighted: true);
+            byte[] lit = screen.Render(r => StockUiItemInfoWindow.Draw(r, screen.Library, screen.Font, logFont, Lookup, 16465, first, at, 0));
+            byte[] unlit = screen.Render(r => StockUiItemInfoWindow.Draw(r, screen.Library, screen.Font, logFont, Lookup, 16465, first with { AugmentFooterHighlighted = false }, at, 0));
+            // The augment footer's own line (152-167) bluer where it differs; the item level's line below (168-183) unchanged.
+            Assert.True(Changed(screen, lit, unlit, 152, 168, (t, p) => t.R < p.R) > 0, "augment footer not highlighted");
+            Assert.Equal(0, Changed(screen, lit, unlit, 168, 184, (_, _) => true));
+        }
+
+        /// <summary>Pixels of rows <paramref name="top"/> to <paramref name="bottom"/> (the window's text area) that differ and pass <paramref name="test"/>.</summary>
+        private static int Changed(StockUiOffscreen screen, byte[] a, byte[] b, int top, int bottom, Func<(byte R, byte G, byte B), (byte R, byte G, byte B), bool> test)
+        {
+            int count = 0;
+            for (int y = top; y < bottom; y++)
+            {
+                for (int x = 148; x < 460; x++)
+                {
+                    var p = screen.Pixel(a, x, y);
+                    var q = screen.Pixel(b, x, y);
+                    if (p != q && test((p.R, p.G, p.B), (q.R, q.G, q.B))) count++;
+                }
+            }
+            return count;
+        }
+
+        /// <summary>
         /// #657: the Hume M Boots' Alt and Ex marks (retail on local LSB, 2026-12-03) are the <c>windowps</c> orbs at the
         /// window's top right: Alt from x 298, Ex from 314, both from y 4, 16 x 16 each, the Ex orb green (GORDIAN_UI_DUMP
         /// writes gpu_item_info_marks.png).

@@ -141,6 +141,26 @@ namespace Gordian.Core.Tests.Resources
             Assert.True(gen.IsCelestial);
         }
 
+        /// <summary>
+        /// Additional attach flags bits 6 / 7 name the actor that scales the positions (source / target), bits 10 / 11 the one
+        /// that scales the size (#813: the geomancy models' generators carry 0x0400, size by the source).
+        /// </summary>
+        [Theory]
+        [InlineData((ushort)0x0001, ParticleActorScale.None, ParticleActorScale.None)]
+        [InlineData((ushort)0x0401, ParticleActorScale.None, ParticleActorScale.Source)]
+        [InlineData((ushort)0x0840, ParticleActorScale.Source, ParticleActorScale.Target)]
+        [InlineData((ushort)0x0080, ParticleActorScale.Target, ParticleActorScale.None)]
+        public void DecodeGenerator_AdditionalAttachFlags_NameTheActorsThatScaleIt(ushort flags, ParticleActorScale position, ParticleActorScale size)
+        {
+            var payload = BuildSyntheticGeneratorPayload(attachType: ParticleAttachType.TargetActor);
+            BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(0x02, 2), flags);
+
+            var gen = ParticleGeneratorDecoder.DecodeGenerator(payload, "sen8")!;
+
+            Assert.Equal(position, gen.ScalePositionActor);
+            Assert.Equal(size, gen.ScaleSizeActor);
+        }
+
         /// <summary>Render-state bit 0x0010 marks a heat-haze mesh (Spirits Within's <c>g001</c>, #731).</summary>
         [Theory]
         [InlineData((ushort)0x0010, true)]

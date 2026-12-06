@@ -1023,6 +1023,12 @@ namespace Gordian.Core.World
         /// <summary>What the player rides (#87; S2C 0x00D, or 0x037 for the local player); <see cref="MountAppearance.None"/> on foot.</summary>
         public MountAppearance Mount { get; set; }
 
+        /// <summary>
+        /// The geomancer's Indi- aura on the player (#813; S2C 0x00D General updates, or 0x037 for the local player), which the
+        /// renderer draws from <see cref="GeomancyModels.IndiAuraModelId"/>; <see cref="GeoIndiAura.None"/> without one.
+        /// </summary>
+        public GeoIndiAura GeoIndiAura { get; internal set; }
+
         /// <summary>The last mount number S2C 0x00D's Flags6 carried for the player (#87), for updates without it.</summary>
         public byte MountWire { get; set; }
 
@@ -1169,7 +1175,8 @@ namespace Gordian.Core.World
 
         /// <summary>
         /// Whether the server's state lets the entity be targeted: not hidden, invisible, asleep (SleepFlag), TargetOff,
-        /// auto-target only, or a dead monster. Targeting also needs a name and a spawned entity (<c>TargetCycling</c>).
+        /// auto-target only, or a dead monster. Targeting also needs a spawned entity that is not a transport
+        /// (<c>TargetCycling</c>); a name is not needed (#747).
         /// </summary>
         public bool IsServerTargetable =>
             !IsHidden && !IsInvisible && !IsSleeping && !IsTargetOff && !IsAutoTargetOnly && !IsDeadBattleEntity;

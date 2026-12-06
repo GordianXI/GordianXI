@@ -337,6 +337,25 @@ The terrain of a collision triangle, from bit 3 of each of its four index words'
 | 0xA-0xC | ZoneActor0xA-0xC | rides the caster: the door for a door's routines, else the entity the map scheduler or 0x2D names (*inference*) | source joint |
 | 0xE / 0xF | Sun / Moon | the sky | not drawn |
 
+## Particle actor scale (Section 0x05 additional attach flags, +0x02)
+
+`ParticleActorScale` (`ParticleGeneratorDecoder.cs`): the actor whose size scales a generator's particles, bits 6 / 7 for their positions (amount at +0x10) and bits 10 / 11 for their size (amount at +0x14). Bit layout from xi-model-viewer `ui/js/particle/parser.js` (after xim); how GordianXI applies it: [particles](../rendering/particles.md#generators-scaled-by-an-actor-813) (#813).
+
+| bits | name | meaning |
+|---|---|---|
+| neither | None | not scaled by an actor |
+| 6 / 10 | Source | the actor the effect comes from |
+| 7 / 11 | Target | the actor the effect is aimed at |
+
+## Indi- aura elements (S2C 0x00D `Flags5` / 0x037 `Flags4` bits 0-3)
+
+`GeoIndiAura.Element` (#813): LandSandBoat sends the `COLURE_ACTIVE` effect's power (`char_update.cpp`, `char_status.cpp`), numbered by its `geomancer.lua` `indiVisualEffect`. Each value draws the bubble of model 1916 + value (`GeomancyModels.IndiAuraModelId`, [particles](../rendering/particles.md#geomancy-bubbles-813)).
+
+| value | element | for | e.g. |
+|---|---|---|---|
+| 0-7 | fire, ice, wind, earth, thunder, water, light, dark | allies | Indi-Fury 0, Indi-Regen 6 |
+| 8-15 | fire, ice, wind, earth, thunder, water, light, dark | enemies | Indi-Poison 13 |
+
 ## Magic scheduler types (S2C 0x03A)
 
 `MagicSchedulerType`; names from XiPackets `world/server/0x003A` (which warns the list is not reliable). What `SchedulerPlayback` plays (#311, 2026-10-18; **Beyond XiPackets**, *inference*: `fileNum` read as the action animation number of the family):

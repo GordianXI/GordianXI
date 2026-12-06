@@ -194,6 +194,34 @@ namespace Gordian.Engine.Tests.Network
         }
 
         [Fact]
+        public void ExtendedJob_BlueMageJobDataAndIsBlueSpellSetReadTheBlueMageJob()
+        {
+            // Blue Mage main job: Venom Shell (513) and spell 572 are set, Maelstrom (515) is not (#686).
+            var f = new Fixture();
+            f.SetJobs(JobId.BlueMage, JobId.Warrior);
+            f.Receive(0x044, BluPayload(false, 1, 0, 0x3C));
+            Assert.Same(f.Local.MainJobData, f.Local.BlueMageJobData);
+            Assert.True(f.Local.IsBlueSpellSet(513));
+            Assert.True(f.Local.IsBlueSpellSet(572));
+            Assert.False(f.Local.IsBlueSpellSet(515));
+            Assert.False(f.Local.IsBlueSpellSet(512)); // an empty slot's 0 is not spell 512
+            Assert.False(f.Local.IsBlueSpellSet(1));
+
+            // Blue Mage support job: its own slots.
+            var sub = new Fixture();
+            sub.SetJobs(JobId.Warrior, JobId.BlueMage);
+            sub.Receive(0x044, BluPayload(true, 5));
+            Assert.Same(sub.Local.SubJobData, sub.Local.BlueMageJobData);
+            Assert.True(sub.Local.IsBlueSpellSet(517));
+            Assert.False(sub.Local.IsBlueSpellSet(513));
+
+            // Off Blue Mage nothing is set, though the old job's data is still stored.
+            f.SetJobs(JobId.Warrior, JobId.Monk);
+            Assert.Null(f.Local.BlueMageJobData);
+            Assert.False(f.Local.IsBlueSpellSet(513));
+        }
+
+        [Fact]
         public void ExtendedJob_PacketForAnotherJobIsIgnored()
         {
             var f = new Fixture();

@@ -239,6 +239,10 @@ namespace Gordian.App.Graphics
                 // The shop windows' names, stack sizes, icons and descriptions come from the item DATs.
                 menus.ItemLookup = id => items.TryGetItem(id, out var record) ? record : null;
                 Gordian.Engine.Ui.StandardMessages.ItemLookup ??= menus.ItemLookup;
+                // The item description's augment page (#800): the augment strings (ROM/220/58) and the bundled augment table
+                // (ROM/118/114), bound again with each session's lookup so an install switch reads the new install.
+                StockUiAugments.Bundles = () => items.AugmentBundles;
+                StockUiAugments.Strings = row => items.TryGetString(DMsgCategory.AugmentStrings, row, out var text) ? text : null;
                 menus.MogHouseLayout.InfoOf = items.GetFurnitureInfo;
                 menus.OnMogHouseFurnitureChanged();
             }

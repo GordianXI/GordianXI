@@ -42,7 +42,7 @@ LandSandBoat writes the entity's status (`data/enums/status.yaml`) as the whole 
 | 8 | CliPosInitFlag | position being initialised | not decoded |
 | 9-10 | GraphSize | model size 0 small, 1 medium, 2 large | `GraphSize` (both packets, General updates only, #577): picks the model's render scale, its `info` byte 10 + GraphSize over 100 (`EntityModel.SizeScaleFor`): a fixed model's (#82 round 5), a player's race model's from its race DAT (#717); a race-model NPC is drawn at its race's medium byte whatever it carries, and so is a player sent 3 (`EntityDrawScale.MediumBuild`). The bump radius scales with the same size scale (`EntityBumpCollision.RadiusOf`, #470) |
 | 11 | LfgFlag | 0x00D: seeking party. 0x00E: language-specific use | 0x00D `NamePlateFlags.SeekingParty` |
-| 12 | AnonymousFlag | 0x00D: `/anon`. 0x00E: language-specific | 0x00D `NamePlateFlags.Anonymous` |
+| 12 | AnonymousFlag | 0x00D: `/anon`. 0x00E: language-specific | 0x00D `NamePlateFlags.Anonymous`. `/anon [on|off]` (retail's command, help text in `ROM/119/65.DAT`) sends C2S 0x0DC `AnonymityFlg` (#802) |
 | 13 | YellFlag | called for help: orange name | `NamePlateFlags.CalledForHelp` (both packets) |
 | 14 | AwayFlag | 0x00D: `/away` | 0x00D `NamePlateFlags.Away` |
 | 15 | Gender | 0 female, 1 male; used for "sir / ma'am" text | 0x00D decoded (`Gender`), not used: `[his/her]` picks by the look's race byte ([ui/stock-ui.md](../ui/stock-ui.md#dialog-text-chunk-6)) |
@@ -107,12 +107,13 @@ LandSandBoat writes packet 0x27 (bits 24-31) from the NPC's or mob's name prefix
 
 **Differs from LandSandBoat:** LandSandBoat's `hide_name` name visibility bit reaches the client as Flags3 bit 27, while GordianXI hides names on bit 29 (the XiPackets "no HP bar, no name" bit) and on bit 27 for monsters only (#710). An NPC that LandSandBoat marks `hide_name` still shows its name in GordianXI. Whether retail hides the name for bit 27 on other entity types is open (XiPackets says it depends on the entity).
 
-## 0x00D Flags4 and 0x00E SubKind
+## 0x00D Flags4 and Flags5, 0x00E SubKind
 
 | Field | Bits | Meaning | GordianXI use | Source |
 |---|---|---|---|---|
 | 0x00D Flags4 (payload 0x2F) | 1 | TrialFlag (trial arrow) | `NamePlateFlags.Trial` | XiPackets 0x000D flags4_t |
 | | 6 | JobMasterFlag (three stars) | `NamePlateFlags.JobMaster` | same |
+| 0x00D Flags5 (payload 0x3E) | 0-3 / 4-5 / 6 | Indi- aura element ([enums.md](enums.md#indi--aura-elements-s2c-0x00d-flags5--0x037-flags4-bits-0-3)) / size / up | `GeoIndiAura` → `WorldEntity.GeoIndiAura`, from General updates long enough to carry it (`HasFlags5`): the renderer draws the aura ([#813](https://github.com/jimmy58663/GordianXI/issues/813), [particles.md](../rendering/particles.md#geomancy-bubbles-813)) | XiPackets 0x000D flags5_t; LandSandBoat `char_update.cpp` |
 | 0x00E u16 at payload 0x2C | 0-2 | SubKind (look size): 0 standard, 1 equipped, 2 door, 3 elevator, 4 ship, 5 unknown, 6 automaton, 7 chocobo | `EntitySubKind` → `EntityType` (see [enums.md](enums.md#entity-kinds-and-looks)) | XiPackets 0x000E, LandSandBoat `entity_update.h` |
 | | 3-15 | Status | unused | XiPackets 0x000E |
 
@@ -136,7 +137,8 @@ The local player's own flags use other bit positions than 0x00D. GordianXI decod
 | | 19 | MotStopFlag | `IsMotionStopped` (LandSandBoat: terror): holds the local player's movement and turning (`LocalPlayerState.IsMotionStopped`, [#540](https://github.com/jimmy58663/GordianXI/issues/540)) |
 | Flags3 (52) | 2 | SilenceFlag | `IsSilent`, copied to the local entity: the player's own footsteps are silent under Sneak or a GM hiding (LandSandBoat `char_status.cpp` flags3_t, the same rule as 0x00D bit 21; [#595](https://github.com/jimmy58663/GordianXI/issues/595)) |
 | | 0 / 1 / 3 / 4 | LfgMasterFlag / TrialFlag / NewCharacterFlag / MentorFlag | `NamePlate`. The player's own "?" and "M" come from here (LandSandBoat `char_status.cpp`: `isNewPlayer()`, `aman().isMentor()`); the server sends no 0x00D for the player itself, and answers every C2S 0x0DC with a 0x037, so the plate follows a change at once (`LocalPlate_DropsTheNewPlayerMark_WithTheNext0x037`, #557) |
-| Flags4 (0x54) | 7 | JobMasterFlag | `NamePlate` |
+| Flags4 (0x54) | 0-3 / 4-5 / 6 | Indi- aura element / size / up (LandSandBoat `char_status.cpp` flags4_t, laid out as 0x00D's Flags5) | `GeoIndiAura`, copied to the local entity's `GeoIndiAura` ([#813](https://github.com/jimmy58663/GordianXI/issues/813)) |
+| | 7 | JobMasterFlag | `NamePlate` |
 
 XiPackets' 0x0037 flags0 also starts with HideFlag (bit 0), SleepFlag (1) and GroundFlag (2); GordianXI does not read them for the local player.
 

@@ -360,7 +360,9 @@ namespace Gordian.Engine.Sessions
             Chat.ExecuteRich = async (parsed, text) =>
             {
                 if (parsed.Kind == ChatCommandResultKind.SendTell) await ChatModule.SendTellAsync(parsed.Recipient, text).ConfigureAwait(false);
-                else if (parsed.Kind == ChatCommandResultKind.SendChat) await ChatModule.SendChatAsync(parsed.SpeechKind, text).ConfigureAwait(false);
+                // A server !command goes out as say text, as ExecuteCommandAsync sends a plain one (#779).
+                else if (parsed.Kind is ChatCommandResultKind.SendChat or ChatCommandResultKind.ServerCommand)
+                    await ChatModule.SendChatAsync(parsed.SpeechKind, text).ConfigureAwait(false);
                 else return Actions.PlayerActionResult.Warn("Unsupported phrase command.");
                 return Actions.PlayerActionResult.Ok("", parsed.Kind);
             };

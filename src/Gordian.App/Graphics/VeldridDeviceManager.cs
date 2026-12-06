@@ -144,12 +144,7 @@ namespace Gordian.App.Graphics
                         continue;
                     }
 
-                    return backend switch
-                    {
-                        GraphicsBackend.Direct3D11 => GraphicsDevice.CreateD3D11(options, scDesc),
-                        GraphicsBackend.Vulkan => GraphicsDevice.CreateVulkan(options, scDesc),
-                        _ => throw new PlatformNotSupportedException($"Direct swapchain creation not supported for backend: {backend}")
-                    };
+                    return GraphicsDeviceFactory.Create(backend, options, scDesc);
                 }
                 catch (Exception ex)
                 {
