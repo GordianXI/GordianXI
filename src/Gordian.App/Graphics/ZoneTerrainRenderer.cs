@@ -307,8 +307,9 @@ namespace Gordian.App.Graphics
         internal static bool TakesDecalBias(WeatherSkyLayer layer) => layer.IsWorldEffect && !layer.DepthWrite;
 
         /// <summary>
-        /// How far toward the eye a static zone overlay that carries a negative generator z offset (op 0x30) and writes depth
-        /// or is a light overlay (<see cref="WeatherSkyLayer.IsLightOverlay"/>) is depth-tested, in yalms along the view ray
+        /// How far toward the eye a static zone overlay is depth-tested when it writes depth and carries a negative generator
+        /// z offset (op 0x30), or is a light overlay (<see cref="WeatherSkyLayer.IsLightOverlay"/>) that writes no depth and
+        /// carries an offset of 0 or less, in yalms along the view ray
         /// (0 for any other layer). East Ronfaure's gate-interior light overlay
         /// <c>gin1</c> (<c>f_ro/mode/ligh/g_li/san_</c>, zones 101 and 81) copies the gatehouse walls, floor and ceiling,
         /// writes depth and carries -1.5; drawn without a pull it z-fought the walls it copies, as dark blotches with hatched
@@ -325,9 +326,16 @@ namespace Gordian.App.Graphics
         /// lie on the zone's (the outposts' <c>ghu1</c>, Port Bastok's <c>gtlt</c>, lamp-sized copies). Other world effects
         /// that write no depth (entrance overlays, seas, water) keep the decal bias.
         /// </para>
+        /// <para>
+        /// A light overlay that writes no depth takes the pull with an offset of 0 as well (#636 round 2): the decal bias
+        /// pulled Bastok Mines' Auction House plane <c>grid</c> about 3.7 yalms forward at 50 yalms, in front of the pillars
+        /// between the arches it lights from behind, and West Ronfaure's gate light volumes over the stone lintel.
+        /// </para>
         /// </summary>
         internal static float StaticOverlayPull(WeatherSkyLayer layer, bool staticSurface) =>
-            staticSurface && layer.IsWorldEffect && layer.DepthOffset < 0 && (layer.DepthWrite || layer.IsLightOverlay)
+            staticSurface && layer.IsWorldEffect && (layer.DepthWrite
+                ? layer.DepthOffset < 0
+                : layer.IsLightOverlay && layer.DepthOffset <= 0)
                 ? -StaticOverlayPullDistance
                 : 0.0f;
 

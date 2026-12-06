@@ -95,13 +95,20 @@ namespace Gordian.App.Tests.Graphics
         }
 
         [Fact]
-        public void LightOverlayWithNegativeZOffset_IsPulledEvenWithoutDepthWrites()
+        public void LightOverlayWithoutDepthWrites_IsPulledAFixedDistance_NotDecalBiased()
         {
             // #636: West Ronfaure's gin1 / gin2 copy the gate interiors like East Ronfaure's gin1 but write no depth (-1).
             // The decal bias showed their copies of the beams' far sides through the beams; they take the fixed pull too.
             var gate = new WeatherSkyLayer { IsWorldEffect = true, IsLightOverlay = true, DepthOffset = -1.0f };
             Assert.Equal(-ZoneTerrainRenderer.StaticOverlayPullDistance, ZoneTerrainRenderer.StaticOverlayPull(gate, staticSurface: true));
-            Assert.Equal(0.0f, ZoneTerrainRenderer.StaticOverlayPull(new WeatherSkyLayer { IsWorldEffect = true, IsLightOverlay = true }, staticSurface: true));
+            // #636 round 2: with no offset the decal bias pulled Bastok Mines' Auction House plane grid about 3.7 yalms
+            // forward at 50 yalms, over the pillars between the arches, and West Ronfaure's gate glows over the lintel.
+            var grid = new WeatherSkyLayer { IsWorldEffect = true, IsLightOverlay = true };
+            Assert.Equal(-ZoneTerrainRenderer.StaticOverlayPullDistance, ZoneTerrainRenderer.StaticOverlayPull(grid, staticSurface: true));
+            // A light overlay that writes depth with no offset (Bastok Mines' stable lights chol) takes neither.
+            var stable = new WeatherSkyLayer { IsWorldEffect = true, IsLightOverlay = true, DepthWrite = true };
+            Assert.Equal(0.0f, ZoneTerrainRenderer.StaticOverlayPull(stable, staticSurface: true));
+            Assert.False(ZoneTerrainRenderer.TakesDecalBias(stable));
             // Entrance overlays, seas and water that write no depth keep the decal bias.
             var entrance = new WeatherSkyLayer { IsWorldEffect = true, IsEntranceOverlay = true, DepthOffset = -2.0f };
             Assert.Equal(0.0f, ZoneTerrainRenderer.StaticOverlayPull(entrance, staticSurface: true));
