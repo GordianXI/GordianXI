@@ -28,46 +28,12 @@ namespace Gordian.Engine.Ui
         };
 
         /// <summary>
-        /// The Font Colors row a <c>1F c</c> code draws with, or null. The code's argument is a chat mode (the mode numbers
-        /// Windower's <c>add_to_chat</c> takes), and a mode with a Font Colors row is drawn in that row's colour as the player
-        /// has set it: 0x79 (121) "Basic system messages" is the code of "Gemini attains level 14!" (file 7027 message 9),
-        /// drawn pale yellow in the maintainer's retail capture beside the white chat lines (<c>581-retail-level-up-log.png</c>).
-        /// PROVISIONAL: the mode-to-row pairs are the labels of the <c>colortest.lua</c> script in the maintainer's Windower
-        /// <c>scripts</c> folder, which prints a line in each mode; checking them against a retail screenshot of that script is
-        /// still to do (#633).
-        /// </summary>
-        public static StockUiFontColorId? FontColorForCode(byte code) => code switch
-        {
-            1 => StockUiFontColorId.Say,
-            2 => StockUiFontColorId.Shout,
-            4 => StockUiFontColorId.Tell,
-            5 => StockUiFontColorId.Party,
-            6 => StockUiFontColorId.Linkshell,
-            7 => StockUiFontColorId.Emote,
-            8 => StockUiFontColorId.CallForHelp,
-            17 => StockUiFontColorId.Message,
-            20 => StockUiFontColorId.OthersDamage,
-            21 => StockUiFontColorId.OthersMiss,
-            22 => StockUiFontColorId.OthersRecover,
-            28 => StockUiFontColorId.SelfDamage,
-            29 => StockUiFontColorId.SelfMiss,
-            30 => StockUiFontColorId.SelfRecover,
-            50 => StockUiFontColorId.StandardBattle,
-            56 => StockUiFontColorId.SelfBeneficial,
-            57 => StockUiFontColorId.SelfDetrimental,
-            59 => StockUiFontColorId.SelfNoEffect,
-            60 => StockUiFontColorId.OthersBeneficial,
-            61 => StockUiFontColorId.OthersDetrimental,
-            63 => StockUiFontColorId.OthersNoEffect,
-            121 => StockUiFontColorId.BasicSystem,
-            142 => StockUiFontColorId.Npc,
-            _ => null,
-        };
-
-        /// <summary>
-        /// The fixed colour of a <c>1F c</c> code whose chat mode has no Font Colors row, or null when not known yet (the
-        /// line's colour is drawn): the codes the tables use most (0x8D, 0x7B, 0xA1, 0x0F, 0x8A, 0x92) are such modes, and
-        /// their colours wait for the retail capture of every mode (#633).
+        /// The colour of a <c>1F c</c> code, or null (the line's colour). None is known: the tables' codes open whole lines,
+        /// and the one checked against retail, <c>1F 79</c> on "Gemini attains level 2!" (7027 message 9), is drawn like the
+        /// code-less "Gemini gains 160 experience points." and "Gemini falls to level 1." (the maintainer's retail screenshot,
+        /// round 1 of #633, 2026-12-05). A first reading of <c>c</c> as a chat mode with a Font Colors row (121 Basic
+        /// system messages, after the labels of a Windower <c>colortest.lua</c>) drew that line yellow and was wrong, so the
+        /// codes keep the line's colour until retail shows a code that changes it (#814).
         /// </summary>
         public static UiColor? ForCode(byte code) => Codes.TryGetValue(code, out var color) ? color : null;
 

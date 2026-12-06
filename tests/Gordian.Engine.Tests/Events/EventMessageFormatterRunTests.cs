@@ -29,6 +29,8 @@ namespace Gordian.Engine.Tests.Events
             Assert.Equal("Target out of range.", line.Text);
             var run = Assert.Single(line.Runs);
             Assert.Equal((0, 20, ChatLogRunCategory.Code, (byte)0x79), (run.Start, run.Length, run.Category, run.Code));
+            // Retail draws "attains level" (1F 79) like the code-less experience lines: the line's own colour (#633 round 1).
+            Assert.Null(run.Color);
         }
 
         [Fact]

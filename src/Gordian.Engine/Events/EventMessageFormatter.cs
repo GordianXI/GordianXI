@@ -212,8 +212,7 @@ namespace Gordian.Engine.Events
                     : colourCode is { } c ? (ChatLogRunCategory.Code, c)
                     : (category, (byte)0);
                 if (runCategory == ChatLogRunCategory.None) return;
-                var run = new ChatLogRun(start, text.Length, Color: StockUiTextColors.Resolve(runCategory, code), Category: runCategory, Code: code,
-                    FontColor: runCategory == ChatLogRunCategory.Code ? StockUiTextColors.FontColorForCode(code) : null);
+                var run = new ChatLogRun(start, text.Length, Color: StockUiTextColors.Resolve(runCategory, code), Category: runCategory, Code: code);
                 if (runs.Count > 0 && runs[^1] is var last && last.End == start && last with { Length = run.Length, Start = run.Start } == run)
                 {
                     runs[^1] = last with { Length = last.Length + run.Length };
