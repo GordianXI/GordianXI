@@ -26,6 +26,7 @@
     <Compile Include="..\Gordian.Core.Tests\Shared\MotionRoutineBuilder.cs" Link="Shared\MotionRoutineBuilder.cs" />
     <Compile Include="..\Gordian.Core.Tests\Shared\PresentationDatBuilder.cs" Link="Shared\PresentationDatBuilder.cs" />
     <Compile Include="..\Gordian.Core.Tests\Shared\EventDatBuilder.cs" Link="Shared\EventDatBuilder.cs" />
+    <Compile Include="..\Gordian.Core.Tests\Shared\TestMasterKeyIsolation.cs" Link="Shared\TestMasterKeyIsolation.cs" />
     <Compile Include="..\Gordian.Core.Tests\Shared\TypeDependencyScanner.cs" Link="Shared\TypeDependencyScanner.cs" />
   </ItemGroup>
 

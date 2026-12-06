@@ -4,7 +4,7 @@ How GordianXI logs, where the files go, and how to turn detail up or down (#564)
 
 ## Folders
 
-Everything lives under the user data logs folder, `GordianStorage.LogsDirectory`. That is `logs/` next to the executable, or `%APPDATA%/GordianXI/logs` when the client runs from a protected folder such as Program Files (`GordianStorage.ResolveRootDataDirectory`; Linux and macOS layouts are #567). The Logs tab's tree and its **Open logs folder** button use the folder the running logger was given, `GordianLog.LogsDirectory`. For the maintainer's Debug build it is `src/Gordian.App/bin/Debug/net10.0/logs`.
+Everything lives under the user data logs folder, `GordianStorage.LogsDirectory`: `logs/` in the data root (#567, [desktop-shell.md](desktop-shell.md#data-folder-567)). That is `logs/` next to the executable for a portable copy, or, when the executable is in a protected folder, `%APPDATA%\GordianXI\logs` on Windows, `~/Library/Application Support/GordianXI/logs` on macOS (no separate `~/Library/Logs`) and `$XDG_DATA_HOME/GordianXI/logs` (`~/.local/share/GordianXI/logs`) on Linux. The Logs tab's tree and its **Open logs folder** button use the folder the running logger was given, `GordianLog.LogsDirectory`. For the maintainer's Debug build it is `src/Gordian.App/bin/Debug/net10.0/logs`.
 
 ```
 logs/
@@ -30,7 +30,7 @@ Every line a character's in-game log shows (say, shout, yell, tell, party, links
 [21:05:12] [Combat] Gemini hits the Wild Rabbit for 12 points of damage.
 ```
 
-- **`<server>/<world>/<character>`** is the character's `CharacterFolderKey`, the same folders as its config ([desktop-shell.md](desktop-shell.md#character-config-folders-charconfig)): `<server>` is `Retail` for a retail profile and the server host in lower case for a LandSandBoat profile (`AccountProfile.ServerFolderName`), and `<world>` is the character's world from the lobby (`LobbyCharacter.WorldName`). The same character name on two servers or two worlds never shares a file. Names keep their casing; characters a file system rejects become `_`, an empty name becomes `Unknown`, and a Windows device name such as `Con` gets a trailing `_` (`GordianStorage.SafeFolderName`, shared with the per-character config folders, [desktop-shell.md](desktop-shell.md#character-config-folders-charconfig)).
+- **`<server>/<world>/<character>`** is the character's `CharacterFolderKey`, the same folders as its config ([desktop-shell.md](desktop-shell.md#character-config-folders-charconfig)): `<server>` is `Retail` for a retail profile and the server host in lower case for a LandSandBoat profile, with `_<port>` added for a port other than 54231 (`AccountProfile.ServerFolderName`, #683; an older build's `chat/<host>/` moves there once, [desktop-shell.md](desktop-shell.md#character-config-folders-charconfig)), and `<world>` is the character's world from the lobby (`LobbyCharacter.WorldName`). The same character name on two servers or two worlds never shares a file. Names keep their casing; characters a file system rejects become `_`, an empty name becomes `Unknown`, and a Windows device name such as `Con` gets a trailing `_` (`GordianStorage.SafeFolderName`, shared with the per-character config folders, [desktop-shell.md](desktop-shell.md#character-config-folders-charconfig)).
 - **The date** is the local date the line was logged, so play past midnight moves to the next day's file. Chat files never roll by size and are never deleted.
 - **The text** is the log line as plain text (`ChatLogFileWriter.PlainText`): element icons become their element words, line breaks become spaces, and the stock UI's drawing codes are dropped. Auto-translate phrases are written as the in-game log shows them; resolving them to words is #388.
 - **How:** `ChatLogFileWriter` (`src/Gordian.Engine/Ui`), built by `CharacterSession`, listens to `StockUiChatLog.LineAdded` and hands each formatted line to `GordianLog.Chat`; the logger's writer thread opens and appends the files, so the network thread never waits on disk, and `Shutdown` flushes them.
@@ -61,22 +61,27 @@ The default minimum is `Debug` in Debug builds or with `GORDIAN_DEBUG=1`, otherw
 
 The bounded wire trace (the first 20 map datagrams each way after login and each zone line, headers and sub-packets) uses its own `WIRE` category. It is a network category, so it goes to `network/` with the other packet detail; turn the network file on to capture it.
 
-Category names are `UPPER_SNAKE` constants in `LogCategories` (`src/Gordian.Core/Diagnostics/LogCategories.cs`). Add a constant there instead of passing a new string literal. Categories that only the logger and shell use: `APP` (startup, shutdown, unhandled exceptions), `AVALONIA` (Avalonia's own warnings and errors, such as binding errors, forwarded by `AvaloniaLogSink`), `LOGGING` (retention, dropped records), `PROFILE` (profile storage), `STATUS` (status messages). `STORAGE` is written by the per-character folder code: Core's `CharacterConfigStorage` and `ChatLogFiles` when they move older builds' files, and `CharacterSession` when it names a character's folder at login (#639).
+Category names are `UPPER_SNAKE` constants in `LogCategories` (`src/Gordian.Core/Diagnostics/LogCategories.cs`). Add a constant there instead of passing a new string literal. Categories that only the logger and shell use: `APP` (startup, shutdown, unhandled exceptions), `AVALONIA` (Avalonia's own warnings and errors, such as binding errors, forwarded by `AvaloniaLogSink`), `LOGGING` (retention, dropped records), `PROFILE` (profile storage, and the profile master key: where it is kept, its move into the OS key store, a store that is locked or refuses access, an unreadable key set aside, a key file set to owner-only, a secret that does not decrypt; #531), `STATUS` (status messages). `STORAGE` is written by the per-character folder code: Core's `CharacterConfigStorage` and `ChatLogFiles` when they move older builds' files, `ServerFolderMigration` when it moves a host folder to `<host>_<port>` (#683), and `CharacterSession` when it names a character's folder at login (#639) and when it seeds a character's camera zoom from its profile (#680). At startup it also says where the data root and settings folder are, and logs each step of the data root migrations (#567) and the `logging.json` migration (#693).
 
 ## Settings
 
-`logging.json` in `GordianStorage.UserSettingsDirectory` (`%LOCALAPPDATA%/GordianXI` on Windows). Every field is optional; a missing one keeps the built-in default, so the file never freezes an old default. The file does not exist until something saves it. Read at startup; the Logs tab's **Logging settings** (#566, [desktop-shell.md](desktop-shell.md#status-box-and-logs-tab-566)) edits it and applies it live through `GordianLog.ApplySettings`.
+The `logging` section of `app_settings.json` in the settings folder (`GordianStorage.UserSettingsDirectory`, `settings/` in the data root; #693, [desktop-shell.md](desktop-shell.md#app-settings-and-the-application-tab-693)). Every field is optional; a missing one keeps the built-in default, so the file never freezes an old default. The section does not exist until something saves it. `Program.Main` reads it before logging starts and passes it to `GordianLog`; the Logs tab's **Logging settings** (#566, [desktop-shell.md](desktop-shell.md#status-box-and-logs-tab-566)) edits it and applies it live through `GordianLog.ApplySettings`, rewriting only this section. A section that does not read falls back to the defaults with a warning, and the file's other sections keep their values. Names are read in any case.
 
 ```json
 {
-  "DefaultLevel": "Info",
-  "Categories": { "LOCOMOTION": "Info", "GRAPHICS": "Debug" },
-  "NetworkFile": true,
-  "ChatLog": true,
-  "RetentionDays": 7,
-  "MaxFileBytes": 20971520
+  "windowingBackend": "Auto",
+  "logging": {
+    "defaultLevel": "Info",
+    "categories": { "LOCOMOTION": "Info", "GRAPHICS": "Debug" },
+    "networkFile": true,
+    "chatLog": true,
+    "retentionDays": 7,
+    "maxFileBytes": 20971520
+  }
 }
 ```
+
+**Migration from `logging.json`.** Earlier builds kept these settings in their own `logging.json`. At startup, when `app_settings.json` has no `logging` section and `logging.json` exists in the settings folder (the settings copy below brings it from the old folder), its settings become the section and the file is renamed `logging.json.migrated` (`AppSettings.LoadWithMigration`, logged under `STORAGE`). A `logging.json` that does not read is left as it is, with a warning. `LoggingSettings` itself stays in Core (`Load`, `Parse`), so a headless client on Core can keep its own file.
 
 Turning `NetworkFile` on lowers the network categories to `Debug` unless `Categories` gives one its own level.
 
@@ -85,7 +90,7 @@ Environment overrides, for development:
 | Variable | Effect |
 |---|---|
 | `GORDIAN_DEBUG=1` | default level `Debug` in a Release build |
-| `GORDIAN_LOG_NETWORK_DISK=1` | network file on, whatever `logging.json` says |
+| `GORDIAN_LOG_NETWORK_DISK=1` | network file on, whatever the `logging` section says |
 | `GORDIAN_LOG_CONSOLE=1` | also write every line to standard output |
 
 `GORDIAN_LOG_TO_DISK` is gone: the system log is always written.
@@ -114,7 +119,7 @@ Before `GordianLog.Initialize` runs nothing is logged, so tests and tools that u
 dotnet test tests/Gordian.Core.Tests --filter "FullyQualifiedName~Gordian.Core.Tests.Diagnostics"
 ```
 
-`GordianLogTests` covers level gating (a disabled interpolated line is not formatted), routing of each category to its file, status files per launch, the character tag and full exceptions; `LogFilesTests` covers rolling, write-date naming, retention (chat is never deleted) and `logging.json`; `ChatLogFilesTests` covers chat folder naming.
+`GordianLogTests` covers level gating (a disabled interpolated line is not formatted), routing of each category to its file, status files per launch, the character tag and full exceptions; `LogFilesTests` covers rolling, write-date naming, retention (chat is never deleted) and `LoggingSettings` files; `AppSettingsTests` covers the `logging` section, a bad section falling back on its own and the `logging.json` migration; `ChatLogFilesTests` covers chat folder naming.
 
 ```bash
 dotnet test tests/Gordian.Engine.Tests --filter "FullyQualifiedName~ChatLogFileWriter"

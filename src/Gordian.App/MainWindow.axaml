@@ -683,7 +683,7 @@
                         </ListBox>
                     </Border>
 
-                    <!-- Logging settings (logging.json) -->
+                    <!-- Logging settings (the logging section of app_settings.json, #693) -->
                     <Expander Grid.Row="3" Header="Logging settings" Margin="0,6,0,0" HorizontalAlignment="Stretch"
                               FontSize="13" FontWeight="Normal">
                         <Grid RowDefinitions="Auto, Auto, Auto, Auto, Auto">
@@ -731,7 +731,7 @@
                             </StackPanel>
 
                             <TextBlock Grid.Row="4" Foreground="#666666" FontSize="11" TextWrapping="Wrap" Margin="0,6,0,0"
-                                       Text="{Binding LoggingSettings.SettingsPath, StringFormat='Saved to {0}. Levels, the network log and chat logs apply at once; retention and file size at the next launch.'}"/>
+                                       Text="{Binding LoggingSettings.SettingsPath, StringFormat='Saved in the logging section of {0}. Levels, the network log and chat logs apply at once; retention and file size at the next launch.'}"/>
                         </Grid>
                     </Expander>
                 </Grid>
@@ -2520,6 +2520,60 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+        </TabItem>
+
+        <!-- TAB 10: Application (#693): where data and settings live (#567); on Linux the windowing backend -->
+        <TabItem Header="Application" FontSize="14" FontWeight="SemiBold">
+            <TabItem.DataContext>
+                <vm:ApplicationSettingsViewModel/>
+            </TabItem.DataContext>
+            <Border Background="#252526" CornerRadius="6" Padding="16" Margin="0,10,0,0" BorderBrush="#333337" BorderThickness="1"
+                    x:DataType="vm:ApplicationSettingsViewModel">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Spacing="14" MaxWidth="760" HorizontalAlignment="Left">
+                        <TextBlock Text="Data and settings" FontSize="15" FontWeight="Bold" Foreground="#FFFFFF"/>
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="{Binding DataFolderKind}" Foreground="#A0A0A0" FontSize="12" TextWrapping="Wrap"/>
+                            <Grid ColumnDefinitions="110, *" RowDefinitions="Auto, Auto">
+                                <TextBlock Grid.Row="0" Grid.Column="0" Text="Data folder:" Foreground="#A0A0A0" FontSize="12"/>
+                                <SelectableTextBlock Grid.Row="0" Grid.Column="1" Text="{Binding DataFolder}" Foreground="#DCDCDC" FontSize="12"
+                                                     FontFamily="Consolas, Courier New, monospace" TextWrapping="Wrap"/>
+                                <TextBlock Grid.Row="1" Grid.Column="0" Text="Settings:" Foreground="#A0A0A0" FontSize="12"/>
+                                <SelectableTextBlock Grid.Row="1" Grid.Column="1" Text="{Binding SettingsFolder}" Foreground="#DCDCDC" FontSize="12"
+                                                     FontFamily="Consolas, Courier New, monospace" TextWrapping="Wrap"/>
+                            </Grid>
+                            <TextBlock Text="Profiles, character config, addons, screenshots, logs and these settings all live in the data folder."
+                                       Foreground="#707585" FontSize="11" TextWrapping="Wrap"/>
+                        </StackPanel>
+
+                        <StackPanel Spacing="8" IsVisible="{Binding IsLinux}">
+                            <Separator Background="#3E3E42" Margin="0,4"/>
+                            <TextBlock Text="Windowing backend (Linux)" FontSize="15" FontWeight="Bold" Foreground="#FFFFFF"/>
+                            <StackPanel Orientation="Horizontal" Spacing="12">
+                                <ComboBox ItemsSource="{Binding Backends}" SelectedIndex="{Binding SelectedBackendIndex, Mode=TwoWay}"
+                                          IsEnabled="{Binding IsBackendChoiceEnabled}" MinWidth="280" FontSize="12"/>
+                                <TextBlock Text="{Binding RunningText}" Foreground="#4EC9B0" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            </StackPanel>
+                            <TextBlock Text="No Wayland compositor was found (an X11 session), so GordianXI runs on X11."
+                                       IsVisible="{Binding ShowNoCompositorLine}" Foreground="#A0A0A0" FontSize="12" TextWrapping="Wrap"/>
+                            <TextBlock Text="{Binding FallbackText}" IsVisible="{Binding WaylandFellBack}"
+                                       Foreground="#E0B050" FontSize="12" TextWrapping="Wrap"/>
+                            <TextBlock Text="{Binding EnvironmentOverrideText}" IsVisible="{Binding HasEnvironmentOverride}"
+                                       Foreground="#E0B050" FontSize="12" TextWrapping="Wrap"/>
+                            <Border IsVisible="{Binding RestartNeeded}" Background="#2D2A1E" BorderBrush="#6B5A2A" BorderThickness="1" CornerRadius="4" Padding="10">
+                                <StackPanel Spacing="8">
+                                    <TextBlock Text="{Binding RestartText}" Foreground="#E0D2A0" FontSize="12" TextWrapping="Wrap"/>
+                                    <Button Content="Relaunch" Command="{Binding RelaunchCommand}" HorizontalAlignment="Left"
+                                            Background="#512BD4" Foreground="White" FontSize="12" FontWeight="SemiBold" Padding="10,5" CornerRadius="4"/>
+                                </StackPanel>
+                            </Border>
+                            <TextBlock Text="{Binding StatusText}" Foreground="#888888" FontSize="12"/>
+                            <TextBlock Text="Avalonia picks the windowing backend once, when the client starts, so a change needs a relaunch. The GPU backend (Graphics &amp; Viewport) only needs the viewports reopened. GORDIAN_X11=1 or GORDIAN_WAYLAND=1 override this choice for one launch, e.g. to recover from a black screen."
+                                       Foreground="#707585" FontSize="11" TextWrapping="Wrap"/>
+                        </StackPanel>
                     </StackPanel>
                 </ScrollViewer>
             </Border>

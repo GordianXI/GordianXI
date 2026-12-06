@@ -379,6 +379,33 @@ namespace Gordian.Engine.Ui
             Synchronized?.Invoke();
         }
 
+        private Gordian.Core.Profiles.CameraZoom? _cameraZoom;
+
+        /// <summary>
+        /// The camera zoom the character last settled on (#550, #680), or null before it has one: the camera then starts
+        /// at the default distance. Not a menu setting, so <see cref="ResetAll"/> leaves it.
+        /// </summary>
+        public Gordian.Core.Profiles.CameraZoom? CameraZoom
+        {
+            get { lock (_sync) return _cameraZoom; }
+        }
+
+        /// <summary>Raised when <see cref="SetCameraZoom"/> changed the zoom.</summary>
+        public event Action<Gordian.Core.Profiles.CameraZoom>? CameraZoomChanged;
+
+        /// <summary>Sets the saved camera zoom; true when it changed. Raises <see cref="CameraZoomChanged"/>.</summary>
+        public bool SetCameraZoom(Gordian.Core.Profiles.CameraZoom zoom)
+        {
+            ArgumentNullException.ThrowIfNull(zoom);
+            lock (_sync)
+            {
+                if (_cameraZoom == zoom) return false;
+                _cameraZoom = zoom;
+            }
+            CameraZoomChanged?.Invoke(zoom);
+            return true;
+        }
+
         /// <summary>Restores every client setting to its default.</summary>
         public void ResetAll()
         {
@@ -402,6 +429,9 @@ namespace Gordian.Engine.Ui
 
             /// <summary>Font Colors rows set by the player, by row name, as "RRGGBB" in the 0x80 half scale.</summary>
             public Dictionary<string, string>? FontColors { get; set; }
+
+            /// <summary>The settled camera zoom (#680), or null before the character has one.</summary>
+            public Gordian.Core.Profiles.CameraZoom? CameraZoom { get; set; }
         }
 
         /// <summary>The settings file in the character's <see cref="CharacterConfigStorage"/> folder (#639), and the flat folder older builds used.</summary>
@@ -423,6 +453,7 @@ namespace Gordian.Engine.Ui
                     document.FontColors = new Dictionary<string, string>();
                     foreach (var (id, rgb) in _fontColors) document.FontColors[id.ToString()] = rgb.ToString();
                 }
+                document.CameraZoom = _cameraZoom;
             }
             File.WriteAllText(path, JsonSerializer.Serialize(document, JsonOptions));
         }
@@ -449,6 +480,7 @@ namespace Gordian.Engine.Ui
                             settings._values[key] = definition.Clamp(value);
                         }
                     }
+                    if (document.CameraZoom is { } zoom && float.IsFinite(zoom.Distance)) settings._cameraZoom = zoom;
                     if (document.FontColors != null)
                     {
                         foreach (var (name, text) in document.FontColors)
@@ -495,11 +527,13 @@ namespace Gordian.Engine.Ui
             {
                 string path = CharacterConfigStorage.Resolve(StockUiSettings.ConfigFile, key);
                 var settings = StockUiSettings.LoadOrDefault(path);
+                // The input thread (menus, the zoom) and the network thread (the zoom at logout) both save.
+                object saveSync = new();
                 void Save()
                 {
                     try
                     {
-                        settings.SaveToFile(path);
+                        lock (saveSync) settings.SaveToFile(path);
                     }
                     catch (Exception ex)
                     {
@@ -511,6 +545,7 @@ namespace Gordian.Engine.Ui
                     if (StockUiSettings.Definitions[k].Scope == StockUiSettingScope.Client) Save();
                 };
                 settings.FontColorsChanged += _ => Save();
+                settings.CameraZoomChanged += _ => Save();
                 return settings;
             });
         }

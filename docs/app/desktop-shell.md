@@ -21,11 +21,55 @@
 dotnet run --project src/Gordian.App/Gordian.App.csproj -- --profiles-dir <path> --profile <name>
 ```
 
-`--profile` takes retail and private server profiles alike, with the same checks as the Launch button; a retail profile logs in to Square Enix's live servers. Profile passwords are encrypted with the per-user key in `~/.gordian_key`, so a shared folder works from every build under the same user. Selection state for the launch list is not changed.
+`--profile` takes retail and private server profiles alike, with the same checks as the Launch button; a retail profile logs in to Square Enix's live servers. Profile passwords are encrypted with the per-user master key in the OS key store (or `~/.gordian_key` without one, [Profile secrets](#profile-secrets-and-the-master-key-531)), so a shared folder works from every build under the same user. Selection state for the launch list is not changed.
+
+**Avalonia DevTools (Debug builds only, #676)** opens with **Ctrl+Alt+Shift+D** (`Program.DevToolsGesture`). Its default, F12, is a gameplay key (#669), and Ctrl+F12 / Ctrl+Shift+F12 are viewport shortcuts. Release builds do not include DevTools.
+
+## Data folder (#567)
+
+Everything GordianXI writes lives under one data root, `GordianStorage.RootDataDirectory`, with the same layout whether the copy is portable or installed; only the root differs:
+
+```
+<root>/
+  settings/       app_settings.json, input_profile.json, viewport_settings.json, sound_settings.json,
+                  window_placements.json, known_servers.json   (GordianStorage.UserSettingsDirectory)
+  profiles/       account profiles
+  CharConfig/     per-character config (below)
+  addons/  scripts/  screenshots/
+  logs/           status, system, network, chat (logging.md)
+```
+
+| Where the executable is | Root |
+|---|---|
+| Any folder the user owns (portable) | the executable's own folder |
+| Windows: Program Files, Program Files (x86), the Windows folder | `%APPDATA%\GordianXI` |
+| macOS: inside an `.app` bundle, or under `/Applications`, `~/Applications`, `/Library`, `/System`, `/usr`, `/opt`, `/var` and `/private/var` (the temp folder, where macOS also runs a translocated, read-only copy of a downloaded app) | `~/Library/Application Support/GordianXI` (logs included) |
+| Linux: under `/usr`, `/opt`, `/var`, `/etc` | `$XDG_DATA_HOME/GordianXI`, else `~/.local/share/GordianXI` |
+
+- **Portable copies are self-contained.** Settings sit in the copy's own `settings/` folder, so two copies (say one for retail and one for a private server) run side by side without sharing the input profile, viewport, sound or window placements. Two installed copies share the per-user root. A system folder matches only as a whole path segment (`/optional` is not `/opt`).
+- **Testable on any OS.** `GordianStorage.IsProtectedSystemDirectory(directory, StorageEnvironment)` and `ResolveRootDataDirectory(StorageEnvironment)` take the platform and its folders as a `StorageEnvironment`; `StorageEnvironment.Current` reads the running system. Tested in `GordianStorageRootTests`.
+- **Migrations at startup** (`LegacyStorageMigration.Run`, before logging starts; each step is logged under `STORAGE` once it does, and does nothing once the files are in place; tested in `LegacyStorageMigrationTests`):
+  1. *Linux and macOS, installed copies:* an earlier build installed in a protected folder kept all its data in `~/.config/GordianXI` (or `$XDG_CONFIG_HOME/GordianXI`), what .NET returns for `SpecialFolder.ApplicationData` there. Each entry moves into the new root unless the root already has one of that name (then the old one stays, with a warning); a move across file systems copies instead and keeps the original. The old folder is removed once empty. Portable copies leave it alone: it belongs to the installed copy.
+  2. *Every platform:* when `settings/` has no settings file yet, the settings files are **copied** (never moved, never overwritten) from the folder earlier builds kept them in: what .NET returns for `SpecialFolder.LocalApplicationData` plus `GordianXI` (`%LOCALAPPDATA%\GordianXI` on Windows, `~/.local/share/GordianXI` on Linux, `~/Library/Application Support/GordianXI` on macOS), then `~/.config/GordianXI`. Copying lets a second portable copy, or an installed one, find them too. Only the known settings file names are copied.
+  3. `logging.json` then moves into `app_settings.json` ([logging.md](logging.md#settings)).
+- The startup log says which root is in use and why (`STORAGE: Data folder: ... (portable | per-user)`), and the Application tab shows the data and settings folders.
+
+## App Settings and the Application tab (#693)
+
+`app_settings.json` in the settings folder holds settings that belong to the whole client (`AppSettings`, `src/Gordian.App/Services`): the Linux windowing backend and the logging overrides (`logging` section, [logging.md](logging.md#settings)). `Program.Main` loads it before Avalonia starts, since the windowing backend is fixed for the process once it does; the loader is plain .NET. Each top-level section loads on its own: a malformed section falls back to its defaults with a warning and the others keep their values; a missing or unreadable file means all defaults and never blocks startup. Saving writes one section and keeps the rest of the file (a section from a newer build survives); a file that is not JSON is copied to `app_settings.json.bad` first. Tested in `AppSettingsTests`.
+
+The **Application** tab (last tab) shows the data folder, whether it is portable or per-user, and the settings folder. On Linux it also shows:
+
+- **Windowing backend:** Auto / X11 / Wayland, saved at once (`windowingBackend`). Auto means X11 for now; it becomes "Wayland when a compositor answers" once Wayland has been tested more widely (#687), as a separate change. Precedence: `GORDIAN_X11=1` (the recovery switch for a black screen), then `GORDIAN_WAYLAND=1`, then the file, then the default (`WindowingBackendChoice.Resolve`).
+- **Running: Wayland / X11:** the backend the main window actually got, also in the startup log (`APP: Windowing: ...`).
+- **No compositor:** on a desktop with no Wayland compositor socket (`$WAYLAND_DISPLAY`, default `wayland-0`, under `$XDG_RUNTIME_DIR`) the choice is greyed out with a line saying so. When Wayland is asked for and no compositor answers, the client starts on X11 and the tab says "Wayland requested, no compositor found, running X11".
+- **Restart to apply:** when the saved choice differs from the backend running (and no environment variable overrides it), a notice warns that relaunching logs every character out, since all characters share one process, and **Relaunch** closes this copy cleanly and then starts a new one with the same executable and arguments (`Program.RequestRelaunch`). Window placements are saved on the way out, so windows reopen where they were. A line explains why this needs a restart when the GPU backend (Graphics & Viewport) only needs the viewports reopened. Switching backends without logging characters out is out of scope (Avalonia fixes the backend per process).
+
+Tested in `WindowingBackendChoiceTests` and `ApplicationSettingsViewModelTests`.
 
 ## Native Wayland (opt-in, #687)
 
-On Linux the shell runs on Avalonia's X11 backend (Xwayland on a Wayland desktop) unless `GORDIAN_WAYLAND=1` is set. Then it uses Avalonia's native Wayland backend when a compositor answers, and X11 otherwise:
+On Linux the shell runs on Avalonia's X11 backend (Xwayland on a Wayland desktop) unless the Application tab's windowing backend is Wayland or `GORDIAN_WAYLAND=1` is set (#693). Then it uses Avalonia's native Wayland backend when a compositor answers, and X11 otherwise. `GORDIAN_X11=1` forces X11 whatever is saved:
 
 ```bash
 GORDIAN_WAYLAND=1 dotnet run --project src/Gordian.App/Gordian.App.csproj
@@ -41,9 +85,9 @@ The **status box** under the Profiles and Launch tab lists this launch's latest 
 
 The **Logs** tab is the second tab (`MainWindowViewModel.LogsTabIndex`):
 
-- **Left: the logs folder.** **Open logs folder** opens `GordianLog.LogsDirectory` in the OS file manager through Avalonia's `Launcher.LaunchDirectoryInfoAsync`: the folder the logger writes to, next to the exe or in the user's application data folder when the exe is in a protected folder such as Program Files (`GordianStorage.ResolveRootDataDirectory`). It is never a path built from `%LOCALAPPDATA%` or `%APPDATA%`. **Status (this session)** is pinned above the tree. The tree (`LogTreeBuilder`) lists `status`, `system`, `network` and `chat` first, then other folders, then loose files (the pre-#564 logs); files are newest first. A `FileSystemWatcher` marks it for rebuild when files appear or go, keeping expanded folders and the highlighted file; **Refresh** rebuilds it by hand.
+- **Left: the logs folder.** **Open logs folder** opens `GordianLog.LogsDirectory` in the OS file manager through Avalonia's `Launcher.LaunchDirectoryInfoAsync`: the folder the logger writes to, `logs/` in the data root ([Data folder](#data-folder-567)), next to the exe or in the per-user data folder when the exe is in a protected folder (`GordianStorage.ResolveRootDataDirectory`). It is never a path built from `%LOCALAPPDATA%` or `%APPDATA%`. **Status (this session)** is pinned above the tree. The tree (`LogTreeBuilder`) lists `status`, `system`, `network` and `chat` first, then other folders, then loose files (the pre-#564 logs); files are newest first. A `FileSystemWatcher` marks it for rebuild when files appear or go, keeping expanded folders and the highlighted file; **Refresh** rebuilds it by hand.
 - **Right: a terminal-style viewer.** 13 px monospace on near-black, virtualized. A file loads off the UI thread (`LogFileReader`); one larger than 32 MB loads only its last 32 MB, which the header line says. While the file grows (this launch's status file, today's system or chat file) the view's half-second timer calls `LogsViewModel.Poll`, which reads only the appended lines; **Follow** keeps the newest in view. Search filters lines as you type and highlights the matching text (`LogLineSegments`, drawn by `LogLineTextBlock`); the level filter (system and network files) keeps a stack trace with the error above it. Each line is coloured per token: timestamp sage green, level by severity, category purple, character or channel teal, message by level. A newly shown file or filter starts at the top, then follows to the newest line, so a short file always sits at the top. **Copy** copies the selected lines, or all shown lines when none is selected.
-- **Logging settings** (expander): the default level, per-category levels (each shows its built-in default), the network packet log and chat logs. **Save and apply** writes `logging.json` with only what differs from the defaults and applies it to the running logger at once (`LoggingSettingsViewModel`); retention and file size keep the file's values and apply at the next launch. Details: [logging.md](logging.md).
+- **Logging settings** (expander): the default level, per-category levels (each shows its built-in default), the network packet log and chat logs. **Save and apply** writes the `logging` section of `app_settings.json` with only what differs from the defaults and applies it to the running logger at once (`LoggingSettingsViewModel`); retention and file size keep the file's values and apply at the next launch. Details: [logging.md](logging.md).
 
 ## Character config folders (CharConfig)
 
@@ -51,14 +95,16 @@ Everything GordianXI keeps for one character is in one folder under `GordianStor
 
 ```
 CharConfig/
-  127.0.0.1/            (a LandSandBoat profile's server host)
+  127.0.0.1/            (a LandSandBoat profile's server host, default port 54231)
     Gordian/            (the world the server names)
       Akaden/
         macros.json             MacroStore
         equipment_sets.json     EquipmentSetStore
         ui_layout.json          StockUiLayoutStore
-        ui_settings.json        StockUiSettingsStore
+        ui_settings.json        StockUiSettingsStore (also the camera zoom, #680)
         synthesis_history.json  SynthesisHistoryStore
+  127.0.0.1_54331/      (a second server on the same host, another port, #683)
+    ...
   Retail/
     Asura/
       Akaden/
@@ -66,11 +112,40 @@ CharConfig/
 ```
 
 - **The folder key** is `CharacterFolderKey(Server, World, Character)`. `CharacterSession.Folder` builds it, and the stores and the chat logs (`logs/chat/<server>/<world>/<character>/`, [logging.md](logging.md)) both use it, so a character's config and chat logs sit under matching folders. The same character name on two servers or two worlds never shares macros, sets or layouts.
-- **The server** is the launching profile's `AccountProfile.ServerFolderName`: `Retail`, or a LandSandBoat profile's server host in lower case (host names ignore case, so `Play.Example.com` and `play.example.com` share a folder on Linux too). The port is not part of it, so two servers on one host still share a folder.
+- **The server** is the launching profile's `AccountProfile.ServerFolderName`: `Retail`, or a LandSandBoat profile's server host in lower case (host names ignore case, so `Play.Example.com` and `play.example.com` share a folder on Linux too). A port other than the default 54231 is added as `<host>_<port>` (#683, through `GordianStorage.SafeFolderName`, since `:` can't be in a Windows folder name), so two servers on one host keep apart; the default port adds nothing, so those folders keep their names.
+- **Moving a host folder to `<host>_<port>`** (#683): older builds named the folder by host alone. Before a non-default-port profile's character loads, `ServerFolderMigration.MoveLegacyFolders` (called by the launcher, `StartLsbSessionAsync`) moves `CharConfig/<host>/` and `logs/chat/<host>/` (matched ignoring case) to `<host>_<port>/` and logs `STORAGE: Moved '<old>' to '<new>': the server folder now names the port (#683).` It moves only when that port is the only one any LandSandBoat profile uses with the host: with two servers on one host there is no telling whose files the shared folder holds, so it stays as the default-port server's (or untouched) and the move is logged as skipped. A folder that already has the new name is never replaced, so the move happens once; a failed move is warned and tried at the next login. Tested in `ServerFolderMigrationTests` and `ChatLogFilesTests.ServerFolderName_AddsANonDefaultPort`.
 - **The world** is the one the lobby's character list gives the character (`LobbyCharacter.WorldName`): a retail world such as Asura, or the name a LandSandBoat server gives its own. Both ticket builders (`XiloaderLobbyHandoff.CreateTicket`, `PolLobbyHandoff.CreateTicket`) copy it to `MapSessionTicket.WorldName`, and the launcher passes it to `CharacterSession` as `worldName`. Every server type gets the world folder, retail and LandSandBoat alike.
 - **Names** go through `GordianStorage.SafeFolderName`: casing is kept, characters a file system rejects become `_`, an empty name becomes `Unknown`, and a Windows device name gets a trailing `_` on every platform (a character named Con keeps its files in `Con_/`, since Windows can't make a `Con` folder). `CharacterConfigStorage` builds every path with `Path.Combine`.
+- **Camera zoom** (#550, #680) is saved per character in `ui_settings.json` (`StockUiSettings.CameraZoom`: the base distance in yalms and whether the view is first person), not on the launch profile, since one account holds several characters. `CharacterSession` restores it before the first frame and saves it once it has settled for `PlayerLocomotionController.ZoomSaveDelaySeconds` (1 s) and at logout; a character that never zooms writes nothing, and Reset All in the config menu leaves it. **Seed:** older builds saved one zoom on the profile; a character with no zoom of its own starts from it once (`AccountProfile.LegacyCameraZoom`, read from `CameraZoom` in `profiles.json`, logged `STORAGE: '<character>': camera zoom seeded from the launching profile`). This build never writes that field: it stays in the file as it was, so each of the account's characters can seed from it, until a later build drops it. Tested in `CameraZoomSessionTests` and `ProfileStorageServiceTests.LegacyCameraZoom_IsReadAndKept_ButNeverAdded`.
 - **An unreadable `ui_settings.json`** is copied to `ui_settings.json.bad` before the defaults are used (`StockUiSettings.LoadOrDefault`, #672), as the input profile does (#358), because the next save writes the defaults over it. Tested in `StockUiSettingsLoadTests`.
 - **Older builds** kept each kind of file in its own flat folder named by character only (`macros/<name>.json`, `equipment_sets/`, `ui_layouts/`, `ui_settings/`, `synthesis_history/`). Those files carry no server or world, so the first character of that name to log in, anywhere, takes them: `CharacterConfigStorage.Resolve` moves the file into that character's folder when the character has none there yet, logs `STORAGE: Moved '<old>' to '<new>'.`, and removes the old folder once it is empty. A same-named character elsewhere then starts empty. If the move fails, the character keeps using the old file until the app closes (logged as a warning), and the move is tried again at the next launch. Tested in `CharacterConfigStorageTests` (the paths and the move), `CharacterConfigMigrationTests` (each store taking an old file) and `CharacterConfigStoresTests` (the separate folders per server and world). Each login logs `STORAGE: '<character>' keeps its config and chat logs under '<server>/<world>/<character>'.`, or warns instead when the server or world name is missing.
+
+## Profile secrets and the master key (#531)
+
+The secrets in a profile (`Password`, `PolPassword`, `OtpSeed`) are always encrypted in `profiles.json`: AES-256-GCM, each value with its own random salt and nonce and a key derived by PBKDF2-SHA256 (100,000 iterations) from one 32-byte master key (`ProfileCrypto`; `AccountProfile.SealSecret` / `OpenSecret` write and read them). The cipher is symmetric and stays as it is. Where the master key is kept (`MasterKeyStore`, `MasterKeyResolver`, `src/Gordian.Core/Profiles/KeyStorage`):
+
+| System | Store | Where |
+|---|---|---|
+| Windows | DPAPI, current user (`ProtectedData`, `DpapiMasterKeyVault`) | `~/.gordian_key.dpapi`, readable only by that Windows user |
+| macOS | login Keychain (Security.framework `SecItem*`, `MacKeychainMasterKeyVault`) | generic password, service `GordianXI_MasterAppKey`, account `MasterKey` |
+| Linux | Secret Service through `libsecret-1.so.0` (non-variadic `secret_password_*v_sync`, `LibsecretMasterKeyVault`) | schema `net.gordianxi.MasterKey`, `application = GordianXI_MasterAppKey`, default collection |
+| Any, without a store | the key file, as earlier builds kept it | `~/.gordian_key` (64 hex digits, set to `chmod 600` on Linux and macOS whenever it is created or used), with a `PROFILE` warning |
+
+The OS libraries are called directly, guarded by `OperatingSystem.Is*()`; DPAPI comes from the `System.Security.Cryptography.ProtectedData` package. A Linux system without libsecret or a running Secret Service (a minimal window manager, SSH, a container) uses the key file.
+
+The launcher reads `profiles.json` on a background task once its window is up (`MainWindowViewModel.LoadProfilesAsync`), because decrypting the secrets looks the key up and a keyring may first ask to unlock. The status box says "Reading the saved profiles..." meanwhile, and nothing writes `profiles.json` until the list has loaded (`ProfilesLoaded`). On Linux the lookup first searches without unlocking (`secret_password_searchv_sync`, `SECRET_SEARCH_ALL`): no item means no prompt at all, and an item means one unlock prompt at most.
+
+- **A store that holds the key but refuses it this session** (`VaultReadStatus.Refused`, PR #830): a locked gnome-keyring or KWallet whose unlock prompt was cancelled (the search found our item, but the lookup brought nothing back or failed), Deny on macOS (`errSecUserCanceled`, -128), a Keychain that can't ask now (`errSecInteractionNotAllowed`, -25308, e.g. started over SSH) or can't be unlocked (`errSecAuthFailed`). Then:
+  - No key is made, in the store or in a file; no key file is written or changed, and nothing is renamed or moved aside (`MasterKeyStore.IsLocked`, the resolution has no key).
+  - Profiles load with their secrets held exactly as saved (`AccountProfile.SecretsLocked`): a ciphertext loads as empty, legacy plain text as itself. They are not marked for re-entry, no `.undecryptable` copy is made, and every save writes the held values back unchanged.
+  - Those profiles can't launch ("can't be read while the OS key store is locked or refuses access: unlock it (or allow GordianXI access) and restart GordianXI"). The editor refuses to save a typed or changed password or key, and the LSB Accounts tab's updated password is not saved to the profiles, each with a status message. A secret can never be written as plain text: one that can't be encrypted is not saved.
+  - The status box shows the store's message ("`<store>` is locked or refused access to the profile master key (...). Unlock it (or allow GordianXI access) and restart GordianXI.") and names the waiting profiles. The next start with the store unlocked reads everything as before. There is no Retry button: the key is looked up once per run.
+
+- **Migration:** an existing `~/.gordian_key` next to a working store is written into the store, read back, and deleted only when the read matches (logged `PROFILE: Moved the profile master key from '<file>' into <store> and deleted the file.`). If the store refuses it, the file stays and is used. A leftover file holding the store's key is deleted; one holding a different key is left alone with a warning.
+- **An unreadable key is never overwritten.** A key file that isn't 64 hex digits, or a DPAPI blob that no longer decrypts (an administrator reset the Windows password), is renamed to `.corrupt` (then `.corrupt2`...) and a new key made. A Keychain item is set aside by renaming its account to `MasterKey.corrupt-<time>`. A libsecret entry can't be set aside: it is left as it is and the key file is used. A refusal is never treated as damage (see above). Each case is logged as an error and shown in the status box (`MasterKeyStore.Problem`).
+- **A value that does not decrypt** (a lost or different key) loads as empty, never as the ciphertext, so ciphertext is never sent as a credential. The profile is marked `SecretsNeedReentry` (saved in `profiles.json` while true), the status box names the profiles that need their secrets entered again, and launching one is refused with that reason (`AccountProfile.GetLaunchProblem`). Saving the profile from its editor clears the mark. Before the empty values are saved, `profiles.json` is copied once to `profiles.json.undecryptable`, so with the old key put back the secrets can still be recovered.
+- **Legacy plain text** from a profile saved before encryption is read as it is only when the value can't be ours (`ProfileCrypto.LooksLikeCiphertext`: not base64 of more than the 44 bytes of salt, nonce and tag); the next save encrypts it.
+- Tested in `MasterKeyResolverTests` (the store, the migration, the corrupt key, a refused store and the key file's mode, with a fake store, plus the real DPAPI store on Windows) and `ProfileSecretsTests` (including `LockedStore_LeavesTheSavedSecretsUntouched`, through `MasterKeyStore.LockedStoreForTests`). Tests use a random per-run key (`TestMasterKeyIsolation`) and never touch the real store. The Keychain and libsecret stores need a check on macOS and Linux.
 
 ## Screenshots
 
@@ -103,7 +178,7 @@ The editor's **Server** toggle (`AccountProfile.ServerType`) decides which field
 The retail field limits come from [retail-login-spec.md](../network/retail-login-spec.md) section 6.1. **Show passwords** reveals the password fields and the authenticator key.
 
 - **Profile names are unique within their launch-list folder**, ignoring case (#638): `Horizon/Gordian` and `Retail/Gordian` can both exist, but a second `Gordian` in `Horizon` cannot. Save refuses a clash ("A profile named '<name>' already exists in '<folder>'. Choose another name.") and a name with `/` or `\`, which separate folders in a profile path. Copy picks a name free in the source's folder (`<name> - Copy`, then `- Copy 2`), and a new profile from the LSB Accounts tab adds a number when its folder has the name. Dragging a profile into a folder that has its name is refused with a message, and so is renaming a folder onto an existing sibling when a profile name would then be in it twice; otherwise the rename merges the two folders (subfolders of the same name merge too).
-- **Hidden profile id.** Every profile has a stable id (`AccountProfile.Id`, a GUID in `profiles.json`), and the editor, online status and camera zoom track a profile by it, so a rename or move keeps them on the same profile. `ProfileStorageService.Load` gives a profile from an older store (or one whose id another profile already has) a new id and saves the store, so ids stay the same between launches. The id is never shown, never typed (`--profile` takes a name or path) and never a file or folder name; per-character data lives in readable server and character folders (#639). A profile's path as shown in messages is `ProfilePath.Format`: `<folder>/<name>`, or the name at the top level.
+- **Hidden profile id.** Every profile has a stable id (`AccountProfile.Id`, a GUID in `profiles.json`), and the editor and online status track a profile by it, so a rename or move keeps them on the same profile. `ProfileStorageService.Load` gives a profile from an older store (or one whose id another profile already has) a new id and saves the store, so ids stay the same between launches. The id is never shown, never typed (`--profile` takes a name or path) and never a file or folder name; per-character data lives in readable server and character folders (#639). A profile's path as shown in messages is `ProfilePath.Format`: `<folder>/<name>`, or the name at the top level.
 
 - **Two-factor modes** (`TwoFactorMode`):
   - **None**: no code is sent.
