@@ -5,6 +5,11 @@ using System.Text;
 
 namespace Gordian.Core.Profiles
 {
+    /// <summary>
+    /// Encrypts the profile secrets (passwords, authenticator keys) for <c>profiles.json</c>: AES-256-GCM, each value
+    /// with its own random salt and nonce and a key derived by PBKDF2-SHA256 from the <see cref="MasterKeyStore"/> key.
+    /// A stored value is base64 of salt (16) + nonce (12) + tag (16) + ciphertext.
+    /// </summary>
     public static class ProfileCrypto
     {
         private const int NonceSizeInBytes = 12;
@@ -12,13 +17,53 @@ namespace Gordian.Core.Profiles
         private const int SaltSizeInBytes = 16;
         private const int Pbkdf2Iterations = 100000;
 
-        /// <summary>
-        /// Encrypts sensitive plaintext strings using unique salts and the OS-Vault Master Key.
-        /// </summary>
-        public static string Encrypt(string plainText)
-        {
-            if (string.IsNullOrEmpty(plainText)) return string.Empty;
+        /// <summary>The bytes every stored value has before its ciphertext: salt, nonce and tag.</summary>
+        private const int OverheadSizeInBytes = SaltSizeInBytes + NonceSizeInBytes + TagSizeInBytes;
 
+        /// <summary>Encrypts <paramref name="plainText"/> under the <see cref="MasterKeyStore"/> key, with its own salt and nonce.</summary>
+        public static string Encrypt(string plainText) =>
+            string.IsNullOrEmpty(plainText) ? string.Empty : Encrypt(plainText, MasterKeyStore.MasterKey);
+
+        /// <summary>
+        /// Whether <paramref name="value"/> has the shape of one of our stored values: base64 of more than salt + nonce +
+        /// tag bytes (#531). A value that doesn't is legacy plain text from a profile saved before encryption.
+        /// </summary>
+        public static bool LooksLikeCiphertext(string? value)
+        {
+            if (string.IsNullOrEmpty(value) || value.Length % 4 != 0) return false;
+            var buffer = new byte[value.Length * 3 / 4];
+            return Convert.TryFromBase64String(value, buffer, out int written) && written > OverheadSizeInBytes;
+        }
+
+        /// <summary>
+        /// Decrypts a stored value; false when it is not one of ours or does not decrypt under the current key (a
+        /// different or lost master key, a damaged value). Never returns the stored text as the secret.
+        /// </summary>
+        public static bool TryDecrypt(string value, out string plainText)
+        {
+            plainText = string.Empty;
+            if (string.IsNullOrEmpty(value)) return true;
+            return LooksLikeCiphertext(value) && TryDecrypt(value, MasterKeyStore.MasterKey, out plainText);
+        }
+
+        internal static bool TryDecrypt(string value, byte[] masterKey, out string plainText)
+        {
+            plainText = string.Empty;
+            if (string.IsNullOrEmpty(value)) return true;
+            if (!LooksLikeCiphertext(value)) return false;
+            try
+            {
+                plainText = Decrypt(value, masterKey);
+                return true;
+            }
+            catch (Exception ex) when (ex is CryptographicException or FormatException or ArgumentException)
+            {
+                return false;
+            }
+        }
+
+        internal static string Encrypt(string plainText, byte[] masterKey)
+        {
             byte[] plaintextBytes = Encoding.UTF8.GetBytes(plainText);
             byte[] salt = new byte[SaltSizeInBytes];
             byte[] nonce = new byte[NonceSizeInBytes];
@@ -29,9 +74,9 @@ namespace Gordian.Core.Profiles
             RandomNumberGenerator.Fill(salt);
             RandomNumberGenerator.Fill(nonce);
 
-            // Derive a unique encryption key specific *only* to this operation using your unguessable Master Key
+            // A key for this value alone, derived from the master key and the value's salt
             byte[] derivedEncryptionKey = Rfc2898DeriveBytes.Pbkdf2(
-                MasterKeyStore.MasterKey,
+                masterKey,
                 salt,
                 Pbkdf2Iterations,
                 HashAlgorithmName.SHA256,
@@ -54,9 +99,13 @@ namespace Gordian.Core.Profiles
         }
 
         /// <summary>
-        /// Decrypts a profile cipher block using its embedded unique salt tracking vector.
+        /// Decrypts a stored value under the <see cref="MasterKeyStore"/> key. Throws on a value that does not decrypt;
+        /// <see cref="TryDecrypt(string, out string)"/> does not.
         /// </summary>
-        public static string Decrypt(string base64Ciphertext)
+        public static string Decrypt(string base64Ciphertext) =>
+            string.IsNullOrEmpty(base64Ciphertext) ? string.Empty : Decrypt(base64Ciphertext, MasterKeyStore.MasterKey);
+
+        internal static string Decrypt(string base64Ciphertext, byte[] masterKey)
         {
             if (string.IsNullOrEmpty(base64Ciphertext)) return string.Empty;
 
@@ -79,7 +128,7 @@ namespace Gordian.Core.Profiles
 
             // Re-derive the exact identical key layout using the embedded unique salt
             byte[] derivedEncryptionKey = Rfc2898DeriveBytes.Pbkdf2(
-                MasterKeyStore.MasterKey,
+                masterKey,
                 salt,
                 Pbkdf2Iterations,
                 HashAlgorithmName.SHA256,

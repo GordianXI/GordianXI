@@ -195,8 +195,9 @@ namespace Gordian.App.Tests
         [Fact]
         public void Settings_SaveWritesOnlyOverridesAndApplies()
         {
-            string path = Path.Combine(_root, "logging.json");
-            new LoggingSettings { RetentionDays = 3 }.Save(path);
+            string path = Path.Combine(_root, AppSettings.FileName);
+            AppSettings.SaveLogging(path, new LoggingSettings { RetentionDays = 3 });
+            AppSettings.SaveWindowingBackend(path, WindowingBackend.Wayland);
             LoggingSettings? applied = null;
             var vm = new LoggingSettingsViewModel(path, debugByDefault: true, s => applied = s);
 
@@ -207,7 +208,9 @@ namespace Gordian.App.Tests
             vm.ChatLog = false;
             vm.SaveCommand.Execute(null);
 
-            var saved = LoggingSettings.Load(path);
+            AppSettings file = AppSettings.Load(path).Settings;
+            var saved = file.Logging;
+            Assert.Equal(WindowingBackend.Wayland, file.WindowingBackend); // the other section is kept
             Assert.Equal(LogLevel.Info, saved.Categories[LogCategories.Locomotion]);
             Assert.Single(saved.Categories);
             Assert.True(saved.NetworkFile);

@@ -6,6 +6,7 @@ using System.Linq;
 using System.Reflection;
 using System.Windows.Input;
 using Gordian.App.Common;
+using Gordian.App.Services;
 using Gordian.Core.Diagnostics;
 
 namespace Gordian.App.ViewModels
@@ -45,7 +46,8 @@ namespace Gordian.App.ViewModels
 
     /// <summary>
     /// The Logs tab's settings expander (#566): the default level, per-category levels, the network file and chat logs.
-    /// Saving writes <c>logging.json</c> (<see cref="LoggingSettings"/>) and applies it to the running logger at once;
+    /// Saving writes the <c>logging</c> section of <c>app_settings.json</c> (<see cref="AppSettings"/>, #693) and applies it
+    /// to the running logger at once; the file's other sections are kept;
     /// retention and the roll size, which this editor keeps as they are, take effect at the next launch.
     /// </summary>
     public sealed class LoggingSettingsViewModel : ViewModelBase
@@ -65,14 +67,14 @@ namespace Gordian.App.ViewModels
         private bool _chatLog = true;
         private string _statusText = string.Empty;
 
-        /// <summary>Edits the user's logging.json and applies it to the running logger.</summary>
+        /// <summary>Edits the logging section of the user's app_settings.json and applies it to the running logger.</summary>
         public LoggingSettingsViewModel()
-            : this(LoggingSettings.DefaultPath, Program.LogDebugByDefault,
+            : this(AppSettings.DefaultPath, Program.LogDebugByDefault,
                 settings => GordianLog.ApplySettings(settings, Program.LogDebugByDefault, Program.LogNetworkFileOverride))
         {
         }
 
-        /// <summary>Edits <paramref name="path"/>; <paramref name="apply"/> receives each saved settings object.</summary>
+        /// <summary>Edits the logging section of the app settings file <paramref name="path"/>; <paramref name="apply"/> receives each saved settings object.</summary>
         public LoggingSettingsViewModel(string path, bool debugByDefault, Action<LoggingSettings> apply)
         {
             _path = path ?? throw new ArgumentNullException(nameof(path));
@@ -139,7 +141,7 @@ namespace Gordian.App.ViewModels
         /// <summary>Reads the settings file into the editor.</summary>
         public void Reload()
         {
-            _loaded = LoggingSettings.Load(_path);
+            _loaded = AppSettings.Load(_path).Settings.Logging;
             DefaultLevelIndex = _loaded.DefaultLevel is { } level ? LevelIndex(level) + 1 : 0;
             NetworkFile = _loaded.NetworkFile ?? false;
             ChatLog = _loaded.ChatLog ?? true;
@@ -175,13 +177,13 @@ namespace Gordian.App.ViewModels
             try
             {
                 LoggingSettings settings = ToSettings();
-                settings.Save(_path);
+                AppSettings.SaveLogging(_path, settings);
                 _loaded = settings;
                 _apply(settings);
                 StatusText = $"Saved to {_path} and applied.";
                 GordianLog.Info(LogCategories.Logging, $"Logging settings saved to {_path}.");
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
             {
                 StatusText = $"Could not save: {ex.Message}";
                 GordianLog.Error(LogCategories.Logging, $"Could not save logging settings to {_path}", ex);

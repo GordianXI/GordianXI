@@ -7,14 +7,20 @@ using Gordian.Core.Diagnostics;
 namespace Gordian.Core.Config
 {
     /// <summary>
-    /// Provides standardized, cross-platform file system paths for user data,
-    /// character profiles, addons, scripts, and logs.
-    /// Automatically detects if running in a protected system directory (such as Program Files)
-    /// and redirects to AppData, or runs entirely self-contained in local application space.
+    /// Provides standardized, cross-platform file system paths for user data: profiles, CharConfig, addons, scripts,
+    /// screenshots, logs and the shell's settings, all under one data root (#567). The layout inside the root is the
+    /// same everywhere; only the root differs: the executable's folder for a portable copy, or the platform's per-user
+    /// data folder when the executable sits in a protected folder (<see cref="IsProtectedSystemDirectory(string)"/>).
+    /// See <c>docs/app/desktop-shell.md</c> (Data folder).
     /// </summary>
     public static class GordianStorage
     {
-        private const string AppFolderName = "GordianXI";
+        /// <summary>The folder name under a per-user data folder.</summary>
+        public const string AppFolderName = "GordianXI";
+
+        /// <summary>The settings folder inside the data root (<see cref="UserSettingsDirectory"/>).</summary>
+        public const string SettingsFolderName = "settings";
+
         private const string ProfilesFolderName = "profiles";
         private const string AddonsFolderName = "addons";
         private const string ScriptsFolderName = "scripts";
@@ -25,51 +31,86 @@ namespace Gordian.Core.Config
         private static string? _customProfilesDirectory;
 
         /// <summary>
-        /// Determines whether a given directory path is located inside an OS-protected system folder
-        /// (e.g. Windows Program Files or Unix /usr/ /opt/) requiring Administrator UAC write elevation.
+        /// Whether <paramref name="directory"/> is inside a folder the user should not write to on the running system.
         /// </summary>
-        public static bool IsProtectedSystemDirectory(string directory)
+        public static bool IsProtectedSystemDirectory(string directory) =>
+            IsProtectedSystemDirectory(directory, StorageEnvironment.Current);
+
+        /// <summary>
+        /// Whether an executable in <paramref name="directory"/> must keep its data elsewhere, on
+        /// <paramref name="environment"/>'s platform:
+        /// <list type="bullet">
+        /// <item>Windows: Program Files, Program Files (x86) and the Windows folder (they need elevation to write).</item>
+        /// <item>Linux and macOS: <c>/usr</c>, <c>/opt</c>, <c>/var</c> and <c>/etc</c> (root-owned).</item>
+        /// <item>macOS also: anything inside an <c>.app</c> bundle, and <c>/Applications</c>, <c>~/Applications</c>,
+        /// <c>/Library</c>, <c>/System</c> and <c>/private/var</c> (the per-user temp folder <c>/var/folders</c>, where macOS
+        /// also runs a translocated, read-only copy of a downloaded app). An admin can often write to <c>/Applications</c>, but data written into a
+        /// bundle breaks its code signature and is lost when the app is replaced (#567).</item>
+        /// </list>
+        /// A folder matches only as a whole path segment (<c>/optional</c> is not under <c>/opt</c>).
+        /// </summary>
+        public static bool IsProtectedSystemDirectory(string directory, StorageEnvironment environment)
         {
+            ArgumentNullException.ThrowIfNull(environment);
             if (string.IsNullOrWhiteSpace(directory)) return false;
 
-            // 1. Windows: "C:\Program Files", "C:\Program Files (x86)", and "C:\Windows"
-            string progFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-            if (!string.IsNullOrEmpty(progFiles) && directory.StartsWith(progFiles, StringComparison.OrdinalIgnoreCase))
+            if (environment.Platform == StoragePlatform.Windows)
             {
-                return true;
+                return IsUnder(directory, environment.ProgramFiles, StringComparison.OrdinalIgnoreCase)
+                    || IsUnder(directory, environment.ProgramFilesX86, StringComparison.OrdinalIgnoreCase)
+                    || IsUnder(directory, environment.WindowsDirectory, StringComparison.OrdinalIgnoreCase);
             }
 
-            string progFilesX86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
-            if (!string.IsNullOrEmpty(progFilesX86) && directory.StartsWith(progFilesX86, StringComparison.OrdinalIgnoreCase))
+            foreach (string root in UnixSystemRoots)
             {
-                return true;
+                if (IsUnder(directory, root, StringComparison.Ordinal)) return true;
             }
 
-            string winDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
-            if (!string.IsNullOrEmpty(winDir) && directory.StartsWith(winDir, StringComparison.OrdinalIgnoreCase))
+            if (environment.Platform == StoragePlatform.MacOS)
             {
-                return true;
-            }
-
-            // 2. Linux / macOS: System root directories
-            if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
-            {
-                if (directory.StartsWith("/usr", StringComparison.Ordinal) ||
-                    directory.StartsWith("/opt", StringComparison.Ordinal) ||
-                    directory.StartsWith("/var", StringComparison.Ordinal) ||
-                    directory.StartsWith("/etc", StringComparison.Ordinal))
+                // APFS ignores case by default, so the macOS checks do too.
+                foreach (string root in MacSystemRoots)
+                {
+                    if (IsUnder(directory, root, StringComparison.OrdinalIgnoreCase)) return true;
+                }
+                if (!string.IsNullOrWhiteSpace(environment.Home)
+                    && IsUnder(directory, Path.Combine(environment.Home, "Applications"), StringComparison.OrdinalIgnoreCase))
                 {
                     return true;
+                }
+                foreach (string segment in directory.Split(PathSeparators, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    if (segment.Length > 4 && segment.EndsWith(".app", StringComparison.OrdinalIgnoreCase)) return true;
                 }
             }
 
             return false;
         }
 
+        private static readonly char[] PathSeparators = { '/', '\\' };
+        private static readonly string[] UnixSystemRoots = { "/usr", "/opt", "/var", "/etc" };
+        // /private/var and /private/etc are what /var and /etc resolve to: a quarantined app run from Downloads is
+        // translocated to a read-only copy under /private/var/folders/.../AppTranslocation, which must not be portable.
+        private static readonly string[] MacSystemRoots = { "/Applications", "/Library", "/System", "/private/var", "/private/etc" };
+
         /// <summary>
-        /// Gets the root user data directory for GordianXI.
-        /// If the application is located in a standard user directory (e.g., C:\Games\GordianXI, D:\GordianXI, Desktop),
-        /// it operates completely self-contained. If located in Program Files, it redirects to %APPDATA%/GordianXI.
+        /// Whether <paramref name="path"/> is <paramref name="root"/> or inside it, matching whole segments. Either
+        /// separator matches the other, so a root built with <see cref="Path.Combine(string, string)"/> matches a path
+        /// written with the other platform's separator (as the tests inject them).
+        /// </summary>
+        private static bool IsUnder(string path, string? root, StringComparison comparison)
+        {
+            if (string.IsNullOrWhiteSpace(root)) return false;
+            string trimmed = root.TrimEnd(PathSeparators).Replace('\\', '/');
+            if (trimmed.Length == 0) return false;
+            string normalized = path.Replace('\\', '/');
+            if (!normalized.StartsWith(trimmed, comparison)) return false;
+            return normalized.Length == trimmed.Length || normalized[trimmed.Length] == '/';
+        }
+
+        /// <summary>
+        /// Gets the root user data directory for GordianXI (<see cref="ResolveRootDataDirectory"/>), creating it.
+        /// A test or tool may set it to another folder.
         /// </summary>
         public static string RootDataDirectory
         {
@@ -84,10 +125,7 @@ namespace Gordian.Core.Config
                     return _customRootDirectory;
                 }
 
-                string path = ResolveRootDataDirectory(
-                    AppDomain.CurrentDomain.BaseDirectory,
-                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                    Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+                string path = ResolveRootDataDirectory(StorageEnvironment.Current);
                 if (!Directory.Exists(path))
                 {
                     Directory.CreateDirectory(path);
@@ -100,34 +138,52 @@ namespace Gordian.Core.Config
             }
         }
 
+        /// <summary>Whether the data root is the executable's own folder (a portable copy) rather than a per-user folder.</summary>
+        public static bool IsPortable(StorageEnvironment environment) =>
+            !IsProtectedSystemDirectory(environment.AppDirectory, environment);
+
         /// <summary>
-        /// The data root for an executable in <paramref name="appDirectory"/>: that folder itself (portable), unless it is a
-        /// protected system folder (<see cref="IsProtectedSystemDirectory"/>), in which case
-        /// <c>&lt;applicationData&gt;/GordianXI</c> (<paramref name="userProfile"/> when the platform has no application data
-        /// folder). The logs folder, and so the Logs tab's Open logs folder button, follow it (#566).
+        /// The data root for <paramref name="environment"/> (#567): the executable's folder itself (portable), unless it is
+        /// a protected folder (<see cref="IsProtectedSystemDirectory(string, StorageEnvironment)"/>); then the per-user
+        /// folder:
+        /// <list type="bullet">
+        /// <item>Windows: <c>%APPDATA%\GordianXI</c>.</item>
+        /// <item>macOS: <c>~/Library/Application Support/GordianXI</c>, logs included.</item>
+        /// <item>Linux: <c>$XDG_DATA_HOME/GordianXI</c>, or <c>~/.local/share/GordianXI</c>.</item>
+        /// </list>
+        /// With no such folder (no home folder at all) the executable's folder is kept. The logs folder, and so the Logs
+        /// tab's Open logs folder button, follow it (#566).
         /// </summary>
-        public static string ResolveRootDataDirectory(string appDirectory, string? applicationData, string? userProfile)
+        public static string ResolveRootDataDirectory(StorageEnvironment environment)
         {
-            if (!IsProtectedSystemDirectory(appDirectory)) return appDirectory;
-            string baseFolder = !string.IsNullOrWhiteSpace(applicationData) ? applicationData : userProfile ?? string.Empty;
-            return Path.Combine(baseFolder, AppFolderName);
+            ArgumentNullException.ThrowIfNull(environment);
+            if (IsPortable(environment)) return environment.AppDirectory;
+            string? baseFolder = environment.Platform switch
+            {
+                StoragePlatform.Windows => !string.IsNullOrWhiteSpace(environment.ApplicationData) ? environment.ApplicationData : environment.Home,
+                StoragePlatform.MacOS => environment.MacApplicationSupport,
+                _ => environment.XdgDataFolder,
+            };
+            return string.IsNullOrWhiteSpace(baseFolder) ? environment.AppDirectory : Path.Combine(baseFolder, AppFolderName);
         }
 
         private static string? _customUserSettingsDirectory;
 
         /// <summary>
-        /// The per-user folder the desktop shell keeps its own settings in (input profile, viewport, sound and window
-        /// placements): <c>%LOCALAPPDATA%/GordianXI</c> (the platform's equivalent elsewhere), or <see cref="RootDataDirectory"/>
-        /// when the platform has none. A test assembly sets it to a scratch folder so no test reads or writes the
-        /// player's real settings (#383).
+        /// The folder the desktop shell keeps its own settings in (<c>app_settings.json</c>, input profile, viewport,
+        /// sound, window placements, known server certificates): <c>settings</c> under <see cref="RootDataDirectory"/>
+        /// (#567), so a portable copy keeps its settings in its own folder and two copies run side by side without
+        /// sharing them. Not created here; each file's save creates it. Earlier builds kept these files in
+        /// <c>%LOCALAPPDATA%\GordianXI</c> (or the platform's equivalent); <see cref="LegacyStorageMigration"/> copies them
+        /// in at startup. A test assembly sets it to a scratch folder so no test reads or writes the player's real
+        /// settings (#383).
         /// </summary>
         public static string UserSettingsDirectory
         {
             get
             {
                 if (!string.IsNullOrWhiteSpace(_customUserSettingsDirectory)) return _customUserSettingsDirectory;
-                string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-                return !string.IsNullOrWhiteSpace(localAppData) ? Path.Combine(localAppData, AppFolderName) : RootDataDirectory;
+                return Path.Combine(RootDataDirectory, SettingsFolderName);
             }
             set => _customUserSettingsDirectory = value;
         }

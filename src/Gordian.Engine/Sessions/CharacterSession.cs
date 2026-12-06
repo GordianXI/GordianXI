@@ -241,6 +241,35 @@ namespace Gordian.Engine.Sessions
                 GordianLog.Info(LogCategories.Input, $"'{CharacterName}': Mouse/Cam. rows seeded from the pre-#672 input profile: {string.Join(" ", seeded)}.");
         }
 
+        /// <summary>
+        /// Puts the character's saved camera zoom back before the first frame (#550, #680) and saves each settled zoom in
+        /// the character's <c>ui_settings.json</c>. A character with no zoom of its own yet is seeded once from
+        /// <paramref name="seed"/>, the zoom older builds saved on the launching profile, so nobody loses theirs.
+        /// </summary>
+        private void RestoreCameraZoom(Gordian.Core.Profiles.CameraZoom? seed)
+        {
+            var settings = ActionService.UiSettings;
+            if (settings.CameraZoom == null && seed != null)
+            {
+                settings.SetCameraZoom(seed);
+                GordianLog.Info(LogCategories.Storage, $"'{CharacterName}': camera zoom seeded from the launching profile ({seed.Distance:0.##} yalms{(seed.FirstPerson ? ", first person" : string.Empty)}).");
+            }
+            Locomotion.RestoreZoom(settings.CameraZoom);
+            Locomotion.ZoomSettled += SaveCameraZoom;
+        }
+
+        /// <summary>
+        /// Saves <paramref name="zoom"/> as the character's camera zoom when it differs from the saved one (the default
+        /// zoom counts as saved, so a character that never zooms writes nothing).
+        /// </summary>
+        private void SaveCameraZoom(Gordian.Core.Profiles.CameraZoom zoom)
+        {
+            var settings = ActionService.UiSettings;
+            var saved = settings.CameraZoom ?? new Gordian.Core.Profiles.CameraZoom { Distance = Input.PlayerLocomotionController.DefaultCameraDistance };
+            if (zoom == saved) return;
+            settings.SetCameraZoom(zoom);
+        }
+
         /// <summary>The shared input profile this session copies (#314).</summary>
         private readonly Input.InputProfileHub _inputProfiles;
 
@@ -260,7 +289,8 @@ namespace Gordian.Engine.Sessions
             SessionNetworkManager networkManager,
             Input.InputProfileHub? inputProfiles = null,
             string? serverName = null,
-            string? worldName = null)
+            string? worldName = null,
+            Gordian.Core.Profiles.CameraZoom? seedCameraZoom = null)
         {
             _inputProfiles = inputProfiles ?? Input.InputProfileHub.Default;
             CharacterName = characterName ?? throw new ArgumentNullException(nameof(characterName));
@@ -296,6 +326,12 @@ namespace Gordian.Engine.Sessions
             };
             OnSharedInputProfileChanged(null);
             ApplyCameraInversion();
+            RestoreCameraZoom(seedCameraZoom);
+            NetworkManager.StateChanged += (_, state) =>
+            {
+                // Logging out within ZoomSaveDelaySeconds of a zoom still keeps it.
+                if (state == SessionState.Disconnected) SaveCameraZoom(Locomotion.CurrentZoom);
+            };
             _inputProfiles.Changed += OnSharedInputProfileChanged;
             // A knockback in an action result slides the player (the server trusts the position it then reports), unless
             // Anchor is on and the server allows it.

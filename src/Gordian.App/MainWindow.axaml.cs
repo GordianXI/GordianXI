@@ -115,7 +115,9 @@ namespace Gordian.App
                 AutoCopyBehavior.Attach(chatListBox);
             }
 
-            _viewModel = new MainWindowViewModel();
+            // The profiles load once the window is up: reading them looks up the master key, and an OS key store may first
+            // ask to unlock or allow access (#531, PR #830).
+            _viewModel = new MainWindowViewModel(loadProfilesLater: true);
             DataContext = _viewModel;
             _viewModel.LsbAccounts.CopyToClipboard = async text =>
             {
@@ -123,10 +125,21 @@ namespace Gordian.App
                 if (clipboard != null) await clipboard.SetTextAsync(text);
             };
 
-            if (Services.DevLaunchOptions.Current.ProfileName is { } launchProfile)
+            string? launchProfile = Services.DevLaunchOptions.Current.ProfileName;
+            Opened += async (s, e) =>
             {
-                Opened += (s, e) => _viewModel.LaunchProfileByName(launchProfile);
-            }
+                try
+                {
+                    await _viewModel.LoadProfilesAsync();
+                }
+                catch (Exception ex)
+                {
+                    Gordian.Core.Diagnostics.GordianLog.Error(Gordian.Core.Diagnostics.LogCategories.Profile, $"Loading the profiles failed: {ex.Message}");
+                    _viewModel.StatusMessage = $"Loading the profiles failed: {ex.Message}";
+                    return;
+                }
+                if (launchProfile != null) _viewModel.LaunchProfileByName(launchProfile);
+            };
 
             _viewModel.Chat.RequestScrollToEnd += (s, e) =>
             {

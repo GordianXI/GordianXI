@@ -1,5 +1,6 @@
 // src/Gordian.Core/Profiles/AccountProfile.cs
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -117,10 +118,17 @@ namespace Gordian.Core.Profiles
 
         /// <summary>
         /// The retail PlayOnline password (up to 16 characters) in memory. Retail profiles only. Encrypted with AES-GCM
-        /// when serialized to disk.
+        /// when serialized to disk (<see cref="SealSecret"/>).
         /// </summary>
-        [JsonConverter(typeof(EncryptedJsonConverter))]
+        [JsonIgnore]
         public string PolPassword { get; set; } = string.Empty;
+
+        [JsonInclude, JsonPropertyName(nameof(PolPassword))]
+        private string StoredPolPassword
+        {
+            get => SealSecret(nameof(PolPassword), PolPassword);
+            set => PolPassword = OpenSecret(nameof(PolPassword), value);
+        }
 
         /// <summary>
         /// The FFXI install this profile plays with, or empty for the one found in the registry. A private server can
@@ -166,11 +174,39 @@ namespace Gordian.Core.Profiles
         /// (<c>logs/chat/&lt;server&gt;/</c>, #565) and their config (<c>CharConfig/&lt;server&gt;/</c>, #639).
         /// <c>Retail</c>, or a LandSandBoat profile's server host, so the same character name on two servers never shares
         /// a file. The host is lower-cased: host names ignore case, and a case-sensitive file system would otherwise give
-        /// <c>Play.Example.com</c> and <c>play.example.com</c> separate folders.
+        /// <c>Play.Example.com</c> and <c>play.example.com</c> separate folders. A port other than the default 54231 is
+        /// added as <c>&lt;host&gt;_&lt;port&gt;</c> (#683), so two servers on one host keep apart; the name goes through
+        /// <see cref="Config.GordianStorage.SafeFolderName"/> (no <c>:</c> on Windows, IPv6 hosts included).
+        /// <see cref="Config.ServerFolderMigration"/> moves an older build's <c>&lt;host&gt;</c> folder to it.
         /// </summary>
         [JsonIgnore]
-        public string ServerFolderName =>
-            EffectiveServerType == ProfileServerType.Retail ? "Retail" : EffectiveServerHost.ToLowerInvariant();
+        public string ServerFolderName
+        {
+            get
+            {
+                if (EffectiveServerType == ProfileServerType.Retail) return "Retail";
+                string host = EffectiveServerHost.ToLowerInvariant();
+                if (host.Length == 0) return string.Empty;
+                return Config.GordianStorage.SafeFolderName(EffectiveServerPort == DefaultLsbAuthPort
+                    ? host
+                    : host + "_" + EffectiveServerPort.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
+        }
+
+        /// <summary>
+        /// The server folder older builds gave this profile, before the port was part of it (#683): the host alone.
+        /// Null when that is the same as <see cref="ServerFolderName"/> (retail, or the default port).
+        /// </summary>
+        [JsonIgnore]
+        public string? LegacyServerFolderName
+        {
+            get
+            {
+                if (EffectiveServerType == ProfileServerType.Retail || EffectiveServerPort == DefaultLsbAuthPort) return null;
+                string host = EffectiveServerHost.ToLowerInvariant();
+                return host.Length == 0 ? null : Config.GordianStorage.SafeFolderName(host);
+            }
+        }
 
         /// <summary>The auth port in effect: <see cref="ServerPort"/>, or 54231.</summary>
         [JsonIgnore]
@@ -185,18 +221,30 @@ namespace Gordian.Core.Profiles
         public int EffectiveViewPort => ViewPort > 0 ? ViewPort : DefaultLsbViewPort;
 
         /// <summary>
-        /// Gets or sets the plaintext password in memory.
-        /// Automatically encrypted via AES-GCM when serialized to disk.
+        /// The account password in memory. Encrypted with AES-GCM when serialized to disk (<see cref="SealSecret"/>).
         /// </summary>
-        [JsonConverter(typeof(EncryptedJsonConverter))]
+        [JsonIgnore]
         public string Password { get; set; } = string.Empty;
 
+        [JsonInclude, JsonPropertyName(nameof(Password))]
+        private string StoredPassword
+        {
+            get => SealSecret(nameof(Password), Password);
+            set => Password = OpenSecret(nameof(Password), value);
+        }
+
         /// <summary>
-        /// Gets or sets the plaintext Time-Based Authenticator seed key in memory.
-        /// Automatically encrypted via AES-GCM when serialized to disk.
+        /// The authenticator (TOTP) key in memory. Encrypted with AES-GCM when serialized to disk (<see cref="SealSecret"/>).
         /// </summary>
-        [JsonConverter(typeof(EncryptedJsonConverter))]
+        [JsonIgnore]
         public string OtpSeed { get; set; } = string.Empty;
+
+        [JsonInclude, JsonPropertyName(nameof(OtpSeed))]
+        private string StoredOtpSeed
+        {
+            get => SealSecret(nameof(OtpSeed), OtpSeed);
+            set => OtpSeed = OpenSecret(nameof(OtpSeed), value);
+        }
 
         /// <summary>
         /// The 2FA mode the player chose, or null for a profile saved before the choice existed: such a profile uses its
@@ -223,10 +271,91 @@ namespace Gordian.Core.Profiles
         public bool IsSelectedForLaunch { get; set; }
 
         /// <summary>
-        /// The camera zoom this profile's character last settled on (#550), or null before it has zoomed: the camera then
-        /// starts at the default distance. Written by the shell when the zoom settles and at logout.
+        /// The camera zoom older builds saved on the profile (#550), read from <c>CameraZoom</c> in <c>profiles.json</c>
+        /// only to seed it: the zoom is now saved per character in <c>ui_settings.json</c> (#680), and a character with no
+        /// zoom of its own starts from this one once. Never written by this build; it stays in the file as it was (so each
+        /// of the account's characters can seed from it) until a later build drops it.
         /// </summary>
-        public CameraZoom? CameraZoom { get; set; }
+        [JsonPropertyName("CameraZoom")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public CameraZoom? LegacyCameraZoom { get; set; }
+
+        /// <summary>
+        /// Whether a saved secret (<see cref="Password"/>, <see cref="PolPassword"/>, <see cref="OtpSeed"/>) did not decrypt
+        /// when the profile was loaded (#531): it loaded as empty, and the player must enter it again in the profile editor,
+        /// which clears this. The launcher refuses to launch the profile meanwhile (<see cref="GetLaunchProblem"/>). Saved
+        /// only while true, so the mark survives a restart even though the empty value no longer fails to decrypt.
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool SecretsNeedReentry { get; set; }
+
+        /// <summary>
+        /// The secrets read while the key store refused the master key (#531): each field's text exactly as it was in the
+        /// file, and the value it loaded as (empty for a ciphertext, the text itself for legacy plain text). While the store
+        /// is locked they are written back unchanged, so nothing in <c>profiles.json</c> is lost or saved over.
+        /// </summary>
+        private Dictionary<string, (string Stored, string Loaded)>? _heldSecrets;
+
+        /// <summary>
+        /// Whether this profile has saved secrets that can't be read because the OS key store is locked or refused access
+        /// this session (<see cref="MasterKeyStore.IsLocked"/>, #531). Nothing is lost: they are written back as they were,
+        /// and read again once the store is unlocked and GordianXI restarted. The profile can't launch meanwhile.
+        /// </summary>
+        [JsonIgnore]
+        public bool SecretsLocked => _heldSecrets?.Values.Any(h => ProfileCrypto.LooksLikeCiphertext(h.Stored)) == true;
+
+        /// <summary>
+        /// A secret as it is read from the file (#531): empty stays empty; text that can't be our ciphertext is legacy
+        /// plain text and read as it is; ciphertext is decrypted. Ciphertext that does not decrypt loads as empty (never as
+        /// the ciphertext, which must never be sent as a credential) and sets <see cref="SecretsNeedReentry"/>. While the
+        /// key store is locked nothing is decrypted: the text is held for <see cref="SealSecret"/> and loads as empty.
+        /// </summary>
+        private string OpenSecret(string field, string? stored)
+        {
+            if (string.IsNullOrEmpty(stored)) return string.Empty;
+            bool cipher = ProfileCrypto.LooksLikeCiphertext(stored);
+            if (MasterKeyStore.IsLocked)
+            {
+                string loaded = cipher ? string.Empty : stored;
+                (_heldSecrets ??= new())[field] = (stored, loaded);
+                return loaded;
+            }
+            if (!cipher) return stored;
+            if (ProfileCrypto.TryDecrypt(stored, out string plainText)) return plainText;
+            SecretsNeedReentry = true;
+            Gordian.Core.Diagnostics.GordianLog.Warn(Gordian.Core.Diagnostics.LogCategories.Profile,
+                $"'{ProfileName}': the saved {field} does not decrypt under the current master key; it loads as empty and must be entered again.");
+            return string.Empty;
+        }
+
+        /// <summary>
+        /// A secret as it is written to the file: AES-GCM ciphertext (<see cref="ProfileCrypto.Encrypt(string)"/>). While
+        /// the key store is locked nothing can be encrypted: a held secret is written back exactly as it was read, and a
+        /// secret typed this session is not saved (logged), never written as plain text.
+        /// </summary>
+        private string SealSecret(string field, string value)
+        {
+            // Held secrets exist only when the store was locked as the profile loaded, so the key is already looked up.
+            if (_heldSecrets != null && _heldSecrets.TryGetValue(field, out var held) && MasterKeyStore.IsLocked)
+            {
+                if (!string.Equals(value, held.Loaded, StringComparison.Ordinal))
+                    Gordian.Core.Diagnostics.GordianLog.Warn(Gordian.Core.Diagnostics.LogCategories.Profile,
+                        $"'{ProfileName}': the {field} can't be saved while the key store is locked; the saved one is kept.");
+                return held.Stored;
+            }
+            if (string.IsNullOrEmpty(value)) return string.Empty;
+            if (!MasterKeyStore.IsLocked) return ProfileCrypto.Encrypt(value);
+            Gordian.Core.Diagnostics.GordianLog.Warn(Gordian.Core.Diagnostics.LogCategories.Profile,
+                $"'{ProfileName}': the {field} can't be saved while the key store is locked; it is not saved.");
+            return string.Empty;
+        }
+
+        /// <summary>Keeps <paramref name="other"/>'s held secrets (a profile rebuilt by the editor while the store is locked).</summary>
+        public void KeepHeldSecretsFrom(AccountProfile other)
+        {
+            if (other._heldSecrets == null) return;
+            _heldSecrets = new Dictionary<string, (string Stored, string Loaded)>(other._heldSecrets);
+        }
 
         /// <summary>
         /// Natively compiles the dynamic, live 6-digit login token.
@@ -254,6 +383,10 @@ namespace Gordian.Core.Profiles
         /// </summary>
         public string? GetLaunchProblem()
         {
+            if (SecretsLocked)
+                return "has saved passwords that can't be read while the OS key store is locked or refuses access: unlock it (or allow GordianXI access) and restart GordianXI";
+            if (SecretsNeedReentry)
+                return "has saved passwords or an authenticator key that could not be decrypted: enter them again in its editor";
             if (EffectiveServerType == ProfileServerType.LandSandBoat && string.IsNullOrWhiteSpace(EffectiveServerHost))
                 return "has no server host";
             // A retail profile logs in directly (docs/network/retail-login.md): it needs both accounts.
@@ -301,7 +434,9 @@ namespace Gordian.Core.Profiles
                 OtpSeed = OtpSeed,
                 TwoFactor = TwoFactor,
                 IsSelectedForLaunch = IsSelectedForLaunch,
-                CameraZoom = CameraZoom
+                LegacyCameraZoom = LegacyCameraZoom,
+                SecretsNeedReentry = SecretsNeedReentry,
+                _heldSecrets = _heldSecrets == null ? null : new Dictionary<string, (string Stored, string Loaded)>(_heldSecrets)
             };
         }
 

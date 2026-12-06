@@ -89,6 +89,15 @@ namespace Gordian.Core.Tests.Config
         }
 
         [Fact]
+        public void UserSettingsDirectory_IsTheSettingsFolderInsideTheDataRoot()
+        {
+            // #567: settings live in the data root like everything else, so a portable copy keeps its own.
+            GordianStorage.RootDataDirectory = _tempCustomDir;
+
+            Assert.Equal(Path.Combine(_tempCustomDir, "settings"), GordianStorage.UserSettingsDirectory);
+        }
+
+        [Fact]
         public void IsProtectedSystemDirectory_DetectsProgramFiles()
         {
             string progFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
