@@ -29,6 +29,21 @@ namespace Gordian.Core.Resources.Vfs
         /// </summary>
         void Reload();
 
+        /// <summary>The <c>hotReload</c> switch in <c>vfs.json</c> as last read; every reload applies it (#382).</summary>
+        bool HotReload { get; }
+
+        /// <summary>
+        /// Every pack <c>vfs.json</c> lists, DAT packs then asset packs, each highest priority first, with its file
+        /// count, for the Mods settings page (#382).
+        /// </summary>
+        IReadOnlyList<VfsPackInfo> GetPacks();
+
+        /// <summary>
+        /// Writes the Mods settings page's switches and pack order to <c>vfs.json</c> and reloads (#382). False when
+        /// there is no resources folder or the file cannot be written; nothing is reloaded then.
+        /// </summary>
+        bool SaveSettings(VfsSettings settings);
+
         /// <summary>
         /// Attempts to resolve a legacy DAT path through modern DAT aliases, active DAT overlays,
         /// and falling back to the genuine base game directory.

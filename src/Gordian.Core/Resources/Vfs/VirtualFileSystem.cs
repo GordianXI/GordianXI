@@ -28,6 +28,7 @@ namespace Gordian.Core.Resources.Vfs
         private readonly ConcurrentDictionary<string, ResolvedAsset> _datResolutionCache = new(StringComparer.Ordinal);
         private readonly ConcurrentDictionary<string, ResolvedAsset> _assetResolutionCache = new(StringComparer.Ordinal);
 
+        private readonly object _watcherLock = new();
         private VfsHotReloadWatcher? _hotReloadWatcher;
         private bool _disposed;
 
@@ -87,9 +88,15 @@ namespace Gordian.Core.Resources.Vfs
                 _resourcesDirectory = resourcesDirectory;
             }
 
+            // A second Initialize may point at another resources folder: the next Reload watches that one instead.
+            lock (_watcherLock)
+            {
+                _hotReloadWatcher?.Dispose();
+                _hotReloadWatcher = null;
+            }
+
             EnsureDirectoriesExist();
             Reload();
-            SetupHotReload();
         }
 
         private void EnsureDirectoriesExist()
@@ -110,70 +117,79 @@ namespace Gordian.Core.Resources.Vfs
             }
         }
 
+        /// <summary>
+        /// Re-reads <c>vfs.json</c>, re-discovers and re-mounts the packs, starts or stops the hot reload watcher to
+        /// match <c>hotReload</c> (#382: the switch takes effect without a restart), and raises <see cref="OnReloaded"/>.
+        /// </summary>
         public void Reload()
         {
             lock (_lock)
             {
-                ClearCache();
-                _activeDatPacks.Clear();
-                _activeAssetPacks.Clear();
-
-                if (string.IsNullOrWhiteSpace(_resourcesDirectory) || !Directory.Exists(_resourcesDirectory))
-                {
-                    GordianLog.Info(LogCategories.Vfs, "No resources directory mounted. Running in base game passthrough mode.");
-                    OnReloaded?.Invoke();
-                    return;
-                }
-
-                string configPath = Path.Combine(_resourcesDirectory, "vfs.json");
-                _config = VfsConfig.LoadOrCreate(configPath);
-                _isEnabled = _config.Enabled;
-
-                string datsRoot = Path.Combine(_resourcesDirectory, "dats");
-                string assetsRoot = Path.Combine(_resourcesDirectory, "assets");
-
-                var discoveredDats = DiscoverPacks(datsRoot);
-                var discoveredAssets = DiscoverPacks(assetsRoot);
-
-                bool configUpdated = _config.SyncDiscoveredPacks(discoveredDats, discoveredAssets);
-                if (configUpdated)
-                {
-                    _config.Save(configPath);
-                    try { _ownConfigText = File.ReadAllText(configPath); } catch (IOException) { _ownConfigText = null; }
-                }
-
-                // 1. Mount enabled DAT overlay packs
-                foreach (var entry in _config.Dats.Where(d => d.Enabled).OrderByDescending(d => d.Priority))
-                {
-                    string packPath = Path.Combine(datsRoot, entry.Id);
-                    if (Directory.Exists(packPath))
-                    {
-                        var datPack = new DatOverlayPack(entry.Id, packPath, entry.Priority);
-                        if (datPack.Mount())
-                        {
-                            _activeDatPacks.Add(datPack);
-                        }
-                    }
-                }
-
-                // 2. Mount enabled modern asset packs
-                foreach (var entry in _config.Assets.Where(a => a.Enabled).OrderByDescending(a => a.Priority))
-                {
-                    string packPath = Path.Combine(assetsRoot, entry.Id);
-                    if (Directory.Exists(packPath))
-                    {
-                        var assetPack = new ModernAssetPack(entry.Id, packPath, entry.Priority);
-                        if (assetPack.Mount())
-                        {
-                            _activeAssetPacks.Add(assetPack);
-                        }
-                    }
-                }
-
-                GordianLog.Info(LogCategories.Vfs, $"VFS Reloaded: {_activeDatPacks.Count} active DAT packs, {_activeAssetPacks.Count} active Asset packs.");
+                ReloadLocked();
             }
 
+            UpdateHotReload();
             OnReloaded?.Invoke();
+        }
+
+        private void ReloadLocked()
+        {
+            ClearCache();
+            _activeDatPacks.Clear();
+            _activeAssetPacks.Clear();
+
+            if (string.IsNullOrWhiteSpace(_resourcesDirectory) || !Directory.Exists(_resourcesDirectory))
+            {
+                GordianLog.Info(LogCategories.Vfs, "No resources directory mounted. Running in base game passthrough mode.");
+                return;
+            }
+
+            string configPath = Path.Combine(_resourcesDirectory, "vfs.json");
+            _config = VfsConfig.LoadOrCreate(configPath);
+            _isEnabled = _config.Enabled;
+
+            string datsRoot = Path.Combine(_resourcesDirectory, "dats");
+            string assetsRoot = Path.Combine(_resourcesDirectory, "assets");
+
+            var discoveredDats = DiscoverPacks(datsRoot);
+            var discoveredAssets = DiscoverPacks(assetsRoot);
+
+            bool configUpdated = _config.SyncDiscoveredPacks(discoveredDats, discoveredAssets);
+            if (configUpdated)
+            {
+                _config.Save(configPath);
+                try { _ownConfigText = File.ReadAllText(configPath); } catch (IOException) { _ownConfigText = null; }
+            }
+
+            // 1. Mount enabled DAT overlay packs
+            foreach (var entry in _config.Dats.Where(d => d.Enabled).OrderByDescending(d => d.Priority))
+            {
+                string packPath = Path.Combine(datsRoot, entry.Id);
+                if (Directory.Exists(packPath))
+                {
+                    var datPack = new DatOverlayPack(entry.Id, packPath, entry.Priority);
+                    if (datPack.Mount())
+                    {
+                        _activeDatPacks.Add(datPack);
+                    }
+                }
+            }
+
+            // 2. Mount enabled modern asset packs
+            foreach (var entry in _config.Assets.Where(a => a.Enabled).OrderByDescending(a => a.Priority))
+            {
+                string packPath = Path.Combine(assetsRoot, entry.Id);
+                if (Directory.Exists(packPath))
+                {
+                    var assetPack = new ModernAssetPack(entry.Id, packPath, entry.Priority);
+                    if (assetPack.Mount())
+                    {
+                        _activeAssetPacks.Add(assetPack);
+                    }
+                }
+            }
+
+            GordianLog.Info(LogCategories.Vfs, $"VFS Reloaded: {_activeDatPacks.Count} active DAT packs, {_activeAssetPacks.Count} active Asset packs.");
         }
 
         private static List<string> DiscoverPacks(string rootDirectory)
@@ -193,16 +209,38 @@ namespace Gordian.Core.Resources.Vfs
             return result;
         }
 
-        private void SetupHotReload()
+        /// <summary>
+        /// Starts the hot reload watcher when <c>hotReload</c> is on and it is not running, and stops it when the switch
+        /// is off (#382). Runs after every reload, so the switch takes effect when <c>vfs.json</c> is saved with it off
+        /// (the running watcher sees that save), from the Mods page, or with Reload DATs. Switching it on by editing
+        /// <c>vfs.json</c> by hand needs Reload DATs: no watcher is running to see that edit. Called from the watcher's
+        /// own callback too; disposing it there is safe (its timer and file watchers do not wait for the callback).
+        /// </summary>
+        private void UpdateHotReload()
         {
-            _hotReloadWatcher?.Dispose();
-            _hotReloadWatcher = null;
-
-            if (!_config.HotReload || string.IsNullOrWhiteSpace(_resourcesDirectory) || !Directory.Exists(_resourcesDirectory))
+            lock (_watcherLock)
             {
-                return;
-            }
+                bool wanted = !_disposed && _config.HotReload &&
+                              !string.IsNullOrWhiteSpace(_resourcesDirectory) && Directory.Exists(_resourcesDirectory);
+                if (wanted == (_hotReloadWatcher != null))
+                {
+                    return;
+                }
 
+                if (!wanted)
+                {
+                    _hotReloadWatcher?.Dispose();
+                    _hotReloadWatcher = null;
+                    GordianLog.Info(LogCategories.Vfs, "Hot reload switched off in vfs.json: no longer watching the packs.");
+                    return;
+                }
+
+                StartHotReload();
+            }
+        }
+
+        private void StartHotReload()
+        {
             _hotReloadWatcher = new VfsHotReloadWatcher();
             _hotReloadWatcher.WatchDirectory(Path.Combine(_resourcesDirectory, "dats"));
             _hotReloadWatcher.WatchDirectory(Path.Combine(_resourcesDirectory, "assets"));
@@ -226,7 +264,107 @@ namespace Gordian.Core.Resources.Vfs
 
         public const string ConfigFileName = "vfs.json";
 
-        /// <summary>Last write time of vfs.json as this VFS saved it (pack discovery), so that save does not reload again.</summary>
+        /// <inheritdoc />
+        public bool HotReload => _config.HotReload;
+
+        /// <summary>True while the hot reload watcher runs (<c>hotReload</c> on and the resources folder present).</summary>
+        public bool IsHotReloadActive
+        {
+            get
+            {
+                lock (_watcherLock) { return _hotReloadWatcher != null; }
+            }
+        }
+
+        /// <inheritdoc />
+        public IReadOnlyList<VfsPackInfo> GetPacks()
+        {
+            List<(VfsPackKind Kind, VfsPackEntry Entry, string Path, int? MountedCount)> snapshot = new();
+            bool vfsOn;
+            lock (_lock)
+            {
+                vfsOn = _isEnabled;
+                Snapshot(VfsPackKind.Dat, _config.Dats, "dats", _activeDatPacks.Select(p => (p.Id, p.FileCount)));
+                Snapshot(VfsPackKind.Asset, _config.Assets, "assets", _activeAssetPacks.Select(p => (p.Id, p.FileCount)));
+            }
+
+            // Counting an unmounted pack's files walks its folder: done outside the lock, which DAT reads take.
+            var result = new List<VfsPackInfo>(snapshot.Count);
+            foreach (var (kind, entry, path, mountedCount) in snapshot)
+            {
+                bool present = Directory.Exists(path);
+                int count = mountedCount ?? (present ? CountPackFiles(path) : 0);
+                result.Add(new VfsPackInfo(kind, entry.Id, entry.Enabled, entry.Priority, count, present, vfsOn && mountedCount.HasValue));
+            }
+            return result;
+
+            void Snapshot(VfsPackKind kind, List<VfsPackEntry> entries, string folder, IEnumerable<(string Id, int Count)> mounted)
+            {
+                var mountedCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                foreach (var (id, count) in mounted) mountedCounts.TryAdd(id, count);
+                string root = string.IsNullOrWhiteSpace(_resourcesDirectory) ? string.Empty : Path.Combine(_resourcesDirectory, folder);
+                // Highest priority first; equal priorities keep their vfs.json order (OrderByDescending is stable).
+                foreach (var entry in entries.OrderByDescending(e => e.Priority))
+                {
+                    var copy = new VfsPackEntry { Id = entry.Id, Enabled = entry.Enabled, Priority = entry.Priority };
+                    string path = root.Length == 0 ? string.Empty : Path.Combine(root, entry.Id);
+                    snapshot.Add((kind, copy, path, mountedCounts.TryGetValue(entry.Id, out int c) ? c : null));
+                }
+            }
+        }
+
+        /// <summary>The files in a pack folder, as a mount would index them (hidden files and desktop.ini left out).</summary>
+        private static int CountPackFiles(string packPath)
+        {
+            try
+            {
+                int count = 0;
+                foreach (var file in Directory.EnumerateFiles(packPath, "*", SearchOption.AllDirectories))
+                {
+                    string name = Path.GetFileName(file);
+                    if (!name.StartsWith('.') && !name.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase)) count++;
+                }
+                return count;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                GordianLog.Warn(LogCategories.Vfs, $"Could not count the files in pack folder {packPath}: {ex.Message}");
+                return 0;
+            }
+        }
+
+        /// <inheritdoc />
+        public bool SaveSettings(VfsSettings settings)
+        {
+            ArgumentNullException.ThrowIfNull(settings);
+            if (string.IsNullOrWhiteSpace(_resourcesDirectory) || !Directory.Exists(_resourcesDirectory))
+            {
+                GordianLog.Warn(LogCategories.Vfs, "No resources directory mounted: the mod settings were not saved.");
+                return false;
+            }
+
+            string configPath = Path.Combine(_resourcesDirectory, ConfigFileName);
+            lock (_lock)
+            {
+                // Start from the file as it is now (a hand edit since the page opened is kept for anything the page
+                // does not set) and from the pack folders on disk, then apply the page's switches and order.
+                var config = VfsConfig.LoadOrCreate(configPath);
+                config.SyncDiscoveredPacks(DiscoverPacks(Path.Combine(_resourcesDirectory, "dats")),
+                                           DiscoverPacks(Path.Combine(_resourcesDirectory, "assets")));
+                config.ApplySettings(settings);
+                if (!config.TrySave(configPath))
+                {
+                    return false;
+                }
+                // Our own write: the watcher must not reload a second time for it.
+                try { _ownConfigText = File.ReadAllText(configPath); } catch (IOException) { _ownConfigText = null; }
+            }
+
+            GordianLog.Info(LogCategories.Vfs, "Mod settings saved to vfs.json: reloading the packs.");
+            Reload();
+            return true;
+        }
+
         /// <summary>
         /// The text of vfs.json as this VFS last saved it (null when it has not saved it). Compared by content, not by
         /// the last-write time: a save by the player within the same file-system clock tick as ours has the same
@@ -446,7 +584,11 @@ namespace Gordian.Core.Resources.Vfs
             if (_disposed) return;
             _disposed = true;
 
-            _hotReloadWatcher?.Dispose();
+            lock (_watcherLock)
+            {
+                _hotReloadWatcher?.Dispose();
+                _hotReloadWatcher = null;
+            }
             ClearCache();
         }
     }

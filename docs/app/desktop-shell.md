@@ -76,6 +76,10 @@ The **Application** tab (last tab) shows the data folder, whether it is portable
 
 Tested in `WindowingBackendChoiceTests` and `ApplicationSettingsViewModelTests`.
 
+## Mods tab (#382)
+
+The **Mods** tab, before Application, lists the DAT and asset packs in `resources/vfs.json` with a switch, ▲ / ▼ for the priority order, the file count and whether each is in use, plus the VFS and hot reload switches. Save writes `vfs.json` and reloads; Discard and Reload DATs are beside it. How it works: [world-state-and-resources.md](../world/world-state-and-resources.md#virtual-file-system-and-asset-overrides).
+
 ## Native Wayland (opt-in, #687)
 
 On Linux the shell runs on Avalonia's X11 backend (Xwayland on a Wayland desktop) unless the Application tab's windowing backend is Wayland or `GORDIAN_WAYLAND=1` is set (#693). Then it uses Avalonia's native Wayland backend when a compositor answers, and X11 otherwise. `GORDIAN_X11=1` forces X11 whatever is saved:

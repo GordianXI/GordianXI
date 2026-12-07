@@ -2525,7 +2525,92 @@
             </Border>
         </TabItem>
 
-        <!-- TAB 10: Application (#693): where data and settings live (#567); on Linux the windowing backend -->
+        <!-- TAB 10: Mods (#382): the VFS DAT and asset packs in vfs.json, their switches and priority order -->
+        <TabItem Header="Mods" FontSize="14" FontWeight="SemiBold"
+                 x:DataType="vm:ModsSettingsViewModel" IsSelected="{Binding IsPageShown, Mode=TwoWay}">
+            <TabItem.DataContext>
+                <vm:ModsSettingsViewModel/>
+            </TabItem.DataContext>
+            <Border Background="#252526" CornerRadius="6" Padding="16" Margin="0,10,0,0" BorderBrush="#333337" BorderThickness="1">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Spacing="14" MaxWidth="860" HorizontalAlignment="Left">
+                        <TextBlock Text="Mods (DAT and asset packs)" FontSize="15" FontWeight="Bold" Foreground="#FFFFFF"/>
+                        <TextBlock Text="A pack is a folder in resources/dats (DAT overlays laid out as the game folder, e.g. ROM/1/1.DAT) or resources/assets (modern assets). A new pack folder is listed switched off. Where two packs hold the same file the one higher in its list wins; the game install is read for everything no pack holds. Nothing changes in the game install."
+                                   Foreground="#707585" FontSize="11" TextWrapping="Wrap"/>
+                        <SelectableTextBlock Text="{Binding ResourcesFolder}" IsVisible="{Binding HasResources}" Foreground="#9DA3B4" FontSize="11"
+                                             FontFamily="Consolas, Courier New, monospace" TextWrapping="Wrap"/>
+
+                        <StackPanel Spacing="6">
+                            <CheckBox IsChecked="{Binding VfsEnabled, Mode=TwoWay}" IsEnabled="{Binding HasResources}"
+                                      Content="Use mod packs (off: read the game install only)" FontSize="12" Foreground="#DCDCDC"/>
+                            <CheckBox IsChecked="{Binding HotReload, Mode=TwoWay}" IsEnabled="{Binding HasResources}"
+                                      Content="Hot reload: pick up pack files and vfs.json edits while the game runs" FontSize="12" Foreground="#DCDCDC"/>
+                        </StackPanel>
+
+                        <Separator Background="#3E3E42" Margin="0,4"/>
+
+                        <TextBlock Text="DAT packs (resources/dats), highest priority first" Foreground="#A0A0A0" FontSize="12"/>
+                        <TextBlock Text="No DAT packs." IsVisible="{Binding NoDatPacks}" Foreground="#707585" FontSize="11"/>
+                        <ItemsControl ItemsSource="{Binding DatPacks}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:ModPackRowViewModel">
+                                    <Grid ColumnDefinitions="36, 90, *, 110, 110, 70" Margin="0,2">
+                                        <TextBlock Grid.Column="0" Text="{Binding Position, StringFormat='{}{0}.'}" Foreground="#A0A0A0" FontSize="12" VerticalAlignment="Center"/>
+                                        <CheckBox Grid.Column="1" IsChecked="{Binding Enabled, Mode=TwoWay}" Content="On" FontSize="12" Foreground="#DCDCDC"/>
+                                        <TextBlock Grid.Column="2" Text="{Binding Id}" Foreground="#DCDCDC" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Grid.Column="3" Text="{Binding FileCountText}" Foreground="#9DA3B4" FontSize="12" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Column="4" Text="{Binding StateText}" Foreground="#707585" FontSize="11" VerticalAlignment="Center"/>
+                                        <StackPanel Grid.Column="5" Orientation="Horizontal" Spacing="4">
+                                            <Button Content="▲" Command="{Binding MoveUpCommand}" ToolTip.Tip="Higher priority" FontSize="10" Padding="6,2"/>
+                                            <Button Content="▼" Command="{Binding MoveDownCommand}" ToolTip.Tip="Lower priority" FontSize="10" Padding="6,2"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <TextBlock Text="Asset packs (resources/assets), highest priority first" Foreground="#A0A0A0" FontSize="12" Margin="0,6,0,0"/>
+                        <TextBlock Text="No asset packs." IsVisible="{Binding NoAssetPacks}" Foreground="#707585" FontSize="11"/>
+                        <ItemsControl ItemsSource="{Binding AssetPacks}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:ModPackRowViewModel">
+                                    <Grid ColumnDefinitions="36, 90, *, 110, 110, 70" Margin="0,2">
+                                        <TextBlock Grid.Column="0" Text="{Binding Position, StringFormat='{}{0}.'}" Foreground="#A0A0A0" FontSize="12" VerticalAlignment="Center"/>
+                                        <CheckBox Grid.Column="1" IsChecked="{Binding Enabled, Mode=TwoWay}" Content="On" FontSize="12" Foreground="#DCDCDC"/>
+                                        <TextBlock Grid.Column="2" Text="{Binding Id}" Foreground="#DCDCDC" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Grid.Column="3" Text="{Binding FileCountText}" Foreground="#9DA3B4" FontSize="12" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Column="4" Text="{Binding StateText}" Foreground="#707585" FontSize="11" VerticalAlignment="Center"/>
+                                        <StackPanel Grid.Column="5" Orientation="Horizontal" Spacing="4">
+                                            <Button Content="▲" Command="{Binding MoveUpCommand}" ToolTip.Tip="Higher priority" FontSize="10" Padding="6,2"/>
+                                            <Button Content="▼" Command="{Binding MoveDownCommand}" ToolTip.Tip="Lower priority" FontSize="10" Padding="6,2"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <Separator Background="#3E3E42" Margin="0,4"/>
+
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <Button Content="Save" Command="{Binding SaveCommand}"
+                                    ToolTip.Tip="Writes these switches and the order to vfs.json, then reloads the packs and the DATs."
+                                    Background="#512BD4" Foreground="White" FontSize="12" FontWeight="SemiBold" Padding="12,4" CornerRadius="4"/>
+                            <Button Content="Discard changes" Command="{Binding DiscardCommand}"
+                                    ToolTip.Tip="Reads vfs.json again, dropping the edits not saved."
+                                    FontSize="12" Padding="10,4"/>
+                            <Button Content="Reload DATs" Command="{Binding ReloadDatsCommand}"
+                                    ToolTip.Tip="Re-reads vfs.json and the pack folders, then reloads the zone, models, textures and UI from the DATs (the same as /reloaddats). Drops the edits not saved."
+                                    FontSize="12" Padding="10,4"/>
+                            <TextBlock Text="Unsaved changes" IsVisible="{Binding IsDirty}" Foreground="#E0B050" FontSize="12" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <TextBlock Text="{Binding StatusText}" IsVisible="{Binding StatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                   Foreground="#9DA3B4" FontSize="11" TextWrapping="Wrap"/>
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+        </TabItem>
+
+        <!-- TAB 11: Application (#693): where data and settings live (#567); on Linux the windowing backend -->
         <TabItem Header="Application" FontSize="14" FontWeight="SemiBold">
             <TabItem.DataContext>
                 <vm:ApplicationSettingsViewModel/>
