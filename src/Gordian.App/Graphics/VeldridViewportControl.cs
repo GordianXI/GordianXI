@@ -1238,6 +1238,7 @@ namespace Gordian.App.Graphics
                         if (Environment.DrawDistanceMultiplier != drawPolicy.LargeMultiplier || Environment.FogDistanceMultiplier != drawPolicy.FogMultiplier) _lastVanaHour = -1f;
                         drawPolicy.ApplyTo(Environment);
                         _renderer.SubPixelCull = drawPolicy.SubPixelCull;
+                        _renderer.EnableCullingTables = !ViewportRenderSettings.DrawFullZone;
                         _renderer.SwayRange = drawPolicy.SwayRange;
                         // Config > Misc. "Shadows" (High / Normal / Off) picks which actor shadows are drawn (#7 round 2).
                         if (_renderer.EntityRenderer is { } shadowRenderer && _activeSession?.ActionService.UiSettings is { } uiSettings)

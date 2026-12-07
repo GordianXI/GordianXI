@@ -2290,6 +2290,15 @@
                                                Foreground="#707585" FontSize="11" TextWrapping="Wrap"/>
                                 </StackPanel>
 
+                                <!-- Draw the full zone (#500) -->
+                                <StackPanel Spacing="6">
+                                    <CheckBox IsChecked="{Binding Viewport.DrawFullZone, Mode=TwoWay}"
+                                              Content="Draw full zone (ignore culling tables)"
+                                              FontSize="12" Foreground="#DCDCDC"/>
+                                    <TextBlock Text="Off (default), as the retail client: each area of a zone draws only the scenery its culling table lists, so a few far blocks can float on the horizon and the far view can change as you walk. On draws all the scenery within the draw distance, wherever you stand. In open fields it costs about three to four times the draw calls."
+                                               Foreground="#707585" FontSize="11" TextWrapping="Wrap"/>
+                                </StackPanel>
+
                                 <!-- Texture filtering (#743) -->
                                 <StackPanel Spacing="6">
                                     <TextBlock Text="Mip mapping:" Foreground="#A0A0A0" FontSize="12"/>
