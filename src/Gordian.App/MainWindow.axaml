@@ -2366,6 +2366,27 @@
                                                Foreground="#707585" FontSize="11" TextWrapping="Wrap"/>
                                 </StackPanel>
 
+                                <!-- Top Ribbon / Side Rail dock edges and auto-hide timing (#321) -->
+                                <StackPanel Spacing="6">
+                                    <TextBlock Text="Top Ribbon and Side Rail placement:" Foreground="#A0A0A0" FontSize="12"/>
+                                    <Grid ColumnDefinitions="Auto, *" RowDefinitions="Auto, Auto, Auto, Auto" >
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Top Ribbon edge:" Foreground="#DCDCDC" FontSize="12" VerticalAlignment="Center" Margin="0,0,12,4"/>
+                                        <ComboBox Grid.Row="0" Grid.Column="1" ItemsSource="{Binding Viewport.AvailableTopRibbonEdges}"
+                                                  SelectedItem="{Binding Viewport.TopRibbonEdge, Mode=TwoWay}" HorizontalAlignment="Stretch" Margin="0,0,0,4"/>
+                                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Side Rail edge:" Foreground="#DCDCDC" FontSize="12" VerticalAlignment="Center" Margin="0,0,12,4"/>
+                                        <ComboBox Grid.Row="1" Grid.Column="1" ItemsSource="{Binding Viewport.AvailableSideRailEdges}"
+                                                  SelectedItem="{Binding Viewport.SideRailEdge, Mode=TwoWay}" HorizontalAlignment="Stretch" Margin="0,0,0,4"/>
+                                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Hide delay (ms):" Foreground="#DCDCDC" FontSize="12" VerticalAlignment="Center" Margin="0,0,12,4"/>
+                                        <ComboBox Grid.Row="2" Grid.Column="1" ItemsSource="{Binding Viewport.AvailableSwitcherAutoHideDelays}"
+                                                  SelectedItem="{Binding Viewport.SwitcherAutoHideDelayMs, Mode=TwoWay}" HorizontalAlignment="Stretch" Margin="0,0,0,4"/>
+                                        <TextBlock Grid.Row="3" Grid.Column="0" Text="Reveal edge (px):" Foreground="#DCDCDC" FontSize="12" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                                        <ComboBox Grid.Row="3" Grid.Column="1" ItemsSource="{Binding Viewport.AvailableSwitcherRevealEdges}"
+                                                  SelectedItem="{Binding Viewport.SwitcherRevealEdgeDip, Mode=TwoWay}" HorizontalAlignment="Stretch"/>
+                                    </Grid>
+                                    <TextBlock Text="Which edge of the view the auto-hiding TopRibbon (top by default, or bottom) and SideRail (left by default, or right) dock on; the pointer at that edge, within the reveal edge, shows the bar, and it hides after the delay once the pointer leaves it (300 ms and 6 px by default). Pop-out windows follow."
+                                               Foreground="#707585" FontSize="11" TextWrapping="Wrap"/>
+                                </StackPanel>
+
                                 <!-- Picture-in-Picture Multi-Box Streaming -->
                                 <StackPanel Spacing="6">
                                     <TextBlock Text="Multi-Box Streaming (PiP):" Foreground="#A0A0A0" FontSize="12"/>

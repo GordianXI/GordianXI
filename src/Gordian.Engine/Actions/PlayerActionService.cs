@@ -3176,7 +3176,7 @@ namespace Gordian.Engine.Actions
         }
 
         private const string UiLayoutUsage =
-            "Usage: /uilayout [unlock | lock | scale <n> | display <auto|off> | skin <1-8> | tp <on|off> | merits <on|off> | buffs <on|off|left|right> | names <n|default> | reset [positions]] or /uilayout <window> <hide | show | reset | scale <n|default> | move <x> <y> [topleft|topright|bottomleft|bottomright]>. " +
+            "Usage: /uilayout [unlock | lock | grid <on|off|4-64> | snap <on|off> | snap edges <on|off> | scale <n> | display <auto|off> | skin <1-8> | tp <on|off> | merits <on|off> | buffs <on|off|left|right> | names <n|default> | reset [positions]] or /uilayout <window> <hide | show | reset | scale <n|default> | move <x> <y> [topleft|topright|bottomleft|bottomright]>. " +
             "Windows: log, chat, party, alliance1, alliance2, target, status, menu, query, command, shop, dead, check. Positions are 512x448 layout pixels, measured from the side of the window's anchor corner. " +
             "While unlocked, drag the outlined windows with the mouse.";
 
@@ -3221,6 +3221,35 @@ namespace Gordian.Engine.Actions
                 return PlayerActionResult.Ok(layout.Unlocked
                     ? "Stock UI unlocked: drag the outlined windows with the mouse; Default positions resets them; Esc or /uilayout lock when done."
                     : "Stock UI locked.", Kind);
+            }
+            if (first == "grid" && parts.Length == 2 && (parts[1].ToLowerInvariant() is "on" or "off" || int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out _)))
+            {
+                // Opt-in (#211, not in the legacy client): the unlocked UI's alignment grid; a number sets its cell in UI units.
+                if (int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int gridSize))
+                {
+                    layout.SetGridSize(gridSize);
+                    return PlayerActionResult.Ok($"Stock UI grid {layout.GridSize} UI units{(layout.ShowGrid ? string.Empty : " (hidden: /uilayout grid on to show it while unlocked)")}.", Kind);
+                }
+                layout.SetShowGrid(parts[1].Equals("on", StringComparison.OrdinalIgnoreCase));
+                return PlayerActionResult.Ok(layout.ShowGrid
+                    ? $"Stock UI grid ({layout.GridSize} UI units) shown while the UI is unlocked."
+                    : "Stock UI grid hidden.", Kind);
+            }
+            if (first == "snap" && parts.Length == 2 && parts[1].ToLowerInvariant() is "on" or "off")
+            {
+                // Opt-in (#211): dragged windows snap to the grid, shown or not.
+                layout.SetSnapToGrid(parts[1].Equals("on", StringComparison.OrdinalIgnoreCase));
+                return PlayerActionResult.Ok(layout.SnapToGrid
+                    ? $"Dragged windows snap to the {layout.GridSize}-unit grid."
+                    : "Dragged windows no longer snap to the grid.", Kind);
+            }
+            if (first == "snap" && parts.Length == 3 && parts[1].Equals("edges", StringComparison.OrdinalIgnoreCase) && parts[2].ToLowerInvariant() is "on" or "off")
+            {
+                // Opt-in (#211): dragged windows snap to the screen's and the other windows' edges.
+                layout.SetSnapToEdges(parts[2].Equals("on", StringComparison.OrdinalIgnoreCase));
+                return PlayerActionResult.Ok(layout.SnapToEdges
+                    ? "Dragged windows snap to the screen's and the other windows' edges."
+                    : "Dragged windows no longer snap to edges.", Kind);
             }
             if (first == "skin" && parts.Length == 2 && int.TryParse(parts[1], out int skin))
             {
@@ -3328,7 +3357,10 @@ namespace Gordian.Engine.Actions
             var sb = new StringBuilder($"Stock UI scale {layout.Scale:0.##}{DescribeDisplayScale(layout)}, window skin {layout.WindowSkin}{(layout.ShowPartyTp ? ", party TP shown" : string.Empty)}" +
                 (layout.ShowPartyStatusIcons ? $", party status icons on the {layout.PartyStatusIconSide.ToString().ToLowerInvariant()}" : string.Empty) +
                 (layout.ShowMeritCategoryTotals ? ", merit category totals shown" : string.Empty) +
-                (layout.NamePlateScale != 1.0f ? $", name plates {layout.NamePlateScale:0.##}x" : string.Empty));
+                (layout.NamePlateScale != 1.0f ? $", name plates {layout.NamePlateScale:0.##}x" : string.Empty) +
+                (layout.ShowGrid ? $", grid shown ({layout.GridSize} units)" : string.Empty) +
+                (layout.SnapToGrid ? $", snap to the {layout.GridSize}-unit grid" : string.Empty) +
+                (layout.SnapToEdges ? ", snap to edges" : string.Empty));
             var overrides = layout.GetOverrides();
             if (overrides.Count == 0) return sb.Append("; every window at its retail placement.").ToString();
             foreach (var (id, o) in overrides)

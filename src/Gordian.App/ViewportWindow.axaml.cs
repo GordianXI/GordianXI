@@ -4,6 +4,7 @@ using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Primitives.PopupPositioning;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
@@ -46,11 +47,11 @@ namespace Gordian.App
         private readonly Border? _railBorder;
         private readonly DispatcherTimer? _autoHideTimer;
 
-        /// <summary>How long a revealed ribbon or rail stays after the pointer leaves it.</summary>
-        private const int AutoHideDelayMs = 300;
+        /// <summary>How long a revealed ribbon or rail stays after the pointer leaves it (Settings → 3D Viewport, #321).</summary>
+        private int AutoHideDelayMs => _viewModel?.SwitcherAutoHideDelayMs ?? ViewportSwitcherDock.DefaultAutoHideDelayMs;
 
-        /// <summary>How close to the top / left edge of the view (in device-independent pixels) reveals the ribbon / rail.</summary>
-        private const double EdgeRevealDip = 6.0;
+        /// <summary>How close to its edge of the view (device-independent pixels) reveals the ribbon / rail (#321).</summary>
+        private double EdgeRevealDip => _viewModel?.SwitcherRevealEdgeDip ?? ViewportSwitcherDock.DefaultRevealEdgeDip;
 
         // The last pointer position over the rendering surface (framebuffer pixels), from the raw Win32 mouse
         // messages; a raw button event carries no position of its own, but a move always precedes it.
@@ -234,7 +235,7 @@ namespace Gordian.App
                 bar.PointerEntered += (_, _) => _autoHideTimer?.Stop();
                 bar.PointerExited += (_, _) => ScheduleAutoHide();
             }
-            _autoHideTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(AutoHideDelayMs) };
+            _autoHideTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(ViewportSwitcherDock.DefaultAutoHideDelayMs) };
             if (_displayModeCombo != null) _displayModeCombo.DropDownClosed += (_, _) => ScheduleAutoHide();
             _autoHideTimer.Tick += (_, _) =>
             {
@@ -256,6 +257,7 @@ namespace Gordian.App
                 host.SizeChanged += (_, e) =>
                 {
                     PlaceBottomPopups(e.NewSize);
+                    PlaceSwitcherBars(e.NewSize);
                     _repositionTimer.Stop();
                     _repositionTimer.Start();
                 };
@@ -322,6 +324,7 @@ namespace Gordian.App
                 ApplyDisplayMode(_viewModel.SelectedDisplayMode);
                 SyncActiveSessionToViewport();
             }
+            ApplySwitcherDockEdges();
             UpdateOverlayPopups();
         }
 
@@ -336,6 +339,39 @@ namespace Gordian.App
                 or nameof(ViewportViewModel.IsFreeCamActive) or nameof(ViewportViewModel.Lobby) or nameof(ViewportViewModel.IsReturningToLobby))
             {
                 UpdateOverlayPopups();
+            }
+            if (e.PropertyName is nameof(ViewportViewModel.SideRailEdge) or nameof(ViewportViewModel.TopRibbonEdge))
+            {
+                ApplySwitcherDockEdges();
+            }
+        }
+
+        /// <summary>
+        /// Docks the ribbon on the top or bottom edge of the view and the rail on its left or right edge (#321): the
+        /// popup's anchor and gravity, and the border line on the side that faces the view. An open bar is placed again.
+        /// </summary>
+        private void ApplySwitcherDockEdges()
+        {
+            bool bottom = _viewModel?.TopRibbonEdge == TopRibbonEdge.Bottom;
+            bool right = _viewModel?.SideRailEdge == SideRailEdge.Right;
+            if (_ribbonPopup != null)
+            {
+                _ribbonPopup.PlacementAnchor = bottom ? PopupAnchor.BottomLeft : PopupAnchor.TopLeft;
+                _ribbonPopup.PlacementGravity = bottom ? PopupGravity.TopRight : PopupGravity.BottomRight;
+            }
+            if (_ribbonBorder != null) _ribbonBorder.BorderThickness = bottom ? new Thickness(0, 1, 0, 0) : new Thickness(0, 0, 0, 1);
+            if (_railPopup != null)
+            {
+                _railPopup.PlacementAnchor = right ? PopupAnchor.TopRight : PopupAnchor.TopLeft;
+                _railPopup.PlacementGravity = right ? PopupGravity.BottomLeft : PopupGravity.BottomRight;
+            }
+            if (_railBorder != null) _railBorder.BorderThickness = right ? new Thickness(1, 0, 0, 0) : new Thickness(0, 0, 1, 0);
+            if (this.FindControl<Border>("ViewportHost") is { } host) PlaceSwitcherBars(host.Bounds.Size);
+            foreach (var popup in new[] { _ribbonPopup, _railPopup })
+            {
+                if (popup is not { IsOpen: true }) continue;
+                SetPopupOpen(popup, false);
+                SetPopupOpen(popup, true);
             }
         }
 
@@ -407,16 +443,20 @@ namespace Gordian.App
         }
 
         /// <summary>
-        /// The pointer over the 3D surface itself (surface pixels): at the top edge it reveals the ribbon, at the left
-        /// edge the rail; elsewhere on the surface a revealed bar is hidden after <see cref="AutoHideDelayMs"/> unless the
+        /// The pointer over the 3D surface itself (surface pixels): at the ribbon's edge (top, or bottom, #321) it reveals
+        /// the ribbon, at the rail's edge (left, or right) the rail; elsewhere on the surface a revealed bar is hidden after <see cref="AutoHideDelayMs"/> unless the
         /// pointer is back over it by then.
         /// </summary>
         private void UpdateEdgeReveal(Point surfacePoint)
         {
             if (_viewModel == null || _isRightDragging) return;
-            double edge = EdgeRevealDip * RenderScaling;
-            bool revealRibbon = _viewModel.ShowTopRibbon && surfacePoint.Y <= edge;
-            bool revealRail = _viewModel.ShowSideRail && surfacePoint.X <= edge;
+            double scale = RenderScaling;
+            double edge = EdgeRevealDip * scale;
+            var surface = _viewportControl?.Bounds.Size ?? default;
+            bool revealRibbon = _viewModel.ShowTopRibbon
+                && ViewportSwitcherDock.RevealsRibbon(_viewModel.TopRibbonEdge, surfacePoint.Y, surface.Height * scale, edge);
+            bool revealRail = _viewModel.ShowSideRail
+                && ViewportSwitcherDock.RevealsRail(_viewModel.SideRailEdge, surfacePoint.X, surface.Width * scale, edge);
             if (revealRibbon || revealRail)
             {
                 _autoHideTimer?.Stop();
@@ -457,11 +497,37 @@ namespace Gordian.App
             }
         }
 
+        /// <summary>
+        /// Anchors a bar docked on the bottom or right edge (#321) one device pixel inside the view, as the PiP deck is
+        /// (see <see cref="PlaceBottomPopups"/>): the view's bottom / right edge of a window filling its monitor is the
+        /// first pixel of the next monitor, and the positioner would keep the bar on that one. A bar on the top or left
+        /// edge anchors at the view's top-left corner, as before.
+        /// </summary>
+        private void PlaceSwitcherBars(Size viewSize)
+        {
+            double width = Math.Max(1.0, viewSize.Width);
+            double height = Math.Max(1.0, viewSize.Height);
+            double inset = 1.0 / Math.Max(1.0, RenderScaling);
+            if (_ribbonPopup != null)
+            {
+                _ribbonPopup.PlacementRect = _viewModel?.TopRibbonEdge == TopRibbonEdge.Bottom
+                    ? new Rect(0, 0, width, Math.Max(1.0, height - inset))
+                    : null;
+            }
+            if (_railPopup != null)
+            {
+                _railPopup.PlacementRect = _viewModel?.SideRailEdge == SideRailEdge.Right
+                    ? new Rect(0, 0, Math.Max(1.0, width - inset), height)
+                    : null;
+            }
+        }
+
         /// <summary>Starts (or restarts) the delay after which a revealed bar the pointer has left is hidden.</summary>
         private void ScheduleAutoHide()
         {
             if (_autoHideTimer == null) return;
             _autoHideTimer.Stop();
+            _autoHideTimer.Interval = TimeSpan.FromMilliseconds(Math.Max(1, AutoHideDelayMs));
             _autoHideTimer.Start();
         }
 

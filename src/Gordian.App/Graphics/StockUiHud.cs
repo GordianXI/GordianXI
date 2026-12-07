@@ -365,7 +365,12 @@ namespace Gordian.App.Graphics
                 Drag.RegisterButton(StockUiDragController.ResetPositionsButton, button.X, button.Y, button.Width, button.Height, Layout.EffectiveScale);
             }
             Drag.EndFrame();
-            if (unlocked) StockUiDragOverlay.Draw(renderer, _font, Drag.Regions, Drag.HoveredWindow, Drag.DraggingWindow);
+            if (unlocked)
+            {
+                // The opt-in alignment grid (#211) goes under the outlines.
+                if (Layout.ShowGrid) StockUiDragOverlay.DrawGrid(renderer, width, height, StockUiSnap.CellPixels(Layout.GridSize, Layout.EffectiveScale));
+                StockUiDragOverlay.Draw(renderer, _font, Drag.Regions, Drag.HoveredWindow, Drag.DraggingWindow);
+            }
             PointerDrawn = DrawPointer(renderer, session);
             if (LoadingOpacity > 0f)
             {

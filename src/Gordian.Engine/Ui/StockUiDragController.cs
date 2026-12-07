@@ -164,7 +164,11 @@ namespace Gordian.Engine.Ui
             return true;
         }
 
-        /// <summary>The pointer moved. Returns true while a drag is in progress (the move is the drag's).</summary>
+        /// <summary>
+        /// The pointer moved. Returns true while a drag is in progress (the move is the drag's). With the layout's
+        /// <see cref="StockUiLayout.SnapToGrid"/> or <see cref="StockUiLayout.SnapToEdges"/> on (#211) the window's
+        /// position is snapped (<see cref="StockUiSnap"/>), so the release writes the snapped position.
+        /// </summary>
         public bool OnMouseMove(float x, float y)
         {
             lock (_sync)
@@ -174,8 +178,25 @@ namespace Gordian.Engine.Ui
                 if (!IsUnlocked() || _drag is not { } region) return false;
                 _dragX = Math.Clamp(x - _grabX, 0, Math.Max(0, _screenWidth - region.Width));
                 _dragY = Math.Clamp(y - _grabY, 0, Math.Max(0, _screenHeight - region.Height));
+                if (_layout is { } layout && (layout.SnapToGrid || layout.SnapToEdges))
+                {
+                    (_dragX, _dragY) = StockUiSnap.Snap(_dragX, _dragY, region.Width, region.Height, _screenWidth, _screenHeight,
+                        layout.SnapToGrid, layout.SnapToEdges, layout.GridSize, layout.EffectiveScale, OtherWindows(region.WindowId));
+                }
                 return true;
             }
+        }
+
+        /// <summary>The rectangles of the last frame's windows other than <paramref name="windowId"/> (no buttons), for edge snapping.</summary>
+        private List<(float X, float Y, float Width, float Height)> OtherWindows(string windowId)
+        {
+            var others = new List<(float, float, float, float)>(_regions.Count);
+            foreach (var r in _regions)
+            {
+                if (r.IsButton || string.Equals(r.WindowId, windowId, StringComparison.OrdinalIgnoreCase)) continue;
+                others.Add((r.X, r.Y, r.Width, r.Height));
+            }
+            return others;
         }
 
         /// <summary>

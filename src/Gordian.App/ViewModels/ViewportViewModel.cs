@@ -20,6 +20,10 @@ namespace Gordian.App.ViewModels
         private GraphicsBackendPreference _selectedBackend = GraphicsBackendPreference.Auto;
         private ViewportDisplayMode _selectedDisplayMode = ViewportDisplayMode.BorderlessWindow;
         private ViewportTabStyle _selectedTabStyle = ViewportTabStyle.FloatingPill;
+        private SideRailEdge _sideRailEdge = SideRailEdge.Left;
+        private TopRibbonEdge _topRibbonEdge = TopRibbonEdge.Top;
+        private int _switcherAutoHideDelayMs = ViewportSwitcherDock.DefaultAutoHideDelayMs;
+        private int _switcherRevealEdgeDip = ViewportSwitcherDock.DefaultRevealEdgeDip;
         private bool _autoLaunchOnConnect = true;
         private bool _isPipEnabled = false;
         private int _maxPipStreams = 5;
@@ -69,6 +73,10 @@ namespace Gordian.App.ViewModels
                 _settings.SelectedBackend = _selectedBackend;
                 _settings.SelectedDisplayMode = _selectedDisplayMode;
                 _settings.SelectedTabStyle = _selectedTabStyle;
+                _settings.SideRailEdge = _sideRailEdge;
+                _settings.TopRibbonEdge = _topRibbonEdge;
+                _settings.SwitcherAutoHideDelayMs = _switcherAutoHideDelayMs;
+                _settings.SwitcherRevealEdgeDip = _switcherRevealEdgeDip;
                 _settings.AutoLaunchOnConnect = _autoLaunchOnConnect;
                 _settings.IsPipEnabled = _isPipEnabled;
                 _settings.MaxPipStreams = _maxPipStreams;
@@ -125,6 +133,10 @@ namespace Gordian.App.ViewModels
             }
             _selectedDisplayMode = _settings.SelectedDisplayMode;
             _selectedTabStyle = _settings.SelectedTabStyle;
+            _sideRailEdge = Enum.IsDefined(_settings.SideRailEdge) ? _settings.SideRailEdge : SideRailEdge.Left;
+            _topRibbonEdge = Enum.IsDefined(_settings.TopRibbonEdge) ? _settings.TopRibbonEdge : TopRibbonEdge.Top;
+            _switcherAutoHideDelayMs = ViewportSwitcherDock.ClampAutoHideDelay(_settings.SwitcherAutoHideDelayMs);
+            _switcherRevealEdgeDip = ViewportSwitcherDock.ClampRevealEdge(_settings.SwitcherRevealEdgeDip);
             _autoLaunchOnConnect = _settings.AutoLaunchOnConnect;
             _isPipEnabled = _settings.IsPipEnabled;
             _maxPipStreams = _settings.MaxPipStreams;
@@ -311,6 +323,61 @@ namespace Gordian.App.ViewModels
                 }
             }
         }
+
+        /// <summary>The edge the Side Rail docks on (#321): left by default.</summary>
+        public SideRailEdge SideRailEdge
+        {
+            get => _sideRailEdge;
+            set
+            {
+                if (SetProperty(ref _sideRailEdge, value)) AutoSaveSettings();
+            }
+        }
+
+        /// <summary>The edge the Top Ribbon docks on (#321): top by default.</summary>
+        public TopRibbonEdge TopRibbonEdge
+        {
+            get => _topRibbonEdge;
+            set
+            {
+                if (SetProperty(ref _topRibbonEdge, value)) AutoSaveSettings();
+            }
+        }
+
+        /// <summary>How long (ms) a revealed ribbon or rail stays after the pointer leaves it (#321): 300 by default.</summary>
+        public int SwitcherAutoHideDelayMs
+        {
+            get => _switcherAutoHideDelayMs;
+            set
+            {
+                if (SetProperty(ref _switcherAutoHideDelayMs, ViewportSwitcherDock.ClampAutoHideDelay(value))) AutoSaveSettings();
+            }
+        }
+
+        /// <summary>How close (device-independent pixels) to its edge the pointer reveals the ribbon or rail (#321): 6 by default.</summary>
+        public int SwitcherRevealEdgeDip
+        {
+            get => _switcherRevealEdgeDip;
+            set
+            {
+                if (SetProperty(ref _switcherRevealEdgeDip, ViewportSwitcherDock.ClampRevealEdge(value))) AutoSaveSettings();
+            }
+        }
+
+        public ObservableCollection<SideRailEdge> AvailableSideRailEdges { get; } = new() { SideRailEdge.Left, SideRailEdge.Right };
+
+        public ObservableCollection<TopRibbonEdge> AvailableTopRibbonEdges { get; } = new() { TopRibbonEdge.Top, TopRibbonEdge.Bottom };
+
+        /// <summary>The auto-hide delays offered (ms), with the saved one added when a settings file holds another.</summary>
+        public ObservableCollection<int> AvailableSwitcherAutoHideDelays => _availableAutoHideDelays ??= WithValue(ViewportSwitcherDock.AutoHideDelayChoices, _switcherAutoHideDelayMs);
+        private ObservableCollection<int>? _availableAutoHideDelays;
+
+        /// <summary>The reveal edge sizes offered (DIP), with the saved one added when a settings file holds another.</summary>
+        public ObservableCollection<int> AvailableSwitcherRevealEdges => _availableRevealEdges ??= WithValue(ViewportSwitcherDock.RevealEdgeChoices, _switcherRevealEdgeDip);
+        private ObservableCollection<int>? _availableRevealEdges;
+
+        private static ObservableCollection<int> WithValue(int[] choices, int value) =>
+            new(choices.Contains(value) ? choices : choices.Append(value).Order());
 
         public bool IsFloatingPill => SelectedTabStyle == ViewportTabStyle.FloatingPill;
         public bool IsTopRibbon => SelectedTabStyle == ViewportTabStyle.TopRibbon;

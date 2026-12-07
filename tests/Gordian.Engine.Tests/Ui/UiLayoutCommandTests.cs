@@ -38,6 +38,39 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
+        public void Command_GridAndSnapOptions_DefaultOff()
+        {
+            var service = CreateService();
+            var layout = service.UiLayout;
+            Assert.False(layout.ShowGrid); // legacy parity: off until the player opts in (#211)
+            Assert.False(layout.SnapToGrid);
+            Assert.False(layout.SnapToEdges);
+
+            Assert.True(service.ApplyUiLayoutCommand("grid on").Success);
+            Assert.True(layout.ShowGrid);
+            Assert.False(layout.SnapToGrid); // independent toggles
+            Assert.True(service.ApplyUiLayoutCommand("grid 32").Success);
+            Assert.Equal(32, layout.GridSize);
+            Assert.True(service.ApplyUiLayoutCommand("grid 2").Success);
+            Assert.Equal(StockUiLayout.MinGridSize, layout.GridSize);
+            Assert.True(service.ApplyUiLayoutCommand("grid off").Success);
+            Assert.False(layout.ShowGrid);
+
+            Assert.True(service.ApplyUiLayoutCommand("snap on").Success);
+            Assert.True(layout.SnapToGrid);
+            Assert.True(service.ApplyUiLayoutCommand("snap edges on").Success);
+            Assert.True(layout.SnapToEdges);
+            Assert.Contains("snap to edges", service.ApplyUiLayoutCommand("").Message);
+            Assert.True(service.ApplyUiLayoutCommand("snap edges off").Success);
+            Assert.False(layout.SnapToEdges);
+            Assert.True(service.ApplyUiLayoutCommand("snap off").Success);
+            Assert.False(layout.SnapToGrid);
+
+            Assert.Contains("grid", service.ApplyUiLayoutCommand("grid sideways").Message); // usage
+            Assert.Contains("snap", service.ApplyUiLayoutCommand("snap edges").Message);
+        }
+
+        [Fact]
         public void Command_UnlocksAndLocksTheDragMode()
         {
             var service = CreateService();

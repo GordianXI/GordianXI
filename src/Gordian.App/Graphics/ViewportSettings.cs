@@ -24,6 +24,18 @@ namespace Gordian.App.Graphics
         public GraphicsBackendPreference SelectedBackend { get; set; } = GraphicsBackendPreference.Auto;
         public ViewportDisplayMode SelectedDisplayMode { get; set; } = ViewportDisplayMode.BorderlessWindow;
         public ViewportTabStyle SelectedTabStyle { get; set; } = ViewportTabStyle.FloatingPill;
+
+        /// <summary>The edge the Side Rail switcher docks on (#321): left by default.</summary>
+        public SideRailEdge SideRailEdge { get; set; } = SideRailEdge.Left;
+
+        /// <summary>The edge the Top Ribbon switcher docks on (#321): top by default.</summary>
+        public TopRibbonEdge TopRibbonEdge { get; set; } = TopRibbonEdge.Top;
+
+        /// <summary>How long (ms) a revealed ribbon or rail stays after the pointer leaves it (#321): 300 by default.</summary>
+        public int SwitcherAutoHideDelayMs { get; set; } = ViewportSwitcherDock.DefaultAutoHideDelayMs;
+
+        /// <summary>How close (device-independent pixels) to its edge the pointer reveals the ribbon or rail (#321): 6 by default.</summary>
+        public int SwitcherRevealEdgeDip { get; set; } = ViewportSwitcherDock.DefaultRevealEdgeDip;
         public bool AutoLaunchOnConnect { get; set; } = true;
         public bool IsPipEnabled { get; set; } = false;
         public int MaxPipStreams { get; set; } = 5;

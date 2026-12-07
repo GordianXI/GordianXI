@@ -192,6 +192,29 @@ namespace Gordian.Engine.Ui
         public bool Unlocked { get; set; }
 
         /// <summary>
+        /// Opt-in (#211, not in the legacy client): draw the alignment grid over the screen while the UI is unlocked
+        /// (<c>/uilayout grid on</c>). Independent of <see cref="SnapToGrid"/>.
+        /// </summary>
+        public bool ShowGrid { get; set; }
+
+        /// <summary>
+        /// Opt-in (#211): a dragged window's top-left lands on the nearest grid line (<c>/uilayout snap on</c>), whether
+        /// or not the grid is shown.
+        /// </summary>
+        public bool SnapToGrid { get; set; }
+
+        /// <summary>
+        /// Opt-in (#211): a dragged window's edges land on the screen's and the other windows' edges within a few UI units
+        /// (<c>/uilayout snap edges on</c>); wins over the grid.
+        /// </summary>
+        public bool SnapToEdges { get; set; }
+
+        /// <summary>The grid's cell in UI units (#211; times the UI scale on screen): <see cref="MinGridSize"/>-<see cref="MaxGridSize"/>, 16 by default.</summary>
+        public int GridSize { get; set; } = DefaultGridSize;
+
+        public const int DefaultGridSize = 16, MinGridSize = 4, MaxGridSize = 64;
+
+        /// <summary>
         /// Overrides keyed by logical window id (<see cref="StockUiWindowIds"/>), case-insensitive. Ids are logical
         /// rather than menu names because a window swaps layouts at runtime (the party window uses "ptw1".."ptw6" by
         /// member count, the log window "log1".."log8" by line count), all sharing one anchor.
@@ -359,6 +382,34 @@ namespace Gordian.Engine.Ui
             Changed?.Invoke();
         }
 
+        /// <summary>Shows or hides the unlocked UI's alignment grid (#211).</summary>
+        public void SetShowGrid(bool show)
+        {
+            lock (_sync) ShowGrid = show;
+            Changed?.Invoke();
+        }
+
+        /// <summary>Turns grid snapping for dragged windows on or off (#211).</summary>
+        public void SetSnapToGrid(bool snap)
+        {
+            lock (_sync) SnapToGrid = snap;
+            Changed?.Invoke();
+        }
+
+        /// <summary>Turns edge snapping for dragged windows on or off (#211).</summary>
+        public void SetSnapToEdges(bool snap)
+        {
+            lock (_sync) SnapToEdges = snap;
+            Changed?.Invoke();
+        }
+
+        /// <summary>Sets the grid's cell in UI units (#211), clamped to <see cref="MinGridSize"/>-<see cref="MaxGridSize"/>.</summary>
+        public void SetGridSize(int size)
+        {
+            lock (_sync) GridSize = Math.Clamp(size, MinGridSize, MaxGridSize);
+            Changed?.Invoke();
+        }
+
         /// <summary>Restores one window's authored placement.</summary>
         public void Reset(string windowId)
         {
@@ -397,6 +448,10 @@ namespace Gordian.Engine.Ui
                 DisplayScaling = StockUiDisplayScaling.Auto;
                 WindowSkin = 1;
                 Unlocked = false;
+                ShowGrid = false;
+                SnapToGrid = false;
+                SnapToEdges = false;
+                GridSize = DefaultGridSize;
                 ShowPartyTp = false;
                 ShowPartyStatusIcons = false;
                 ShowMeritCategoryTotals = false;
@@ -453,6 +508,7 @@ namespace Gordian.Engine.Ui
                         layout.Windows = new Dictionary<string, StockUiWindowOverride>(layout.Windows, StringComparer.OrdinalIgnoreCase);
                         layout.Scale = Math.Clamp(layout.Scale, 0.25f, 8.0f);
                         layout.WindowSkin = Math.Clamp(layout.WindowSkin, 1, UiResourceLibrary.WindowSkinCount);
+                        layout.GridSize = Math.Clamp(layout.GridSize, MinGridSize, MaxGridSize);
                         return layout;
                     }
                 }

@@ -144,5 +144,41 @@ namespace Gordian.Engine.Tests.Ui
             var reset = layout.Resolve(StockUiWindowIds.Party, Party, ScreenWidth, ScreenHeight);
             Assert.Equal((party.X, party.Y), (reset.X, reset.Y));
         }
-    }
+    
+        [Fact]
+        public void GridSnap_MovesTheDraggedWindowToTheGrid_AndTheReleaseWritesIt()
+        {
+            var (drag, layout, party, _) = Frame(unlocked: true);
+            layout.SetSnapToGrid(true); // #211; the grid need not be shown
+
+            Assert.True(drag.OnMouseDown(party.X + 10, party.Y + 8));
+            Assert.True(drag.OnMouseMove(1003 + 10, 495 + 8)); // the window's top-left would be (1003, 495)
+            Assert.True(drag.TryGetDragPosition(StockUiWindowIds.Party, out float x, out float y));
+            Assert.Equal((1008f, 496f), (x, y)); // the nearest lines of the 16-px grid
+
+            Assert.True(drag.OnMouseUp(1013, 503));
+            var moved = layout.Resolve(StockUiWindowIds.Party, Party, ScreenWidth, ScreenHeight);
+            Assert.Equal(1008f, moved.X, 3);
+            Assert.Equal(496f, moved.Y, 3);
+        }
+
+        [Fact]
+        public void EdgeSnap_ButtsTheDraggedWindowAgainstAnotherWindow()
+        {
+            var (drag, layout, party, _) = Frame(unlocked: true);
+            layout.SetSnapToEdges(true);
+            float logRight = party.X - 2; // the log region stretches to 2 px short of the party window
+
+            Assert.True(drag.OnMouseDown(party.X + 1, party.Y + 1));
+            Assert.True(drag.OnMouseMove(logRight + 5 + 1, 700 + 1)); // 5 px right of the log's right edge
+            Assert.True(drag.TryGetDragPosition(StockUiWindowIds.Party, out float x, out float y));
+            Assert.Equal((logRight, 700f), (x, y));
+
+            // Snapping off: the window follows the pointer exactly again.
+            layout.SetSnapToEdges(false);
+            drag.OnMouseMove(logRight + 5 + 1, 700 + 1);
+            drag.TryGetDragPosition(StockUiWindowIds.Party, out x, out _);
+            Assert.Equal(logRight + 5, x);
+        }
+}
 }
