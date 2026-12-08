@@ -62,6 +62,38 @@ namespace Gordian.App.Graphics
             (Math.Clamp(logLeft + (frame.X - LogAuthoredX) * scale, 0, Math.Max(0, width - frame.Width * scale)),
              Math.Clamp(logTop - frame.Height * scale, 0, Math.Max(0, height - frame.Height * scale)));
 
+        /// <summary>
+        /// A window at its authored place under the help bar, moved down so a help bar larger than it (the help bar's own size,
+        /// #621 round 2) never covers it: by how far the help bar's bottom (<see cref="StockUiRenderer.HelpBarBottom"/>) lies
+        /// below where it would be at the window's scale. Only windows hanging from the top of the screen below the help bar's
+        /// top move (not the Status window's stats side, which stands in the title box's place); unchanged while no help bar
+        /// shows. The menus the player has moved keep their place: the caller does not ask for them.
+        /// </summary>
+        public static StockUiPlacement BelowHelpBar(StockUiRenderer renderer, UiMenuFrame frame, StockUiPlacement at, float screenHeight = 0)
+        {
+            float push = HelpBarPush(renderer, frame, at.Scale);
+            if (push <= 0) return at;
+            float y = at.Y + push;
+            if (screenHeight > 0) y = Math.Min(y, Math.Max(0, screenHeight - frame.Height * at.Scale));
+            return at with { Y = y };
+        }
+
+        /// <summary>How far (screen px) <see cref="BelowHelpBar"/> moves a window authored at <paramref name="frame"/> at a scale.</summary>
+        public static float HelpBarPush(StockUiRenderer renderer, UiMenuFrame frame, float scale) =>
+            HelpBarPush(renderer.HelpBarBottom, renderer.HelpBarAuthoredTop, renderer.HelpBarAuthoredBottom, frame, scale);
+
+        /// <summary>
+        /// How far (screen px) a window authored at <paramref name="frame"/> drawn at <paramref name="scale"/> moves down to clear
+        /// a help bar whose bottom is at <paramref name="helpBarBottom"/> (screen px; null: no help bar) and whose authored edges
+        /// are <paramref name="authoredTop"/> and <paramref name="authoredBottom"/> (layout px).
+        /// </summary>
+        public static float HelpBarPush(float? helpBarBottom, float authoredTop, float authoredBottom, UiMenuFrame frame, float scale)
+        {
+            if (helpBarBottom is not { } bottom || ((int)frame.Anchor & 2) != 0 || frame.Y <= authoredTop) return 0;
+            float push = bottom - authoredBottom * scale;
+            return push > 0.5f ? push : 0;
+        }
+
         /// <summary>The log window's authored left edge (<c>logwindo</c>, 16): a window's offset on the log is measured from it.</summary>
         private const float LogAuthoredX = 16;
 

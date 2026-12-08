@@ -365,12 +365,15 @@ namespace Gordian.App.Graphics
             if (page == null && !emptyWhenNone) return;
             float s = placement.Scale;
             var frame = menu.Menu.Frame;
-            float h = StockUiItemInfoWindow.HeightOf(library, page, s);
+            // The item info window has a size of its own (#621 round 2): placed by its bottom, it is measured at that size.
+            float h = StockUiItemInfoWindow.HeightOf(library, page, StockUiItemInfoWindow.ScaleOf(renderer, s));
             var at = StockUiWindowPlacement.Beside(placement, frame, layoutX, DescriptionTop);
-            float y = top ?? (StockUiWindowPlacement.HasScreen(screen) ? StockUiWindowPlacement.TopOnLog(screen, s, h, at.Y) : at.Y);
+            bool onLog = top == null && StockUiWindowPlacement.HasScreen(screen);
+            float y = top ?? (onLog ? StockUiWindowPlacement.TopOnLog(screen, s, h, at.Y) : at.Y);
             // Anything at the bottom left sits on Window 1 and rises with it (the maintainer's notes, 2026-10-12).
             if (aboveLog && screen.Window1Top is { } logTop) y = Math.Min(y, logTop - h);
-            StockUiItemInfoWindow.Draw(renderer, library, font, logFont, menu, at with { Y = Math.Max(0, y) }, timestamp, emptyWhenNone);
+            StockUiItemInfoWindow.Draw(renderer, library, font, logFont, menu, at with { Y = Math.Max(0, y) }, timestamp, emptyWhenNone,
+                onLog ? UiAnchor.BottomLeft : UiAnchor.TopLeft);
         }
 
         /// <summary>

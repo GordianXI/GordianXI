@@ -79,5 +79,29 @@ namespace Gordian.App.Tests.Graphics
             Assert.Equal(0f, button.HandleRect.Width);
             Assert.Equal("Default layout", StockUiDragOverlay.ResetButtonLabel);
         }
-    }
+    
+        // The help bar's boxes (titlewin, helpwind) span layout y 16-40; the main menu hangs at 384,48 from the top right.
+        private static readonly UiMenuFrame MainMenu = new() { X = 384, Y = 48, Width = 112, Height = 202, Anchor = UiAnchor.TopRight };
+
+        [Fact]
+        public void AWindowUnderALargerHelpBar_MovesDownByTheDifference()
+        {
+            // #621 round 2: the help bar at 1.5x ends at 40 * 1.5 = 60 px; a 1x main menu authored 8 px under it goes to 68.
+            float push = StockUiWindowPlacement.HelpBarPush(60, 16, 40, MainMenu, 1);
+            Assert.Equal(20, push);
+            Assert.Equal(48 + 20, 48 + push);
+            // At the bar's own size, or with no bar, nothing moves.
+            Assert.Equal(0, StockUiWindowPlacement.HelpBarPush(60, 16, 40, MainMenu, 1.5f));
+            Assert.Equal(0, StockUiWindowPlacement.HelpBarPush(null, 16, 40, MainMenu, 1));
+        }
+
+        [Fact]
+        public void OnlyWindowsHangingFromTheTopBelowTheBarsTop_Move()
+        {
+            var bottomLeft = new UiMenuFrame { X = 16, Y = 128, Width = 112, Height = 168, Anchor = UiAnchor.BottomLeft };
+            var statsSide = new UiMenuFrame { X = 16, Y = 16, Width = 112, Height = 120, Anchor = UiAnchor.TopLeft }; // in the title box's place
+            Assert.Equal(0, StockUiWindowPlacement.HelpBarPush(80, 16, 40, bottomLeft, 1));
+            Assert.Equal(0, StockUiWindowPlacement.HelpBarPush(80, 16, 40, statsSide, 1));
+        }
+}
 }

@@ -241,6 +241,43 @@ void main()
         public int HelpBarsDrawn { get; set; }
 
         /// <summary>
+        /// The screen scale (screen px per layout px) of a window with a size of its own but no place of its own (#621 round 2:
+        /// <see cref="StockUiWindowIds.HelpBar"/>, <see cref="StockUiWindowIds.ItemInfo"/>, <see cref="StockUiWindowIds.Prompt"/>,
+        /// <see cref="StockUiWindowIds.CheckComment"/>, <see cref="StockUiWindowIds.EventText"/>): the global scale times its own,
+        /// set by the HUD each frame. Null (no HUD, the tests) leaves each window at its parent's scale.
+        /// </summary>
+        public Func<string, float>? OwnWindowScale { get; set; }
+
+        /// <summary>A window's own screen scale (<see cref="OwnWindowScale"/>), else <paramref name="parentScale"/>.</summary>
+        public float ScaleOf(string windowId, float parentScale) => OwnWindowScale?.Invoke(windowId) ?? parentScale;
+
+        /// <summary>
+        /// The windows with a size but no place of their own drawn this frame (#621 round 2), which the HUD registers with the
+        /// unlocked UI's drag state so each gets a resize handle: the window id, its frame, where it was drawn, its drawn size
+        /// (screen px) and the corner a resize keeps in place.
+        /// </summary>
+        public List<StockUiResizableWindow> ResizableWindows { get; } = new();
+
+        /// <summary>Records a window drawn this frame for its resize handle (<see cref="ResizableWindows"/>); the first one of an id wins.</summary>
+        public void ReportResizable(string windowId, UiMenuFrame frame, StockUiPlacement at, float width, float height, UiAnchor fixedCorner)
+        {
+            foreach (var w in ResizableWindows) if (w.WindowId == windowId) return;
+            ResizableWindows.Add(new StockUiResizableWindow(windowId, frame, at, width, height, fixedCorner));
+        }
+
+        /// <summary>
+        /// The help bar's bottom edge on screen this frame (screen px) while one shows over the menus at the top left, and its
+        /// authored bottom (layout px): the menus there that the player has not moved are drawn below it, so a help bar larger
+        /// than they are never covers them (#621 round 2, <see cref="StockUiWindowPlacement.BelowHelpBar"/>). Null otherwise.
+        /// </summary>
+        public float? HelpBarBottom { get; set; }
+
+        /// <summary>The help bar's authored top and bottom edges (layout px); see <see cref="HelpBarBottom"/>.</summary>
+        public float HelpBarAuthoredTop { get; set; }
+
+        public float HelpBarAuthoredBottom { get; set; }
+
+        /// <summary>
         /// Starts a frame's UI. Textures come from the given library (the GPU cache is dropped when it changes).
         /// </summary>
         public void Begin(UiResourceLibrary library)
@@ -254,6 +291,8 @@ void main()
             _batches.Clear();
             _drawnWindows.Clear();
             HelpBarsDrawn = 0;
+            ResizableWindows.Clear();
+            HelpBarBottom = null;
             Depth = null;
             TexelInset = 0;
             Opacity = 1f;
@@ -286,10 +325,11 @@ void main()
             float inset = srcWidth > 2 * TexelInset && srcHeight > 2 * TexelInset ? TexelInset : 0;
             float u0 = (part.SourceX + inset) / texWidth, v0 = (part.SourceY + inset) / texHeight;
             float u1 = (part.SourceX + srcWidth - inset) / texWidth, v1 = (part.SourceY + srcHeight - inset) / texHeight;
-            ApplyFlips(part, ref u0, ref v0, ref u1, ref v1);
 
             Vector2 pTL = Point(part.TopLeft, x, y, scale, stretch), pTR = Point(part.TopRight, x, y, scale, stretch);
             Vector2 pBL = Point(part.BottomLeft, x, y, scale, stretch), pBR = Point(part.BottomRight, x, y, scale, stretch);
+            if (inset == 0) ClampScaledEdges(part, srcWidth, srcHeight, texWidth, texHeight, pTL, pTR, pBL, ref u0, ref v0, ref u1, ref v1);
+            ApplyFlips(part, ref u0, ref v0, ref u1, ref v1);
             if (inset > 0)
             {
                 // Trim the quad by the same share as the source so the sprite keeps its size per texel.
@@ -329,6 +369,26 @@ void main()
                 new UiVertex { Position = P(part.TopRight), TexCoord = new Vector2(u1, v0), Color = Pack(part.ColorTopRight, tint) },
                 new UiVertex { Position = P(part.BottomLeft), TexCoord = new Vector2(u0, v1), Color = Pack(part.ColorBottomLeft, tint) },
                 new UiVertex { Position = P(part.BottomRight), TexCoord = new Vector2(u1, v1), Color = Pack(part.ColorBottomRight, tint) });
+        }
+
+        /// <summary>
+        /// A part drawn larger or smaller than its texels (any UI scale but 1) samples half a texel inside its source rectangle
+        /// at each edge, the quad keeping its size. Bilinear filtering at a scaled edge otherwise blends in the texel beyond the
+        /// rectangle: the neighbouring cell of the atlas, or across the texture through the wrapping sampler. The menus' rows are
+        /// two parts side by side (<c>buttonto</c> 16,0 48 x 16 and 0,16 40 x 16, meeting at x 66 of <c>menuwind</c>), so that
+        /// blend drew a dark line down the main and command menus at any scale but 1, and a dark edge on each row's left end
+        /// (#621 round 2; the DAT's texels are clean: at 1:1 every sample lands on a texel's centre). At 1:1 nothing changes.
+        /// </summary>
+        private static void ClampScaledEdges(UiSpritePart part, float srcWidth, float srcHeight, float texWidth, float texHeight,
+            Vector2 pTL, Vector2 pTR, Vector2 pBL, ref float u0, ref float v0, ref float u1, ref float v1)
+        {
+            if (srcWidth <= 0 || srcHeight <= 0) return;
+            float across = Vector2.Distance(pTL, pTR) / srcWidth, down = Vector2.Distance(pTL, pBL) / srcHeight;
+            if (Math.Abs(across - 1) < 0.01f && Math.Abs(down - 1) < 0.01f) return;
+            // Before the flips, which swap the edges.
+            float du = 0.5f / texWidth, dv = 0.5f / texHeight;
+            if (srcWidth >= 1) { u0 += du; u1 -= du; }
+            if (srcHeight >= 1) { v0 += dv; v1 -= dv; }
         }
 
         /// <summary>
@@ -971,4 +1031,7 @@ void main()
 
     /// <summary>A screen-space scissor rectangle (pixels) for the stock UI renderer's batches.</summary>
     public readonly record struct UiClip(int X, int Y, int Width, int Height);
+
+    /// <summary>A window with a size but no place of its own as drawn this frame (<see cref="StockUiRenderer.ReportResizable"/>).</summary>
+    public readonly record struct StockUiResizableWindow(string WindowId, UiMenuFrame Frame, StockUiPlacement At, float Width, float Height, UiAnchor FixedCorner);
 }

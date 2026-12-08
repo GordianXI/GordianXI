@@ -11,10 +11,12 @@ namespace Gordian.Engine.Ui
     /// <see cref="StockUiLayout.MoveTo"/>. The two differ when the client draws more than the frame (a log window's
     /// title band sits above its frame). The overlay's own controls (the default-layout button) are regions too,
     /// with <see cref="IsButton"/> set; they are clicked, not dragged. <see cref="Anchor"/> is the screen corner the window
-    /// hugs; its resize handle (#621) sits on the opposite corner (<see cref="HandleRect"/>).
+    /// hugs; its resize handle (#621) sits on the opposite corner (<see cref="HandleRect"/>). A region that is not
+    /// <see cref="Movable"/> (a window with a size of its own but no place of its own, <see cref="StockUiWindowIds.IsScaleOnly"/>)
+    /// is resized by its handle and not dragged.
     /// </summary>
     public readonly record struct StockUiDragRegion(string WindowId, UiMenuFrame Frame, float OriginX, float OriginY, float Scale,
-        float X, float Y, float Width, float Height, bool Placeholder, UiAnchor Anchor = UiAnchor.TopLeft, float HandleSize = 0)
+        float X, float Y, float Width, float Height, bool Placeholder, UiAnchor Anchor = UiAnchor.TopLeft, float HandleSize = 0, bool Movable = true)
     {
         public bool Contains(float px, float py) => px >= X && py >= Y && px < X + Width && py < Y + Height;
 
@@ -176,17 +178,21 @@ namespace Gordian.Engine.Ui
         /// Registers a window drawn this frame. <paramref name="placement"/> is the frame's resolved placement (its
         /// origin is what a move writes back); the hit rectangle defaults to the frame's extent at that placement.
         /// <paramref name="placeholder"/> marks a window drawn only because the UI is unlocked (it has no content).
+        /// <paramref name="fixedCorner"/> is the corner a resize keeps in place when the window has no placement of its own
+        /// (default: the layout's anchor for it, else the frame's). Windows with a size but no place of their own
+        /// (<see cref="StockUiWindowIds.IsScaleOnly"/>) are resized but not moved.
         /// </summary>
         public void Register(string windowId, UiMenuFrame frame, StockUiPlacement placement,
-            float? hitX = null, float? hitY = null, float? hitWidth = null, float? hitHeight = null, bool placeholder = false)
+            float? hitX = null, float? hitY = null, float? hitWidth = null, float? hitHeight = null, bool placeholder = false, UiAnchor? fixedCorner = null)
         {
             lock (_sync)
             {
-                var anchor = _layout?.AnchorOf(windowId, frame) ?? frame.Anchor;
+                bool placed = _layout?.HasPositionOverride(windowId) ?? false;
+                var anchor = !placed && fixedCorner is { } corner ? corner : _layout?.AnchorOf(windowId, frame) ?? frame.Anchor;
                 var region = new StockUiDragRegion(windowId, frame, placement.X, placement.Y, placement.Scale,
                     hitX ?? placement.X, hitY ?? placement.Y,
                     hitWidth ?? frame.Width * placement.Scale, hitHeight ?? frame.Height * placement.Scale, placeholder,
-                    anchor, HandleUnits * _uiScale);
+                    anchor, HandleUnits * _uiScale, !StockUiWindowIds.IsScaleOnly(windowId));
                 _building.Add(region);
             }
         }
@@ -232,7 +238,7 @@ namespace Gordian.Engine.Ui
                     _grabX = x - hx;
                     _grabY = y - hy;
                     _startWindowScale = _windowScale = layout?.WindowScale(handle.WindowId) ?? 1.0f;
-                    _placed = layout?.HasPositionOverride(handle.WindowId) ?? false;
+                    _placed = handle.Movable && (layout?.HasPositionOverride(handle.WindowId) ?? false);
                     _dragX = handle.X;
                     _dragY = handle.Y;
                     return true;
@@ -240,6 +246,8 @@ namespace Gordian.Engine.Ui
                 var hit = HitTest(_regions, x, y);
                 if (hit is not { } r) return false;
                 region = r;
+                // A window that only resizes (#621 round 2) lets the press through: its menu (a prompt's Yes / No) still takes it.
+                if (!region.Movable) return false;
                 if (!region.IsButton)
                 {
                     _drag = region;

@@ -138,6 +138,75 @@ namespace Gordian.App.Tests.Graphics
         }
 
         /// <summary>
+        /// The main menu drawn at twice the size has no dark line down its rows (#621 round 2): each row's plate is two parts
+        /// side by side (<c>buttonto</c> 16,0 and 0,16), and bilinear filtering at their scaled edges used to blend in the
+        /// texels beyond each rectangle. Along the last row's plate the darkest pixel across the seam stays near the row's
+        /// median (it was some 55 levels darker). Writes menu_2x.png when GORDIAN_UI_DUMP is set.
+        /// </summary>
+        [Fact]
+        public void MainMenuAtTwiceTheSize_HasNoSeamDownItsRows()
+        {
+            RetailData.SkipIfMissing(windowsOnly: true);
+            var rm = new Gordian.Core.Resources.ResourceManager(GameDirectory);
+            rm.InitializeFileTable();
+            var library = UiResourceLibrary.Load(rm);
+            var font = library != null ? UiFont.FromLibrary(library) : null;
+            if (library == null || font == null) return;
+
+            const uint width = 320, height = 460;
+            const float scale = 2, x0 = 20, y0 = 10;
+            IntPtr hwnd = CreateWindowExW(0, "static", "StockUiSeamTest", unchecked((int)0x80000000), 0, 0, (int)width, (int)height, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+            var devices = new VeldridDeviceManager();
+            devices.Initialize(NeoVeldrid.SwapchainSource.CreateWin32(hwnd, IntPtr.Zero), width, height, GraphicsBackendPreference.Direct3D11, vsync: false);
+            var gd = devices.Device;
+            if (gd == null) { DestroyWindow(hwnd); return; }
+            try
+            {
+                var format = gd.SwapchainFramebuffer.ColorTargets[0].Target.Format;
+                var color = gd.ResourceFactory.CreateTexture(NeoVeldrid.TextureDescription.Texture2D(width, height, 1, 1, format, NeoVeldrid.TextureUsage.RenderTarget | NeoVeldrid.TextureUsage.Sampled));
+                var framebuffer = gd.ResourceFactory.CreateFramebuffer(new NeoVeldrid.FramebufferDescription(null, color));
+                var cl = gd.ResourceFactory.CreateCommandList();
+                cl.Begin();
+                cl.SetFramebuffer(framebuffer);
+                cl.ClearColorTarget(0, new NeoVeldrid.RgbaFloat(0.9f, 0.9f, 0.9f, 1.0f));
+                cl.End();
+                gd.SubmitCommands(cl);
+
+                var menus = new StockUiMenuController { Library = library };
+                Assert.True(menus.OpenMainMenu());
+                using var renderer = new StockUiRenderer(gd, framebuffer.OutputDescription);
+                renderer.Begin(library);
+                StockUiMenuWindow.Draw(renderer, library, font, menus.OpenMenus[0], new StockUiPlacement(x0, y0, scale, false), 0);
+                renderer.End(framebuffer, width, height);
+
+                var pixels = ReadBack(gd, color, width, height);
+                string? dumpDir = Environment.GetEnvironmentVariable("GORDIAN_UI_DUMP");
+                if (!string.IsNullOrEmpty(dumpDir))
+                {
+                    Directory.CreateDirectory(dumpDir);
+                    SavePng(Path.Combine(dumpDir, "menu_2x.png"), pixels, (int)width, (int)height);
+                }
+
+                // The last row ("Map") spans layout y 184-200; its plate's halves meet near x 64-66, right of the label.
+                int y = (int)(y0 + 188 * scale);
+                var levels = new System.Collections.Generic.List<int>();
+                for (int x = (int)(x0 + 56 * scale); x < (int)(x0 + 76 * scale); x++)
+                {
+                    var p = Pixel(pixels, width, x, y);
+                    levels.Add((p.R + p.G + p.B) / 3);
+                }
+                levels.Sort();
+                int darkest = levels[0], median = levels[levels.Count / 2];
+                Assert.True(darkest >= median - 15, $"darkest {darkest} against the row's median {median}: a seam down the row");
+            }
+            finally
+            {
+                devices.Dispose();
+                DestroyWindow(hwnd);
+            }
+        }
+
+        /// <summary>
         /// Renders the open main menu (cursor on the third entry) and a "Log out?" prompt at 1:1 through the menu
         /// controller and <see cref="StockUiMenuWindow"/>; writes gpu_menu.png when GORDIAN_UI_DUMP is set.
         /// </summary>

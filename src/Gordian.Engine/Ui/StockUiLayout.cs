@@ -80,6 +80,34 @@ namespace Gordian.Engine.Ui
 
         /// <summary>The player check window ("inspect", top-left); its item and comment windows follow it.</summary>
         public const string Check = "check";
+
+        /// <summary>
+        /// Log Window 2 (#621 round 2): placed and sized on its own. Until moved it sits above Window 1 (Vertical) or beside it
+        /// (Horizontal), as retail has it.
+        /// </summary>
+        public const string Log2 = "log2";
+
+        /// <summary>The help bar at the top of the screen (<c>titlewin</c> and <c>helpwind</c>): one size wherever it shows (#621 round 2).</summary>
+        public const string HelpBar = "help";
+
+        /// <summary>The item info window, whichever window it describes an item for (#621 round 2).</summary>
+        public const string ItemInfo = "iteminfo";
+
+        /// <summary>The yes / no prompts on the log (Log Out, Shut Down and the like: <c>comyn</c>, <c>yesno</c>; #621 round 2).</summary>
+        public const string Prompt = "prompt";
+
+        /// <summary>The Check window's bazaar comment (<c>comment</c>), on the log (#621 round 2).</summary>
+        public const string CheckComment = "comment";
+
+        /// <summary>The event's screen text in its message mode (#621 round 2).</summary>
+        public const string EventText = "eventtext";
+
+        /// <summary>
+        /// Windows with a size of their own but no place of their own (#621 round 2): each goes where its parent or the screen
+        /// puts it, so the unlocked UI resizes them but does not move them, and <c>/uilayout &lt;window&gt;</c> only scales or
+        /// resets them.
+        /// </summary>
+        public static bool IsScaleOnly(string windowId) => windowId is HelpBar or ItemInfo or Prompt or CheckComment or EventText;
     }
 
     /// <summary>

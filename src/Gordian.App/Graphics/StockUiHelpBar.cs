@@ -18,6 +18,11 @@ namespace Gordian.App.Graphics
     /// The bar goes either at the DAT's places on the screen (<see cref="DrawOnScreen"/>) or at those places relative to a
     /// window that was moved (<see cref="DrawBeside"/>), so it follows the window as the authored layout has it.
     /// </para>
+    /// <para>
+    /// It has one size wherever it shows (#621 round 2): the global scale times its own (<see cref="StockUiWindowIds.HelpBar"/>,
+    /// <see cref="StockUiRenderer.OwnWindowScale"/>), not the scale of the window it belongs to. Beside a moved window it keeps
+    /// its bottom-left corner where the authored layout puts it, so a larger bar grows up and right, away from the window.
+    /// </para>
     /// </summary>
     public static class StockUiHelpBar
     {
@@ -53,10 +58,44 @@ namespace Gordian.App.Graphics
         /// </summary>
         public static float BoxHeight(float frameHeight, int textSize) => frameHeight + StockUiLogFont.CellHeight * (Math.Max(1, textSize) - 1);
 
-        /// <summary>The help bar at its authored places on a screen <paramref name="width"/> x <paramref name="height"/> px.</summary>
+        /// <summary>
+        /// The help bar's authored top and bottom edges (layout px, the title and help boxes together), or null when the UI DAT
+        /// lacks both.
+        /// </summary>
+        public static (float Top, float Bottom)? AuthoredEdges(UiResourceLibrary library)
+        {
+            float top = float.MaxValue, bottom = float.MinValue;
+            foreach (string name in new[] { StockUiCheck.TitleMenu, StockUiCheck.HelpMenu })
+            {
+                if (!library.TryGetMenu(name, out var menu)) continue;
+                top = Math.Min(top, menu.Frame.Y);
+                bottom = Math.Max(bottom, menu.Frame.Y + menu.Frame.Height);
+            }
+            return top <= bottom ? (top, bottom) : null;
+        }
+
+        /// <summary>The help bar's bottom edge (screen px) at its authored places at <paramref name="scale"/>, or null when the UI DAT lacks it.</summary>
+        public static float? OnScreenBottom(UiResourceLibrary library, float scale, uint width, uint height)
+        {
+            float? bottom = null;
+            foreach (string name in new[] { StockUiCheck.TitleMenu, StockUiCheck.HelpMenu })
+            {
+                if (!library.TryGetMenu(name, out var menu)) continue;
+                var f = menu.Frame;
+                float b = StockUiLayout.Place(f.Anchor, f.X, f.Y, f.Width, f.Height, scale, width, height).Bottom(f.Height);
+                bottom = bottom is { } other ? Math.Max(other, b) : b;
+            }
+            return bottom;
+        }
+
+        /// <summary>
+        /// The help bar at its authored places on a screen <paramref name="width"/> x <paramref name="height"/> px, at its own size
+        /// (<see cref="StockUiRenderer.ScaleOf"/>; <paramref name="scale"/> without one).
+        /// </summary>
         public static void DrawOnScreen(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont,
             string? title, string? text, float scale, uint width, uint height, int? numerator = null, int? denominator = null)
         {
+            scale = renderer.ScaleOf(StockUiWindowIds.HelpBar, scale);
             StockUiPlacement? titleAt = null, helpAt = null;
             // No title (the Status window, whose stats side stands where the title box would): the help line alone.
             if (title != null && library.TryGetMenu(StockUiCheck.TitleMenu, out var titleWindow))
@@ -69,7 +108,7 @@ namespace Gordian.App.Graphics
                 var f = help.Frame;
                 helpAt = StockUiLayout.Place(f.Anchor, f.X, f.Y, f.Width, f.Height, scale, width, height);
             }
-            Draw(renderer, library, font, logFont, title, text, titleAt, helpAt, width, numerator, denominator);
+            Draw(renderer, library, font, logFont, title, text, titleAt, helpAt, width, numerator, denominator, UiAnchor.TopLeft);
         }
 
         /// <summary>
@@ -84,14 +123,41 @@ namespace Gordian.App.Graphics
                 ? StockUiWindowPlacement.Beside(placement, frame, titleWindow.Frame) : null;
             StockUiPlacement? helpAt = library.TryGetMenu(StockUiCheck.HelpMenu, out var help)
                 ? StockUiWindowPlacement.Beside(placement, frame, help.Frame) : null;
-            Draw(renderer, library, font, logFont, title, text, titleAt, helpAt, screen.Width > 0 ? screen.Width : null, numerator, denominator);
+            float ps = placement.Scale, hs = renderer.ScaleOf(StockUiWindowIds.HelpBar, ps);
+            if (Math.Abs(hs - ps) > 0.001f && (titleAt ?? helpAt) is { } first)
+            {
+                // A window at its own place (moved down under the help bar, StockUiWindowPlacement.BelowHelpBar) has its help bar
+                // at the bar's own place on the screen, at the bar's own size.
+                var firstFrame = titleAt != null ? titleWindow!.Frame : help!.Frame;
+                if (screen.Width > 0 && screen.Height > 0)
+                {
+                    var authored = StockUiLayout.Place(firstFrame.Anchor, firstFrame.X, firstFrame.Y, firstFrame.Width, firstFrame.Height, ps, screen.Width, screen.Height);
+                    float push = StockUiWindowPlacement.HelpBarPush(renderer, frame, ps);
+                    if (Math.Abs(first.X - authored.X) < 0.5f && Math.Abs(first.Y - authored.Y - push) < 0.5f)
+                    {
+                        DrawOnScreen(renderer, library, font, logFont, title, text, ps, (uint)screen.Width, (uint)screen.Height, numerator, denominator);
+                        return;
+                    }
+                }
+                // Beside a moved window: the bar's bottom-left corner stays where the authored layout puts it, the bar at its own size.
+                float left = first.X, bottom = float.MinValue;
+                if (titleAt is { } t0) bottom = Math.Max(bottom, t0.Y + titleWindow!.Frame.Height * ps);
+                if (helpAt is { } h0) bottom = Math.Max(bottom, h0.Y + help!.Frame.Height * ps);
+                float ratio = hs / ps;
+                StockUiPlacement Rescale(StockUiPlacement at) => new(left + (at.X - left) * ratio, bottom - (bottom - at.Y) * ratio, hs, false);
+                if (titleAt is { } t1) titleAt = Rescale(t1);
+                if (helpAt is { } h1) helpAt = Rescale(h1);
+            }
+            Draw(renderer, library, font, logFont, title, text, titleAt, helpAt, screen.Width > 0 ? screen.Width : null, numerator, denominator, UiAnchor.BottomLeft);
         }
 
         private static void Draw(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont,
-            string? title, string? text, StockUiPlacement? titleAt, StockUiPlacement? helpAt, float? screenWidth, int? numerator, int? denominator)
+            string? title, string? text, StockUiPlacement? titleAt, StockUiPlacement? helpAt, float? screenWidth, int? numerator, int? denominator,
+            UiAnchor fixedCorner)
         {
             renderer.HelpBarsDrawn++;
             int size = renderer.LogTextSize;
+            ReportResizable(renderer, library, title != null ? titleAt : null, helpAt, size, fixedCorner);
             if (titleAt is { } t && title != null && library.TryGetMenu(StockUiCheck.TitleMenu, out var titleWindow))
             {
                 float s = t.Scale;
@@ -164,6 +230,36 @@ namespace Gordian.App.Graphics
                     }
                 }
             }
+        }
+
+        /// <summary>
+        /// The help bar's extent for its resize handle in the unlocked UI (#621 round 2): the title box and the help box at its
+        /// authored width (not stretched to the screen's edge, so the handle stays within reach and the bar can grow).
+        /// </summary>
+        private static void ReportResizable(StockUiRenderer renderer, UiResourceLibrary library, StockUiPlacement? titleAt, StockUiPlacement? helpAt,
+            int size, UiAnchor fixedCorner)
+        {
+            float left = float.MaxValue, top = float.MaxValue, right = float.MinValue, bottom = float.MinValue;
+            UiMenuFrame? frame = null;
+            StockUiPlacement origin = default;
+            void Add(StockUiPlacement? at, string name)
+            {
+                if (at is not { } a || !library.TryGetMenu(name, out var menu)) return;
+                var f = menu.Frame;
+                if (frame == null)
+                {
+                    frame = f;
+                    origin = a;
+                }
+                left = Math.Min(left, a.X);
+                top = Math.Min(top, a.Y);
+                right = Math.Max(right, a.X + f.Width * a.Scale);
+                bottom = Math.Max(bottom, a.Y + BoxHeight(f.Height, size) * a.Scale);
+            }
+            Add(titleAt, StockUiCheck.TitleMenu);
+            Add(helpAt, StockUiCheck.HelpMenu);
+            if (frame == null) return;
+            renderer.ReportResizable(StockUiWindowIds.HelpBar, frame, origin with { X = left, Y = top }, right - left, bottom - top, fixedCorner);
         }
     }
 }

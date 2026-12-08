@@ -110,6 +110,8 @@ namespace Gordian.App.Graphics
         {
             if (!library.TryGetMenu(box, out var window)) return;
             var at = Place(window, box, scale, width, height, party);
+            // At its DAT place under the help bar, it goes below a larger help bar with the lists (#621 round 2).
+            if (box != StockUiStatusPages.UnityBox) at = StockUiWindowPlacement.BelowHelpBar(renderer, window.Frame, at, height);
             renderer.DrawMenu(window, at, includeButtons: false, opaqueBody: true);
             if (points == null) return;
             var inv = CultureInfo.InvariantCulture;
@@ -264,7 +266,8 @@ namespace Gordian.App.Graphics
                     if (library.TryGetMenu(StockUiStatusPages.InfoBox, out var empty))
                     {
                         var e = empty.Frame;
-                        renderer.DrawMenu(empty, StockUiLayout.Place(e.Anchor, e.X, e.Y, e.Width, e.Height, scale, width, height), includeButtons: false, opaqueBody: true);
+                        renderer.DrawMenu(empty, StockUiWindowPlacement.BelowHelpBar(renderer, e, StockUiLayout.Place(e.Anchor, e.X, e.Y, e.Width, e.Height, scale, width, height), height),
+                            includeButtons: false, opaqueBody: true);
                     }
                     return;
                 case StockUiProgressionList.Merits when top.SelectedRowKey > 0:
@@ -310,7 +313,8 @@ namespace Gordian.App.Graphics
             }
             if (nameId < 0 || !library.TryGetMenu(menuName, out var window)) return;
             var f = window.Frame;
-            var at = StockUiLayout.Place(f.Anchor, f.X, f.Y, f.Width, f.Height, scale, width, height);
+            // Under its list, below a larger help bar with it (#621 round 2).
+            var at = StockUiWindowPlacement.BelowHelpBar(renderer, f, StockUiLayout.Place(f.Anchor, f.X, f.Y, f.Width, f.Height, scale, width, height), height);
             renderer.DrawMenu(window, at, includeButtons: false, opaqueBody: true);
             float s = at.Scale;
             string name = strings?.Invoke(nameId) is { Length: > 0 } n ? n : top.Rows[row].Text;

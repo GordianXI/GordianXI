@@ -90,16 +90,18 @@ namespace Gordian.App.Graphics
         {
             var lines = check.CommentLines;
             if (lines.Count == 0 || !library.TryGetMenu(StockUiCheck.CommentMenu, out var comment)) return;
-            float s = placement.Scale;
+            // The comment has a size of its own (#621 round 2): its left edge where the check window puts it, its bottom on the log.
+            float s = renderer.ScaleOf(StockUiWindowIds.CheckComment, placement.Scale);
             int t = renderer.LogTextSize;
             var shown = CommentRows(lines, StockUiTextBoxes.Measure(font, logFont), comment.Frame.Width, t);
             float frameHeight = CommentHeight(comment.Frame.Height, shown.Count, t);
-            var beside = StockUiWindowPlacement.Beside(placement, frame, comment.Frame);
+            var beside = StockUiWindowPlacement.Beside(placement, frame, comment.Frame) with { Scale = s };
             float h = frameHeight * s;
             float? hidden = screen.Height > 0
                 ? StockUiLayout.Place(comment.Frame.Anchor, comment.Frame.X, comment.Frame.Y, comment.Frame.Width, frameHeight, s, screen.Width, screen.Height).Y
                 : null;
             var at = beside with { Y = StockUiWindowPlacement.TopOnLog(screen, s, h, beside.Y, hidden) };
+            renderer.ReportResizable(StockUiWindowIds.CheckComment, comment.Frame, at, comment.Frame.Width * s, h, UiAnchor.BottomLeft);
             renderer.DrawMenu(comment, at, includeButtons: false, opaqueBody: true, frameHeight: frameHeight != comment.Frame.Height ? frameHeight : null);
             for (int i = 0; i < shown.Count; i++)
             {

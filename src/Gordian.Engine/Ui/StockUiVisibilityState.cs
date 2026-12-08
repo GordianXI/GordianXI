@@ -171,6 +171,7 @@ namespace Gordian.Engine.Ui
                 case StockUiWindowIds.Alliance2: return StockUiElement.Alliance;
                 case StockUiWindowIds.StatusIcons: return StockUiElement.Buffs;
                 case StockUiWindowIds.Log:
+                case StockUiWindowIds.Log2:
                 case StockUiWindowIds.ChatInput: return StockUiElement.Chat;
                 case StockUiWindowIds.MainMenu:
                 case StockUiWindowIds.Query:

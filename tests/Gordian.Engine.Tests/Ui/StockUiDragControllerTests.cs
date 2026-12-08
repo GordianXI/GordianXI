@@ -305,5 +305,55 @@ namespace Gordian.Engine.Tests.Ui
             Assert.True(drag.OnMouseDown(466, 100));
             Assert.Equal(StockUiWindowIds.Log, drag.ResizingWindow);
         }
-    }
+    
+        private static readonly UiMenuFrame Comment = new() { X = 16, Y = 240, Width = 252, Height = 56, Anchor = UiAnchor.TopLeft };
+
+        [Fact]
+        public void AScaleOnlyWindow_ResizesByItsHandle_ButIsNotDragged_AndItsPressGoesThrough()
+        {
+            // The Check comment (#621 round 2): its own size, no place of its own. Registered with its bottom-left held (on the log).
+            var layout = new StockUiLayout { Unlocked = true };
+            var drag = new StockUiDragController();
+            drag.BeginFrame(layout, ScreenWidth, ScreenHeight);
+            drag.Register(StockUiWindowIds.CheckComment, Comment, new StockUiPlacement(100, 500, 1, false), fixedCorner: UiAnchor.BottomLeft);
+            drag.EndFrame();
+
+            var region = drag.Regions[0];
+            Assert.False(region.Movable);
+            Assert.Equal(UiAnchor.BottomLeft, region.Anchor);
+            // A press on the body is not the unlocked UI's: the window's own buttons still take it.
+            Assert.False(drag.OnMouseDown(150, 530));
+            Assert.Null(drag.DraggingWindow);
+
+            // Its handle (top-right, away from the held bottom-left corner) resizes it; the release writes the scale only.
+            Assert.True(drag.OnMouseDown(352, 500));
+            Assert.Equal(StockUiWindowIds.CheckComment, drag.ResizingWindow);
+            Assert.False(drag.TryGetDragPosition(StockUiWindowIds.CheckComment, out _, out _));
+            drag.OnMouseMove(352 + 126, 500 - 28);
+            Assert.True(drag.TryGetDragScale(StockUiWindowIds.CheckComment, out float scale));
+            Assert.Equal(1.5f, scale);
+            drag.OnMouseUp(352 + 126, 500 - 28);
+            Assert.Equal(1.5f, layout.WindowScale(StockUiWindowIds.CheckComment));
+            Assert.False(layout.HasPositionOverride(StockUiWindowIds.CheckComment));
+        }
+
+        [Fact]
+        public void TheFixedCorner_IsTheLayoutsAnchor_OnceTheWindowIsPlaced()
+        {
+            // Log Window 2 (#621 round 2) beside Window 1 holds its bottom-right until the player moves it.
+            var layout = new StockUiLayout { Unlocked = true };
+            var drag = new StockUiDragController();
+            drag.BeginFrame(layout, ScreenWidth, ScreenHeight);
+            drag.Register(StockUiWindowIds.Log2, Log, new StockUiPlacement(600, 800, 1, false), fixedCorner: UiAnchor.BottomRight);
+            drag.EndFrame();
+            Assert.Equal(UiAnchor.BottomRight, drag.Regions[0].Anchor);
+            Assert.True(drag.Regions[0].Movable);
+
+            layout.MoveTo(StockUiWindowIds.Log2, Log, 100, 100, ScreenWidth, ScreenHeight); // the top-left quarter
+            drag.BeginFrame(layout, ScreenWidth, ScreenHeight);
+            drag.Register(StockUiWindowIds.Log2, Log, new StockUiPlacement(100, 100, 1, false), fixedCorner: UiAnchor.BottomRight);
+            drag.EndFrame();
+            Assert.Equal(UiAnchor.TopLeft, drag.Regions[0].Anchor);
+        }
+}
 }

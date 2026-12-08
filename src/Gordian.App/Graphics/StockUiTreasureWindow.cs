@@ -63,11 +63,11 @@ namespace Gordian.App.Graphics
             var page = menu.ShownDescriptionPage;
             if (page == null) return;
             float s = placement.Scale;
-            float h = StockUiItemInfoWindow.HeightOf(library, page, s);
+            float h = StockUiItemInfoWindow.HeightOf(library, page, StockUiItemInfoWindow.ScaleOf(renderer, s));
             var frame = menu.Menu.Frame;
             var at = StockUiWindowPlacement.Beside(placement, frame, StockUiItemInfoWindow.FrameOf(library, page)?.Frame.X ?? frame.X, StockUiItemInfoWindow.DefaultTop);
             float y = StockUiWindowPlacement.TopOnLog(screen, s, h, at.Y, screen.Height - h - HiddenLogBottom * s);
-            StockUiItemInfoWindow.Draw(renderer, library, font, logFont, menu, at with { Y = y }, timestamp);
+            StockUiItemInfoWindow.Draw(renderer, library, font, logFont, menu, at with { Y = y }, timestamp, fixedCorner: UiAnchor.BottomLeft);
         }
 
         /// <summary>The description's bottom above the screen's bottom while the log is hidden (layout 448 - 296).</summary>

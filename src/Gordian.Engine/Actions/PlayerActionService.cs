@@ -3177,14 +3177,15 @@ namespace Gordian.Engine.Actions
 
         private const string UiLayoutUsage =
             "Usage: /uilayout [unlock | lock | grid <on|off|4-64> | snap <on|off> | snap edges <on|off> | scale <n> | display <auto|off> | skin <1-8> | tp <on|off> | merits <on|off> | buffs <on|off|left|right> | names <n|default> | font log size <1-3|default> | reset [positions|sizes]] or /uilayout <window> <hide | show | reset | scale <n|default> | move <x> <y> [topleft|topright|bottomleft|bottomright]>. " +
-            "Windows: log, chat, party, alliance1, alliance2, target, status, menu, query, command, shop, dead, check. Positions are 512x448 layout pixels, measured from the side of the window's anchor corner. " +
+            "Windows: log, log2, chat, party, alliance1, alliance2, target, status, menu, query, command, shop, dead, check; help, iteminfo, prompt, comment and eventtext take scale and reset only. Positions are 512x448 layout pixels, measured from the side of the window's anchor corner. " +
             "While unlocked, drag the outlined windows with the mouse, and their corner handles to resize them.";
 
         private static readonly string[] UiWindowIds =
         {
             StockUiWindowIds.Log, StockUiWindowIds.ChatInput, StockUiWindowIds.Party, StockUiWindowIds.Alliance1, StockUiWindowIds.Alliance2,
             StockUiWindowIds.Target, StockUiWindowIds.StatusIcons, StockUiWindowIds.MainMenu, StockUiWindowIds.Query, StockUiWindowIds.CommandMenu,
-            StockUiWindowIds.Shop, StockUiWindowIds.Death, StockUiWindowIds.Check,
+            StockUiWindowIds.Shop, StockUiWindowIds.Death, StockUiWindowIds.Check, StockUiWindowIds.Log2,
+            StockUiWindowIds.HelpBar, StockUiWindowIds.ItemInfo, StockUiWindowIds.Prompt, StockUiWindowIds.CheckComment, StockUiWindowIds.EventText,
         };
 
         /// <summary>
@@ -3325,6 +3326,11 @@ namespace Gordian.Engine.Actions
 
             string? window = Array.Find(UiWindowIds, id => id == first);
             if (window == null || parts.Length < 2) return PlayerActionResult.Warn(UiLayoutUsage, Kind);
+            // The windows that follow their parent or the screen have a size of their own but no place (#621 round 2).
+            if (StockUiWindowIds.IsScaleOnly(window) && parts[1].ToLowerInvariant() is not ("scale" or "reset"))
+            {
+                return PlayerActionResult.Warn($"The {window} window goes where its menu or the screen puts it: /uilayout {window} <scale <n|default> | reset>.", Kind);
+            }
 
             // The log and its input line are one chat window to hide or show: "chat" alone used to take only the input line.
             string? chatPartner = window switch

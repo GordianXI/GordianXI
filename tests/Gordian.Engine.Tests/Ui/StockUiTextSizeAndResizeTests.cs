@@ -169,5 +169,40 @@ namespace Gordian.Engine.Tests.Ui
             Assert.True(pages.Count > 2);
             Assert.All(pages.Take(pages.Count - 1), p => Assert.True(p.HasMore));
         }
-    }
+    
+        [Theory]
+        [InlineData(StockUiWindowIds.HelpBar)]
+        [InlineData(StockUiWindowIds.ItemInfo)]
+        [InlineData(StockUiWindowIds.Prompt)]
+        [InlineData(StockUiWindowIds.CheckComment)]
+        [InlineData(StockUiWindowIds.EventText)]
+        public void Command_TheWindowsWithoutAPlaceOfTheirOwn_TakeScaleAndResetOnly(string window)
+        {
+            // #621 round 2: each has its own size, used wherever it shows; its place is its menu's or the screen's.
+            Assert.True(StockUiWindowIds.IsScaleOnly(window));
+            var service = CreateService();
+            Assert.True(service.ApplyUiLayoutCommand($"{window} scale 1.5").Success);
+            Assert.Equal(1.5f, service.UiLayout.WindowScale(window));
+            Assert.False(service.ApplyUiLayoutCommand($"{window} move 10 20").Success);
+            Assert.False(service.ApplyUiLayoutCommand($"{window} hide").Success);
+            Assert.False(service.UiLayout.HasPositionOverride(window));
+            Assert.True(service.ApplyUiLayoutCommand($"{window} reset").Success);
+            Assert.Equal(1f, service.UiLayout.WindowScale(window));
+        }
+
+        [Fact]
+        public void Command_LogWindow2_IsPlacedAndSizedOnItsOwn()
+        {
+            var service = CreateService();
+            Assert.False(StockUiWindowIds.IsScaleOnly(StockUiWindowIds.Log2));
+            Assert.True(service.ApplyUiLayoutCommand("log2 move 16 100 topleft").Success);
+            Assert.True(service.ApplyUiLayoutCommand("log2 scale 1.25").Success);
+            Assert.True(service.UiLayout.HasPositionOverride(StockUiWindowIds.Log2));
+            Assert.False(service.UiLayout.HasPositionOverride(StockUiWindowIds.Log));
+            Assert.Equal(1.25f, service.UiLayout.WindowScale(StockUiWindowIds.Log2));
+            Assert.Equal(1f, service.UiLayout.WindowScale(StockUiWindowIds.Log));
+            // Hidden with the chat (the log's element, #29).
+            Assert.Equal(StockUiElement.Chat, StockUiVisibilityState.ElementOf(StockUiWindowIds.Log2, inParty: false));
+        }
+}
 }
