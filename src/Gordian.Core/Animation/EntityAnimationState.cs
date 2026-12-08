@@ -4,6 +4,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
+using Gordian.Core.Diagnostics;
 using Gordian.Core.Network.Packets;
 using Gordian.Core.Resources.Graphics;
 using Gordian.Core.Resources.Models;
@@ -621,8 +622,9 @@ namespace Gordian.Core.Animation
                 bool scheduleLeft = _isWorkSchedule && !PlaysWorkSchedule(newCategory, subAnimation);
                 bool movedOff = isLocomotion && !_actionAllowsLocomotion && !SlidesWhileMoving;
                 // A raise being accepted plays on the dead body, until the character has come alive: a second KO then ends it.
+                // A released avatar's departure plays on its body under status 3 the same way (#889).
                 bool diedUnder = newCategory == AnimationCategory.Death
-                    && !(_actionRequest?.IsRaiseAccept == true && Current == AnimationCategory.Death);
+                    && !(_actionRequest?.PlaysWhileDead == true && Current == AnimationCategory.Death);
                 if (modelChanged || diedUnder || movedOff || movingSwingStopped || scheduleLeft)
                 {
                     if (modelChanged) _lastModel = model;
@@ -938,7 +940,8 @@ namespace Gordian.Core.Animation
 
         /// <summary>
         /// Starts the oldest queued action that is not stale. While the entity is <paramref name="dead"/>, only one that
-        /// <see cref="ActionRequest.IsRaiseAccept"/> starts (#812); any other waits at the head.
+        /// <see cref="ActionRequest.PlaysWhileDead"/> starts (a Raise accepted, #812; a released avatar's departure, #889); any
+        /// other waits at the head.
         /// </summary>
         private bool TryStartNextAction(EntityModel model, bool isMoving, long now, bool dead)
         {
@@ -956,7 +959,7 @@ namespace Gordian.Core.Animation
                     request.DeliverHits();
                     continue;
                 }
-                if (dead && !request.IsRaiseAccept)
+                if (dead && !request.PlaysWhileDead)
                 {
                     _queuedActions.Insert(0, request);
                     return false;
@@ -1353,7 +1356,7 @@ namespace Gordian.Core.Animation
                     // The dual-wield off-hand pack has its own moving swings (#308); the hand-to-hand packs' bti* do not.
                     return prefix == "bti" && routines.ContainsKey("btf0")
                         ? ResolveSwing(model, prefix, "btf0", "btb0", "btl0", "btr0", isMoving)
-                        : ResolveSwing(model, prefix, "atf0", "atb0", "atl0", "atr0", isMoving);
+                        : ResolveSwing(model, prefix, "atf0", "atb0", "atl0", "atr0", isMoving, request);
 
                 case ActionMotion.Counter:
                     var counter = ResolveSwing(model, "cni", "cnf0", "cnb0", "cnl0", "cnr0", isMoving);
@@ -1452,8 +1455,24 @@ namespace Gordian.Core.Animation
             return "ati";
         }
 
+        /// <summary>
+        /// The direction swings a model may carry, by the target's bearing from its facing in eighths of a turn clockwise:
+        /// compass points with the model facing north (<c>nn</c> in front, <c>ee</c> on its right, <c>ss</c> behind, <c>ww</c>
+        /// on its left). A scan of the retail DATs (2026-12-07) finds the eight together in 78 files. Retail plays the one for the target's bearing (#637: Fafnir, model 783, fought from each of the eight
+        /// centres under LandSandBoat <c>NO_TURN</c>, 58 rounds, every one matching).
+        /// </summary>
+        internal static readonly string[] DirectionSwings = { "atnn", "atne", "atee", "ates", "atss", "atsw", "atww", "atwn" };
+
+        /// <summary>
+        /// The direction swing for a target at <paramref name="bearingRadians"/> clockwise from the actor's facing: the
+        /// eighth of a turn centred on it (#637). PROVISIONAL: only the eight centres were checked against retail, so the
+        /// boundaries halfway between them are the simplest fit, not a measured one.
+        /// </summary>
+        internal static string DirectionSwingFor(float bearingRadians) =>
+            DirectionSwings[(int)MathF.Round(bearingRadians / (MathF.Tau / DirectionSwings.Length)) & (DirectionSwings.Length - 1)];
+
         private (MotionRoutine? Routine, bool AllowsLocomotion) ResolveSwing(EntityModel model, string standingPrefix,
-            string forward, string back, string left, string right, bool isMoving)
+            string forward, string back, string left, string right, bool isMoving, ActionRequest? request = null)
         {
             var routines = model.MotionRoutines;
             if (isMoving)
@@ -1467,6 +1486,15 @@ namespace Gordian.Core.Animation
                 };
                 // No moving swing on this model: nothing plays (a standing swing would slide), the hit still lands.
                 return routines.TryGetValue(name, out var moving) && moving.Segments.Count > 0 ? (moving, true) : (null, true);
+            }
+
+            // A model with the direction swings (Fafnir's front lunge, side swings, tail sweeps) swings at where its target
+            // stands, not at random (#637).
+            if (standingPrefix == "ati" && request?.TargetBearingRadians is { } bearing &&
+                routines.TryGetValue(DirectionSwingFor(bearing), out var directed) && directed.Segments.Count > 0)
+            {
+                GordianLog.Debug(LogCategories.Anim, $"Swing {directed.Name} on {request.ActorId:X8}: target at {bearing * (180f / MathF.PI):F0} degrees from its facing (#637).");
+                return (directed, false);
             }
 
             Span<int> found = stackalloc int[10];

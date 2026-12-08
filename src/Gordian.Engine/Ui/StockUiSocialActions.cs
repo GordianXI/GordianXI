@@ -325,7 +325,7 @@ namespace Gordian.Engine.Ui
                 var person = new StockUiPerson(entity.Name, entity.ServerId, entity.TargetIndex);
                 if (await RunAsync(command, person).ConfigureAwait(false) is { Length: > 0 } notice) _actions.Menus.PostNotice(notice);
                 return PlayerActionResult.Ok(string.Empty);
-            }, menus: SubTargetMenus.StepAside);
+            }, menus: SubTargetMenus.StepAside, walksYou: true);
             return result.Kind is PlayerActionResultKind.Warning or PlayerActionResultKind.Error ? result.Message : null;
         }
 

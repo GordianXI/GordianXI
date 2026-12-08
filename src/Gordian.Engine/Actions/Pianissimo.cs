@@ -37,7 +37,7 @@ namespace Gordian.Engine.Actions
         /// <summary>Whether a spell is a party song, one Pianissimo can narrow onto a single party member.</summary>
         public static bool IsPartySong(SpellRecord? spell) =>
             spell != null && spell.Skill == SingingSkill
-            && (ActionTargetFlags)(spell.TargetFlags & 0x3F) == ActionTargetFlags.Self
+            && TableTargetFlags.From(spell.TargetFlags) == ActionTargetFlags.Self
             && spell.AoeShape == AreaOfEffectShape.AroundTarget;
 
         /// <summary>Whether Pianissimo is among these status effects.</summary>

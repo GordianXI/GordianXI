@@ -813,7 +813,8 @@ namespace Gordian.Core.Network.Packets
 
         /// <summary>
         /// PS2 <c>PetKillFlag</c> (Flags3 bit 3; XiPackets <c>unknown_0_3</c>, purpose unknown). LandSandBoat sets it for a mob
-        /// in its death animation that still has HP. Referenced from XiPackets (https://github.com/atom0s/XiPackets)
+        /// in its death animation that still has HP, and with status 3 on a released avatar, whose model then plays its
+        /// departure (<c>WorldEntity.IsPetDeparting</c>, #889). Referenced from XiPackets (https://github.com/atom0s/XiPackets)
         /// world/server/0x000E flags3_t and LandSandBoat (https://github.com/LandSandBoat/server) packets/entity_update.cpp.
         /// </summary>
         public bool IsPetKill => ((Flags3 >> 3) & 0x01) != 0;

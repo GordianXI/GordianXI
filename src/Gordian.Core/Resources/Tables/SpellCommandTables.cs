@@ -40,7 +40,12 @@ namespace Gordian.Core.Resources.Tables
     /// <param name="CastQuarters">Cast time in quarter seconds (Cure: 8 = 2 s).</param>
     /// <param name="RecastQuarters">Recast in quarter seconds (Cure: 20 = 5 s).</param>
     /// <param name="JobLevels">Level per job in job order (0 none, 1 WAR ... 22 RUN, 23 MON); <see cref="SpellRecord.CannotLearn"/> when the job cannot learn it.</param>
-    /// <param name="MenuIndex">The slot the known-spell list sorts the spell into.</param>
+    /// <param name="MenuIndex">
+    /// +0x3E (u16): an index that keeps each kind in one block (white 1-196, black 197-389, ninjutsu 390-432, geomancy
+    /// 433-492, blue 512-708, summoning 709-730, songs 731-843, trust 844-972). <b>Differs from xi-tools</b>, which calls it
+    /// the slot the known-spell list sorts into: retail's spell lists sort by spell id instead (#836: retail on local
+    /// LandSandBoat, 2026-12-06, every kind and the command menu's list of all magic).
+    /// </param>
     /// <param name="Range">
     /// +0x45 (u8), the casting range index (Cure 12, Horde Lullaby 11, self-only spells 15). <b>Beyond xi-tools</b>, which
     /// lists +0x44 onward as flags: the byte is the spell twin of the command record's range at +0x10. The index maps to

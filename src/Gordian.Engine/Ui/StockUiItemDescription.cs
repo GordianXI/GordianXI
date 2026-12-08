@@ -69,9 +69,9 @@ namespace Gordian.Engine.Ui
     /// and jobs, and the footer; the next pages repeat the name and slot line and carry up to nine more description lines
     /// (the screenshots' Bihu roundlet +3: eight lines then two).
     /// <para>
-    /// PROVISIONAL (from two screenshots of one item): the race wording other than "All Races". The weapon line
-    /// ("(Dagger)All Races") and the job list's slashes and wrapping are confirmed by the Auction House's Misericorde
-    /// (round 1 of the 2026-10-24 test, image-11).
+    /// The weapon line ("(Dagger)All Races") and the job list's slashes and wrapping are confirmed by the Auction House's
+    /// Misericorde (round 1 of the 2026-10-24 test, image-11), the race shorthand ("All ♂", "H♀") by retail on local
+    /// LandSandBoat (2026-12-07, #893, <see cref="Races"/>).
     /// </para>
     /// <para>
     /// Every line is wrapped to the window's text width (<see cref="TextWidth"/>) by the font's own measure through
@@ -155,24 +155,44 @@ namespace Gordian.Engine.Ui
             return slot + Races(record.RacesMask);
         }
 
-        /// <summary>"All Races", or the races the item fits (both sexes: the race; one: "Hume Male").</summary>
+        /// <summary>Every race (the race mask's bits 1-8: Hume ♂ ♀, Elvaan ♂ ♀, Tarutaru ♂ ♀, Mithra, Galka).</summary>
+        private const ushort AllRacesMask = 0x1FE;
+
+        /// <summary>Every male race (Hume, Elvaan and Tarutaru males, Galka): the Otoko yukata's mask.</summary>
+        private const ushort AllMalesMask = 0x12A;
+
+        /// <summary>Every female race (Hume, Elvaan and Tarutaru females, Mithra): the Onago yukata's mask.</summary>
+        private const ushort AllFemalesMask = 0x0D4;
+
+        /// <summary>
+        /// The races the item fits, in retail's shorthand (#893): "All Races"; "All ♂" or "All ♀" for every race of one sex;
+        /// otherwise each race's initial, with ♂ or ♀ after it when only one sex fits ("H♂", "E♀", "T"; Mithra "M" and Galka
+        /// "G", one sex each). Retail on local LandSandBoat (Ashita, 2026-12-07, every race mask equipment carries: 0x1FE,
+        /// 0x12A, 0x0D4 and the nine one-race masks, a scan of every item DAT record with an equip slot) writes "All ♂" with a
+        /// space before the sign and "H♂" with none.
+        /// <para>
+        /// PROVISIONAL: no equipment fits two or more races short of every race of one sex, so how retail writes such a mask
+        /// is not seen; the initials are joined by a space ("H♂ E").
+        /// </para>
+        /// </summary>
         public static string Races(ushort mask)
         {
-            const ushort all = 0x1FE;
-            if ((mask & all) == all) return "All Races";
-            var parts = new List<string>(4);
-            void Pair(int male, int female, string race)
+            if ((mask & AllRacesMask) == AllRacesMask) return "All Races";
+            if ((mask & AllRacesMask) == AllMalesMask) return "All ♂";
+            if ((mask & AllRacesMask) == AllFemalesMask) return "All ♀";
+            var parts = new List<string>(5);
+            void Pair(int male, int female, char race)
             {
                 bool m = (mask & (1 << male)) != 0, f = (mask & (1 << female)) != 0;
-                if (m && f) parts.Add(race);
-                else if (m) parts.Add(race + " Male");
-                else if (f) parts.Add(race + " Female");
+                if (m && f) parts.Add(race.ToString());
+                else if (m) parts.Add(race + "♂");
+                else if (f) parts.Add(race + "♀");
             }
-            Pair(1, 2, "Hume");
-            Pair(3, 4, "Elvaan");
-            Pair(5, 6, "Tarutaru");
-            if ((mask & (1 << 7)) != 0) parts.Add("Mithra");
-            if ((mask & (1 << 8)) != 0) parts.Add("Galka");
+            Pair(1, 2, 'H');
+            Pair(3, 4, 'E');
+            Pair(5, 6, 'T');
+            if ((mask & (1 << 7)) != 0) parts.Add("M");
+            if ((mask & (1 << 8)) != 0) parts.Add("G");
             return string.Join(' ', parts);
         }
 

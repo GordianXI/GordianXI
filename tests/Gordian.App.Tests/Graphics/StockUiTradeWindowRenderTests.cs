@@ -68,6 +68,20 @@ namespace Gordian.App.Tests.Graphics
             }
             Assert.True(orange, "no orange partner name");
             Assert.True(window.PartnerAccepted);
+            // "Current Gil" under the windows (money, 16,240; #868): the coin after its label, which no other window draws
+            // there, and "50,000 G" right-aligned under the label.
+            int moneyY = gy + (240 - frame.Y);
+            bool coin = false;
+            for (int y = moneyY + 4; y < moneyY + 20 && !coin; y++)
+            {
+                for (int x = gx + 74; x < gx + 104 && !coin; x++)
+                {
+                    var p = screen.Pixel(pixels, x, y);
+                    coin = p.R > 150 && p.G > 120 && p.B < 90;
+                }
+            }
+            Assert.True(coin, "no Current Gil coin");
+            Assert.True(screen.HasLightPixel(pixels, gx + 80, gx + 104, moneyY + 36), "no gil held under Current Gil");
         }
     }
 }

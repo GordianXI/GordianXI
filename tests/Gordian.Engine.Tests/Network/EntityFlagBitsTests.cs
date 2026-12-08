@@ -253,6 +253,26 @@ namespace Gordian.Engine.Tests.Network
             Assert.False(NamePlateStyle.ShowsName(lurker, lurker.NamePlate));
         }
 
+        /// <summary>
+        /// #889: a Release's general update (status 3, Flags3 bit 3) marks the pet departing, timed from when the flag first
+        /// came: the next update with the flag still set keeps that time.
+        /// </summary>
+        [Fact]
+        public void PetKillFlag_MarksThePetDeparting_FromWhenItFirstCame()
+        {
+            var h = new Harness();
+            var pet = h.Send(0x01004050, 80, PositionAndGeneral, name: "Carbuncle");
+            Assert.False(pet.IsPetDeparting);
+            Assert.Equal(0, pet.PetDepartureTimestamp);
+
+            h.Send(0x01004050, 80, EntityUpdateFlags.General, serverStatus: WorldEntity.StatusDead, flags3: 1u << 3, name: "Carbuncle");
+            Assert.True(pet.IsPetDeparting);
+            long first = pet.PetDepartureTimestamp;
+            Assert.NotEqual(0, first);
+            h.Send(0x01004050, 80, EntityUpdateFlags.General, serverStatus: WorldEntity.StatusDead, flags3: 1u << 3, name: "Carbuncle");
+            Assert.Equal(first, pet.PetDepartureTimestamp);
+        }
+
         [Fact]
         public void GeneralOnlyFlags_SurviveAPositionOnlyUpdate_AndFaceTargetFollowsThePosition()
         {

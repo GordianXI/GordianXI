@@ -99,6 +99,43 @@ namespace Gordian.Engine.Tests.Animation
             Assert.Equal(1f, track.Sample(1.99).X, 1);
         }
 
+        /// <summary>
+        /// #889: an avatar's departure (Carbuncle's 608, file 3408: alpha 0 over ticks 127-178 under a 256-tick 0x2E) ends after
+        /// the server's kesu (no hold) has faded it out: the departure's hold drops its own changes, not kesu's, so the avatar
+        /// stays out until its despawn.
+        /// </summary>
+        [Fact]
+        public void AHold_DropsItsOwnRoutinesChanges_NotALaterFade()
+        {
+            var track = new ActorColorTrack();
+            track.Schedule(Routine(256, Hold(127, 256), EffectRoutineBuilder.ColorCommand(0x29, 0, 51, 0x00808080)), 0.0);
+            track.Schedule(Routine(90, EffectRoutineBuilder.ColorCommand(0x29, 90, 90, 0x00808080)), 2.45);
+            Assert.Equal(0f, track.Sample(4.0).W, 3);  // kesu takes over at 2.45 s and is out by 3.95 s
+            Assert.Equal(0f, track.Sample(4.5).W, 3); // past the departure's hold (4.27 s): kesu's fade stays
+            Assert.True(track.IsActive);
+        }
+
+        /// <summary>A routine whose hold has no colour change of its own holds nothing: an earlier fade stays when it ends.</summary>
+        [Fact]
+        public void AHoldWithoutColour_LeavesTheOtherFadesAlone()
+        {
+            var track = new ActorColorTrack();
+            track.Schedule(Routine(90, EffectRoutineBuilder.ColorCommand(0x29, 90, 30, 0x00808080)), 0.0);
+            track.Schedule(Routine(30, Hold(0, 30)), 0.0);
+            Assert.Equal(0f, track.Sample(1.0).W, 3); // past the hold's end (0.5 s): the fade to alpha 0 stays
+            Assert.True(track.IsActive);
+        }
+
+        /// <summary>An event's starting alpha (0x6C) given with the routine is dropped with the routine's own changes at its hold's end.</summary>
+        [Fact]
+        public void AStartingColour_IsDroppedWithTheRoutinesHold()
+        {
+            var track = new ActorColorTrack();
+            Assert.True(track.Schedule(Routine(60, Hold(30, 60), EffectRoutineBuilder.ColorCommand(0x29, 30, 30, 0x40808080)), 0.0, from: ActorColorTrack.AsDrawn with { W = 0f }));
+            Assert.Equal(0f, track.Sample(0.1).W, 3);
+            Assert.Equal(ActorColorTrack.AsDrawn, track.Sample(1.1));
+        }
+
         [Fact]
         public void CategoryOf_MapsTheFourKnownTypes()
         {

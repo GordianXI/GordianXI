@@ -186,12 +186,22 @@ namespace Gordian.Core.Resources.Graphics
 
         /// <summary>
         /// A heat-haze distortion (#603): a Section 0x05 generator with linked data type 0x22, drawn as a camera-facing quad
-        /// that refracts the scene behind it (West Ronfaure's braziers, <c>f_ro/mode/ligh/s_li/dis1</c>-<c>dis5</c>).
+        /// that refracts the scene behind it (West Ronfaure's braziers, <c>f_ro/mode/ligh/s_li/dis1</c>-<c>dis5</c>), or
+        /// with <see cref="IsShiftedCopy"/> an action's or scene file's shifted copy of the frame (#882). An actor effect's
+        /// heat-haze mesh (setup bit 0x0010) is one too (#731).
         /// </summary>
         public bool IsDistortion { get; set; }
 
         /// <summary>The distortion's haze offset (init op 0x32's second float; yalms, see <c>ZoneDataLoader.HazeOffsetOf</c>).</summary>
         public float HazeOffset { get; set; }
+
+        /// <summary>
+        /// A Distortion generator (linked data type 0x22) of an action presentation or scene effect file, drawn as a
+        /// shifted copy of the frame rather than a heat haze (#882): inside its quad the picture drawn so far is copied
+        /// up and to the right on screen, by <see cref="HazeOffset"/> in the unit quad's own units (+-1, so that many
+        /// half-widths). Utsusemi's images are these (spell files 3138-3140, <c>ds00</c> / <c>ds01</c>).
+        /// </summary>
+        public bool IsShiftedCopy { get; set; }
 
         /// <summary>
         /// The Section 0x25 weighted mesh this layer's particles blend (linked data type 0x1D); its MeshGroups then hold

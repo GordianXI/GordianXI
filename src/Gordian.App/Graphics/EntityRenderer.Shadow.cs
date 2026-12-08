@@ -19,7 +19,10 @@ namespace Gordian.App.Graphics
         /// <summary>Every actor casts its silhouette.</summary>
         High = 0,
 
-        /// <summary>The local player casts its silhouette; other PCs, NPCs and monsters a plain dark circle (image-12.png).</summary>
+        /// <summary>
+        /// Only the local player (and its mount or chair) casts a shadow; other PCs, NPCs and monsters cast none (#853: retail
+        /// on LandSandBoat, 2026-12-06, the ground under them as bright as on Off).
+        /// </summary>
         Normal = 1,
 
         /// <summary>No actor shadows.</summary>
@@ -29,10 +32,11 @@ namespace Gordian.App.Graphics
     /// <summary>
     /// Actor shadows (#7, rounds 1-2). A silhouette shadow is the skinned body flattened onto the plane at the actor's feet
     /// along the light it is lit by (the sun, the moon when the sun is down, or an interior's light); a blob shadow is a
-    /// soft disc at the feet. Retail draws both: silhouettes in the Bibiki Bay captures (2026-10-17: legs and sword visible)
-    /// and on the High setting, circles for others on Normal (maintainer's captures <c>image-11.png</c>,
-    /// <c>image-12.png</c>, TESTING-2026-10-18 round 2), where the shadow leaves the floor at about half its brightness
-    /// (<see cref="ShadowOpacity"/>; 33 vs 67 and 26 vs 46 in the two captures).
+    /// soft disc at the feet, drawn for a static (unskinned) model, which has no body to flatten. Retail draws silhouettes
+    /// (the Bibiki Bay captures, 2026-10-17: legs and sword visible; the High setting), where the shadow leaves the floor at
+    /// about half its brightness (<see cref="ShadowOpacity"/>; 33 vs 67 in the maintainer's capture <c>image-11.png</c>,
+    /// TESTING-2026-10-18 round 2). The circle's darkness (<see cref="ShadowDiscOpacity"/>) comes from the circles of
+    /// <c>image-12.png</c> (26 vs 46), which #853's retail capture did not reproduce.
     /// <para>
     /// Drawing: round 1 blended the silhouette directly and wrote depth so overlapping parts darkened once; the coplanar
     /// depths flickered, and ground overlays drawn later (Bibiki Bay's world-effect layers) covered the shadow (round 2
@@ -56,10 +60,10 @@ namespace Gordian.App.Graphics
     /// </summary>
     public sealed partial class EntityRenderer
     {
-        /// <summary>How much a shadow darkens the ground: the floor under it keeps half its brightness (image-11/12.png).</summary>
+        /// <summary>How much a shadow darkens the ground: the floor under it keeps half its brightness (image-11.png).</summary>
         public const float ShadowOpacity = 0.5f;
 
-        /// <summary>How dark a Normal-setting circle is at its centre (it fades toward the rim).</summary>
+        /// <summary>How dark a static model's circle is at its centre (it fades toward the rim).</summary>
         public const float ShadowDiscOpacity = 0.45f;
 
         /// <summary>A circle's radius as a share of the actor's height (overhead point), clamped to 0.25-2.5 yalms.</summary>
@@ -104,7 +108,7 @@ namespace Gordian.App.Graphics
         /// <summary>Draws actor shadows at all (offscreen checks turn it off).</summary>
         public bool EnableActorShadows { get; set; } = true;
 
-        /// <summary>A queued shadow: its uniform, whether it is a circle, and the caster (palette, model, world) its unmask pass redraws.</summary>
+        /// <summary>A queued shadow: its uniform, whether it is a circle, and the skinned caster (palette, model, world) its unmask pass redraws (none for a circle).</summary>
         private readonly record struct ShadowDraw(ZoneSceneUniform Uniform, bool Disc, ResourceSet? Palette, GpuEntityModel? Model, int HiddenWeapons, Matrix4x4 CasterWorld);
 
         /// <summary>A circle's per-instance data (#736): feet and radius, ground plane, opacity and pull toward the eye.</summary>
@@ -149,10 +153,10 @@ namespace Gordian.App.Graphics
             return l;
         }
 
-        /// <summary>Whether an actor casts its silhouette (true), a circle (false) or nothing (null) under a mode.</summary>
-        internal static bool? CastsSilhouette(ActorShadowMode mode, bool isLocalPlayer) => mode switch
+        /// <summary>Whether an actor casts a shadow under a mode (#853: on Normal only the local player does).</summary>
+        internal static bool CastsShadow(ActorShadowMode mode, bool isLocalPlayer) => mode switch
         {
-            ActorShadowMode.Off => null,
+            ActorShadowMode.Off => false,
             ActorShadowMode.Normal => isLocalPlayer,
             _ => true
         };
@@ -261,8 +265,7 @@ namespace Gordian.App.Graphics
             Vector3 feet, bool isLocalPlayer, float actorHeight, uint serverId, float deltaSeconds)
         {
             if (!EnableActorShadows) return;
-            bool? silhouette = CastsSilhouette(ShadowMode, isLocalPlayer);
-            if (silhouette == null) return;
+            if (!CastsShadow(ShadowMode, isLocalPlayer)) return;
             var shadow = uniform;
             var l = ShadowLightDirection(new Vector3(uniform.SunDirection.X, uniform.SunDirection.Y, uniform.SunDirection.Z));
             if (_shadowLights.TryGetValue(serverId, out var previous)) l = EaseShadowLight(previous, l, deltaSeconds);
@@ -276,9 +279,8 @@ namespace Gordian.App.Graphics
                 && _standsAtRestBySkeleton.GetValue(skeleton, static s => new StrongBox<bool>(StandsAtRest(s))).Value
                 && IsBodyUnderGround(anchor.Pose.Translations, uniform.World, ground, groundOffset)) return;
             shadow.SkyTextureFactor = new Vector4(ground, groundOffset);
-            // Only a skinned caster (with its palette) is redrawn by the unmask pass.
-            var casterModel = palette != null ? model : null;
-            if (silhouette == true && palette != null)
+            // A skinned caster (with its palette) casts its silhouette; a static model, a circle.
+            if (palette != null)
             {
                 shadow.WeatherParams = new Vector4(ShadowOpacity, ShadowEyePull, 0.0f, 0.0f);
                 _shadowDraws.Add(new ShadowDraw(shadow, false, palette, model, hiddenWeapons, uniform.World));
@@ -288,7 +290,7 @@ namespace Gordian.App.Graphics
                 float radius = Math.Clamp(actorHeight * ShadowDiscRadiusPerHeight, 0.25f, 2.5f);
                 shadow.World = Matrix4x4.CreateTranslation(feet);
                 shadow.WeatherParams = new Vector4(ShadowDiscOpacity, ShadowEyePull, 0.0f, radius);
-                _shadowDraws.Add(new ShadowDraw(shadow, true, palette, casterModel, hiddenWeapons, uniform.World));
+                _shadowDraws.Add(new ShadowDraw(shadow, true, null, null, 0, uniform.World));
             }
         }
 

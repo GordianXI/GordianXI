@@ -509,6 +509,7 @@ namespace Gordian.Core.Network.Packets
                 entity.IsPlural = npcPacket.IsPlural;
                 entity.IsAutoTargetOnly = npcPacket.IsAutoTargetOnly;
                 entity.IsPetSpawning = npcPacket.IsPetSpawning;
+                entity.IsPetDeparting = npcPacket.IsPetKill;
                 entity.IsMotionStopped = npcPacket.IsMotionStopped;
                 entity.IsPriorityDrawn = npcPacket.IsPriorityDrawn;
                 entity.IsOcclusionExempt = npcPacket.IsOcclusionExempt;

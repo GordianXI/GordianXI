@@ -29,7 +29,7 @@ namespace Gordian.App.Tests.Graphics
         {
             var session = Session();
             Assert.Empty(StockUiNamePlates.MagnifiedPlates(session));
-            session.ActionService.BeginSubTarget("Cure", ActionTargetFlags.Self | ActionTargetFlags.Player, _ => System.Threading.Tasks.Task.FromResult(PlayerActionResult.Ok("")),
+            session.ActionService.BeginSubTarget("Cure", ActionTargetFlags.Self | ActionTargetFlags.Outsider, _ => System.Threading.Tasks.Task.FromResult(PlayerActionResult.Ok("")),
                 session.World.TryGetByServerId(FriendId, out var friend) ? friend : null);
             Assert.Equal(FriendId, session.ActionService.SubTargeting!.Current.ServerId);
             Assert.Equal(new[] { FriendId }, StockUiNamePlates.MagnifiedPlates(session));

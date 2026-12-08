@@ -117,9 +117,11 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// The learned list: "Type ▶" and "(Remove All)" first, then every learned blue spell (of <paramref name="family"/>
-        /// when one is picked, <see cref="StockUiBlueSpellFacts"/>) in the spell table's menu order with its level, MP and
-        /// points; one not yet set is greyed when its level is above the Blue Mage level or its points do not fit (the points of
+        /// The learned list: "Type ▶" and "(Remove All)" first, then every learned blue spell a slot takes (of
+        /// <paramref name="family"/> when one is picked, <see cref="StockUiBlueSpellFacts"/>) in spell id order with its level,
+        /// MP and points. The Unbridled spells are left out (#837), and the order is retail's (#836: retail on local
+        /// LandSandBoat, 2026-12-06, Blue Mage 99 with every spell learned: Venom Shell first, Barbed Crescent last). One not
+        /// yet set is greyed when its level is above the Blue Mage level or its points do not fit (the points of
         /// the spell in <paramref name="targetSlot"/>, which it would replace, are freed first).
         /// </summary>
         public static List<StockUiBlueSpellRow> LearnedRows(StockUiBlueMagicState state, ActionCatalog catalog, int targetSlot, Func<int, string?>? menuText = null,
@@ -133,12 +135,17 @@ namespace Gordian.Engine.Ui
             {
                 if (slot != 0) set.Add(slot + S2C_0x044_ExtendedJob.BlueSpellIdBase);
             }
-            var found = new List<(int Order, StockUiBlueSpellRow Row)>();
+            var rows = new List<StockUiBlueSpellRow>
+            {
+                new(0, TypeLabel, -1, 0, 0, 0, false, null, null, TypeHeader: true),
+                new(0, menuText?.Invoke(MessageRemoveAllLabel) is { Length: > 0 } label ? label : "(Remove All)", -1, 0, 0, 0, false, null, null, RemoveAll: true),
+            };
             var spells = catalog.Tables.Spells;
             for (int id = S2C_0x044_ExtendedJob.BlueSpellIdBase; id < spells.Count; id++)
             {
                 var spell = spells[id];
-                if (spell == null || spell.Kind != StockUiActionMenu.BlueMagicKind || !state.HasSpell((ushort)id) || catalog.SpellName(id) is not { } name) continue;
+                if (spell == null || spell.Kind != StockUiActionMenu.BlueMagicKind || StockUiActionMenu.IsUnbridled(id) || !state.HasSpell((ushort)id)
+                    || catalog.SpellName(id) is not { } name) continue;
                 if (family != 0 && StockUiBlueSpellFacts.Of(id)?.Family != family) continue;
                 int level = spell.LevelFor((int)JobId.BlueMage) ?? 0;
                 int points = PointsOf(id);
@@ -148,15 +155,8 @@ namespace Gordian.Engine.Ui
                     : used - freed + points > max ? $"You do not have enough Blue Magic Points to set {name}."
                     : null;
                 int icon = spell.Icon2 != 0xFFFF ? spell.Icon2 : spell.Icon;
-                found.Add((spell.MenuIndex, new StockUiBlueSpellRow((ushort)id, name, icon, level, spell.MpCost, points, isSet, reason, catalog.SpellHelp(id))));
+                rows.Add(new StockUiBlueSpellRow((ushort)id, name, icon, level, spell.MpCost, points, isSet, reason, catalog.SpellHelp(id)));
             }
-            found.Sort((a, b) => a.Order != b.Order ? a.Order.CompareTo(b.Order) : a.Row.SpellId.CompareTo(b.Row.SpellId));
-            var rows = new List<StockUiBlueSpellRow>(found.Count + FirstSpellRow)
-            {
-                new(0, TypeLabel, -1, 0, 0, 0, false, null, null, TypeHeader: true),
-                new(0, menuText?.Invoke(MessageRemoveAllLabel) is { Length: > 0 } label ? label : "(Remove All)", -1, 0, 0, 0, false, null, null, RemoveAll: true),
-            };
-            rows.AddRange(found.ConvertAll(f => f.Row));
             return rows;
         }
 

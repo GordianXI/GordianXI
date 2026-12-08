@@ -181,7 +181,7 @@ void main()
 {
     float r = length(fsin_Disc);
     if (r > 1.0) discard;
-    // Dark in the middle, soft toward the rim (retail Normal-setting circles, image-12.png).
+    // Dark in the middle, soft toward the rim.
     float shade = fsin_Opacity * (1.0 - smoothstep(0.55, 1.0, r));
     float remaining = WeatherParams.z > 0.5 ? 1.0 - shade : 1.0;
     fsout_Color = vec4(0.0, 0.0, 0.0, remaining);

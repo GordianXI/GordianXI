@@ -183,25 +183,33 @@ namespace Gordian.App.Graphics
         private readonly Pipeline[,,] _culledEffectPipelines = new Pipeline[5, 2, 2];
         private Pipeline _lensFlarePipeline = null!;
 
-        // Heat haze (#603): the Distortion quads queued this frame, the pipeline that draws them over a copy of the scene, and
-        // whether last frame had any (which draws this frame offscreen, where the scene can be copied).
+        // Heat haze (#603) and shifted copies (#882): the Distortion quads queued this frame, the pipeline that draws them over
+        // a copy of the scene, and whether last frame had any (which draws this frame offscreen, where the scene can be copied).
         private Pipeline _distortionPipeline = null!;
-        private readonly List<(GpuWeatherSkySubmesh Mesh, ZoneSceneUniform Uniform)> _pendingDistortions = new();
+        private readonly List<PendingDistortion> _pendingDistortions = new();
         private Texture? _distortionSceneCopy;
         private ResourceSet? _distortionSceneSet;
         private bool _drewDistortion;
         private uint _renderHeight = 1;
 
         /// <summary>
-        /// A heat-haze quad whose warp would move the scene by less than this many pixels is not drawn (#603 round 1): a
-        /// waterfall's haze far across the zone changes nothing visible, but drawing it would take the frame offscreen.
+        /// A heat-haze quad whose warp, or a shifted copy (#882) whose move, would shift the scene by less than this many
+        /// pixels is not drawn (#603 round 1): a waterfall's haze far across the zone changes nothing visible, but drawing it
+        /// would take the frame offscreen.
         /// </summary>
         public const float MinHazePixels = 0.5f;
 
-        /// <summary>Whether heat-haze distortions (#603) are drawn. On by default, as in retail.</summary>
-        public bool EnableHeatHaze { get; set; } = true;
+        /// <summary>
+        /// The share of a shifted copy's move (#882) along each screen axis: retail moves Utsusemi's images diagonally up
+        /// and to the right in every view (from the caster's left, right and behind), whatever the quad's rotation, so the
+        /// move is 45 degrees on screen. PROVISIONAL: from the 2026-12-07 captures on #882.
+        /// </summary>
+        public const float ShiftedCopyAxisShare = 0.70710678f;
 
-        /// <summary>Heat-haze quads drawn last frame (#603).</summary>
+        /// <summary>Whether distortions are drawn: heat haze (#603) and shifted copies (#882). On by default, as in retail.</summary>
+        public bool EnableDistortions { get; set; } = true;
+
+        /// <summary>Distortion quads drawn last frame: heat haze (#603) and shifted copies (#882).</summary>
         public int DistortionDraws { get; private set; }
         private readonly List<(GpuWeatherSkySubmesh Mesh, ZoneSceneUniform Uniform, ResourceSet Texture)> _pendingLensFlares = new();
         private readonly Dictionary<ParticleAttachType, (Vector3 Eye, Vector3 Direction, bool Visible)> _lightSourceVisibility = new();
@@ -297,10 +305,11 @@ namespace Gordian.App.Graphics
         /// spell's or ability's, which keeps its alpha (xi-model-viewer's Utsusemi shell, keyframed to half alpha, turned
         /// solid). Spirits Within's ground swirl (<c>g001</c>, mesh <c>0813</c>, a dark blue caustic texture at half alpha)
         /// drew as an opaque dark ring around the attacker where retail shows a faint blue swirl (LSB, West Sarutabaruta,
-        /// 2026-12-01, #731, <c>ffxi rig</c>).
+        /// 2026-12-01, #731, <c>ffxi rig</c>). A shifted copy (#882) keeps its alpha too, in a scene file as in an action:
+        /// snapped, it would replace the picture with the copy.
         /// </summary>
         internal static bool SnapsOpaque(WeatherSkyLayer layer, float alpha, bool action) =>
-            !action && layer.IsParticleMesh && layer.BlendFunc == ParticleBlendFunc.SrcInvSrcAdd && alpha >= 127.0f / 255.0f;
+            !action && !layer.IsShiftedCopy && layer.IsParticleMesh && layer.BlendFunc == ParticleBlendFunc.SrcInvSrcAdd && alpha >= 127.0f / 255.0f;
 
         /// <summary>
         /// Whether a generator layer is drawn with the decal depth bias, so it wins the depth test against the zone surface it
@@ -1085,7 +1094,7 @@ namespace Gordian.App.Graphics
                 }
             }
 
-            // 9f. Heat-haze Pipeline (#603): Distortion quads blended over a copy of the scene, depth-tested, no depth write.
+            // 9f. Distortion Pipeline, heat haze (#603) and shifted copies (#882): quads blended over a copy of the scene, depth-tested, no depth write.
             var distortionDesc = weatherSkyPipelineDesc;
             Shader[] distortionShaders = factory.CreateFromSpirv(vsZoneEffectDesc,
                 new ShaderDescription(ShaderStages.Fragment, Encoding.UTF8.GetBytes(ZoneShaders.FragmentShaderDistortionGlsl), "main"));
@@ -1992,10 +2001,10 @@ namespace Gordian.App.Graphics
             var dissolve = presentation?.CrossDissolve ?? default;
             bool cutscene = presentation != null &&
                             (blur.IsActive || dissolve.Sequence != 0 || presentation.IsCameraHeld || presentation.TryGetCamera(out _));
-            // A blur aura on screen (#82) draws offscreen too: its edge blur samples the avatar as drawn. Heat haze on screen
-            // last frame (#603): it refracts a copy of the scene, which needs it offscreen. A scaled scene is offscreen
+            // A blur aura on screen (#82) draws offscreen too: its edge blur samples the avatar as drawn. Heat haze or a shifted
+            // copy on screen last frame (#603, #882): each samples a copy of the scene, which needs it offscreen. A scaled scene is offscreen
             // already, so only a cutscene's blur and dissolve need the post-process then.
-            bool sampledScene = _entityRenderer is { DrewBlurAura: true, EnableAuraSmear: true } || (_drewDistortion && EnableHeatHaze);
+            bool sampledScene = _entityRenderer is { DrewBlurAura: true, EnableAuraSmear: true } || (_drewDistortion && EnableDistortions);
             bool postProcess = EnablePostProcess && (cutscene || (sampledScene && !scaled));
             bool offscreen = postProcess || scaled;
             if (postProcess) _postProcess ??= new ScenePostProcess(_gd, finalTarget.OutputDescription, _uploads.DisposeLater);
@@ -3022,6 +3031,9 @@ namespace Gordian.App.Graphics
                 // Particle rotation is in raw DAT axes; the (-x, -y, z) display flip negates X and Y rotations. It applies Z,
                 // Y, then X, or X, Y, then Z with setup flag 0x0200 (StandardParticleSetup.RotationOrderZyx, #40).
                 Vector3 rotation = particle.NegateRotationY ? particle.Rotation with { Y = -particle.Rotation.Y } : particle.Rotation;
+                // A shifted copy's quad stays upright on screen (#882): retail's Utsusemi: Ni images fill a rectangle with
+                // level and upright edges, though its ds00 / ds01 are turned 135 and -45 degrees (ops 0x09, 0x3B).
+                if (layer.IsShiftedCopy) rotation = Vector3.Zero;
                 Matrix4x4 local = Matrix4x4.CreateScale(particle.Scale * sizeScale) *
                                   (emitter.Template.Definition.Setup?.RotationOrderZyx == true
                                       ? Matrix4x4.CreateRotationX(-rotation.X) * Matrix4x4.CreateRotationY(-rotation.Y) * Matrix4x4.CreateRotationZ(rotation.Z)
@@ -3177,16 +3189,30 @@ namespace Gordian.App.Graphics
             }
             if (layer.IsDistortion)
             {
-                if (!EnableHeatHaze) return false;
-                // The warp's size on screen: the haze offset (yalms) at the quad's distance, through the projection.
+                if (!EnableDistortions) return false;
+                // Yalms at the quad's distance to pixels, through the projection; the unit quad spans 2 x its particle's scale.
                 float eyeDistance = Vector3.Distance(world.Translation, new Vector3(sceneUniform.EyePosition.X, sceneUniform.EyePosition.Y, sceneUniform.EyePosition.Z));
-                float hazePixels = layer.HazeOffset * sceneUniform.Projection.M22 * 0.5f * _renderHeight / MathF.Max(eyeDistance, 0.1f);
-                if (hazePixels < MinHazePixels) return false;
-                // The haze offset (yalms) in the quad's texture units: the unit quad spans 2 x its particle's scale.
+                float pixelsPerYalm = sceneUniform.Projection.M22 * 0.5f * _renderHeight / MathF.Max(eyeDistance, 0.1f);
                 float scale = MathF.Max(new Vector3(world.M11, world.M12, world.M13).Length(), 1e-4f);
+                if (layer.IsShiftedCopy)
+                {
+                    // An action's or scene's distortion (#882) copies the picture up and to the right. The shader blends the
+                    // copy whatever the generator's blend: Meditate's additive g002 / g003 (20 quads each) added up to a white
+                    // glare, where retail shows tinted copies over a ground of its own colour.
+                    if (ShiftedCopySampleOffset(layer.HazeOffset, scale, pixelsPerYalm) is not { } sample) return false;
+                    layerUniform.WeatherParams = new Vector4(sample.X, sample.Y, 0.0f, 0.0f);
+                    layerUniform.SkyLayerParams = new Vector4(layer.FogEnabled ? 1.0f : 0.0f, 1.0f, 0.0f, 0.0f);
+                    _pendingDistortions.Add(new PendingDistortion(skyMesh, layerUniform, true,
+                        QuadScreenBounds(world, sceneUniform.View * sceneUniform.Projection), sample.Y + 2.0f));
+                    return true;
+                }
+                // The warp's size on screen: the haze offset (yalms) at the quad's distance.
+                float hazePixels = layer.HazeOffset * pixelsPerYalm;
+                if (hazePixels < MinHazePixels) return false;
+                // The haze offset (yalms) in the quad's texture units.
                 layerUniform.WeatherParams = new Vector4(0.0f, 0.0f, layer.HazeOffset / (2.0f * scale), _cloudAccumulatedTime);
                 layerUniform.SkyLayerParams = new Vector4(layer.FogEnabled ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
-                _pendingDistortions.Add((skyMesh, layerUniform));
+                _pendingDistortions.Add(new PendingDistortion(skyMesh, layerUniform, false, default, 0.0f));
                 return true;
             }
 
@@ -3200,9 +3226,10 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// Draws the heat-haze quads queued this frame (#603) over a copy of the scene drawn so far. Without an offscreen
-        /// scene (<paramref name="scene"/> null) nothing can be copied: the quads are dropped and the next frame is drawn
-        /// offscreen. Returns the draws.
+        /// Draws the distortion quads queued this frame over a copy of the scene drawn so far: the heat hazes (#603) share
+        /// one copy, and each shifted copy (#882) takes a fresh one, so it copies the copies drawn before it (Utsusemi: Ni's
+        /// two quads show three bodies in retail). Without an offscreen scene (<paramref name="scene"/> null) nothing can be
+        /// copied: the quads are dropped and the next frame is drawn offscreen. Returns the draws.
         /// </summary>
         private int DrawDistortions(Framebuffer? scene)
         {
@@ -3221,10 +3248,23 @@ namespace Gordian.App.Graphics
                     _distortionSceneCopy = factory.CreateTexture(TextureDescription.Texture2D(color.Width, color.Height, 1, 1, color.Format, TextureUsage.Sampled));
                     _distortionSceneSet = factory.CreateResourceSet(new ResourceSetDescription(_textureLayout, _distortionSceneCopy, _gd.LinearSampler));
                 }
-                _commandList.CopyTexture(color, _distortionSceneCopy);
-                _commandList.SetPipeline(_distortionPipeline);
-                foreach (var (mesh, uniform) in _pendingDistortions)
+                bool copiedWhole = false;
+                foreach (var (mesh, uniform, shiftedCopy, bounds, pad) in _pendingDistortions)
                 {
+                    if (shiftedCopy)
+                    {
+                        // Only the screen the quad covers, grown by its shift, is copied: Meditate's two generators keep 40
+                        // quads alive, each taking its own copy.
+                        var rect = ScreenRect.Pixels(bounds, color.Width, color.Height, pad, _gd.IsClipSpaceYInverted);
+                        if (rect.Width == 0) continue;
+                        _commandList.CopyTexture(color, rect.X, rect.Y, 0, 0, 0, _distortionSceneCopy, rect.X, rect.Y, 0, 0, 0, rect.Width, rect.Height, 1, 1);
+                    }
+                    else if (!copiedWhole)
+                    {
+                        _commandList.CopyTexture(color, _distortionSceneCopy);
+                        copiedWhole = true;
+                    }
+                    _commandList.SetPipeline(_distortionPipeline);
                     _commandList.SetGraphicsResourceSet(0, _uploads.PushUniform(_sceneLayout, uniform));
                     _commandList.SetGraphicsResourceSet(1, _distortionSceneSet!);
                     _commandList.SetVertexBuffer(0, mesh.VertexBuffer);
@@ -3235,6 +3275,40 @@ namespace Gordian.App.Graphics
             }
             _pendingDistortions.Clear();
             return drawn;
+        }
+
+        /// <summary>A distortion quad queued for <see cref="DrawDistortions"/>: a heat haze, or a shifted copy (#882) with the
+        /// NDC rectangle its quad covers and the pixels its copy reaches beyond it.</summary>
+        private readonly record struct PendingDistortion(GpuWeatherSkySubmesh Mesh, ZoneSceneUniform Uniform, bool ShiftedCopy, Vector4 Bounds,
+            float PadPixels);
+
+        /// <summary>
+        /// The NDC rectangle (min x, min y, max x, max y) a distortion's unit quad (+-1 in X and Y) covers under
+        /// <paramref name="world"/>; the whole screen when a corner is behind the eye.
+        /// </summary>
+        internal static Vector4 QuadScreenBounds(Matrix4x4 world, Matrix4x4 viewProjection)
+        {
+            var ndc = ScreenRect.Empty;
+            for (int corner = 0; corner < 4; corner++)
+            {
+                var p = Vector3.Transform(new Vector3((corner & 1) != 0 ? 1f : -1f, (corner & 2) != 0 ? 1f : -1f, 0f), world);
+                if (!ScreenRect.Include(p, viewProjection, ref ndc)) return ScreenRect.FullScreen;
+            }
+            return ScreenRect.Clamp(ndc);
+        }
+
+        /// <summary>
+        /// Where a shifted copy (#882) samples the scene copy, in framebuffer pixels from its own (y runs down): its haze
+        /// offset in the unit quad's own units, <paramref name="hazeOffset"/> x the quad's half-size <paramref name="scale"/>
+        /// yalms, turned into pixels and split evenly between left and down so the copy shows up and to the right
+        /// (<see cref="ShiftedCopyAxisShare"/>). Null when the move is under <see cref="MinHazePixels"/>.
+        /// </summary>
+        internal static Vector2? ShiftedCopySampleOffset(float hazeOffset, float scale, float pixelsPerYalm)
+        {
+            float shiftPixels = hazeOffset * scale * pixelsPerYalm;
+            if (shiftPixels < MinHazePixels) return null;
+            float axisPixels = shiftPixels * ShiftedCopyAxisShare;
+            return new Vector2(-axisPixels, axisPixels);
         }
 
         /// <summary>
@@ -3333,14 +3407,20 @@ namespace Gordian.App.Graphics
         private void AddActorEffectDraws(ViewportCamera camera)
         {
             if (_entityRenderer == null) return;
-            foreach (var (serverId, instance) in _actorEffects) AddActorInstanceDraws(camera, serverId, instance);
+            foreach (var (serverId, instance) in _actorEffects)
+            {
+                // A body its routine colour hides takes its own glow and sparkles with it, else Carbuncle's show alone at its
+                // feet before its appearance starts, where retail shows nothing (#889).
+                if (!_entityRenderer.IsHiddenByRoutine(serverId)) AddActorInstanceDraws(camera, serverId, instance);
+            }
         }
 
         /// <summary>
         /// Queues one actor-effect instance's live particle layers, placed on the actor <paramref name="serverId"/>, or on
         /// the target of their routine for those that ride it (<see cref="ActorEffectInstance.TargetOf"/>, #750) while the
         /// target is drawn, there at the joint frame an action effect's target-side generator takes (the hit point toward
-        /// the actor for references 49 / 50, <c>ActionJointFrame</c>).
+        /// the actor for references 49 / 50, <c>ActionJointFrame</c>). On the actor, a generator started toward no target
+        /// takes its target reference, 0 included (<see cref="ActorEffectInstance.GetJointReference"/>: a luopan's orb, #825).
         /// </summary>
         /// <param name="camera">The view.</param>
         /// <param name="serverId">The actor the instance rides.</param>
@@ -3372,15 +3452,14 @@ namespace Gordian.App.Graphics
                     anchor = target;
                     joint = ActionJointFrame(definition, targetId, target, target.ModelToWorld, serverId, actor.ModelToWorld, out spanLength);
                 }
-                else if (ownScale != null)
-                {
-                    joint = Matrix4x4.CreateTranslation(instance.Effects.OwnJointReference(ActorEffectInstance.GetJointReference(definition)));
-                }
                 else
                 {
+                    // On the actor itself: a generator its routine played toward no target keeps its target reference (#825).
+                    int reference = ActorEffectInstance.GetJointReference(definition, towardTarget: targetId != 0);
                     var pose = actor.Pose;
-                    joint = Matrix4x4.CreateTranslation(Skeleton.ResolveJointReference(actor.Skeleton, pose.Translations, pose.Rotations, pose.Scales,
-                        ActorEffectInstance.GetJointReference(definition)));
+                    joint = Matrix4x4.CreateTranslation(ownScale != null
+                        ? instance.Effects.OwnJointReference(reference)
+                        : Skeleton.ResolveJointReference(actor.Skeleton, pose.Translations, pose.Rotations, pose.Scales, reference));
                 }
                 Matrix4x4 frame = DisplayFlip * joint * anchor.ModelToWorld;
                 float sizeScale = 1f;
@@ -3391,8 +3470,8 @@ namespace Gordian.App.Graphics
                     // for effects drawn away from it their own model's skeleton at the scale they are drawn at.
                     float drawn = AnchorScale(anchor.ModelToWorld);
                     var skeleton = ownScale != null ? instance.Effects.Skeleton : actor.Skeleton;
-                    float position = ActorEffectScale.Of(own.ScalePositionActor, own.ScalePositionAmount, drawn, skeleton);
-                    float size = ActorEffectScale.Of(own.ScaleSizeActor, own.ScaleSizeAmount, drawn, skeleton);
+                    float position = ActorEffectScale.Of(own.ScalePositionActor, drawn, skeleton);
+                    float size = ActorEffectScale.Of(own.ScaleSizeActor, drawn, skeleton);
                     frame = ActorScaledFrame(joint, anchor.ModelToWorld, position);
                     sizeScale = ActorScaledSize(own, size, position);
                 }

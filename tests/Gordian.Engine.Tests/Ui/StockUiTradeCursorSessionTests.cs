@@ -74,7 +74,7 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(SelfId, cursor.Current.ServerId); // retail starts on yourself, though Confirm refuses you
             Assert.Equal(StockUiTrade.Title, cursor.Name);
             Assert.Equal(StockUiTrade.SelectTargetHelp, cursor.Help);
-            Assert.Equal(ActionTargetFlags.Player | ActionTargetFlags.Npc, cursor.Allowed);
+            Assert.Equal(ActionTargetFlags.Party | ActionTargetFlags.Alliance | ActionTargetFlags.Outsider | ActionTargetFlags.Npc, cursor.Allowed);
         }
 
         [Theory]

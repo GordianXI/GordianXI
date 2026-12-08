@@ -187,10 +187,15 @@ namespace Gordian.Engine.Actions
                 if (ChatCommandRouter.IsTargetToken(targetArg))
                 {
                     string token = targetArg[1..^1].Trim().ToLowerInvariant();
-                    if (SubTargetFilter(token) is { } filter)
+                    if (TypedSubTarget(token) is { } typed)
                     {
-                        var allowed = flags == ActionTargetFlags.None ? filter : flags & filter;
-                        return BeginSubTarget(kind, actionId, label, allowed);
+                        // The placeholder alone says what the target keys move through, whatever the action's bits (retail,
+                        // #811); the bits still pick where the cursor starts and the area guide.
+                        var bits = typed.Bits is { } narrowed
+                            ? (flags == ActionTargetFlags.None ? narrowed : flags & (narrowed | ActionTargetFlags.NoTrust))
+                            : (flags == ActionTargetFlags.None ? AnyKind : flags);
+                        return StartSubTarget(label, bits, entity => UseActionAsync(kind, actionId, entity), null, SubTargetMenus.Close,
+                            kind, actionId, default, 0, picks: typed.Picks, placeholder: token);
                     }
                     var entity = ResolveTargetToken(token, out string? problem);
                     if (entity == null) return PlayerActionResult.Warn(problem ?? $"{targetArg}: no such target.", resultKind);
@@ -265,17 +270,29 @@ namespace Gordian.Engine.Actions
                 ActionKind.JobAbility => catalog.GetJobAbility(id)?.TargetFlags ?? 0,
                 _ => catalog.GetWeaponSkill(id)?.TargetFlags ?? 0,
             };
-            return (ActionTargetFlags)(flags & 0x3F);
+            return TableTargetFlags.From(flags);
         }
 
-        /// <summary>The kinds a sub-target placeholder allows (retail: <c>st</c> any, <c>stpc</c> players, <c>stnpc</c> NPCs and monsters, <c>stpt</c> party, <c>stal</c> alliance); null for other tokens.</summary>
-        private static ActionTargetFlags? SubTargetFilter(string token) => token switch
+        /// <summary>Every kind of entity a cursor can take (<c>&lt;st&gt;</c> without the game's tables).</summary>
+        private const ActionTargetFlags AnyKind = ActionTargetFlags.Self | ActionTargetFlags.Pet | ActionTargetFlags.Party | ActionTargetFlags.Alliance
+            | ActionTargetFlags.Outsider | ActionTargetFlags.Enemy | ActionTargetFlags.Npc;
+
+        /// <summary>
+        /// A typed sub-target placeholder (without its brackets): what its cursor's target keys move through, whatever the
+        /// action's bits (<c>Picks</c>), or for <c>stpt</c> and <c>stal</c> the kinds the action's bits are narrowed to
+        /// (<c>Bits</c>); null for other tokens. Retail on local LandSandBoat (#811, 2026-12-06 and -07): <c>/ma "Curaga"
+        /// &lt;st&gt;</c> offers everyone and everything targetable, NPCs and monsters too (so do Cure, Protect, Regen,
+        /// Raise, Protectra and Dia); <c>/ma "Curaga" &lt;stpc&gt;</c> offers players outside the party and every pet;
+        /// <c>/ma "Cure" &lt;stnpc&gt;</c> offers monsters and your pet, not players. Trusts follow <c>stpc</c> and stay
+        /// out of <c>stnpc</c> (PROVISIONAL); <c>stpt</c> and <c>stal</c> are not checked.
+        /// </summary>
+        private (ActionTargetFlags? Bits, Func<WorldEntity, bool>? Picks)? TypedSubTarget(string token) => token switch
         {
-            "st" => (ActionTargetFlags)0x3F,
-            "stpc" => ActionTargetFlags.Self | ActionTargetFlags.Player | ActionTargetFlags.Party | ActionTargetFlags.Alliance,
-            "stnpc" => ActionTargetFlags.Npc | ActionTargetFlags.Enemy,
-            "stpt" => ActionTargetFlags.Self | ActionTargetFlags.Party,
-            "stal" => ActionTargetFlags.Self | ActionTargetFlags.Party | ActionTargetFlags.Alliance,
+            "st" => (null, _ => true),
+            "stpc" => (null, entity => entity.Type is EntityType.Player or EntityType.Trust || IsAPlayersPet(entity)),
+            "stnpc" => (null, entity => entity.Type is not (EntityType.Player or EntityType.Trust)),
+            "stpt" => (ActionTargetFlags.Self | ActionTargetFlags.Party, null),
+            "stal" => (ActionTargetFlags.Self | ActionTargetFlags.Party | ActionTargetFlags.Alliance, null),
             _ => null,
         };
 
@@ -450,37 +467,67 @@ namespace Gordian.Engine.Actions
         }
 
         /// <summary>
-        /// Whether an action with these target bits may land on an entity: yourself (Self), members of your party
-        /// (Party; your trusts and pets count, PROVISIONAL) or alliance (Alliance), other players (Player), NPCs (Npc) and
-        /// monsters (Enemy).
+        /// Whether an action with these target bits may land on an entity (<see cref="ActionTargetFlags"/>; retail, #811):
+        /// yourself (Self); a player in your party or one of your trusts (Party); a player in the alliance's other parties
+        /// (Alliance); any player's pet (Outsider; your own also Pet), even one the server sends as a monster, which the
+        /// owner's S2C 0x00D names; any other player or trust (Outsider), no trust with NoTrust; monsters (Enemy); NPCs and
+        /// doors (Npc).
         /// </summary>
-        public bool AcceptsTarget(ActionTargetFlags flags, WorldEntity entity)
+        public bool AcceptsTarget(ActionTargetFlags flags, WorldEntity entity) =>
+            !(entity.Type == EntityType.Trust && (flags & ActionTargetFlags.NoTrust) != 0) && (flags & TargetKindOf(entity)) != 0;
+
+        /// <summary>The target bits that cover an entity (see <see cref="AcceptsTarget"/>); None for one no bit covers.</summary>
+        private ActionTargetFlags TargetKindOf(WorldEntity entity)
         {
-            if (entity.ServerId == _localPlayer.ServerId) return (flags & ActionTargetFlags.Self) != 0;
+            if (entity.ServerId == _localPlayer.ServerId) return ActionTargetFlags.Self;
             switch (entity.Type)
             {
                 case EntityType.Monster:
-                    return (flags & ActionTargetFlags.Enemy) != 0;
+                case EntityType.Pet:
+                    // A player's pet may arrive as a monster; a pet entity that is no one's is a monster too (Mamool Ja,
+                    // Lamia and Troll monsters, #770).
+                    if (IsOwnPet(entity)) return ActionTargetFlags.Pet | ActionTargetFlags.Outsider;
+                    return IsAPlayersPet(entity) ? ActionTargetFlags.Outsider : ActionTargetFlags.Enemy;
                 case EntityType.Npc:
                 case EntityType.Door:
-                    return (flags & ActionTargetFlags.Npc) != 0;
+                    return ActionTargetFlags.Npc;
                 case EntityType.Trust:
-                case EntityType.Pet:
-                    return (flags & (ActionTargetFlags.Party | ActionTargetFlags.Player)) != 0;
+                    return IsOwnTrust(entity) ? ActionTargetFlags.Party : ActionTargetFlags.Outsider;
                 case EntityType.Player:
                     var members = _partyModule.State.Members;
                     var me = members.FirstOrDefault(m => m.ServerId == _localPlayer.ServerId);
                     var them = members.FirstOrDefault(m => m.ServerId == entity.ServerId);
-                    if (them != null && me != null && them.PartyNumber == me.PartyNumber) return (flags & (ActionTargetFlags.Party | ActionTargetFlags.Player)) != 0;
-                    if (them != null) return (flags & (ActionTargetFlags.Alliance | ActionTargetFlags.Player)) != 0;
-                    return (flags & ActionTargetFlags.Player) != 0;
+                    if (them != null && me != null && them.PartyNumber == me.PartyNumber) return ActionTargetFlags.Party;
+                    if (them != null) return ActionTargetFlags.Alliance;
+                    return ActionTargetFlags.Outsider;
                 default:
-                    return false;
+                    return ActionTargetFlags.None;
             }
         }
 
         /// <summary>
-        /// Starts the sub-target cursor for a typed action (<c>&lt;st&gt;</c>, or no target given): see
+        /// Whether a trust is one of yours, for the cursor's Party bit: in your party's list, or naming you as its summoner
+        /// (S2C 0x067), which can arrive before the party list does. <c>/refa</c>'s <c>GetOwnTrusts</c> reads the party list
+        /// alone, as it releases only trusts spawned in your party.
+        /// </summary>
+        private bool IsOwnTrust(WorldEntity trust)
+        {
+            // Read every frame for the trusts inside an AoE guide: a plain scan of the party list, no sorting.
+            var members = _partyModule.State.Members;
+            int ownParty = -1;
+            foreach (var member in members)
+            {
+                if (member.ServerId == _localPlayer.ServerId) ownParty = member.PartyNumber;
+            }
+            foreach (var member in members)
+            {
+                if (member.ServerId == trust.ServerId && member.PartyNumber == ownParty) return true;
+            }
+            return trust.OwnerTargetIndex != 0 && trust.OwnerTargetIndex == SelfIndex;
+        }
+
+        /// <summary>
+        /// Starts the sub-target cursor for a typed action given no target: see
         /// <see cref="BeginSubTarget(string, ActionTargetFlags, Func{WorldEntity, Task{PlayerActionResult}}, WorldEntity?, SubTargetMenus, bool, string?, Func{WorldEntity, bool}?)"/>.
         /// </summary>
         public PlayerActionResult BeginSubTarget(ActionKind kind, ushort id, string name, ActionTargetFlags allowed) =>
@@ -500,38 +547,34 @@ namespace Gordian.Engine.Actions
         /// may not land on it: retail's Trade starts on yourself, whom the target keys then leave and Confirm refuses (#756).
         /// <paramref name="help"/> replaces the help bar's "Select target of spell." line. <paramref name="filter"/> narrows
         /// what <paramref name="allowed"/> lets through (Trade: players and NPCs, not the pets, trusts and doors the flags
-        /// also take, #756).
+        /// also take, #756). <paramref name="walksYou"/> keeps you in a party-only cursor's walk down the party's rows, as the
+        /// Party menu's own cursors do (<see cref="SubTargetSelection.WalksYou"/>).
         /// </summary>
         public PlayerActionResult BeginSubTarget(string name, ActionTargetFlags allowed, Func<WorldEntity, Task<PlayerActionResult>> onConfirm,
             WorldEntity? preferred = null, SubTargetMenus menus = SubTargetMenus.Close, bool startOnPreferred = false, string? help = null,
-            Func<WorldEntity, bool>? filter = null) =>
+            Func<WorldEntity, bool>? filter = null, bool walksYou = false) =>
             StartSubTarget(name, allowed, onConfirm, preferred, menus, ActionKind.Spell, 0, default, 0, startOnPreferred: startOnPreferred, help: help,
-                filter: filter);
+                filter: filter, walksYou: walksYou);
 
         private PlayerActionResult StartSubTarget(string name, ActionTargetFlags allowed, Func<WorldEntity, Task<PlayerActionResult>> onConfirm,
             WorldEntity? preferred, SubTargetMenus menus, ActionKind kind, ushort id, ContainerId container, byte slot, Action? onFinished = null,
-            Func<WorldEntity, bool>? accepts = null, bool startOnPreferred = false, string? help = null, Func<WorldEntity, bool>? filter = null)
+            Func<WorldEntity, bool>? accepts = null, bool startOnPreferred = false, string? help = null, Func<WorldEntity, bool>? filter = null,
+            Func<WorldEntity, bool>? picks = null, bool walksYou = false, string? placeholder = null)
         {
             ArgumentNullException.ThrowIfNull(onConfirm);
             var self = LocalEntity();
-            bool selfAllowed = self != null && Takes(allowed, accepts, filter, self);
+            // A typed placeholder's cursor (picks) starts where both the action's bits and the placeholder allow, and its
+            // target keys then move through what the placeholder allows (#811).
+            bool Starts(WorldEntity entity) => Takes(allowed, accepts, filter, entity) && (picks?.Invoke(entity) ?? true);
+            bool selfAllowed = self != null && Starts(self);
             WorldEntity? start = null;
             if (preferred != null && (startOnPreferred || StartsOn(preferred))) start = preferred;
             else if (CurrentTarget is { } current && StartsOn(current) && TargetCycling.IsTargetable(current)) start = current;
             else if (selfAllowed) start = self;
             else if (self != null)
             {
-                float best = float.MaxValue;
-                foreach (var entity in _world.GetEntitiesInRadius(self.Position, TargetCycling.Range))
-                {
-                    if (!TargetCycling.IsTargetable(entity) || !Takes(allowed, accepts, filter, entity)) continue;
-                    float d = System.Numerics.Vector3.DistanceSquared(self.Position, entity.Position);
-                    if (d < best)
-                    {
-                        best = d;
-                        start = entity;
-                    }
-                }
+                start = Nearest(self, Starts);
+                if (start == null && picks != null) start = Nearest(self, picks);
             }
             if (start == null) return PlayerActionResult.Warn($"{name}: there is no one here it can be used on.");
 
@@ -539,7 +582,7 @@ namespace Gordian.Engine.Actions
             // (Cure, which hurts the undead): retail starts Cure on yourself with a mob targeted, also from that mob's
             // command menu (local LSB 2026-11-15, #562).
             bool StartsOn(WorldEntity entity) =>
-                Takes(allowed, accepts, filter, entity) && !(selfAllowed && entity.Type == EntityType.Monster && entity.ServerId != _localPlayer.ServerId);
+                Starts(entity) && !(selfAllowed && entity.Type == EntityType.Monster && entity.ServerId != _localPlayer.ServerId);
 
             CancelSubTarget();
             if (menus == SubTargetMenus.StepAside && Menus.IsOpen) Menus.Suspended = true;
@@ -552,7 +595,8 @@ namespace Gordian.Engine.Actions
             _subTarget = new SubTargetSelection(name, allowed, start, onConfirm)
             {
                 Menus = menus,
-                Accepts = accepts,
+                Accepts = picks ?? accepts,
+                WalksYou = walksYou,
                 OnFinished = onFinished,
                 RestoreLockOn = relock,
                 Kind = kind,
@@ -562,7 +606,7 @@ namespace Gordian.Engine.Actions
                 ItemContainer = container,
                 ItemSlot = slot,
             };
-            GordianLog.Info(LogCategories.Action, $"Sub-target cursor for {name} ({(accepts != null ? "its own filter" : $"targets 0x{(int)allowed:X2}")}) on {start.Name}.");
+            GordianLog.Info(LogCategories.Action, $"Sub-target cursor for {name} ({(accepts != null ? "its own filter" : $"targets 0x{(int)allowed:X3}")}{(placeholder != null ? $", typed <{placeholder}>" : "")}) on {start.Name}.");
             SubTargetChanged?.Invoke();
             return PlayerActionResult.Info($"{name}: select a target.");
         }
@@ -576,6 +620,24 @@ namespace Gordian.Engine.Actions
 
         private bool Takes(SubTargetSelection selection, WorldEntity entity) => Takes(selection.Allowed, selection.Accepts, selection.Filter, entity);
 
+        /// <summary>The nearest targetable entity within cycling range of <paramref name="self"/> that <paramref name="takes"/> lets through; null for none.</summary>
+        private WorldEntity? Nearest(WorldEntity self, Func<WorldEntity, bool> takes)
+        {
+            WorldEntity? nearest = null;
+            float best = float.MaxValue;
+            foreach (var entity in _world.GetEntitiesInRadius(self.Position, TargetCycling.Range))
+            {
+                if (!TargetCycling.IsTargetable(entity) || !takes(entity)) continue;
+                float d = System.Numerics.Vector3.DistanceSquared(self.Position, entity.Position);
+                if (d < best)
+                {
+                    best = d;
+                    nearest = entity;
+                }
+            }
+            return nearest;
+        }
+
         /// <summary>Moves the sub-target cursor to an entity (one the action may land on).</summary>
         public bool MoveSubTarget(uint serverId)
         {
@@ -584,7 +646,7 @@ namespace Gordian.Engine.Actions
             if (!_world.TryGetByServerId(serverId, out var entity) || entity == null)
             {
                 // A party-only cursor also reaches members in another zone (round 2), who have no entity here.
-                if (!IsPartyOnly(selection.Allowed) || OwnPartyMembers().FirstOrDefault(m => m.ServerId == serverId) is not { } member) return false;
+                if (!IsPartyOnly(selection) || OwnPartyMembers().FirstOrDefault(m => m.ServerId == serverId) is not { } member) return false;
                 entity = PartyMemberEntity(member);
             }
             if (!Takes(selection, entity) || entity.ServerId == selection.Current.ServerId) return false;
@@ -673,8 +735,11 @@ namespace Gordian.Engine.Actions
         }
 
         /// <summary>
-        /// The candidates the sub-target cursor moves through, seen from the camera: the allowed entities on screen within
-        /// range, yourself included (at the screen's centre when not on it, e.g. in first person).
+        /// The candidates the sub-target cursor's target keys move through, seen from the camera: the allowed entities on
+        /// screen within range, yourself included (at the screen's centre when not on it, e.g. in first person) so the first
+        /// key press moves from where you stand. The keys pass over you (<see cref="SubTargetSelection.Step"/>): retail's
+        /// Tab leaves you and never comes back, from the Magic menu and from a typed <c>&lt;st&gt;</c> alike (local
+        /// LandSandBoat, #811, 2026-12-06 and -07); F1 still puts the cursor on you.
         /// </summary>
         public List<TargetCycling.Candidate> SubTargetCandidates(Graphics.ViewportCamera camera)
         {
@@ -696,15 +761,18 @@ namespace Gordian.Engine.Actions
         /// #489): the next member in the party window's order (<paramref name="step"/> &gt; 0 down, else up), wrapping; 0 when
         /// the cursor takes other entities too, or no other member is there to move to. Members in another zone count too
         /// (round 2: the party window's rows are all pickable): <see cref="MoveSubTarget"/> stands in an entity for them.
+        /// An action's cursor (Curaga, Regen) leaves yourself out, as retail's Tab never comes back to the caster (#811: retail on
+        /// local LandSandBoat, a party with a trust, 2026-12-07); the Party menu's own cursors keep you.
         /// </summary>
         public uint StepPartySubTarget(int step)
         {
             var selection = _subTarget;
-            if (selection == null || !IsPartyOnly(selection.Allowed)) return 0;
+            if (selection == null || !IsPartyOnly(selection)) return 0;
             var order = new List<uint>();
             foreach (var member in OwnPartyMembers())
             {
-                if (member.ServerId != 0 && Takes(selection, PartyMemberEntity(member))) order.Add(member.ServerId);
+                if (member.ServerId == 0 || !selection.WalksYou && member.ServerId == _localPlayer.ServerId) continue;
+                if (Takes(selection, PartyMemberEntity(member))) order.Add(member.ServerId);
             }
             if (order.Count == 0) return 0;
             int index = order.IndexOf(selection.Current.ServerId);
@@ -712,7 +780,12 @@ namespace Gordian.Engine.Actions
             return order[((index + Math.Sign(step)) % order.Count + order.Count) % order.Count];
         }
 
-        private static bool IsPartyOnly(ActionTargetFlags allowed) => (allowed & ~(ActionTargetFlags.Self | ActionTargetFlags.Party)) == 0;
+        /// <summary>
+        /// Whether a cursor may land only on yourself and your party: by its bits alone, not a cursor with its own test
+        /// (Switch Target, or a typed placeholder that moves past the action's bits, #811).
+        /// </summary>
+        private static bool IsPartyOnly(SubTargetSelection selection) =>
+            selection.Accepts == null && (selection.Allowed & ~(ActionTargetFlags.Self | ActionTargetFlags.Party | ActionTargetFlags.NoTrust)) == 0;
 
         /// <summary>Your party's members (not the alliance's other parties) in the party window's order.</summary>
         private IEnumerable<PartyMember> OwnPartyMembers()

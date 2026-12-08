@@ -303,7 +303,8 @@ namespace Gordian.Engine.Tests.Resources
             return payload;
         }
 
-        internal static byte[] BuildSyntheticWaterGeneratorPayload(string datId, string linkedId, Vector3 basePos, Vector2 uvScroll, ushort maxLifeSpan = 0, bool autoRun = false, string? onceChildId = null, ParticleAttachType attach = ParticleAttachType.None)
+        internal static byte[] BuildSyntheticWaterGeneratorPayload(string datId, string linkedId, Vector3 basePos, Vector2 uvScroll, ushort maxLifeSpan = 0, bool autoRun = false, string? onceChildId = null, ParticleAttachType attach = ParticleAttachType.None,
+            ParticleLinkedDataType linkedType = ParticleLinkedDataType.StaticMesh, bool hazeEffect = false)
         {
             // Generator payload:
             // Header (128 bytes): +0x48 = DatId (4 chars), +0x70 = Section 1 stream offset, +0x78 = Section 3 stream offset
@@ -332,7 +333,8 @@ namespace Gordian.Engine.Tests.Resources
             BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(op1Offset + 34, 2), maxLifeSpan);
             if (autoRun) payload[0x69] = 0x10; // generator flags: auto-run
             payload[0] = (byte)attach; // attach flags: attach type in the low 4 bits
-            payload[op1Offset + 33] = (byte)ParticleLinkedDataType.StaticMesh;
+            payload[op1Offset + 33] = (byte)linkedType;
+            if (hazeEffect) payload[op1Offset + 6] |= 0x10; // render-state flags: heat-haze mesh (StandardParticleSetup.HazeEffect)
 
             if (onceChildId != null)
             {

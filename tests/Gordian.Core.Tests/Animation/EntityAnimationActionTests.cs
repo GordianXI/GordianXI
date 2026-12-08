@@ -1,4 +1,5 @@
 // tests/Gordian.Core.Tests/Animation/EntityAnimationActionTests.cs
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -813,6 +814,77 @@ namespace Gordian.Core.Tests.Animation
             state.Advance(Tick, AnimationCategory.Combat, 0, model);
 
             Assert.Equal(expected, state.ActiveRoutine!.Name);
+        }
+
+        /// <summary>A model with Fafnir's swings (model 783): <c>ati0</c>-<c>ati6</c> and the direction set linking them.</summary>
+        private static EntityModel DirectionSwingModel()
+        {
+            var clips = Enumerable.Range(0, 7).Select(i => ($"at{i}", 2f)).ToArray();
+            var routines = Enumerable.Range(0, 7).Select(i => Swing($"ati{i}", $"at{i}", 116, 56)).ToList();
+            string[] clipOf = { "at0", "at2", "at2", "at4", "at6", "at5", "at3", "at3" };
+            for (int i = 0; i < EntityAnimationState.DirectionSwings.Length; i++)
+            {
+                routines.Add(Swing(EntityAnimationState.DirectionSwings[i], clipOf[i], 116, 56));
+            }
+            return Model(clips, routines.ToArray());
+        }
+
+        private static string SwingPlayedAt(EntityModel model, float? bearingDegrees, AnimationCategory category = AnimationCategory.Combat)
+        {
+            var state = new EntityAnimationState { RandomIndex = _ => 0 };
+            state.Advance(0f, category, 0, model);
+            state.EnqueueAction(new ActionRequest
+            {
+                Motion = ActionMotion.Swing,
+                TargetBearingRadians = bearingDegrees * (MathF.PI / 180f),
+                Hits = [],
+                ReceivedTimestamp = Stopwatch.GetTimestamp()
+            });
+            state.Advance(Tick, category, 0, model);
+            return state.ActiveRoutine!.Name;
+        }
+
+        /// <summary>
+        /// #637: retail plays Fafnir's swing for where its target stands, clockwise from its facing (58 rounds at the eight
+        /// centres under NO_TURN, 2026-12-07); the boundaries lie halfway between them.
+        /// </summary>
+        [Theory]
+        [InlineData(0f, "atnn")]
+        [InlineData(20f, "atnn")]
+        [InlineData(345f, "atnn")]
+        [InlineData(359.9f, "atnn")]
+        [InlineData(45f, "atne")]
+        [InlineData(90f, "atee")]
+        [InlineData(135f, "ates")]
+        [InlineData(180f, "atss")]
+        [InlineData(225f, "atsw")]
+        [InlineData(270f, "atww")]
+        [InlineData(315f, "atwn")]
+        [InlineData(25f, "atne")]
+        [InlineData(200f, "atss")]
+        [InlineData(205f, "atsw")]
+        public void DirectionSwing_FollowsTheTargetsBearing(float bearingDegrees, string expected)
+        {
+            Assert.Equal(expected, SwingPlayedAt(DirectionSwingModel(), bearingDegrees));
+        }
+
+        [Fact]
+        public void DirectionSwing_WithoutABearingOrWithoutTheSet_PicksAStandingSwing()
+        {
+            Assert.Equal("ati0", SwingPlayedAt(DirectionSwingModel(), null));
+            var plain = Model([("at0", 1f)], Swing("ati0", "at0", 60, 30));
+            Assert.Equal("ati0", SwingPlayedAt(plain, 180f));
+        }
+
+        [Fact]
+        public void DirectionSwing_WhileMoving_GivesWayToTheMovingSwing()
+        {
+            var model = DirectionSwingModel();
+            model.Animations["amf"] = Clip("amf", 1f);
+            model.RawMotionRoutines["atf0"] = MotionRoutineDecoder.Decode(Swing("atf0", "amf", 112, 50).Item2, "atf0")!;
+            model.RebuildMotionRoutines();
+
+            Assert.Equal("atf0", SwingPlayedAt(model, 180f, AnimationCategory.CombatRun));
         }
 
         [Fact]

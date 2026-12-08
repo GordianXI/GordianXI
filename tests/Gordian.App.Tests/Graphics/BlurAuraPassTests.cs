@@ -12,6 +12,31 @@ namespace Gordian.App.Tests.Graphics
         private static readonly BlurAura Garuda = new(11, 7, 400, new Vector4(0.75f), new Vector4(0.5f), 50f,
             new[] { new BlurAuraRing(new Vector3(0.5f), 12, 60f), new BlurAuraRing(new Vector3(0.5f), 10, 130f) });
 
+        /// <summary>
+        /// #889: Carbuncle's rings (model 16, <c>ROM/97/66</c>: (0, 0, 255) at alpha 30 and 20, (98, 98, 255) at 15, (102, 102,
+        /// 255) at 20 and 30, base 128) tint its body sky blue, (1.17, 1.17, 1.6); Garuda's grey ones with base 192 brighten
+        /// her evenly; an aura with no strength leaves the body as it is.
+        /// </summary>
+        [Fact]
+        public void BodyTint_FollowsTheRingsAndTheBaseColour()
+        {
+            static BlurAuraRing Ring(byte rg, byte alpha) => new(new Vector3(rg / 255f, rg / 255f, 1f), alpha, 40f);
+            var carbuncle = new BlurAura(11, 7, 200, new Vector4(128f / 255f), new Vector4(0.5f), 50f, new[]
+            {
+                Ring(0, 30), Ring(98, 15), Ring(0, 20), Ring(102, 20), Ring(102, 30), Ring(102, 30), Ring(102, 30),
+            });
+            var tint = EntityRenderer.AuraBodyTint(carbuncle);
+            Assert.Equal(1.17f, tint.X, 2);
+            Assert.Equal(tint.X, tint.Y);
+            Assert.Equal(1.6f, tint.Z, 2);
+
+            var garuda = EntityRenderer.AuraBodyTint(Garuda);
+            Assert.Equal(1.45f, garuda.X, 2);
+            Assert.Equal(garuda.X, garuda.Z);
+
+            Assert.Equal(Vector3.One, EntityRenderer.AuraBodyTint(Garuda with { Rings = new[] { new BlurAuraRing(Vector3.One, 0, 60f) } }));
+        }
+
         [Fact]
         public void RingParams_WidthFollowsTheRadius_AndTheRimFollowsTheFalloff()
         {
@@ -129,10 +154,11 @@ namespace Gordian.App.Tests.Graphics
         [InlineData(ActorShadowMode.High, false, true)]
         [InlineData(ActorShadowMode.Normal, true, true)]
         [InlineData(ActorShadowMode.Normal, false, false)]
-        public void ShadowMode_PicksSilhouettesOrCircles(ActorShadowMode mode, bool isLocalPlayer, bool silhouette)
+        [InlineData(ActorShadowMode.Off, true, false)]
+        [InlineData(ActorShadowMode.Off, false, false)]
+        public void ShadowMode_OnNormalOnlyTheLocalPlayerCastsAShadow(ActorShadowMode mode, bool isLocalPlayer, bool casts)
         {
-            Assert.Equal(silhouette, EntityRenderer.CastsSilhouette(mode, isLocalPlayer));
-            Assert.Null(EntityRenderer.CastsSilhouette(ActorShadowMode.Off, isLocalPlayer));
+            Assert.Equal(casts, EntityRenderer.CastsShadow(mode, isLocalPlayer));
         }
 
         [Fact]
@@ -196,17 +222,6 @@ namespace Gordian.App.Tests.Graphics
             var behind = EntityRenderer.AuraScreenBounds(new[] { new Vector3(0f, 0f, 20f) }, Matrix4x4.Identity, view * projection);
             Assert.Equal(new Vector4(-1f, -1f, 1f, 1f), behind);
             Assert.Equal(new Vector4(-1f, -1f, 1f, 1f), EntityRenderer.AuraScreenBounds(null, Matrix4x4.Identity, view * projection));
-        }
-
-        [Fact]
-        public void PixelRect_GrowsByThePad_ClampsToTheTarget_AndFlipsRows()
-        {
-            var rect = EntityRenderer.AuraPixelRect(new Vector4(-0.5f, 0f, 0.5f, 0.5f), 1000, 800, 10f, clipYInverted: false);
-            Assert.Equal((240u, 190u, 520u, 220u), rect);
-            var inverted = EntityRenderer.AuraPixelRect(new Vector4(-0.5f, 0f, 0.5f, 0.5f), 1000, 800, 10f, clipYInverted: true);
-            Assert.Equal((240u, 390u, 520u, 220u), inverted);
-            Assert.Equal((0u, 0u, 1000u, 800u), EntityRenderer.AuraPixelRect(new Vector4(-1f, -1f, 1f, 1f), 1000, 800, 50f, false));
-            Assert.Equal(0u, EntityRenderer.AuraPixelRect(new Vector4(2f, 2f, 3f, 3f), 1000, 800, 0f, false).Width);
         }
     }
 }
