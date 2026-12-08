@@ -190,10 +190,10 @@ The character lobby (title menu, character list, creation) plays the title music
 | 254 "Vana'diel March #4" (Treasures of Aht Urhgan) | 179 |
 | 255 "Wings of the Goddess" | 140 |
 | 256 "A New Direction" (Seekers of Adoulin) | 58 |
+| 270 "We Are Vana'diel" (icon 6, #554) | 34 (PROVISIONAL: LandSandBoat's "??? (New title screen?)") |
 | 257 at random among the installed versions' songs | one of the five, drawn once per lobby visit |
-| 270 "We Are Vana'diel" | not offered: no reference gives its track id |
 
-Track ids referenced from LandSandBoat `docs/MusicIDs.txt` ("Title Screen 1 (Original+Zilart)" 108 ... "Title Screen 5 (Seekers)" 58); xi-tools found no sound reference in the title scene `ROM/0/23` or the title UI DATs, so the client picks it. Provisional, for a retail check: which choice is the default and what "most recent version" plays with every expansion installed (listen in the lobby, compare with `/playmusic 58` and the others). Open: the lobby Config window that sets the choice and the title volume (`lobycwin`, [character-lobby.md](character-lobby.md)), and the character-creation race themes and nation-selection march (LandSandBoat lists 130-133, 165-168 and 120 as creation music; not checked in retail).
+Track ids referenced from LandSandBoat `docs/MusicIDs.txt` ("Title Screen 1 (Original+Zilart)" 108 ... "Title Screen 5 (Seekers)" 58); xi-tools found no sound reference in the title scene `ROM/0/23` or the title UI DATs, so the client picks it. Provisional, for a retail check: which choice is the default and what "most recent version" plays with every expansion installed (listen in the lobby, compare with `/playmusic 58` and the others). The lobby Config window sets the choice and the lobby volume since #554 (saved on the account profile; `GameAudioService.LobbyVolume` sets the Music and sound effect buses while the lobby is up, and a new choice fades the playing song out and starts the new one; [character-lobby.md](character-lobby.md#config-window-554)). Open: the character-creation race themes and nation-selection march (LandSandBoat lists 130-133, 165-168 and 120 as creation music; not checked in retail).
 
 ## Zone effect audio (#39)
 
@@ -328,7 +328,7 @@ Zoning played the local player's death cry on the loading screen. Each zone-in c
 - [x] Cross-platform audio backend: OpenAL Soft as the output device (#37, above).
 - [x] Clean-room decode of the retail sound files (#38, above, ATRAC3 included).
 - [x] Footstep sounds from the gait, collision terrain, footwear and weather (#40, #342, above); footprints and foot effects in [particles.md](../rendering/particles.md#footprints-and-foot-effects-40).
-- [x] Lobby title music (#378, above; the lobby Config window's choice open).
+- [x] Lobby title music (#378, above), chosen and its volume set in the lobby Config window (#554).
 - [x] Combat and action sounds from the actors' motion routines (#41, above), the shared `ROM/0/0` hit routines and the presentations' audio generators (#328).
 - [x] Event music and volume opcodes (#167, above).
 - [x] Ambient zone loops & BGM playback (#42, #114, above).
