@@ -710,7 +710,6 @@ namespace Gordian.Engine.Actions
                 // monster stayed; one on the monster that died goes with it, OnEntityUpdated).
                 if (Menus.CommandMenuTarget is { } open && open.TargetServerId != target?.ServerId) Menus.CloseCommandMenu();
                 CurrentTarget = target;
-                _partyCycled = 0; // D-pad cycling sets it again after a target it picked (#675)
                 _localPlayer.MainTargetIndex = target?.TargetIndex ?? 0; // C2S 0x015 facetarget (#723)
                 if (target == null)
                 {
@@ -800,7 +799,7 @@ namespace Gordian.Engine.Actions
         /// D-pad Up / Down (#668, #674): steps through your own party in window order, then on into the alliance's other
         /// parties (the upper alliance window's, then the lower's, each in window order), and wraps; only members present in
         /// this zone, yourself included. With no party or alliance member selected, starts on self. Unlike F2-F6 this is
-        /// relative, not a fixed slot. The member it lands on gets the party list's cursor (<see cref="PartyListCursorId"/>, #675).
+        /// relative, not a fixed slot. The sub-target cursor's D-pad steps go the same way (<see cref="StepAllianceSubTarget"/>).
         /// </summary>
         public void CyclePartyTarget(int step)
         {
@@ -815,19 +814,16 @@ namespace Gordian.Engine.Actions
             int index = order.IndexOf(CurrentTarget?.ServerId ?? 0);
             uint pick = index < 0 ? _localPlayer.ServerId
                 : order[(index + (step < 0 ? -1 : 1) + order.Count) % order.Count];
-            if (SetTargetByServerId(pick) && CurrentTarget?.ServerId == pick) _partyCycled = pick;
+            SetTargetByServerId(pick);
         }
 
-        /// <summary>The member D-pad cycling last targeted (0: none); cleared when the target changes any other way.</summary>
-        private uint _partyCycled;
-
         /// <summary>
-        /// The member the party and alliance lists draw their cursor arrow beside: the sub-target cursor's (<c>&lt;st&gt;</c>,
-        /// #240) while it is up, else the member D-pad cycling targeted while it stays the target (#675); 0 for none.
+        /// The entity the party and alliance lists draw their cursor arrow beside, when it has a row there: the sub-target
+        /// cursor's (<c>&lt;st&gt;</c>, #240) while it is up, else the current target, however it was picked (#675, round 2:
+        /// D-pad, F1-F6, Tab or a click alike); 0 for none.
         /// </summary>
         public uint PartyListCursorId =>
-            SubTargeting is { } picking ? picking.Current.ServerId
-            : _partyCycled != 0 && CurrentTarget?.ServerId == _partyCycled ? _partyCycled : 0;
+            SubTargeting is { } picking ? picking.Current.ServerId : CurrentTarget?.ServerId ?? 0;
 
         /// <summary>
         /// Your party's members, then the alliance's other parties' (by party number: the upper alliance window, then the

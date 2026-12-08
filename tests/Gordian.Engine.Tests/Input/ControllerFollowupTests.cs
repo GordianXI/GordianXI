@@ -49,11 +49,11 @@ public class ControllerFollowupTests
     }
 
     /// <summary>
-    /// The party list's cursor arrow (#675): on the member D-pad cycling targeted, in your party or the alliance, until the
-    /// target changes another way; the sub-target cursor's member while that is up.
+    /// The party list's cursor arrow (#675, round 2): on the current target's row in your party or the alliance, however it
+    /// was targeted; the sub-target cursor's member while that is up.
     /// </summary>
     [Fact]
-    public void PartyCycling_PutsThePartyListCursorOnTheMember_UntilTheTargetChangesAnotherWay()
+    public void PartyListCursor_FollowsTheTarget_HoweverItWasPicked()
     {
         using var session = Session(new InputProfileHub(InputProfile.CreateCompact()));
         session.World.UpsertEntity(new PlayerEntity(2, 2) { Name = "Second", IsSpawned = true });
@@ -67,28 +67,63 @@ public class ControllerFollowupTests
         Press(session, GamepadButton.DPadDown);
         Assert.Equal(1u, actions.PartyListCursorId);
         Press(session, GamepadButton.DPadDown);
-        Assert.Equal(2u, actions.PartyListCursorId);
         Press(session, GamepadButton.DPadDown);
         Assert.Equal(4u, actions.PartyListCursorId); // an alliance window's row
 
-        // Targeting the same member another way (F2, a click, Tab) draws no arrow.
-        actions.SetTargetByServerId(2);
-        Assert.Equal(0u, actions.PartyListCursorId);
+        // F2, a click or Tab: the arrow follows the target all the same.
         Assert.True(actions.SetTargetByPartySlot(1));
-        Assert.Equal(0u, actions.PartyListCursorId);
+        Assert.Equal(2u, actions.PartyListCursorId);
+        actions.SetTargetByServerId(4);
+        Assert.Equal(4u, actions.PartyListCursorId);
 
         // The sub-target cursor's member has it while the cursor is up.
-        Press(session, GamepadButton.DPadUp);
-        Assert.Equal(1u, actions.PartyListCursorId);
         Assert.True(actions.BeginSubTarget("Fixture", Gordian.Engine.Actions.ActionTargetFlags.Self | Gordian.Engine.Actions.ActionTargetFlags.Party,
             _ => throw new InvalidOperationException("Selection must not execute an action"), walksYou: true).Success);
         Press(session, GamepadButton.DPadDown);
-        Assert.Equal(2u, actions.PartyListCursorId);
+        Assert.Equal(actions.SubTargeting!.Current.ServerId, actions.PartyListCursorId);
         actions.CancelSubTarget();
-        Assert.Equal(1u, actions.PartyListCursorId); // back on the cycled target
+        Assert.Equal(4u, actions.PartyListCursorId); // back on the target
 
         actions.ClearTarget();
         Assert.Equal(0u, actions.PartyListCursorId);
+    }
+
+    /// <summary>
+    /// D-pad Up / Down in an action's sub-target cursor (a Cure on a party or alliance member, #675 round 2) walk the party
+    /// and alliance windows' rows as outside it: yourself included, members not in the zone skipped, Up reversed, wrapping.
+    /// </summary>
+    [Theory]
+    [InlineData(GamepadButton.DPadDown)]
+    [InlineData(GamepadButton.DPadUp)]
+    public void VerticalDPad_InTheSubTargetCursor_WalksThePartyAndAllianceRows(GamepadButton button)
+    {
+        using var session = Session(new InputProfileHub(InputProfile.CreateCompact()));
+        session.World.UpsertEntity(new PlayerEntity(2, 2) { Name = "Second", IsSpawned = true });
+        session.World.UpsertEntity(new PlayerEntity(3, 3) { Name = "Third", IsSpawned = true });
+        session.World.UpsertEntity(new PlayerEntity(4, 4) { Name = "AllianceA1", IsSpawned = true });
+        session.World.UpsertEntity(new PlayerEntity(9, 9) { Name = "Stranger", IsSpawned = true });
+        session.Party.UpsertMember(new PartyMember { ServerId = 1, MemberNumber = 0 });
+        session.Party.UpsertMember(new PartyMember { ServerId = 3, MemberNumber = 2 });
+        session.Party.UpsertMember(new PartyMember { ServerId = 2, MemberNumber = 1 });
+        session.Party.UpsertMember(new PartyMember { ServerId = 5, MemberNumber = 3 }); // absent from zone
+        session.Party.UpsertMember(new PartyMember { ServerId = 4, MemberNumber = 0, PartyNumber = 1 });
+        var actions = session.ActionService;
+        var cure = Gordian.Engine.Actions.ActionTargetFlags.Self | Gordian.Engine.Actions.ActionTargetFlags.Party
+            | Gordian.Engine.Actions.ActionTargetFlags.Alliance | Gordian.Engine.Actions.ActionTargetFlags.Outsider;
+        actions.SetTargetByServerId(3);
+        Assert.True(actions.BeginSubTarget("Cure", cure, _ => throw new InvalidOperationException("Selection must not execute an action")).Success);
+        Assert.Equal(3u, actions.SubTargeting!.Current.ServerId);
+
+        uint[] expected = button == GamepadButton.DPadDown ? new uint[] { 4, 1, 2, 3, 4 } : new uint[] { 2, 1, 4, 3, 2 };
+        foreach (uint id in expected)
+        {
+            Press(session, button);
+            Assert.Equal(id, actions.SubTargeting!.Current.ServerId);
+        }
+        Assert.True(actions.MoveSubTarget(9)); // from someone off the lists, the walk starts on yourself
+        Assert.Equal(1u, actions.StepAllianceSubTarget(1));
+        Press(session, button);
+        Assert.Equal(1u, actions.SubTargeting!.Current.ServerId);
     }
 
     [Fact]

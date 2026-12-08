@@ -2019,6 +2019,16 @@ namespace Gordian.Engine.Input
                     return;
                 }
             }
+            // Up / Down (the D-pad's, or the arrow keys': Menu Up / Down win the shared buttons while the cursor's menus are
+            // up) walk the party and alliance windows' rows, as D-pad party cycling does outside the cursor (#675 round 2);
+            // Left / Right and Tab keep screen order.
+            int partyStep = _inputState.WasActionTriggered(InputAction.MenuDown) || _inputState.WasActionTriggered(InputAction.TargetPartyDown) ? 1
+                : _inputState.WasActionTriggered(InputAction.MenuUp) || _inputState.WasActionTriggered(InputAction.TargetPartyUp) ? -1 : 0;
+            if (partyStep != 0 && service.StepAllianceSubTarget(partyStep) is var partyPick and not 0)
+            {
+                service.MoveSubTarget(partyPick);
+                return;
+            }
             int step = 0;
             if (_inputState.WasActionTriggered(InputAction.MenuRight) || _inputState.WasActionTriggered(InputAction.MenuDown)
                 || _inputState.WasActionTriggered(InputAction.TargetCursorRight) || _inputState.WasActionTriggered(InputAction.TargetNearest)) step = 1;
