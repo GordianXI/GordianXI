@@ -47,6 +47,12 @@ namespace Gordian.App.Graphics
             return overflow;
         }
 
+        /// <summary>
+        /// A help bar box's height (layout px) at a log text size (#617): the frame's at size 1, one 16-px row taller per size
+        /// above it, so the larger text keeps the frame's margins.
+        /// </summary>
+        public static float BoxHeight(float frameHeight, int textSize) => frameHeight + StockUiLogFont.CellHeight * (Math.Max(1, textSize) - 1);
+
         /// <summary>The help bar at its authored places on a screen <paramref name="width"/> x <paramref name="height"/> px.</summary>
         public static void DrawOnScreen(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont,
             string? title, string? text, float scale, uint width, uint height, int? numerator = null, int? denominator = null)
@@ -85,17 +91,21 @@ namespace Gordian.App.Graphics
             string? title, string? text, StockUiPlacement? titleAt, StockUiPlacement? helpAt, float? screenWidth, int? numerator, int? denominator)
         {
             renderer.HelpBarsDrawn++;
+            int size = renderer.LogTextSize;
             if (titleAt is { } t && title != null && library.TryGetMenu(StockUiCheck.TitleMenu, out var titleWindow))
             {
                 float s = t.Scale;
-                // The help bar keeps the DAT's translucent fade (the maintainer's retail check, #454 round A2).
-                renderer.DrawMenu(titleWindow, t, includeButtons: false);
-                float titleY = t.Y + (titleWindow.Frame.Height - StockUiLogFont.CellHeight) * 0.5f * s;
-                float room = titleWindow.Frame.Width - 2 * TextX;
+                // The help bar keeps the DAT's translucent fade (the maintainer's retail check, #454 round A2). At a larger log
+                // text size (#617) the box is that many rows taller and the text that much larger.
+                float boxHeight = BoxHeight(titleWindow.Frame.Height, size);
+                renderer.DrawMenu(titleWindow, t, includeButtons: false, frameHeight: size > 1 ? boxHeight : null);
+                float titleY = t.Y + (boxHeight - StockUiLogFont.CellHeight * size) * 0.5f * s;
+                float room = (titleWindow.Frame.Width - 2 * TextX) / size;
                 float titleWidth = StockUiTextBoxes.MeasureLine(font, logFont, title);
+                float ts = s * size;
                 if (titleWidth <= room)
                 {
-                    StockUiTextBoxes.DrawLine(renderer, font, logFont, title, t.X + TextX * s, titleY, s);
+                    StockUiTextBoxes.DrawLine(renderer, font, logFont, title, t.X + TextX * s, titleY, ts);
                 }
                 else
                 {
@@ -106,21 +116,21 @@ namespace Gordian.App.Graphics
                     float period = titleWidth + MarqueeGap;
                     double seconds = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
                     float offset = (float)(seconds * MarqueeSpeed % period);
-                    renderer.SetClip(t.X + TextX * s, t.Y, room * s, titleWindow.Frame.Height * s);
+                    renderer.SetClip(t.X + TextX * s, t.Y, room * ts, boxHeight * s);
                     for (int copy = 0; copy < 2; copy++)
                     {
-                        float x = t.X + (TextX - offset + copy * period) * s;
-                        if (logFont != null) logFont.Draw(renderer, title, x, titleY, s, StockUiMenuWindow.White, snap: false);
-                        else StockUiTextBoxes.DrawLine(renderer, font, logFont, title, x, titleY, s);
+                        float x = t.X + TextX * s + (copy * period - offset) * ts;
+                        if (logFont != null) logFont.Draw(renderer, title, x, titleY, ts, StockUiMenuWindow.White, snap: false);
+                        else StockUiTextBoxes.DrawLine(renderer, font, logFont, title, x, titleY, ts);
                     }
                     renderer.ClearClip();
                 }
                 if (numerator is { } used && denominator is { } total)
                 {
-                    float ts = s * StockUiPartyWindow.TextScale;
+                    float fs = s * StockUiPartyWindow.TextScale;
                     string usedText = used.ToString(CultureInfo.InvariantCulture);
                     renderer.DrawText(font, usedText + "/" + total.ToString(CultureInfo.InvariantCulture),
-                        t.X + FractionSlashX * s - font.MeasureWidth(usedText) * ts, t.Y + FractionY * s, ts);
+                        t.X + FractionSlashX * s - font.MeasureWidth(usedText) * fs, t.Y + FractionY * s, fs);
                 }
             }
             if (helpAt is { } h && library.TryGetMenu(StockUiCheck.HelpMenu, out var help))
@@ -128,25 +138,28 @@ namespace Gordian.App.Graphics
                 float s = h.Scale;
                 var f = help.Frame;
                 float? width = screenWidth is { } sw ? Math.Max(f.Width, (sw - h.X) / s - HelpRightMargin) : null;
-                renderer.DrawMenu(help, h, includeButtons: false, frameWidth: width);
+                float boxHeight = BoxHeight(f.Height, size);
+                renderer.DrawMenu(help, h, includeButtons: false, frameWidth: width, frameHeight: size > 1 ? boxHeight : null);
                 if (!string.IsNullOrEmpty(text))
                 {
-                    // One line: retail never wraps the help (Long_Help.png); a line longer than the box scrolls (#313).
+                    // One line: retail never wraps the help (Long_Help.png); a line longer than the box scrolls (#313). The room
+                    // and the scroll are in the text's own units (layout px at text size 1, #617).
                     string line = text.Replace("\n", " ");
-                    float y = h.Y + (f.Height - StockUiLogFont.CellHeight) * 0.5f * s;
-                    float room = (width ?? f.Width) - 2 * TextX;
+                    float ts = s * size;
+                    float y = h.Y + (boxHeight - StockUiLogFont.CellHeight * size) * 0.5f * s;
+                    float room = ((width ?? f.Width) - 2 * TextX) / size;
                     float overflow = StockUiTextBoxes.MeasureLine(font, logFont, line) - room;
                     if (overflow <= 0)
                     {
-                        StockUiTextBoxes.DrawLine(renderer, font, logFont, line, h.X + TextX * s, y, s);
+                        StockUiTextBoxes.DrawLine(renderer, font, logFont, line, h.X + TextX * s, y, ts);
                     }
                     else
                     {
                         double seconds = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
-                        float x = h.X + (TextX - HelpScrollOffset(overflow, seconds)) * s;
-                        renderer.SetClip(h.X + TextX * s, h.Y, room * s, f.Height * s);
-                        if (logFont != null) logFont.Draw(renderer, line, x, y, s, StockUiMenuWindow.White, snap: false);
-                        else StockUiTextBoxes.DrawLine(renderer, font, logFont, line, x, y, s);
+                        float x = h.X + TextX * s - HelpScrollOffset(overflow, seconds) * ts;
+                        renderer.SetClip(h.X + TextX * s, h.Y, room * ts, boxHeight * s);
+                        if (logFont != null) logFont.Draw(renderer, line, x, y, ts, StockUiMenuWindow.White, snap: false);
+                        else StockUiTextBoxes.DrawLine(renderer, font, logFont, line, x, y, ts);
                         renderer.ClearClip();
                     }
                 }

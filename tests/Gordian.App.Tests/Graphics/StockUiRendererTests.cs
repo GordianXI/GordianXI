@@ -1217,6 +1217,102 @@ namespace Gordian.App.Tests.Graphics
         }
 
         /// <summary>
+        /// The opt-in log text size (#617) at 2x: an eight-line Window 1 keeps its frame and shows two larger rows above a
+        /// taller input line, the help bar's boxes are a row taller with larger text, and the unlocked overlay draws a resize
+        /// handle (#621) on the window's top-right corner. Writes text_size_2x.png when GORDIAN_UI_DUMP is set.
+        /// </summary>
+        [Fact]
+        public void RendersTheLogAndHelpBarAtTextSize2_WithAResizeHandle()
+        {
+            RetailData.SkipIfMissing(windowsOnly: true);
+            var rm = new Gordian.Core.Resources.ResourceManager(GameDirectory);
+            rm.InitializeFileTable();
+            var library = UiResourceLibrary.Load(rm);
+            var font = library != null ? UiFont.FromLibrary(library) : null;
+            var logFont = library != null ? StockUiLogFont.FromLibrary(library) : null;
+            if (library == null || font == null || logFont == null || !library.TryGetMenu("log8", out var log)
+                || !library.TryGetMenu("inline", out var inline)) return;
+
+            const uint width = 900, height = 330;
+            const int size = 2;
+            IntPtr hwnd = CreateWindowExW(0, "static", "StockUiTextSizeTest", unchecked((int)0x80000000), 0, 0, (int)width, (int)height, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+            var devices = new VeldridDeviceManager();
+            devices.Initialize(NeoVeldrid.SwapchainSource.CreateWin32(hwnd, IntPtr.Zero), width, height, GraphicsBackendPreference.Direct3D11, vsync: false);
+            var gd = devices.Device;
+            if (gd == null) { DestroyWindow(hwnd); return; }
+
+            try
+            {
+                var format = gd.SwapchainFramebuffer.ColorTargets[0].Target.Format;
+                var color = gd.ResourceFactory.CreateTexture(NeoVeldrid.TextureDescription.Texture2D(width, height, 1, 1, format, NeoVeldrid.TextureUsage.RenderTarget | NeoVeldrid.TextureUsage.Sampled));
+                var framebuffer = gd.ResourceFactory.CreateFramebuffer(new NeoVeldrid.FramebufferDescription(null, color));
+                var cl = gd.ResourceFactory.CreateCommandList();
+                cl.Begin();
+                cl.SetFramebuffer(framebuffer);
+                cl.ClearColorTarget(0, new NeoVeldrid.RgbaFloat(0.2f, 0.19f, 0.18f, 1.0f));
+                cl.End();
+                gd.SubmitCommands(cl);
+
+                var t = new DateTime(2026, 12, 7, 7, 37, 35);
+                var lines = new[]
+                {
+                    new ChatLogLine(ChatLogChannel.System, "=== Area: Bibiki Bay ===", t),
+                    new ChatLogLine(ChatLogChannel.Say, "Tarudrake : the text is easier to read at twice the size", t.AddSeconds(7)),
+                    new ChatLogLine(ChatLogChannel.Tell, ">>Cybin : timestamps keep their spacing", t.AddSeconds(12)),
+                    new ChatLogLine(ChatLogChannel.Party, "(Tarudrake) 11:11 and 08:08 line up", t.AddSeconds(15)),
+                };
+                var input = new StockUiChatInput();
+                input.Open();
+                input.InsertText("/uilayout font log size 2");
+
+                using var renderer = new StockUiRenderer(gd, framebuffer.OutputDescription);
+                renderer.Begin(library);
+                renderer.LogTextSize = size;
+                float frameHeight = log.Frame.Height + StockUiChatWindow.TitleBand;
+                const float width1 = 520;
+                var window1 = new StockUiPlacement(4, height - 4 - frameHeight, 1, false);
+                float strip = StockUiChatWindow.InputHeight(inline.Frame.Height, size);
+                int rows = StockUiChatWindow.RowsThatFit(frameHeight - strip - 1, 8, size);
+                Assert.Equal(2, rows); // the same frame: two 32-px rows above the 38-px input line (six at 1x)
+                StockUiChatWindow.DrawLog(renderer, library, log, logFont, font, window1, width1, frameHeight, rows, lines,
+                    timestampMode: 2, scrolledBack: false, "Window 1:Say", selected: false, textSize: size);
+                StockUiChatWindow.DrawInput(renderer, library, logFont, inline,
+                    new StockUiPlacement(4, window1.Y + frameHeight - strip, 1, false), width1, input, 0, size);
+                StockUiHelpBar.DrawOnScreen(renderer, library, font, logFont, "Equipment", "Shows the equipment you have on.", 1, width, height);
+
+                // The unlocked overlay's outline and resize handle on the log (anchored bottom-left: handle top-right).
+                var region = new StockUiDragRegion(StockUiWindowIds.Log, log.Frame, window1.X, window1.Y + StockUiChatWindow.TitleBand, 1,
+                    window1.X, window1.Y, width1, frameHeight, false, UiAnchor.BottomLeft, StockUiDragController.HandleUnits);
+                StockUiDragOverlay.Draw(renderer, font, new[] { region }, StockUiWindowIds.Log, StockUiWindowIds.Log,
+                    StockUiWindowIds.Log, StockUiWindowIds.Log, 1.5f);
+                renderer.End(framebuffer, width, height);
+
+                var pixels = ReadBack(gd, color, width, height);
+                string? dumpDir = Environment.GetEnvironmentVariable("GORDIAN_UI_DUMP");
+                if (!string.IsNullOrEmpty(dumpDir))
+                {
+                    Directory.CreateDirectory(dumpDir);
+                    SavePng(Path.Combine(dumpDir, "text_size_2x.png"), pixels, (int)width, (int)height);
+                }
+
+                // The input line's body is opaque navy over its whole taller strip, near its top too.
+                var body = Pixel(pixels, width, 400, (int)(window1.Y + frameHeight - strip + 4));
+                Assert.True(body.B > body.R + 20, $"input line body {body}");
+                // The handle's dark fill on the window's top-right corner, just inside it.
+                var (hx, hy, _, _) = region.HandleRect;
+                var handle = Pixel(pixels, width, (int)(hx + 4), (int)(hy + 6));
+                Assert.True(handle.R < 90 && handle.G < 90, $"handle {handle}");
+
+                framebuffer.Dispose(); color.Dispose(); cl.Dispose();
+            }
+            finally
+            {
+                devices.Dispose();
+                DestroyWindow(hwnd);
+            }
+        }
+
+        /// <summary>
         /// Renders the target window (claimed "Island Rarab" at 30%) above the Solo party window, and a row of status
         /// icons, at 1:1 for comparison with a Windower capture; writes target_status.png when GORDIAN_UI_DUMP is set.
         /// </summary>

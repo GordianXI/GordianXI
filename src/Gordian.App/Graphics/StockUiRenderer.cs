@@ -626,6 +626,18 @@ void main()
         /// <summary>Where the key / button hint text comes from (null leaves the DAT's glyph); set by the HUD each frame (#360).</summary>
         public Func<StockUiHint>? HintLabel { get; set; }
 
+        /// <summary>
+        /// The drawn character's log-font text size (#617, <see cref="StockUiLayout.LogTextSize"/>; 1 = retail), set by the HUD each
+        /// frame. The help bar and the text boxes that follow it (the Check window's comment) read it here; menus do not.
+        /// </summary>
+        public int LogTextSize
+        {
+            get => _logTextSize;
+            set => _logTextSize = Math.Clamp(value, StockUiLayout.MinLogTextSize, StockUiLayout.MaxLogTextSize);
+        }
+
+        private int _logTextSize = 1;
+
         /// <summary>The font the hint text is drawn with.</summary>
         public UiFont? HintFont { get; set; }
 

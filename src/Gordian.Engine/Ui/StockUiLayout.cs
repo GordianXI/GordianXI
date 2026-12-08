@@ -215,6 +215,22 @@ namespace Gordian.Engine.Ui
         public const int DefaultGridSize = 32, MinGridSize = 4, MaxGridSize = 64;
 
         /// <summary>
+        /// Opt-in (#617, not in the legacy client): the size of the free-flowing log-font text, a whole multiple of retail's
+        /// 16-px row (<c>/uilayout font log size &lt;n&gt;</c>). It applies to the chat log and its timestamps, the chat input
+        /// line and caret, the help bar, the Check window's comment, the item info description and the event's screen text;
+        /// menus keep retail size (their rows are fixed-size sprites). 1 (retail) by default.
+        /// </summary>
+        public int LogTextSize { get; set; } = 1;
+
+        public const int MinLogTextSize = 1, MaxLogTextSize = 3;
+
+        /// <summary>
+        /// The range and step of a window's own scale set by dragging its resize handle in the unlocked UI (#621): 0.5x to 3x in
+        /// quarter steps. <c>/uilayout &lt;window&gt; scale</c> still takes any value in its wider range.
+        /// </summary>
+        public const float MinWindowScale = 0.5f, MaxWindowScale = 3.0f, WindowScaleStep = 0.25f;
+
+        /// <summary>
         /// Overrides keyed by logical window id (<see cref="StockUiWindowIds"/>), case-insensitive. Ids are logical
         /// rather than menu names because a window swaps layouts at runtime (the party window uses "ptw1".."ptw6" by
         /// member count, the log window "log1".."log8" by line count), all sharing one anchor.
@@ -247,6 +263,59 @@ namespace Gordian.Engine.Ui
             return Place(anchor, x, y, frame.Width, frame.Height, scale, screenWidth, screenHeight, hidden);
         }
 
+        /// <summary>The window's own scale (its override's, else 1), which multiplies <see cref="EffectiveScale"/>.</summary>
+        public float WindowScale(string windowId)
+        {
+            lock (_sync) return Windows.TryGetValue(windowId, out var o) && o.Scale is { } s ? s : 1.0f;
+        }
+
+        /// <summary>The corner the window hugs: its override's anchor, else the authored one.</summary>
+        public UiAnchor AnchorOf(string windowId, UiMenuFrame frame)
+        {
+            lock (_sync) return Windows.TryGetValue(windowId, out var o) && o.Anchor is { } a ? a : frame.Anchor;
+        }
+
+        /// <summary>
+        /// Resolves a window's placement as <see cref="Resolve"/> does, but with <paramref name="windowScale"/> in place of its
+        /// own scale (the unlocked UI's resize preview, #621).
+        /// </summary>
+        public StockUiPlacement ResolveWithWindowScale(string windowId, UiMenuFrame frame, float windowScale, float screenWidth, float screenHeight)
+        {
+            UiAnchor anchor;
+            float x, y, scale;
+            bool hidden;
+            lock (_sync)
+            {
+                Windows.TryGetValue(windowId, out var o);
+                anchor = o?.Anchor ?? frame.Anchor;
+                x = o?.X ?? frame.X;
+                y = o?.Y ?? frame.Y;
+                scale = Math.Max(0.1f, EffectiveScaleLocked() * windowScale);
+                hidden = o?.Hidden ?? false;
+            }
+            return Place(anchor, x, y, frame.Width, frame.Height, scale, screenWidth, screenHeight, hidden);
+        }
+
+        /// <summary>
+        /// Sets a window's own scale from the unlocked UI's resize handle (#621), in one change: <paramref name="windowScale"/> (1
+        /// drops the override) and, when <paramref name="screenX"/> / <paramref name="screenY"/> are given (a window the player
+        /// has placed, whose anchored corner stays where it was), its new top-left on screen, re-anchored as <see cref="MoveTo"/>
+        /// does. A window at its retail place keeps its authored position, so the HUD keeps stacking it (the target window on
+        /// the party window, the command menu on the log); its anchored corner then keeps its authored distance from the screen
+        /// edges, scaled with the window.
+        /// </summary>
+        public void ResizeTo(string windowId, UiMenuFrame frame, float windowScale, float? screenX, float? screenY, float screenWidth, float screenHeight)
+        {
+            lock (_sync)
+            {
+                var o = GetOrAdd(windowId);
+                o.Scale = Math.Abs(windowScale - 1.0f) < 0.001f ? null : Math.Clamp(windowScale, 0.25f, 8.0f);
+                if (screenX is { } sx && screenY is { } sy) MoveToLocked(o, frame, sx, sy, screenWidth, screenHeight);
+                Prune(windowId);
+            }
+            Changed?.Invoke();
+        }
+
         /// <summary>True when the player has moved or re-anchored the window.</summary>
         public bool HasPositionOverride(string windowId)
         {
@@ -275,20 +344,21 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public void MoveTo(string windowId, UiMenuFrame frame, float screenX, float screenY, float screenWidth, float screenHeight)
         {
-            lock (_sync)
-            {
-                var o = GetOrAdd(windowId);
-                float scale = Math.Max(0.1f, EffectiveScaleLocked() * (o.Scale ?? 1.0f));
-                float centerX = screenX + frame.Width * scale * 0.5f;
-                float centerY = screenY + frame.Height * scale * 0.5f;
-                bool right = centerX > screenWidth * 0.5f;
-                bool bottom = centerY > screenHeight * 0.5f;
-
-                o.Anchor = (UiAnchor)((right ? 1 : 0) | (bottom ? 2 : 0));
-                o.X = right ? UiResourceLibrary.LayoutWidth - (screenWidth - screenX) / scale : screenX / scale;
-                o.Y = bottom ? UiResourceLibrary.LayoutHeight - (screenHeight - screenY) / scale : screenY / scale;
-            }
+            lock (_sync) MoveToLocked(GetOrAdd(windowId), frame, screenX, screenY, screenWidth, screenHeight);
             Changed?.Invoke();
+        }
+
+        private void MoveToLocked(StockUiWindowOverride o, UiMenuFrame frame, float screenX, float screenY, float screenWidth, float screenHeight)
+        {
+            float scale = Math.Max(0.1f, EffectiveScaleLocked() * (o.Scale ?? 1.0f));
+            float centerX = screenX + frame.Width * scale * 0.5f;
+            float centerY = screenY + frame.Height * scale * 0.5f;
+            bool right = centerX > screenWidth * 0.5f;
+            bool bottom = centerY > screenHeight * 0.5f;
+
+            o.Anchor = (UiAnchor)((right ? 1 : 0) | (bottom ? 2 : 0));
+            o.X = right ? UiResourceLibrary.LayoutWidth - (screenWidth - screenX) / scale : screenX / scale;
+            o.Y = bottom ? UiResourceLibrary.LayoutHeight - (screenHeight - screenY) / scale : screenY / scale;
         }
 
         /// <summary>
@@ -410,6 +480,13 @@ namespace Gordian.Engine.Ui
             Changed?.Invoke();
         }
 
+        /// <summary>Sets the log-font text size (#617), clamped to <see cref="MinLogTextSize"/>-<see cref="MaxLogTextSize"/>.</summary>
+        public void SetLogTextSize(int size)
+        {
+            lock (_sync) LogTextSize = Math.Clamp(size, MinLogTextSize, MaxLogTextSize);
+            Changed?.Invoke();
+        }
+
         /// <summary>Restores one window's authored placement.</summary>
         public void Reset(string windowId)
         {
@@ -419,7 +496,8 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// Puts every window back at its retail position (the unlocked UI's "Default positions" button), keeping
+        /// Puts every window back at its retail position (<c>/uilayout reset positions</c>; the unlocked UI's button also resets
+        /// sizes, <see cref="ResetPositionsAndSizes"/>), keeping
         /// per-window scales and hidden flags, the global scale, the skin and the other options.
         /// </summary>
         public void ResetPositions()
@@ -432,6 +510,44 @@ namespace Gordian.Engine.Ui
                     o.X = null;
                     o.Y = null;
                     o.Anchor = null;
+                    Prune(id);
+                }
+            }
+            Changed?.Invoke();
+        }
+
+        /// <summary>
+        /// Drops every window's own scale (<c>/uilayout reset sizes</c>, #621), keeping positions, hidden flags and the other
+        /// options.
+        /// </summary>
+        public void ResetSizes()
+        {
+            lock (_sync)
+            {
+                foreach (var id in new List<string>(Windows.Keys))
+                {
+                    Windows[id].Scale = null;
+                    Prune(id);
+                }
+            }
+            Changed?.Invoke();
+        }
+
+        /// <summary>
+        /// Puts every window back at its retail position and size (the unlocked UI's "Default layout" button, #621): drops
+        /// every position, anchor and scale override, keeping hidden flags, the global scale, the skin and the other options.
+        /// </summary>
+        public void ResetPositionsAndSizes()
+        {
+            lock (_sync)
+            {
+                foreach (var id in new List<string>(Windows.Keys))
+                {
+                    var o = Windows[id];
+                    o.X = null;
+                    o.Y = null;
+                    o.Anchor = null;
+                    o.Scale = null;
                     Prune(id);
                 }
             }
@@ -457,6 +573,7 @@ namespace Gordian.Engine.Ui
                 ShowMeritCategoryTotals = false;
                 PartyStatusIconSide = PartyStatusIconSide.Left;
                 NamePlateScale = 1.0f;
+                LogTextSize = 1;
             }
             Changed?.Invoke();
         }
@@ -509,6 +626,7 @@ namespace Gordian.Engine.Ui
                         layout.Scale = Math.Clamp(layout.Scale, 0.25f, 8.0f);
                         layout.WindowSkin = Math.Clamp(layout.WindowSkin, 1, UiResourceLibrary.WindowSkinCount);
                         layout.GridSize = Math.Clamp(layout.GridSize, MinGridSize, MaxGridSize);
+                        layout.LogTextSize = Math.Clamp(layout.LogTextSize, MinLogTextSize, MaxLogTextSize);
                         return layout;
                     }
                 }

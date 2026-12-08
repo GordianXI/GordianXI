@@ -126,7 +126,7 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
-        public void DefaultPositionsButton_ResetsEveryWindowPosition_KeepingOtherOverrides()
+        public void DefaultLayoutButton_ResetsEveryWindowPositionAndSize_KeepingOtherOverrides()
         {
             var (drag, layout, party, _) = Frame(unlocked: true);
             layout.MoveTo(StockUiWindowIds.Party, Party, 10, 10, ScreenWidth, ScreenHeight);
@@ -138,7 +138,7 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Null(drag.DraggingWindow);
 
             Assert.False(layout.Windows.ContainsKey(StockUiWindowIds.Party)); // back at retail, override dropped
-            Assert.Equal(0.75f, layout.Windows[StockUiWindowIds.Log].Scale);
+            Assert.False(layout.Windows.ContainsKey(StockUiWindowIds.Log)); // its size too (#621: the button resets everything)
             Assert.True(layout.Windows[StockUiWindowIds.Target].Hidden);
             Assert.True(layout.Unlocked); // still editing
             var reset = layout.Resolve(StockUiWindowIds.Party, Party, ScreenWidth, ScreenHeight);
@@ -169,16 +169,141 @@ namespace Gordian.Engine.Tests.Ui
             layout.SetSnapToEdges(true);
             float logRight = party.X - 2; // the log region stretches to 2 px short of the party window
 
-            Assert.True(drag.OnMouseDown(party.X + 1, party.Y + 1));
-            Assert.True(drag.OnMouseMove(logRight + 5 + 1, 700 + 1)); // 5 px right of the log's right edge
+            // Grabbed clear of the top-left corner, where the window's resize handle sits (#621).
+            Assert.True(drag.OnMouseDown(party.X + 10, party.Y + 8));
+            Assert.True(drag.OnMouseMove(logRight + 5 + 10, 700 + 8)); // 5 px right of the log's right edge
             Assert.True(drag.TryGetDragPosition(StockUiWindowIds.Party, out float x, out float y));
             Assert.Equal((logRight, 700f), (x, y));
 
             // Snapping off: the window follows the pointer exactly again.
             layout.SetSnapToEdges(false);
-            drag.OnMouseMove(logRight + 5 + 1, 700 + 1);
+            drag.OnMouseMove(logRight + 5 + 10, 700 + 8);
             drag.TryGetDragPosition(StockUiWindowIds.Party, out x, out _);
             Assert.Equal(logRight + 5, x);
         }
-}
+
+        // ---- #621: drag-to-resize ----
+
+        [Fact]
+        public void ResizeHandle_SitsOnTheCornerOppositeTheAnchor()
+        {
+            var (drag, _, party, log) = Frame(unlocked: true);
+            var regions = drag.Regions;
+            var partyRegion = regions[1];
+            // The party window hugs the bottom-right corner: its handle is on its top-left corner, 10 UI units square.
+            Assert.Equal((party.X - 5, party.Y - 5, 10f, 10f), partyRegion.HandleRect);
+            // The log hugs the bottom-left: its handle is on the top-right of its drawn rectangle (title band included).
+            var logRegion = regions[0];
+            Assert.Equal(logRegion.X + logRegion.Width - 5, logRegion.HandleRect.X);
+            Assert.Equal(log.Y - 16 - 5, logRegion.HandleRect.Y);
+            // The buttons have none.
+            Assert.Equal(0f, regions[2].HandleRect.Width);
+
+            drag.OnMouseMove(party.X, party.Y);
+            Assert.Equal(StockUiWindowIds.Party, drag.HoveredHandle);
+            drag.OnMouseMove(party.X + 20, party.Y + 20);
+            Assert.Null(drag.HoveredHandle);
+        }
+
+        [Fact]
+        public void ResizeHandle_ScalesARetailWindowInQuarterSteps_AndTheReleaseWritesOnlyItsScale()
+        {
+            var (drag, layout, party, _) = Frame(unlocked: true);
+            int changes = 0;
+            layout.Changed += () => changes++;
+
+            // Grab the handle on the top-left corner and pull it up and left to half the window's size again.
+            Assert.True(drag.OnMouseDown(party.X, party.Y));
+            Assert.Equal(StockUiWindowIds.Party, drag.ResizingWindow);
+            Assert.Equal(StockUiWindowIds.Party, drag.DraggingWindow);
+            Assert.True(drag.OnMouseMove(party.X - Party.Width * 0.6f, party.Y - Party.Height * 0.4f));
+            Assert.True(drag.TryGetDragScale(StockUiWindowIds.Party, out float scale));
+            Assert.Equal(1.5f, scale); // 1.6 on the wider axis, snapped to the nearest quarter
+            // A window at its retail place has no transient position: the HUD places it at the transient scale.
+            Assert.False(drag.TryGetDragPosition(StockUiWindowIds.Party, out _, out _));
+            Assert.Equal(0, changes);
+
+            Assert.True(drag.OnMouseUp(0, 0));
+            Assert.Null(drag.ResizingWindow);
+            Assert.Equal(1, changes);
+            var o = layout.Windows[StockUiWindowIds.Party];
+            Assert.Equal(1.5f, o.Scale);
+            Assert.Null(o.X); // still at its retail place, so the HUD keeps stacking the target window on it
+            Assert.Null(o.Anchor);
+            var resized = layout.Resolve(StockUiWindowIds.Party, Party, ScreenWidth, ScreenHeight);
+            Assert.Equal(ScreenWidth - (512 - 384) * 1.5f, resized.X, 3); // still hugging the bottom-right, its authored margin scaled with it
+        }
+
+        [Fact]
+        public void ResizeHandle_KeepsAPlacedWindowsAnchoredCorner()
+        {
+            var layout = new StockUiLayout { Unlocked = true };
+            layout.MoveTo(StockUiWindowIds.Party, Party, 400, 300, ScreenWidth, ScreenHeight); // top-left quarter: anchored top-left
+            var drag = new StockUiDragController();
+            drag.BeginFrame(layout, ScreenWidth, ScreenHeight);
+            var party = layout.Resolve(StockUiWindowIds.Party, Party, ScreenWidth, ScreenHeight);
+            drag.Register(StockUiWindowIds.Party, Party, party);
+            drag.EndFrame();
+            Assert.Equal((400f, 300f), (party.X, party.Y));
+
+            // The handle is on the bottom-right corner; pulling it out to twice the size keeps the top-left where it is.
+            float right = party.X + Party.Width, bottom = party.Y + Party.Height;
+            Assert.True(drag.OnMouseDown(right, bottom));
+            Assert.True(drag.OnMouseMove(party.X + Party.Width * 2, party.Y + Party.Height * 2));
+            Assert.True(drag.TryGetDragScale(StockUiWindowIds.Party, out float scale));
+            Assert.Equal(2f, scale);
+            Assert.True(drag.TryGetDragPosition(StockUiWindowIds.Party, out float x, out float y));
+            Assert.Equal((400f, 300f), (x, y));
+            drag.OnMouseUp(0, 0);
+
+            var resized = layout.Resolve(StockUiWindowIds.Party, Party, ScreenWidth, ScreenHeight);
+            Assert.Equal(2f, resized.Scale);
+            Assert.Equal(400f, resized.X, 3);
+            Assert.Equal(300f, resized.Y, 3);
+        }
+
+        [Fact]
+        public void ResizeScale_ClampsToTheRange_AndToTheScreen()
+        {
+            // A 100 x 100 window anchored bottom-right with its corner at (1000, 600): 1000 px of room left of it, 600 above.
+            var region = new StockUiDragRegion("w", new UiMenuFrame { Width = 100, Height = 100 }, 900, 500, 1, 900, 500, 100, 100, false,
+                UiAnchor.BottomRight, 10);
+            Assert.Equal(StockUiLayout.MaxWindowScale, StockUiDragController.ResizeScale(region, 1000 - 900, 600 - 350, 1, 1920, 1080)); // 9x asked
+            Assert.Equal(StockUiLayout.MinWindowScale, StockUiDragController.ResizeScale(region, 990, 590, 1, 1920, 1080)); // 0.1x asked
+            Assert.Equal(1.25f, StockUiDragController.ResizeScale(region, 1000 - 120, 600 - 110, 1, 1920, 1080));
+            // Only 150 px above the corner: never taller than that, so 1.5x at most.
+            var nearTop = region with { Y = 50, OriginY = 50 };
+            Assert.Equal(1.5f, StockUiDragController.ResizeScale(nearTop, 1000 - 300, 150 - 300, 1, 1920, 1080));
+            // The scale is the window's own: from 2x, pulling to half the size gives 1x.
+            Assert.Equal(1f, StockUiDragController.ResizeScale(region, 950, 550, 2, 1920, 1080));
+        }
+
+        [Fact]
+        public void ResizeBackToOne_DropsTheScaleOverride()
+        {
+            var (drag, layout, party, _) = Frame(unlocked: true);
+            layout.SetWindowScale(StockUiWindowIds.Party, 2f);
+            // The regions are as drawn last frame (scale 1); a 2x window being shrunk to half its size is back at 1x.
+            Assert.True(drag.OnMouseDown(party.X, party.Y));
+            drag.OnMouseMove(party.X + Party.Width * 0.5f, party.Y + Party.Height * 0.5f);
+            Assert.True(drag.TryGetDragScale(StockUiWindowIds.Party, out float scale));
+            Assert.Equal(1f, scale);
+            drag.OnMouseUp(0, 0);
+            Assert.False(layout.Windows.ContainsKey(StockUiWindowIds.Party));
+        }
+
+        [Fact]
+        public void ResizeHandle_WinsOverAWindowDrawnOnTop()
+        {
+            var layout = new StockUiLayout { Unlocked = true };
+            var drag = new StockUiDragController();
+            drag.BeginFrame(layout, ScreenWidth, ScreenHeight);
+            drag.Register(StockUiWindowIds.Log, Log, new StockUiPlacement(100, 100, 1, false));     // bottom-left: handle at its top-right (466, 100)
+            drag.Register(StockUiWindowIds.Party, Party, new StockUiPlacement(440, 80, 1, false)); // drawn later, over that corner
+            drag.EndFrame();
+
+            Assert.True(drag.OnMouseDown(466, 100));
+            Assert.Equal(StockUiWindowIds.Log, drag.ResizingWindow);
+        }
+    }
 }

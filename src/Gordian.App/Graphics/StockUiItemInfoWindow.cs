@@ -71,17 +71,34 @@ namespace Gordian.App.Graphics
             (StockUiItemMarks.Exclusive, 295), (StockUiItemMarks.Temporary, 296),
         };
 
-        /// <summary>The window for a page (sized to its lines), or the empty <c>iteminfo</c> window without one; null when the UI DAT lacks it.</summary>
+        /// <summary>
+        /// The window for a page (sized to its lines), or the empty <c>iteminfo</c> window without one; null when the UI DAT lacks it.
+        /// At a larger log text size (#617, <see cref="StockUiItemDescription.TextSize"/>) each line takes that many 16-px rows.
+        /// </summary>
         public static UiMenuDefinition? FrameOf(UiResourceLibrary library, StockUiItemDescriptionPage? page)
         {
-            string name = page != null ? StockUiItemDescription.FrameFor(page.LineCount) : StockUiShop.InfoMenu;
+            string name = page != null ? StockUiItemDescription.FrameFor(Rows(page)) : StockUiShop.InfoMenu;
             if (library.TryGetMenu(name, out var info) || library.TryGetMenu(StockUiShop.InfoMenu, out info)) return info;
             return null;
         }
 
+        /// <summary>The 16-px rows a page takes at the current text size (#617).</summary>
+        private static int Rows(StockUiItemDescriptionPage page) => page.LineCount * Math.Max(1, StockUiItemDescription.TextSize);
+
+        /// <summary>
+        /// The window's drawn height in layout px: its frame's, or taller (8 + 16 per row, the frames' own pitch) when a page at a
+        /// larger text size (#617) takes more rows than the tallest frame holds.
+        /// </summary>
+        public static float FrameHeightOf(UiMenuDefinition info, StockUiItemDescriptionPage? page)
+        {
+            if (page == null) return info.Frame.Height;
+            int rows = Rows(page);
+            return rows > StockUiItemDescription.MaxLines ? Math.Max(info.Frame.Height, 8 + 16 * rows) : info.Frame.Height;
+        }
+
         /// <summary>The window's height in screen px at <paramref name="scale"/> for a page (0 when the UI DAT lacks it).</summary>
         public static float HeightOf(UiResourceLibrary library, StockUiItemDescriptionPage? page, float scale) =>
-            FrameOf(library, page) is { } info ? info.Frame.Height * scale : 0;
+            FrameOf(library, page) is { } info ? FrameHeightOf(info, page) * scale : 0;
 
         /// <summary>
         /// Draws the item info window with its top left at <paramref name="at"/>: the item's icon (with
@@ -100,7 +117,9 @@ namespace Gordian.App.Graphics
                 renderer.DrawMenu(info, at, includeButtons: true, opaqueBody: true);
                 return;
             }
-            renderer.DrawMenu(info, at, includeButtons: false, opaqueBody: true);
+            int t = Math.Max(1, StockUiItemDescription.TextSize);
+            float frameHeight = FrameHeightOf(info, page);
+            renderer.DrawMenu(info, at, includeButtons: false, opaqueBody: true, frameHeight: frameHeight != info.Frame.Height ? frameHeight : null);
             UiColor? iconTint = null;
             if (linkshellColor != 0)
             {
@@ -111,14 +130,16 @@ namespace Gordian.App.Graphics
             if (stackCount is { } count) DrawCount(renderer, font, count, at);
             // The text box: from (48,4) to 8 px before the right edge, the window's height (StockUiTextBoxes clips to it).
             // An augment page (#800) draws its augment lines in the augment colour, the name and slot line plain.
+            // At a larger log text size (#617) the lines are that much larger and further apart; the pages were wrapped for it.
             StockUiTextBoxes.DrawLines(renderer, font, logFont, page.Lines, at.X + TextX * s, at.Y + TextY * s,
-                info.Frame.Width - TextX - RightInset, info.Frame.Height - TextY, s,
-                tinted: page.AugmentLines, tint: AugmentTint);
+                info.Frame.Width - TextX - RightInset, frameHeight - TextY, s,
+                tinted: page.AugmentLines, tint: AugmentTint, textSize: t);
             DrawMarks(renderer, library, marks, at);
             // Enchanted equipment's live footer (its countdown) in place of the page's (#624 round 3), but not on an augment page.
             footer = page.IsAugmentPage ? page.Footer : footer ?? page.Footer;
             float right = at.X + (info.Frame.Width - RightInset) * s;
-            float footerY = at.Y + (TextY + page.Lines.Count * StockUiLogFont.CellHeight) * s;
+            float ts = s * t;
+            float footerY = at.Y + (TextY + page.Lines.Count * StockUiLogFont.CellHeight * t) * s;
             // The augments' footer (#800): on a line of its own above the item's own footer, else in the footer's place.
             var footerTint = (UiColor?)null;
             if (page.AugmentFooter.Length > 0)
@@ -126,8 +147,8 @@ namespace Gordian.App.Graphics
                 var augmentTint = page.AugmentFooterHighlighted ? FooterHighlightTint : (UiColor?)null;
                 if (page.AugmentFooterOwnLine)
                 {
-                    StockUiTextBoxes.DrawLine(renderer, font, logFont, page.AugmentFooter, right - StockUiTextBoxes.MeasureLine(font, logFont, page.AugmentFooter) * s, footerY, s, augmentTint);
-                    footerY += StockUiLogFont.CellHeight * s;
+                    StockUiTextBoxes.DrawLine(renderer, font, logFont, page.AugmentFooter, right - StockUiTextBoxes.MeasureLine(font, logFont, page.AugmentFooter) * ts, footerY, ts, augmentTint);
+                    footerY += StockUiLogFont.CellHeight * ts;
                 }
                 else
                 {
@@ -143,10 +164,10 @@ namespace Gordian.App.Graphics
                 int cycle = Math.Max(1, 2 * arrow.Images.Count - 2);
                 int index = step % cycle;
                 if (index >= arrow.Images.Count) index = cycle - index;
-                right -= 12 * s;
-                renderer.DrawImage(arrow.Images[index], right + 2 * s, footerY + 3 * s, s);
+                right -= 12 * ts;
+                renderer.DrawImage(arrow.Images[index], right + 2 * ts, footerY + 3 * ts, ts);
             }
-            StockUiTextBoxes.DrawLine(renderer, font, logFont, footer, right - StockUiTextBoxes.MeasureLine(font, logFont, footer) * s, footerY, s, footerTint);
+            StockUiTextBoxes.DrawLine(renderer, font, logFont, footer, right - StockUiTextBoxes.MeasureLine(font, logFont, footer) * ts, footerY, ts, footerTint);
         }
 
         /// <summary>

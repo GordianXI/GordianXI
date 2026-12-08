@@ -102,6 +102,17 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public static Func<string, float>? FontMeasure { get; set; }
 
+        /// <summary>
+        /// The log-font text size the item info windows draw with (#617, opt-in; 1 = retail), set by the HUD from the drawn
+        /// character's layout before it sets <see cref="FontMeasure"/> (already scaled by it, so a new size rebuilds the pages).
+        /// A larger size puts fewer lines on a page (<see cref="PageLines"/>): the window holds as many 16-px rows as retail's
+        /// tallest, so a long description pages sooner, as retail's box pages one too long for it.
+        /// </summary>
+        public static int TextSize { get; set; } = 1;
+
+        /// <summary>The lines a page holds at a text size: <see cref="MaxLines"/> rows of 16 px, each line taking <paramref name="textSize"/> of them.</summary>
+        public static int PageLines(int textSize) => Math.Max(1, MaxLines / Math.Max(1, textSize));
+
         /// <summary>The item info window for a line count: <c>iteminfo</c> up to three lines, then <c>item4inf</c> ... <c>item12in</c>.</summary>
         public static string FrameFor(int lines)
         {
@@ -258,9 +269,11 @@ namespace Gordian.Engine.Ui
         /// (2026-12-04): an augmented Bronze Knife shows its description, then "Bronze knife" / "(Dagger)All Races" /
         /// "HP+4", with the page arrow on both pages, as the pages turn round.
         /// </summary>
-        public static List<StockUiItemDescriptionPage> Pages(ItemRecord record, Func<string, float>? measure = null, StockUiAugmentText? augments = null)
+        public static List<StockUiItemDescriptionPage> Pages(ItemRecord record, Func<string, float>? measure = null, StockUiAugmentText? augments = null,
+            int? textSize = null)
         {
             measure ??= FontMeasure ?? DefaultMeasure;
+            int size = Math.Max(1, textSize ?? TextSize);
             augments ??= StockUiAugmentText.None;
             string name = DisplayName(record);
             // Items that are not equipment (the Items window, #351) have no slot and races line nor level line (a Potion's DAT
@@ -275,12 +288,23 @@ namespace Gordian.Engine.Ui
             // of the description (retail's Nyame helm: seven lines, "<Type:B/Rank:10[15]/NextRP:11200>", "<Item Level:119>").
             bool augmentLine = StockUiItemDescriptionPage.TakesOwnLine(augments.Footer, footer);
 
+            // Retail's budgets at size 1; at a larger text size (#617) a page holds PageLines(size) lines, less the name, slot,
+            // level and footer lines. The first page may then hold none of the description (at 3x the name, slot, level and
+            // footer fill it); the pages after it hold at least one line.
+            int firstBody = FirstPageBodyLines - (augmentLine ? 1 : 0), nextBody = NextPageBodyLines;
+            if (size > 1)
+            {
+                int pageLines = PageLines(size), slot = slotLine.Length > 0 ? 1 : 0;
+                firstBody = Math.Max(0, pageLines - 1 - slot - level.Count - 1 - (augmentLine ? 1 : 0));
+                nextBody = Math.Max(1, pageLines - 1 - slot - 1);
+            }
+
             var pages = new List<StockUiItemDescriptionPage>();
             int at = 0;
             bool first = true;
             do
             {
-                int take = Math.Min(body.Count - at, first ? FirstPageBodyLines - (augmentLine ? 1 : 0) : NextPageBodyLines);
+                int take = Math.Min(body.Count - at, first ? firstBody : nextBody);
                 var lines = new List<string>(MaxLines) { name };
                 if (slotLine.Length > 0) lines.Add(slotLine);
                 lines.AddRange(body.GetRange(at, take));
@@ -292,7 +316,7 @@ namespace Gordian.Engine.Ui
             }
             while (at < body.Count);
 
-            for (int from = 0; from < augments.Lines.Count; from += NextPageBodyLines)
+            for (int from = 0; from < augments.Lines.Count; from += nextBody)
             {
                 var lines = new List<string>(MaxLines) { name };
                 var tints = new List<bool>(MaxLines) { false };
@@ -301,7 +325,7 @@ namespace Gordian.Engine.Ui
                     lines.Add(slotLine);
                     tints.Add(false);
                 }
-                for (int i = from; i < augments.Lines.Count && i < from + NextPageBodyLines; i++)
+                for (int i = from; i < augments.Lines.Count && i < from + nextBody; i++)
                 {
                     lines.Add(augments.Lines[i].Text);
                     tints.Add(augments.Lines[i].Augment);

@@ -901,6 +901,30 @@ namespace Gordian.Engine.Tests.Ui
             Assert.True(menus.OnMouseUp(MouseButton.Left, config.X, config.Y)); // the release is the menu's too
         }
 
+        /// <summary>
+        /// #621: a menu resized in the unlocked UI is drawn at a quarter-step scale (1.25 here); the pointer still lands on the
+        /// row under it, and keys still move the cursor (navigation does not depend on the scale).
+        /// </summary>
+        [Fact]
+        public void Mouse_HitsTheRightRow_AtAQuarterStepScale()
+        {
+            var menus = Controller();
+            menus.OpenMainMenu();
+            menus.Move(InputAction.MenuRight); // page 2: 1, 2, 7 (Config), 12
+            const float scale = 1.25f;
+            menus.SetScreenPlacements(new[] { new StockUiMenuPlacement(menus.Top!, 200, 100, scale) });
+            (float X, float Y) RowAt(int index) => (200 + (16 + 44) * scale, 100 + (6 + 16 * index + 8) * scale);
+
+            Assert.True(menus.OnMouseMove(RowAt(2).X, RowAt(2).Y));
+            Assert.Equal(7, menus.Top!.SelectedButtonId);
+            Assert.True(menus.OnMouseMove(RowAt(0).X, RowAt(0).Y));
+            Assert.Equal(1, menus.Top.SelectedButtonId);
+            menus.Move(InputAction.MenuDown);
+            Assert.Equal(2, menus.Top.SelectedButtonId);
+            Assert.True(menus.OnMouseDown(MouseButton.Left, RowAt(2).X, RowAt(2).Y));
+            Assert.Equal(StockUiMenuEntries.ConfigMenu, menus.Top!.Name);
+        }
+
         /// <summary>The main menu's page 2 placed at (200, 100), and a held Down key.</summary>
         private static (StockUiMenuController Menus, (float X, float Y) Config, InputState Down) PlacedPage2()
         {

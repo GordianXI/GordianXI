@@ -9,15 +9,45 @@ namespace Gordian.Engine.Ui
     /// A persistent stock window's on-screen extent for one frame, as the HUD drew it: the hit rectangle the player
     /// can grab (screen pixels) and the placement origin (the DAT frame's top-left) that a move writes back through
     /// <see cref="StockUiLayout.MoveTo"/>. The two differ when the client draws more than the frame (a log window's
-    /// title band sits above its frame). The overlay's own controls (the default-positions button) are regions too,
-    /// with <see cref="IsButton"/> set; they are clicked, not dragged.
+    /// title band sits above its frame). The overlay's own controls (the default-layout button) are regions too,
+    /// with <see cref="IsButton"/> set; they are clicked, not dragged. <see cref="Anchor"/> is the screen corner the window
+    /// hugs; its resize handle (#621) sits on the opposite corner (<see cref="HandleRect"/>).
     /// </summary>
     public readonly record struct StockUiDragRegion(string WindowId, UiMenuFrame Frame, float OriginX, float OriginY, float Scale,
-        float X, float Y, float Width, float Height, bool Placeholder)
+        float X, float Y, float Width, float Height, bool Placeholder, UiAnchor Anchor = UiAnchor.TopLeft, float HandleSize = 0)
     {
         public bool Contains(float px, float py) => px >= X && py >= Y && px < X + Width && py < Y + Height;
 
         public bool IsButton => WindowId.StartsWith(StockUiDragController.ButtonPrefix, StringComparison.Ordinal);
+
+        /// <summary>True when the window hugs the right (or bottom) side of the screen.</summary>
+        public bool AnchoredRight => ((int)Anchor & 1) != 0;
+
+        public bool AnchoredBottom => ((int)Anchor & 2) != 0;
+
+        /// <summary>
+        /// The resize handle (#621): a square of <see cref="HandleSize"/> screen pixels centred on the corner opposite the
+        /// anchored one, so the window grows away from the screen edge it hugs. Empty for buttons.
+        /// </summary>
+        public (float X, float Y, float Width, float Height) HandleRect
+        {
+            get
+            {
+                if (IsButton || HandleSize <= 0) return default;
+                float cx = AnchoredRight ? X : X + Width, cy = AnchoredBottom ? Y : Y + Height;
+                return (cx - HandleSize * 0.5f, cy - HandleSize * 0.5f, HandleSize, HandleSize);
+            }
+        }
+
+        /// <summary>Whether a point is on the resize handle.</summary>
+        public bool HandleContains(float px, float py)
+        {
+            var h = HandleRect;
+            return h.Width > 0 && px >= h.X && py >= h.Y && px < h.X + h.Width && py < h.Y + h.Height;
+        }
+
+        /// <summary>The anchored corner of the hit rectangle (screen pixels): the point a resize keeps fixed.</summary>
+        public (float X, float Y) AnchoredCorner => (AnchoredRight ? X + Width : X, AnchoredBottom ? Y + Height : Y);
     }
 
     /// <summary>
@@ -31,14 +61,28 @@ namespace Gordian.Engine.Ui
     /// the layout (and its file) is only written once, when the button is released. Runtime-placed windows
     /// (sub-menus, prompts) are never registered: they follow their parent.
     /// </para>
+    /// <para>
+    /// Each window also has a resize handle on the corner opposite its anchor (#621, opt-in like the rest): dragging it sets
+    /// the window's own scale (<see cref="StockUiWindowOverride.Scale"/>) in <see cref="StockUiLayout.WindowScaleStep"/> steps
+    /// between <see cref="StockUiLayout.MinWindowScale"/> and <see cref="StockUiLayout.MaxWindowScale"/>, no larger than fits
+    /// on the screen, the anchored corner staying put. The scale is transient (<see cref="TryGetDragScale"/>) until the
+    /// release writes it (<see cref="StockUiLayout.ResizeTo"/>). Runtime-placed windows draw at their root's scale, so a
+    /// menu's sub-windows resize with it.
+    /// </para>
     /// </summary>
     public sealed class StockUiDragController
     {
         /// <summary>Region ids starting with this are the overlay's buttons rather than windows.</summary>
         public const string ButtonPrefix = "button:";
 
-        /// <summary>The overlay's "Default positions" button: puts every window back at its retail position.</summary>
+        /// <summary>
+        /// The overlay's "Default layout" button: puts every window back at its retail position and size
+        /// (<see cref="StockUiLayout.ResetPositionsAndSizes"/>, #621).
+        /// </summary>
         public const string ResetPositionsButton = ButtonPrefix + "reset-positions";
+
+        /// <summary>The resize handle's side in UI units (times the UI scale on screen), centred on the window's corner.</summary>
+        public const float HandleUnits = 10;
 
         private static readonly UiMenuFrame ButtonFrame = new();
 
@@ -49,9 +93,17 @@ namespace Gordian.Engine.Ui
         private float _screenWidth, _screenHeight;
         private float _mouseX = float.NaN, _mouseY = float.NaN;
 
+        private float _uiScale = 1;
+
         private StockUiDragRegion? _drag;
         private float _grabX, _grabY;   // where inside the region the pointer grabbed it (screen pixels)
         private float _dragX, _dragY;   // the region's current top-left while dragging (screen pixels)
+
+        // A resize (#621): the drag is a resize when set; the window's own scale when grabbed and now, and whether the
+        // window had been placed (its anchored corner is then held on screen and the release writes its position).
+        private bool _resizing;
+        private float _startWindowScale, _windowScale;
+        private bool _placed;
 
         /// <summary>The layout whose <see cref="StockUiLayout.Unlocked"/> flag drives the mode and that a drag writes to.</summary>
         public StockUiLayout? Layout
@@ -70,8 +122,25 @@ namespace Gordian.Engine.Ui
             return false;
         }
 
-        /// <summary>The window being dragged, or null.</summary>
+        /// <summary>The window being dragged (moved or resized), or null.</summary>
         public string? DraggingWindow { get { lock (_sync) return IsUnlocked() ? _drag?.WindowId : null; } }
+
+        /// <summary>The window being resized by its handle (#621), or null.</summary>
+        public string? ResizingWindow { get { lock (_sync) return IsUnlocked() && _resizing ? _drag?.WindowId : null; } }
+
+        /// <summary>The window whose resize handle is under the pointer (or being dragged), or null; only while unlocked.</summary>
+        public string? HoveredHandle
+        {
+            get
+            {
+                lock (_sync)
+                {
+                    if (!IsUnlocked()) return null;
+                    if (_drag is { } d) return _resizing ? d.WindowId : null;
+                    return float.IsNaN(_mouseX) ? null : HandleHit(_regions, _mouseX, _mouseY)?.WindowId;
+                }
+            }
+        }
 
         /// <summary>The window (or button) under the pointer, topmost first, or null; only while unlocked.</summary>
         public string? HoveredWindow
@@ -98,6 +167,7 @@ namespace Gordian.Engine.Ui
                 _layout = layout;
                 _screenWidth = screenWidth;
                 _screenHeight = screenHeight;
+                _uiScale = layout.EffectiveScale;
                 _building.Clear();
             }
         }
@@ -110,10 +180,15 @@ namespace Gordian.Engine.Ui
         public void Register(string windowId, UiMenuFrame frame, StockUiPlacement placement,
             float? hitX = null, float? hitY = null, float? hitWidth = null, float? hitHeight = null, bool placeholder = false)
         {
-            var region = new StockUiDragRegion(windowId, frame, placement.X, placement.Y, placement.Scale,
-                hitX ?? placement.X, hitY ?? placement.Y,
-                hitWidth ?? frame.Width * placement.Scale, hitHeight ?? frame.Height * placement.Scale, placeholder);
-            lock (_sync) _building.Add(region);
+            lock (_sync)
+            {
+                var anchor = _layout?.AnchorOf(windowId, frame) ?? frame.Anchor;
+                var region = new StockUiDragRegion(windowId, frame, placement.X, placement.Y, placement.Scale,
+                    hitX ?? placement.X, hitY ?? placement.Y,
+                    hitWidth ?? frame.Width * placement.Scale, hitHeight ?? frame.Height * placement.Scale, placeholder,
+                    anchor, HandleUnits * _uiScale);
+                _building.Add(region);
+            }
         }
 
         /// <summary>Registers one of the overlay's buttons (an id with <see cref="ButtonPrefix"/>) at a screen rectangle.</summary>
@@ -146,13 +221,29 @@ namespace Gordian.Engine.Ui
                 _mouseX = x;
                 _mouseY = y;
                 if (!IsUnlocked() || _drag != null) return false;
+                layout = _layout;
+                if (HandleHit(_regions, x, y) is { } handle)
+                {
+                    // A press on a window's resize handle (#621) resizes it; the handles win over the windows' bodies.
+                    _drag = handle;
+                    _resizing = true;
+                    float hx = handle.AnchoredRight ? handle.X : handle.X + handle.Width;
+                    float hy = handle.AnchoredBottom ? handle.Y : handle.Y + handle.Height;
+                    _grabX = x - hx;
+                    _grabY = y - hy;
+                    _startWindowScale = _windowScale = layout?.WindowScale(handle.WindowId) ?? 1.0f;
+                    _placed = layout?.HasPositionOverride(handle.WindowId) ?? false;
+                    _dragX = handle.X;
+                    _dragY = handle.Y;
+                    return true;
+                }
                 var hit = HitTest(_regions, x, y);
                 if (hit is not { } r) return false;
                 region = r;
-                layout = _layout;
                 if (!region.IsButton)
                 {
                     _drag = region;
+                    _resizing = false;
                     _grabX = x - region.X;
                     _grabY = y - region.Y;
                     _dragX = region.X;
@@ -160,7 +251,7 @@ namespace Gordian.Engine.Ui
                     return true;
                 }
             }
-            if (region.WindowId == ResetPositionsButton) layout?.ResetPositions();
+            if (region.WindowId == ResetPositionsButton) layout?.ResetPositionsAndSizes();
             return true;
         }
 
@@ -176,6 +267,11 @@ namespace Gordian.Engine.Ui
                 _mouseX = x;
                 _mouseY = y;
                 if (!IsUnlocked() || _drag is not { } region) return false;
+                if (_resizing)
+                {
+                    _windowScale = ResizeScale(region, x - _grabX, y - _grabY, _startWindowScale, _screenWidth, _screenHeight);
+                    return true;
+                }
                 _dragX = Math.Clamp(x - _grabX, 0, Math.Max(0, _screenWidth - region.Width));
                 _dragY = Math.Clamp(y - _grabY, 0, Math.Max(0, _screenHeight - region.Height));
                 if (_layout is { } layout && (layout.SnapToGrid || layout.SnapToEdges))
@@ -185,6 +281,31 @@ namespace Gordian.Engine.Ui
                 }
                 return true;
             }
+        }
+
+        /// <summary>
+        /// The window scale a resize handle dragged to (<paramref name="cornerX"/>, <paramref name="cornerY"/>) gives (#621): the
+        /// region grows or shrinks about its anchored corner so its far corner follows the pointer, on whichever axis has moved
+        /// it further; snapped to <see cref="StockUiLayout.WindowScaleStep"/>, kept between
+        /// <see cref="StockUiLayout.MinWindowScale"/> and <see cref="StockUiLayout.MaxWindowScale"/>, and no larger than fits
+        /// between the anchored corner and the screen's edges.
+        /// </summary>
+        public static float ResizeScale(StockUiDragRegion region, float cornerX, float cornerY, float startWindowScale, float screenWidth, float screenHeight)
+        {
+            if (region.Width <= 0 || region.Height <= 0 || startWindowScale <= 0) return startWindowScale;
+            var (fx, fy) = region.AnchoredCorner;
+            float width = region.AnchoredRight ? fx - cornerX : cornerX - fx;
+            float height = region.AnchoredBottom ? fy - cornerY : cornerY - fy;
+            float ratio = Math.Max(width / region.Width, height / region.Height);
+            float step = StockUiLayout.WindowScaleStep;
+            float scale = MathF.Round(startWindowScale * ratio / step, MidpointRounding.AwayFromZero) * step;
+            // The largest step that still fits on the screen from the anchored corner.
+            float roomX = region.AnchoredRight ? fx : screenWidth - fx;
+            float roomY = region.AnchoredBottom ? fy : screenHeight - fy;
+            float fits = startWindowScale * Math.Min(roomX / region.Width, roomY / region.Height);
+            float largest = MathF.Floor(fits / step + 0.001f) * step;
+            scale = Math.Min(scale, Math.Max(StockUiLayout.MinWindowScale, largest));
+            return Math.Clamp(scale, StockUiLayout.MinWindowScale, StockUiLayout.MaxWindowScale);
         }
 
         /// <summary>The rectangles of the last frame's windows other than <paramref name="windowId"/> (no buttons), for edge snapping.</summary>
@@ -207,7 +328,8 @@ namespace Gordian.Engine.Ui
         {
             StockUiDragRegion region;
             StockUiLayout? layout;
-            float originX, originY, screenWidth, screenHeight;
+            float originX, originY, screenWidth, screenHeight, windowScale;
+            bool resizing, placed;
             lock (_sync)
             {
                 _mouseX = x;
@@ -216,32 +338,62 @@ namespace Gordian.Engine.Ui
                 region = d;
                 _drag = null;
                 layout = _layout;
-                originX = _dragX + (region.OriginX - region.X);
-                originY = _dragY + (region.OriginY - region.Y);
+                resizing = _resizing;
+                placed = _placed;
+                windowScale = _windowScale;
+                _resizing = false;
+                (originX, originY) = resizing ? ResizedOrigin(region, _startWindowScale, windowScale)
+                    : (_dragX + (region.OriginX - region.X), _dragY + (region.OriginY - region.Y));
                 screenWidth = _screenWidth;
                 screenHeight = _screenHeight;
             }
-            layout?.MoveTo(region.WindowId, region.Frame, originX, originY, screenWidth, screenHeight);
+            if (!resizing)
+            {
+                layout?.MoveTo(region.WindowId, region.Frame, originX, originY, screenWidth, screenHeight);
+            }
+            else if (layout != null && windowScale != layout.WindowScale(region.WindowId))
+            {
+                // A placed window keeps its anchored corner where it is; one at its retail place keeps the retail stacking.
+                layout.ResizeTo(region.WindowId, region.Frame, windowScale, placed ? originX : null, placed ? originY : null, screenWidth, screenHeight);
+            }
             return true;
+        }
+
+        /// <summary>
+        /// The frame origin of a region scaled about its anchored corner from <paramref name="fromScale"/> to
+        /// <paramref name="toScale"/> (window scales; the hit rectangle and the origin scale together).
+        /// </summary>
+        public static (float X, float Y) ResizedOrigin(StockUiDragRegion region, float fromScale, float toScale)
+        {
+            float ratio = fromScale > 0 ? toScale / fromScale : 1;
+            var (fx, fy) = region.AnchoredCorner;
+            return (fx + (region.OriginX - fx) * ratio, fy + (region.OriginY - fy) * ratio);
         }
 
         /// <summary>Drops the current drag without moving the window (the layout is untouched).</summary>
         public void CancelDrag()
         {
-            lock (_sync) _drag = null;
+            lock (_sync)
+            {
+                _drag = null;
+                _resizing = false;
+            }
         }
 
         /// <summary>
-        /// While <paramref name="windowId"/> is being dragged, its frame's current top-left (screen pixels).
+        /// While <paramref name="windowId"/> is being dragged, its frame's current top-left (screen pixels). While a placed
+        /// window is resized (#621), the top-left that keeps its anchored corner where it is; a window at its retail place
+        /// being resized has none (the HUD places it at the transient scale, <see cref="TryGetDragScale"/>).
         /// </summary>
         public bool TryGetDragPosition(string windowId, out float originX, out float originY)
         {
             lock (_sync)
             {
-                if (IsUnlocked() && _drag is { } region && string.Equals(region.WindowId, windowId, StringComparison.OrdinalIgnoreCase))
+                if (IsUnlocked() && _drag is { } region && string.Equals(region.WindowId, windowId, StringComparison.OrdinalIgnoreCase)
+                    && (!_resizing || _placed))
                 {
-                    originX = _dragX + (region.OriginX - region.X);
-                    originY = _dragY + (region.OriginY - region.Y);
+                    (originX, originY) = _resizing ? ResizedOrigin(region, _startWindowScale, _windowScale)
+                        : (_dragX + (region.OriginX - region.X), _dragY + (region.OriginY - region.Y));
                     return true;
                 }
             }
@@ -249,10 +401,35 @@ namespace Gordian.Engine.Ui
             return false;
         }
 
+        /// <summary>While <paramref name="windowId"/> is being resized (#621), its transient own scale (the layout's is untouched until release).</summary>
+        public bool TryGetDragScale(string windowId, out float windowScale)
+        {
+            lock (_sync)
+            {
+                if (IsUnlocked() && _resizing && _drag is { } region && string.Equals(region.WindowId, windowId, StringComparison.OrdinalIgnoreCase))
+                {
+                    windowScale = _windowScale;
+                    return true;
+                }
+            }
+            windowScale = 1;
+            return false;
+        }
+
         /// <summary>The region under a point on the last frame (topmost first), for diagnostics.</summary>
         public string? HitTest(float x, float y)
         {
             lock (_sync) return HitTest(_regions, x, y)?.WindowId;
+        }
+
+        /// <summary>The window whose resize handle is under a point (topmost first).</summary>
+        private static StockUiDragRegion? HandleHit(List<StockUiDragRegion> regions, float x, float y)
+        {
+            for (int i = regions.Count - 1; i >= 0; i--)
+            {
+                if (!regions[i].IsButton && regions[i].HandleContains(x, y)) return regions[i];
+            }
+            return null;
         }
 
         private static StockUiDragRegion? HitTest(List<StockUiDragRegion> regions, float x, float y)
