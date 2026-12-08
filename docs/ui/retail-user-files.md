@@ -83,6 +83,8 @@ Differences between the fresh files and the configured ones, for the next diffin
 
 The 4240-byte files (`b2`, `bs`, `ca`, `cl`, `is`, `mb`, `sb`, `sk`, `ti`, `wr`, `wr_2`..`wr_8`), `aix` / `eix` / `mix` / `moix` / `acq` / `pec.dat`, `gst`, `timestamp.dat`, `ffxiusr.msg`, `AUCSORT.DAT`, `M*.MRK`.
 
+- `mix.dat` (2204 bytes in every folder of the maintainer's install, 2026-12-07) is the likely spell sort order ([#897](https://github.com/jimmy58663/GordianXI/issues/897); XiPackets `lobby/Notes.md` says the `USER` folder holds the sort orders): it starts with the little-endian word 2 and 16 varied bytes, and is zeros after that in the folders looked at; `aix.dat` (6012 bytes) would then be abilities. Not decoded: a retail Manual move of one spell with the file committed before and after would show its layout ([#24](https://github.com/jimmy58663/GordianXI/issues/24)). GordianXI keeps its own order (`spell_order.json`, [stock-ui.md](stock-ui.md#magic-and-abilities-windows-240-353)).
+
 ## Equipment set files (`es<n>.dat`, [#92](https://github.com/jimmy58663/GordianXI/issues/92))
 
 `RetailEquipSets` reads them for `/importretail <folder>` (the sets the files hold replace the character's; see [stock-ui.md](stock-ui.md#key-items-and-equipment-sets-windows-91-92)). Evidence: seven `es0.dat` files of 1624 bytes in the maintainer's install (2026-10-12); no `es1.dat` or later.

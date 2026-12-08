@@ -116,6 +116,7 @@ CharConfig/
         ui_layout.json          StockUiLayoutStore
         ui_settings.json        StockUiSettingsStore (also the camera zoom, #680)
         synthesis_history.json  SynthesisHistoryStore
+        spell_order.json        StockUiSpellOrderStore (the one spell order, #897)
   127.0.0.1_54331/      (a second server on the same host, another port, #683)
     ...
   Retail/

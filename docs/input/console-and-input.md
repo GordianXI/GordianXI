@@ -254,7 +254,7 @@ and `dotnet test GordianXI.slnx --no-build`.
   | Y | select window | select window |
   | Back | | chat line |
   | Start | | /logout (`Logout`, a toggle: again cancels) |
-  | D-pad up / down | menu cursor | cycle own party up / down including self (`TargetPartyUp` / `TargetPartyDown`; no target starts at self) |
+  | D-pad up / down | menu cursor | cycle party, then alliance, up / down including self (`TargetPartyUp` / `TargetPartyDown`; no target starts at self) |
   | D-pad left / right | menu cursor | cycle targets left / right through yourself (`TargetCursorLeft/Right`), repeating while held |
   | LT / RT | | hold for the Ctrl / Alt macro palette (`MacroPaletteCtrl/Alt`, [#339](https://github.com/jimmy58663/GordianXI/issues/339)) |
   | L3 | | lock-on with a target, /heal without one (`LockOnOrHeal`) |
@@ -274,7 +274,7 @@ and `dotnet test GordianXI.slnx --no-build`.
 
 ### Party cycling and controller assignment compatibility
 
-Outside menus, `TargetPartyUp` / `TargetPartyDown` start at self when no own-party member is selected, then step through own-party window order in opposite directions and wrap, including self. Members absent/unspawned in the current world and other alliance parties are excluded. Solo self does not require a party packet. Menu and sub-target cursors retain their menu context; F1–F6 remain fixed shortcuts. Down starting at self, and the cycling and wrapping, follow the maintainer's in-game check with a controller on Windows.
+Outside menus, `TargetPartyUp` / `TargetPartyDown` start at self when no party or alliance member is selected, then step in opposite directions through your own party in window order, on into the alliance's other parties ([#674](https://github.com/jimmy58663/GordianXI/issues/674): the upper alliance window's party, then the lower's, by party number, each in window order), and wrap, including self (`PlayerActionService.CyclePartyTarget`). Members absent or unspawned in the current world are skipped. Solo self does not require a party packet. While the member cycling picked stays the target, the party or alliance list draws the sub-target cursor's arrow on that member's row ([#675](https://github.com/jimmy58663/GordianXI/issues/675); `PlayerActionService.PartyListCursorId`, `StockUiHud.DrawRowSelector`); targeting anyone another way (F1-F6, Tab, a click), even the same member, takes it away, and the sub-target cursor's own member has the arrow while that cursor is up. PROVISIONAL: the alliance order and the arrow are the issues' design, not checked against retail. Menu and sub-target cursors retain their menu context; F1–F6 remain fixed shortcuts. Down starting at self, and the cycling and wrapping, follow the maintainer's in-game check with a controller on Windows.
 
 `InputProfile.EnsurePartyCycleBindings` migrates only old-default-shaped vertical D-pad pairs: Up with MenuUp/TargetParty1, Down with MenuDown/TargetParty2, without competing gameplay chords. Either cycling action's presence, including an empty entry, marks migration complete. Arbitrary custom buttons, modifiers, keyboard chords, shoulders and camera settings are not reset. Custom fixed-slot buttons remain visible as explicit F2/F3 assignment rows. A deliberate configuration identical to the old defaults is indistinguishable and migrates; a remapped fixed-slot row stays fixed-slot.
 

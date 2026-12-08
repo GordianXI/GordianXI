@@ -1571,16 +1571,18 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// The sub-target cursor's selector beside its member's row in the party or an alliance window (retail image-26,
-        /// 2026-10-12): the half-size menu cursor, its tip at the row's left edge, level with the name (6 px down).
+        /// 2026-10-12): the half-size menu cursor, its tip at the row's left edge, level with the name (6 px down). D-pad
+        /// party cycling draws the same one on the member it targeted (#675; <c>PlayerActionService.PartyListCursorId</c>).
         /// </summary>
         private static void DrawRowSelector(StockUiRenderer renderer, UiResourceLibrary library, CharacterSession session, UiMenuDefinition menu,
             StockUiPlacement placement, IReadOnlyList<uint> memberIds)
         {
-            if (session.ActionService.SubTargeting is not { } picking) return;
+            uint cursorId = session.ActionService.PartyListCursorId;
+            if (cursorId == 0) return;
             int index = -1;
             for (int i = 0; i < memberIds.Count && i < menu.Buttons.Count; i++)
             {
-                if (memberIds[i] == picking.Current.ServerId) index = i;
+                if (memberIds[i] == cursorId) index = i;
             }
             if (index < 0) return;
             var button = menu.Buttons[index];
