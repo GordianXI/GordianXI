@@ -221,6 +221,20 @@ namespace Gordian.App.Graphics
             return new StockUiPlacement(frame?.X ?? 100, frame?.Y ?? 100, 1f, false);
         }
 
+        /// <summary>
+        /// The Config window or its gamepad list, with the light top and bottom border lines the in-game Config pages carry
+        /// (round-2 test, 2026-12-08: the maintainer asked for the in-game gamepad menu's borders). The lines come from the
+        /// lobby DAT's own <c>hfr1</c>, whose line is in rows 1-3, at the in-game windows' 16 px end fade.
+        /// </summary>
+        private static void DrawConfigWindow(StockUiRenderer renderer, UiResourceLibrary library, UiFont? font, StockUiLogFont? logFont,
+            StockUiOpenMenu window, long timestamp)
+        {
+            var placement = ConfigPlacement(library);
+            StockUiMenuWindow.Draw(renderer, library, font, window, placement, timestamp, logFont: logFont, border: false);
+            var frame = window.Menu.Frame;
+            renderer.DrawWindowBorder(placement.X, placement.Y, frame.Width, frame.Height, placement.Scale, sourceRow: LicenceBorderRow);
+        }
+
         /// <summary>The Mog Wardrobe 3-8 icons (<c>lobbywin</c> #227-#232: a 16 x 16 chest and its digit), drawn on the title (#921).</summary>
         public static readonly int[] WardrobeIcons = { 227, 228, 229, 230, 231, 232 };
 
@@ -303,7 +317,7 @@ namespace Gordian.App.Graphics
                             DrawExpansionBanners(renderer, library, lobby.AccountExpansions, width, height);
                             DrawWardrobeIcons(renderer, library, lobby.AccountFeatures, width, height);
                             if ((lobby.GamepadListView ?? lobby.ConfigView) is { } window)
-                                StockUiMenuWindow.Draw(renderer, library, font, window, ConfigPlacement(library), timestamp, logFont: logFont, border: false);
+                                DrawConfigWindow(renderer, library, font, logFont, window, timestamp);
                         }
                         break;
                     case LobbyScreen.CharacterList:

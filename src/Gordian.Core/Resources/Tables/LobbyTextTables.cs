@@ -29,7 +29,6 @@ namespace Gordian.Core.Resources.Tables
         public const int HelpConfigMenu = 244;
         public const int HelpVolume = 245;
         public const int HelpLogoutTitleScreen = 246, HelpLogoutSelectCharacter = 247;
-        public const int HelpBackgroundAspect = 248;
         /// <summary>The Title Music help lines: 251-257 for Latest ... Random, 270 for "We Are Vana'diel".</summary>
         public const int HelpTitleMusicLatest = 251, HelpTitleMusicRandom = 257, HelpTitleMusicWeAreVanadiel = 270;
 

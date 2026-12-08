@@ -60,7 +60,7 @@ namespace Gordian.App.Tests.Graphics
             backend.List.Add(Character(1, "Knot", 2, 5, 4, 75));
             var lobby = new LobbyController(backend, library, text, showLicence: false)
             {
-                Settings = new LobbySettings { Volume = 30, BackgroundAspect = 60 },
+                Settings = new LobbySettings { Volume = 30 },
                 GamepadProfile = InputProfile.CreateCompact,
             };
             Assert.True(library.TryGetMenu(LobbyController.ConfigMenuName, out var config));
@@ -100,7 +100,7 @@ namespace Gordian.App.Tests.Graphics
 
                 var pixels = Frame("lobby_config_1440.png");
                 // The window's body is drawn from (100, 100): clearly brighter there than the backdrop just left of it.
-                Assert.True(Brightness(pixels, width, 300, 330) > Brightness(pixels, width, 60, 330) + 10, "the Config window's body");
+                Assert.True(Brightness(pixels, width, 300, 250) > Brightness(pixels, width, 60, 250) + 10, "the Config window's body");
                 // The first wardrobe chest (reddish) in its 69 x 48 px box from (295.5, 1083).
                 var (wx, wy, sx, sy, _) = StockUiLobby.WardrobeLayout(width, height);
                 int reddish = 0;

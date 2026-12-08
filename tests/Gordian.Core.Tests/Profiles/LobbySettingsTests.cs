@@ -17,7 +17,6 @@ namespace Gordian.Core.Tests.Profiles
             Assert.Equal(LobbySettings.VolumeMax, profile.Lobby.Volume);
             // Log Out keeps going to the title menu unless the player chooses otherwise (maintainer, 2026-12-07).
             Assert.Equal(LobbyLogoutDestination.TitleScreen, profile.Lobby.LogoutDestination);
-            Assert.Equal(LobbySettings.AspectMax, profile.Lobby.BackgroundAspect);
         }
 
         [Fact]
@@ -29,14 +28,20 @@ namespace Gordian.Core.Tests.Profiles
                 Lobby = new LobbySettings
                 {
                     TitleMusic = LobbyTitleMusic.WeAreVanadiel, Volume = 35, LogoutDestination = LobbyLogoutDestination.SelectCharacter,
-                    BackgroundAspect = 60,
                 },
             };
             var loaded = JsonSerializer.Deserialize<AccountProfile>(JsonSerializer.Serialize(profile))!;
             Assert.Equal(LobbyTitleMusic.WeAreVanadiel, loaded.Lobby.TitleMusic);
             Assert.Equal(35, loaded.Lobby.Volume);
             Assert.Equal(LobbyLogoutDestination.SelectCharacter, loaded.Lobby.LogoutDestination);
-            Assert.Equal(60, loaded.Lobby.BackgroundAspect);
+        }
+
+        [Fact]
+        public void AProfileSavedWithTheOldAspectSlider_StillLoads()
+        {
+            // Round 1 saved "BackgroundAspect"; the setting is gone (round 2) and the field is ignored.
+            var profile = JsonSerializer.Deserialize<AccountProfile>("{\"ProfileName\":\"R1\",\"Lobby\":{\"Volume\":40,\"BackgroundAspect\":60}}")!;
+            Assert.Equal(40, profile.Lobby.Volume);
         }
 
         [Fact]
@@ -49,9 +54,8 @@ namespace Gordian.Core.Tests.Profiles
         [Fact]
         public void Sliders_AreClampedToTheirRange()
         {
-            var settings = new LobbySettings { Volume = 140, BackgroundAspect = -5 };
-            Assert.Equal(LobbySettings.VolumeMax, settings.Volume);
-            Assert.Equal(0, settings.BackgroundAspect);
+            Assert.Equal(LobbySettings.VolumeMax, new LobbySettings { Volume = 140 }.Volume);
+            Assert.Equal(0, new LobbySettings { Volume = -5 }.Volume);
         }
 
         [Fact]

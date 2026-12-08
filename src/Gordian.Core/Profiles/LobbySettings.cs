@@ -45,8 +45,6 @@ namespace Gordian.Core.Profiles
         /// <summary>The volume sliders' maximum (0-100, as the in-game config page's sliders).</summary>
         public const int VolumeMax = 100;
 
-        /// <summary>The Background Aspect Ratio slider's maximum.</summary>
-        public const int AspectMax = 100;
 
         /// <summary>The title song (default: the most recent version's).</summary>
         public LobbyTitleMusic TitleMusic { get; set; } = LobbyTitleMusic.Latest;
@@ -66,25 +64,12 @@ namespace Gordian.Core.Profiles
         /// <summary>Where Log Out goes.</summary>
         public LobbyLogoutDestination LogoutDestination { get; set; } = LobbyLogoutDestination.TitleScreen;
 
-        /// <summary>
-        /// "Background Aspect Ratio", 0 (Min) to 100 (Max, labelled "(16:9)" in retail). Saved and shown; what it changes on
-        /// screen is not known yet (provisional), so it changes nothing.
-        /// </summary>
-        public int BackgroundAspect
-        {
-            get => _backgroundAspect;
-            set => _backgroundAspect = Math.Clamp(value, 0, AspectMax);
-        }
-
-        private int _backgroundAspect = AspectMax;
-
         /// <summary>A copy.</summary>
         public LobbySettings Clone() => new()
         {
             TitleMusic = TitleMusic,
             Volume = Volume,
             LogoutDestination = LogoutDestination,
-            BackgroundAspect = BackgroundAspect,
         };
     }
 }

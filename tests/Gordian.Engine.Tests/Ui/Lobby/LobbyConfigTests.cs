@@ -12,7 +12,7 @@ using static Gordian.Engine.Tests.Ui.LobbyControllerTests;
 
 namespace Gordian.Engine.Tests.Ui.Lobby
 {
-    /// <summary>The lobby Config window (#554): title music, volume, logout destination, aspect and the gamepad list.</summary>
+    /// <summary>The lobby Config window (#554): title music, volume, logout destination and the gamepad list.</summary>
     public class LobbyConfigTests
     {
         private static readonly TimeSpan Tick = TimeSpan.FromMilliseconds(16);
@@ -108,14 +108,20 @@ namespace Gordian.Engine.Tests.Ui.Lobby
         }
 
         [Fact]
-        public void BackgroundAspect_IsASliderOfItsOwn()
+        public void BackgroundAspect_IsLeftOut_DownFromTheDestinationsGoesToGamepad()
         {
-            var (lobby, changes) = OpenConfig();
+            // GordianXI fits the 3D view to the window's own shape, so retail's aspect slider has nothing to correct.
+            var (lobby, _) = OpenConfig();
+            Assert.Null(lobby.ConfigWindow!.Definition.FindButton(LobbyController.ConfigAspectButton));
             for (int i = 0; i < 3; i++) lobby.HandleInput(LobbyInput.Down);
-            Assert.Equal(LobbyController.ConfigAspectButton, lobby.ConfigWindow!.SelectedButtonId);
-            lobby.HandleInput(LobbyInput.Left);
-            Assert.Equal(LobbySettings.AspectMax - LobbyController.ConfigSliderStep, Assert.Single(changes).BackgroundAspect);
-            Assert.Equal(LobbySettings.VolumeMax, changes[0].Volume);
+            Assert.Equal(LobbyController.ConfigGamepadButton, lobby.ConfigWindow.SelectedButtonId);
+            lobby.HandleInput(LobbyInput.Up);
+            Assert.Equal(LobbyController.ConfigLogoutTitleButton, lobby.ConfigWindow.SelectedButtonId);
+            // The Gamepad row moves up into the aspect row's place, and the window ends a row sooner.
+            var gamepad = lobby.ConfigWindow.Definition.FindButton(LobbyController.ConfigGamepadButton)!;
+            Assert.Equal(191 - 38, gamepad.Y);
+            Assert.Equal(248 - 38, lobby.ConfigWindow.Definition.Frame.Height);
+            Assert.Same(lobby.ConfigWindow.Definition, lobby.ConfigView!.Menu);
         }
 
         [Fact]

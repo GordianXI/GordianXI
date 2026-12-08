@@ -18,7 +18,9 @@ namespace Gordian.Engine.Ui.Lobby
     /// version's song, 1-6, the globe = at random). Confirm chooses one (the red bar under it), and the title music changes.</item>
     /// <item><b>Title Music and Sound Effects Volume</b>: one 192 x 16 slider (button 1); left / right change it.</item>
     /// <item><b>Logout Destination</b>: Title Screen (2) / Select Character (3); Confirm chooses.</item>
-    /// <item><b>Background Aspect Ratio</b>: a second slider (4), saved and shown (provisional: what it changes is not known).</item>
+    /// <item><b>Background Aspect Ratio</b> (slider 4) is left out: retail's slider corrects the 3D view's horizontal
+    /// stretch when it does not match the screen's shape, and GordianXI always sets the view's aspect from the window's
+    /// own size. The window is drawn without that row (<see cref="WithoutAspectRow"/>).</item>
     /// <item><b>Gamepad Settings</b>: Gamepad (13) opens GordianXI's gamepad assignment list (Config -> Gamepad in game,
     /// #21) in the window's place; retail's PC client starts its separate gamepad program here.</item>
     /// </list>
@@ -31,9 +33,16 @@ namespace Gordian.Engine.Ui.Lobby
         /// <summary>The PC Config window (the Xbox 360 one, <c>lobyc360</c>, has no Gamepad button and no aspect slider).</summary>
         public const string ConfigMenuName = "lobycwin";
 
-        /// <summary>lobycwin ButtonIds.</summary>
+        /// <summary>lobycwin ButtonIds (4, Background Aspect Ratio, is left out of the window).</summary>
         public const int ConfigVolumeButton = 1, ConfigLogoutTitleButton = 2, ConfigLogoutSelectButton = 3, ConfigAspectButton = 4,
             ConfigGamepadButton = 13;
+
+        /// <summary>
+        /// The Background Aspect Ratio row in <c>lobycwin</c>'s frame image (#184): its bullet, label and slider run from
+        /// y 139 to 170; the rows are 38 px apart, so the Gamepad row below moves up by that much and the window ends 38 px
+        /// sooner (248 -> 210).
+        /// </summary>
+        private const int AspectRowTop = 136, AspectRowBottom = 172, ConfigRowPitch = 38;
 
         /// <summary>
         /// The Title Music icons' ButtonIds, indexed by <see cref="LobbyTitleMusic"/>: the window's order left to right
@@ -101,9 +110,9 @@ namespace Gordian.Engine.Ui.Lobby
 
         private void OpenConfig()
         {
-            var definition = Menu(ConfigMenuName, TitleMusicButtons[(int)_settings.TitleMusic]).Definition;
+            var definition = WithoutAspectRow(Menu(ConfigMenuName, TitleMusicButtons[(int)_settings.TitleMusic]).Definition, _library, out var frameImage);
             ConfigWindow = new LobbyMenu(definition, TitleMusicButtons[(int)_settings.TitleMusic]);
-            ConfigView = new StockUiOpenMenu(definition, null, Array.Empty<string>(), null);
+            ConfigView = new StockUiOpenMenu(definition, null, Array.Empty<string>(), null) { FrameImage = frameImage };
             UpdateHelp();
         }
 
@@ -123,9 +132,9 @@ namespace Gordian.Engine.Ui.Lobby
             {
                 case LobbyInput.Left:
                 case LobbyInput.Right:
-                    if (selected is ConfigVolumeButton or ConfigAspectButton)
+                    if (selected == ConfigVolumeButton)
                     {
-                        AdjustSlider(selected, input == LobbyInput.Right ? ConfigSliderStep : -ConfigSliderStep);
+                        ChangeSettings(s => s.Volume += input == LobbyInput.Right ? ConfigSliderStep : -ConfigSliderStep);
                         break;
                     }
                     Navigate(window, input, _ => true);
@@ -161,21 +170,15 @@ namespace Gordian.Engine.Ui.Lobby
             }
         }
 
-        private void AdjustSlider(int buttonId, int delta)
-        {
-            if (buttonId == ConfigVolumeButton) ChangeSettings(s => s.Volume += delta);
-            else ChangeSettings(s => s.BackgroundAspect += delta);
-        }
-
         /// <summary>Applies a change; raises <see cref="SettingsChanged"/> when it changed anything.</summary>
         private void ChangeSettings(Action<LobbySettings> change)
         {
             var before = _settings.Clone();
             change(_settings);
             if (before.TitleMusic == _settings.TitleMusic && before.Volume == _settings.Volume
-                && before.LogoutDestination == _settings.LogoutDestination && before.BackgroundAspect == _settings.BackgroundAspect) return;
+                && before.LogoutDestination == _settings.LogoutDestination) return;
             GordianLog.Info(LogCategories.Lobby, $"Lobby config: title music {_settings.TitleMusic}, volume {_settings.Volume}, " +
-                $"logout to {_settings.LogoutDestination}, background aspect {_settings.BackgroundAspect}.");
+                $"logout to {_settings.LogoutDestination}.");
             SettingsChanged?.Invoke(_settings.Clone());
         }
 
@@ -197,7 +200,6 @@ namespace Gordian.Engine.Ui.Lobby
                     ConfigVolumeButton => LobbyTextTables.HelpVolume,
                     ConfigLogoutTitleButton => LobbyTextTables.HelpLogoutTitleScreen,
                     ConfigLogoutSelectButton => LobbyTextTables.HelpLogoutSelectCharacter,
-                    ConfigAspectButton => LobbyTextTables.HelpBackgroundAspect,
                     _ => -1,
                 };
             return row >= 0 ? _text?.Config(row) ?? string.Empty : string.Empty;
@@ -217,7 +219,6 @@ namespace Gordian.Engine.Ui.Lobby
                 view.SliderFractions = new Dictionary<int, float>
                 {
                     [ConfigVolumeButton] = _settings.Volume / (float)LobbySettings.VolumeMax,
-                    [ConfigAspectButton] = _settings.BackgroundAspect / (float)LobbySettings.AspectMax,
                 };
             }
             if (GamepadListView is { } list && GamepadList is { } input)
@@ -226,6 +227,88 @@ namespace Gordian.Engine.Ui.Lobby
                 list.SelectedButtonId = input.SelectedButtonId;
             }
         }
+
+        /// <summary>
+        /// <c>lobycwin</c> without its Background Aspect Ratio row: button 4 removed, the Gamepad button and the frame
+        /// image's parts below the row moved up a row, the frame (and its background, sampled 1:1) 38 px shorter, and the
+        /// links that led to button 4 led to Gamepad. <paramref name="frameImage"/> is the rebuilt frame image (null when
+        /// the DAT has none, as in the fallback layout).
+        /// </summary>
+        internal static UiMenuDefinition WithoutAspectRow(UiMenuDefinition source, UiResourceLibrary? library, out UiImage? frameImage)
+        {
+            frameImage = null;
+            if (source.FindButton(ConfigAspectButton) == null) return source;
+            var buttons = new List<UiMenuButton>();
+            foreach (var button in source.Buttons)
+            {
+                if (button.ButtonId == ConfigAspectButton) continue;
+                buttons.Add(new UiMenuButton
+                {
+                    X = button.X, Y = (short)(button.Y > AspectRowBottom ? button.Y - ConfigRowPitch : button.Y),
+                    CursorOffsetX = button.CursorOffsetX, CursorOffsetY = button.CursorOffsetY, Width = button.Width, Height = button.Height,
+                    SelectRectOffsetX = button.SelectRectOffsetX, SelectRectOffsetY = button.SelectRectOffsetY, ButtonId = button.ButtonId,
+                    NavUp = button.NavUp == ConfigAspectButton ? (sbyte)ConfigLogoutTitleButton : button.NavUp,
+                    NavDown = button.NavDown == ConfigAspectButton ? (sbyte)ConfigGamepadButton : button.NavDown,
+                    NavLeft = button.NavLeft, NavRight = button.NavRight, Shapes = button.Shapes,
+                    HelpTextId = button.HelpTextId, TitleTextId = button.TitleTextId,
+                });
+            }
+            var frame = source.Frame;
+            short height = (short)(frame.Height - ConfigRowPitch);
+            foreach (var shape in frame.Shapes)
+            {
+                if (shape.Kind != 0 || library == null || !library.TryGetImage(shape, out var image)) continue;
+                var parts = new List<UiSpritePart>();
+                foreach (var part in image.Parts)
+                {
+                    if (part.TrimmedTextureName.Equals("newtex", StringComparison.OrdinalIgnoreCase))
+                    {
+                        parts.Add(ShortenBackground(part, ConfigRowPitch));
+                        continue;
+                    }
+                    int top = part.TopLeft.Y;
+                    if (top >= AspectRowTop && top <= AspectRowBottom) continue;
+                    parts.Add(top > AspectRowBottom ? MovePart(part, -ConfigRowPitch) : part);
+                }
+                frameImage = new UiImage { Parts = parts.ToArray() };
+                break;
+            }
+            return new UiMenuDefinition
+            {
+                DatId = source.DatId, Category = source.Category, Name = source.Name, MenuType = source.MenuType,
+                Frame = new UiMenuFrame
+                {
+                    X = frame.X, Y = frame.Y, CursorOffsetX = frame.CursorOffsetX, CursorOffsetY = frame.CursorOffsetY,
+                    Width = frame.Width, Height = height, DrawOffsetX = frame.DrawOffsetX, DrawOffsetY = frame.DrawOffsetY,
+                    Anchor = frame.Anchor, Shapes = frame.Shapes, HelpTextId = frame.HelpTextId, TitleTextId = frame.TitleTextId,
+                },
+                Buttons = buttons,
+            };
+        }
+
+        private static UiSpritePart MovePart(UiSpritePart part, int dy) => CopyPart(part, dy, 0);
+
+        /// <summary>The background quad with its bottom edge (and its source rectangle) <paramref name="by"/> px shorter.</summary>
+        private static UiSpritePart ShortenBackground(UiSpritePart part, int by) => CopyPart(part, 0, by);
+
+        private static UiSpritePart CopyPart(UiSpritePart part, int dy, int shorten) => new()
+        {
+            TopLeft = new UiPoint(part.TopLeft.X, (short)(part.TopLeft.Y + dy)),
+            TopRight = new UiPoint(part.TopRight.X, (short)(part.TopRight.Y + dy)),
+            BottomLeft = new UiPoint(part.BottomLeft.X, (short)(part.BottomLeft.Y + dy - shorten)),
+            BottomRight = new UiPoint(part.BottomRight.X, (short)(part.BottomRight.Y + dy - shorten)),
+            SourceX = part.SourceX,
+            SourceY = part.SourceY,
+            SourceWidth = part.SourceWidth,
+            SourceHeight = (ushort)Math.Max(1, part.SourceHeight - shorten),
+            Flags = part.Flags,
+            ColorTopLeft = part.ColorTopLeft,
+            ColorTopRight = part.ColorTopRight,
+            ColorBottomLeft = part.ColorBottomLeft,
+            ColorBottomRight = part.ColorBottomRight,
+            TextureAttributes = part.TextureAttributes,
+            TextureName = part.TextureName,
+        };
 
         // ---- The gamepad assignment list ----
 
