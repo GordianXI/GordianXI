@@ -3,7 +3,6 @@ using System;
 using System.IO;
 using System.Runtime.InteropServices;
 using Gordian.App.Graphics;
-using Gordian.Core.Profiles;
 using Gordian.Core.Resources.Tables;
 using Gordian.Core.Resources.Ui;
 using Gordian.Engine.Input;
@@ -28,16 +27,37 @@ namespace Gordian.App.Tests.Graphics
         [DllImport("user32.dll", SetLastError = true)]
         private static extern bool DestroyWindow(IntPtr hwnd);
 
-        [Fact]
-        public void WardrobeIcons_SitWhereTheRetailCaptureHasThem()
+        [Theory]
+        // PR #930, retail client under Ashita on LSB (2026-12-08): chests from x 227, 63 apart, tops at y 814, 33 px tall.
+        [InlineData(1920u, 1080u, 227f, 63f, 814f, 33f)]
+        // The same at 1440 x 1080: from x 170, 47 apart.
+        [InlineData(1440u, 1080u, 170f, 47f, 814f, 33f)]
+        // The maintainer's capture (Lobby_Title_Select_Create_Delete_Retail.mp4, 2558 x 1440): first chest from x 302, digits 84.4 apart.
+        [InlineData(2558u, 1440u, 302f, 84.4f, 1084f, 44f)]
+        public void WardrobeIcons_SitWhereRetailDrawsThem(uint width, uint height, float left, float pitch, float top, float tall)
         {
-            // Lobby_Title_Select_Create_Delete_Retail.mp4 at 2558 x 1440: 69 x 48 px icons from about (295.5, 1083), 84.4 apart.
-            var (x, y, sx, sy, pitch) = StockUiLobby.WardrobeLayout(2558, 1440);
-            Assert.InRange(x, 294.5f, 296.5f);
-            Assert.InRange(y, 1082f, 1084f);
-            Assert.InRange(sx, 4.28f, 4.38f);
-            Assert.Equal(48f, 16 * sy, 1);
-            Assert.InRange(pitch, 84f, 84.8f);
+            var (x, y, _, sy, step) = StockUiLobby.WardrobeLayout(width, height);
+            Assert.InRange(x, left - 2, left + 2);
+            Assert.InRange(step, pitch - 1, pitch + 1);
+            Assert.InRange(y, top - 3, top + 3);
+            Assert.InRange(16 * sy, tall - 2, tall + 2);
+        }
+
+        [Fact]
+        public void SliderFractionAt_MapsAClickAlongTheVolumeSlider()
+        {
+            var backend = new FakeBackend();
+            backend.List.Add(Character(1, "Knot", 2, 5, 4, 75));
+            var lobby = new LobbyController(backend, null, null, showLicence: false);
+            for (int i = 0; i < 3; i++) lobby.HandleInput(LobbyInput.Down);
+            lobby.HandleInput(LobbyInput.Confirm);
+            var config = lobby.ConfigWindow!;
+            float left = 100 + 72; // the slider (button 1, x 72, 192 wide) in the window at (100, 100)
+            Assert.Equal(0f, StockUiLobby.SliderFractionAt(lobby, config, LobbyController.ConfigVolumeButton, left));
+            Assert.Equal(0.5f, StockUiLobby.SliderFractionAt(lobby, config, LobbyController.ConfigVolumeButton, left + 96));
+            Assert.Equal(1f, StockUiLobby.SliderFractionAt(lobby, config, LobbyController.ConfigVolumeButton, left + 500));
+            Assert.Null(StockUiLobby.SliderFractionAt(lobby, config, LobbyController.TitleMusicButtons[0], left));
+            Assert.Null(StockUiLobby.SliderFractionAt(lobby, lobby.MainMenu!, LobbyController.ConfigVolumeButton, left));
         }
 
         [Fact]
@@ -101,7 +121,7 @@ namespace Gordian.App.Tests.Graphics
                 var pixels = Frame("lobby_config_1440.png");
                 // The window's body is drawn from (100, 100): clearly brighter there than the backdrop just left of it.
                 Assert.True(Brightness(pixels, width, 300, 250) > Brightness(pixels, width, 60, 250) + 10, "the Config window's body");
-                // The first wardrobe chest (reddish) in its 69 x 48 px box from (295.5, 1083).
+                // The first wardrobe chest (reddish) in its 60 x 45 px box from (302, 1084).
                 var (wx, wy, sx, sy, _) = StockUiLobby.WardrobeLayout(width, height);
                 int reddish = 0;
                 for (int y = (int)wy; y < wy + 16 * sy; y++)

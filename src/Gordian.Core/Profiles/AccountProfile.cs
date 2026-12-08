@@ -271,19 +271,6 @@ namespace Gordian.Core.Profiles
         public bool IsSelectedForLaunch { get; set; }
 
         /// <summary>
-        /// The lobby Config window's settings (#554): title music, its volume, the Log Out destination and the background
-        /// aspect ratio. Kept on the account profile because the lobby runs before a character is chosen. A profile saved
-        /// before the window existed loads the defaults.
-        /// </summary>
-        public LobbySettings Lobby
-        {
-            get => _lobby;
-            set => _lobby = value ?? new LobbySettings();
-        }
-
-        private LobbySettings _lobby = new();
-
-        /// <summary>
         /// The camera zoom older builds saved on the profile (#550), read from <c>CameraZoom</c> in <c>profiles.json</c>
         /// only to seed it: the zoom is now saved per character in <c>ui_settings.json</c> (#680), and a character with no
         /// zoom of its own starts from this one once. Never written by this build; it stays in the file as it was (so each
@@ -448,7 +435,6 @@ namespace Gordian.Core.Profiles
                 TwoFactor = TwoFactor,
                 IsSelectedForLaunch = IsSelectedForLaunch,
                 LegacyCameraZoom = LegacyCameraZoom,
-                Lobby = Lobby.Clone(),
                 SecretsNeedReentry = SecretsNeedReentry,
                 _heldSecrets = _heldSecrets == null ? null : new Dictionary<string, (string Stored, string Loaded)>(_heldSecrets)
             };

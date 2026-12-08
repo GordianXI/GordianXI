@@ -3,7 +3,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
-using Gordian.Core.Profiles;
 using Gordian.Engine.Input;
 using Gordian.Engine.Ui;
 using Gordian.Engine.Ui.Lobby;
@@ -37,8 +36,8 @@ namespace Gordian.Engine.Tests.Ui.Lobby
             Assert.NotNull(lobby.ConfigWindow);
             Assert.Same(lobby.ConfigWindow, lobby.ActiveMenu);
             Assert.Equal(LobbyController.TitleMusicButtons[(int)LobbyTitleMusic.Unity], lobby.ConfigWindow!.SelectedButtonId);
-            Assert.True(lobby.ConfigView!.IsMarked(LobbyController.TitleMusicButtons[(int)LobbyTitleMusic.Unity]));
-            Assert.True(lobby.ConfigView.IsMarked(LobbyController.ConfigLogoutTitleButton));
+            Assert.True(lobby.IsChosen(LobbyController.TitleMusicButtons[(int)LobbyTitleMusic.Unity]));
+            Assert.True(lobby.IsChosen(LobbyController.ConfigLogoutTitleButton));
 
             lobby.HandleInput(LobbyInput.Cancel);
             Assert.Null(lobby.ConfigWindow);
@@ -56,8 +55,8 @@ namespace Gordian.Engine.Tests.Ui.Lobby
             Assert.Empty(changes); // moving does not choose
             lobby.HandleInput(LobbyInput.Confirm);
             Assert.Equal(LobbyTitleMusic.Unity, Assert.Single(changes).TitleMusic);
-            Assert.True(lobby.ConfigView!.IsMarked(LobbyController.TitleMusicButtons[2]));
-            Assert.False(lobby.ConfigView.IsMarked(LobbyController.TitleMusicButtons[0]));
+            Assert.True(lobby.IsChosen(LobbyController.TitleMusicButtons[2]));
+            Assert.False(lobby.IsChosen(LobbyController.TitleMusicButtons[0]));
 
             // Left from the orb wraps to the globe (Random).
             for (int i = 0; i < 3; i++) lobby.HandleInput(LobbyInput.Left);
@@ -76,21 +75,69 @@ namespace Gordian.Engine.Tests.Ui.Lobby
         }
 
         [Fact]
-        public void Volume_LeftAndRightStepTheSlider_ClampedToItsEnds()
+        public void Volume_ConfirmStartsAdjusting_LeftAndRightStepOneOfAHundred_ConfirmOrCancelStops()
         {
+            // Retail client under Ashita on LSB (PR #930, 2026-12-08).
             var (lobby, changes) = OpenConfig();
             lobby.HandleInput(LobbyInput.Down); // the icons -> the volume slider
             Assert.Equal(LobbyController.ConfigVolumeButton, lobby.ConfigWindow!.SelectedButtonId);
-            Assert.Equal(1f, lobby.ConfigView!.SliderFractions[LobbyController.ConfigVolumeButton]);
+            Assert.Equal(1f, lobby.VolumeFraction);
+            lobby.HandleInput(LobbyInput.Left); // not adjusting: left moves along the row's links (back to itself), no change
+            Assert.Empty(changes);
+
+            lobby.HandleInput(LobbyInput.Confirm);
+            Assert.Equal(LobbyController.ConfigVolumeButton, lobby.AdjustingSlider);
+            Assert.Equal(0, lobby.ConfigView!.SelectedButtonId); // the cursor hides while adjusting
             lobby.HandleInput(LobbyInput.Right); // already full: no change
             Assert.Empty(changes);
             lobby.HandleInput(LobbyInput.Left);
             lobby.HandleInput(LobbyInput.Left);
-            Assert.Equal(LobbySettings.VolumeMax - 2 * LobbyController.ConfigSliderStep, changes[^1].Volume);
-            Assert.Equal(0.9f, lobby.ConfigView.SliderFractions[LobbyController.ConfigVolumeButton], 3);
-            Assert.Equal(LobbyController.ConfigVolumeButton, lobby.ConfigWindow.SelectedButtonId); // the slider keeps the cursor
-            for (int i = 0; i < 30; i++) lobby.HandleInput(LobbyInput.Left);
+            Assert.Equal(LobbySettings.VolumeMax - 2, changes[^1].Volume);
+            Assert.Equal(0.98f, lobby.VolumeFraction, 3);
+            lobby.HandleInput(LobbyInput.Down); // up / down do nothing while adjusting
+            lobby.HandleInput(LobbyInput.Up);
+            Assert.Equal(LobbyController.ConfigVolumeButton, lobby.ConfigWindow.SelectedButtonId);
+            Assert.Equal(LobbyController.ConfigVolumeButton, lobby.AdjustingSlider);
+
+            lobby.HandleInput(LobbyInput.Cancel); // stops, keeping the value; the window stays open
+            Assert.Equal(0, lobby.AdjustingSlider);
+            Assert.NotNull(lobby.ConfigWindow);
+            Assert.Equal(LobbySettings.VolumeMax - 2, lobby.Settings.Volume);
+            Assert.Equal(LobbyController.ConfigVolumeButton, lobby.ConfigView.SelectedButtonId);
+
+            lobby.HandleInput(LobbyInput.Confirm);
+            for (int i = 0; i < 150; i++) lobby.HandleInput(LobbyInput.Left);
+            lobby.HandleInput(LobbyInput.Confirm); // Confirm stops too
+            Assert.Equal(0, lobby.AdjustingSlider);
             Assert.Equal(0, lobby.Settings.Volume);
+            lobby.HandleInput(LobbyInput.Down);
+            Assert.Equal(LobbyController.ConfigLogoutTitleButton, lobby.ConfigWindow.SelectedButtonId);
+        }
+
+        [Fact]
+        public void Volume_AClickSetsItToThatPlace()
+        {
+            var (lobby, changes) = OpenConfig();
+            lobby.SetSlider(lobby.ConfigWindow!, LobbyController.ConfigVolumeButton, 0.25f);
+            Assert.Equal(25, Assert.Single(changes).Volume);
+            Assert.Equal(LobbyController.ConfigVolumeButton, lobby.ConfigWindow!.SelectedButtonId);
+            Assert.Equal(0, lobby.AdjustingSlider);
+            lobby.SetSlider(lobby.ConfigWindow, LobbyController.ConfigVolumeButton, 7f); // clamped
+            Assert.Equal(LobbySettings.VolumeMax, lobby.Settings.Volume);
+        }
+
+        [Fact]
+        public void SettingsChanged_IsRaisedWithTheLobbyLockLetGo()
+        {
+            // The handler saves the settings file; the renderer takes SyncRoot every frame.
+            var lobby = new LobbyController(Backend(Character(1, "Knot")), null, null, showLicence: false);
+            bool? held = null;
+            lobby.SettingsChanged += _ => held = System.Threading.Monitor.IsEntered(lobby.SyncRoot);
+            for (int i = 0; i < 3; i++) lobby.HandleInput(LobbyInput.Down);
+            lobby.HandleInput(LobbyInput.Confirm);
+            lobby.HandleInput(LobbyInput.Right);
+            lobby.HandleInput(LobbyInput.Confirm); // song 1
+            Assert.False(held);
         }
 
         [Fact]
@@ -103,8 +150,8 @@ namespace Gordian.Engine.Tests.Ui.Lobby
             Assert.Equal(LobbyController.ConfigLogoutSelectButton, lobby.ConfigWindow!.SelectedButtonId);
             lobby.HandleInput(LobbyInput.Confirm);
             Assert.Equal(LobbyLogoutDestination.SelectCharacter, Assert.Single(changes).LogoutDestination);
-            Assert.True(lobby.ConfigView!.IsMarked(LobbyController.ConfigLogoutSelectButton));
-            Assert.False(lobby.ConfigView.IsMarked(LobbyController.ConfigLogoutTitleButton));
+            Assert.True(lobby.IsChosen(LobbyController.ConfigLogoutSelectButton));
+            Assert.False(lobby.IsChosen(LobbyController.ConfigLogoutTitleButton));
         }
 
         [Fact]
@@ -298,6 +345,7 @@ namespace Gordian.Engine.Tests.Ui.Lobby
             var mine = new LobbySettings();
             var (lobby, _) = OpenConfig(mine);
             lobby.HandleInput(LobbyInput.Down);
+            lobby.HandleInput(LobbyInput.Confirm);
             lobby.HandleInput(LobbyInput.Left);
             Assert.Equal(LobbySettings.VolumeMax, mine.Volume);
             Assert.Equal(LobbySettings.VolumeMax - LobbyController.ConfigSliderStep, lobby.Settings.Volume);

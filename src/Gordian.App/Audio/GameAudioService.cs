@@ -8,7 +8,7 @@ using Gordian.App.Services;
 using Gordian.Engine.Audio;
 using Gordian.Core.Animation;
 using Gordian.Core.Diagnostics;
-using Gordian.Core.Profiles;
+using Gordian.Engine.Ui.Lobby;
 using Gordian.Engine.Graphics;
 using Gordian.Core.Network;
 using Gordian.Core.Resources;
@@ -296,8 +296,8 @@ namespace Gordian.App.Audio
         }
 
         /// <summary>
-        /// The lobby's Title Music choice (#378), set from the account profile's lobby settings by the lobby Config window
-        /// (#554). A change while the title music plays switches to the new song.
+        /// The lobby's Title Music choice (#378), set from the client-wide lobby settings (LobbySettingsStore) by the lobby Config window
+        /// (#554). A change while the title music plays switches to the new song at once (the same track keeps playing).
         /// </summary>
         public static LobbyTitleMusic TitleMusicChoice { get; set; } = LobbyTitleMusic.Latest;
 
@@ -334,9 +334,17 @@ namespace Gordian.App.Audio
         {
             if (wanted && _titleTrack != 0 && _titleChoice != TitleMusicChoice)
             {
-                // The Config window chose another song (#554): the playing one fades out and the new one starts.
-                _musicPool.Release(_titleOwner, _titleTrack, TitleFadeOutSeconds);
-                _titleTrack = 0;
+                // The Config window chose another song (#554): it plays from the moment it is confirmed, as retail's does
+                // (PR #930); a choice on the same track (Latest and song 6 are both 34) keeps it playing.
+                _titleChoice = TitleMusicChoice;
+                int track = TitleMusic.Track(_titleChoice, _titleRandom);
+                if (track != _titleTrack)
+                {
+                    _musicPool.Release(_titleOwner, _titleTrack, TitleFadeOutSeconds);
+                    _titleTrack = track;
+                    _musicPool.Acquire(_titleOwner, _titleTrack);
+                    GordianLog.Info(LogCategories.Audio, $"Title music: track {_titleTrack} ({_titleChoice}).");
+                }
             }
             if (wanted && _titleTrack == 0)
             {

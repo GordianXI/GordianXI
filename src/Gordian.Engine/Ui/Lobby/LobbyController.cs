@@ -249,6 +249,7 @@ namespace Gordian.Engine.Ui.Lobby
                 }
                 Touch();
             }
+            RaiseSettingsChanged();
         }
 
         /// <summary>The window that takes input now: a prompt with buttons, else the screen's menu.</summary>
@@ -286,6 +287,7 @@ namespace Gordian.Engine.Ui.Lobby
             lock (SyncRoot)
             {
                 if (IsBusy || !ReferenceEquals(menu, ActiveMenu) || !IsSelectable(menu, buttonId) || menu.SelectedButtonId == buttonId) return;
+                if (ReferenceEquals(menu, ConfigWindow) && AdjustingSlider != 0) return; // the cursor is hidden while adjusting
                 menu.SelectedButtonId = buttonId;
                 UpdateHelp();
                 Touch();
@@ -298,7 +300,8 @@ namespace Gordian.Engine.Ui.Lobby
             lock (SyncRoot)
             {
                 if (IsBusy || !ReferenceEquals(menu, ActiveMenu) || !IsSelectable(menu, buttonId)) return;
-                menu.SelectedButtonId = buttonId;
+                // A click while a slider is adjusted ends it, as Confirm does, without moving the cursor.
+                if (!ReferenceEquals(menu, ConfigWindow) || AdjustingSlider == 0) menu.SelectedButtonId = buttonId;
             }
             HandleInput(LobbyInput.Confirm);
         }

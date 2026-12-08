@@ -3,7 +3,6 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using Gordian.Core.Diagnostics;
-using Gordian.Core.Profiles;
 using Gordian.Core.Resources.Tables;
 using Gordian.Core.Resources.Ui;
 using Gordian.Engine.Input;
@@ -16,7 +15,11 @@ namespace Gordian.Engine.Ui.Lobby
     /// <list type="bullet">
     /// <item><b>Title Music</b>: eight 16 x 16 icons at y 38, buttons 5, 7-12, 6 left to right (the orb = the most recent
     /// version's song, 1-6, the globe = at random). Confirm chooses one (the red bar under it), and the title music changes.</item>
-    /// <item><b>Title Music and Sound Effects Volume</b>: one 192 x 16 slider (button 1); left / right change it.</item>
+    /// <item><b>Title Music and Sound Effects Volume</b>: one 192 x 16 slider (button 1). Confirm starts adjusting it
+    /// (<see cref="AdjustingSlider"/>; the cursor hides and the fill brightens), left / right then move it one step of 100,
+    /// up / down do nothing, and Confirm or Cancel stops, keeping the value. A mouse click sets it to the clicked place
+    /// (<see cref="SetSlider"/>, GordianXI's own: retail's mouse was not tried). Measured in the retail client under Ashita
+    /// on LSB (PR #930, 2026-12-08).</item>
     /// <item><b>Logout Destination</b>: Title Screen (2) / Select Character (3); Confirm chooses.</item>
     /// <item><b>Background Aspect Ratio</b> (slider 4) is left out: retail's slider corrects the 3D view's horizontal
     /// stretch when it does not match the screen's shape, and GordianXI always sets the view's aspect from the window's
@@ -25,7 +28,7 @@ namespace Gordian.Engine.Ui.Lobby
     /// #21) in the window's place; retail's PC client starts its separate gamepad program here.</item>
     /// </list>
     /// The cursor follows the buttons' authored links. Cancel closes the window (the list first). Help lines: ROM/97/36
-    /// (<see cref="LobbyTextTables.Config"/>). The settings live on the account profile (<see cref="LobbySettings"/>):
+    /// (<see cref="LobbyTextTables.Config"/>). The settings are client-wide (<see cref="LobbySettings"/>, kept by the App in app_settings.json):
     /// every change raises <see cref="SettingsChanged"/>, which the launcher saves and the audio service applies.
     /// </summary>
     public sealed partial class LobbyController
@@ -52,15 +55,18 @@ namespace Gordian.Engine.Ui.Lobby
         /// </summary>
         public static readonly int[] TitleMusicButtons = { 5, 7, 8, 9, 10, 11, 12, 6 };
 
-        /// <summary>How far one left / right moves a slider (0-100; retail's step is not measured).</summary>
-        public const int ConfigSliderStep = 5;
+        /// <summary>
+        /// How far one left / right moves the volume while it is being adjusted: one step of 0-100, retail's fill moving 1.92
+        /// px of its 192 px bar a press (PR #930, retail client under Ashita on LSB, 2026-12-08).
+        /// </summary>
+        public const int ConfigSliderStep = 1;
 
         /// <summary>The gamepad list's window: the in-game list frame (<c>conf11s</c>, 366 x 248 like the Config window).</summary>
         public const string GamepadListMenuName = StockUiConfigPages.GamepadAssignMenu;
 
         private LobbySettings _settings = new();
 
-        /// <summary>The lobby Config window's settings (a copy; the launcher passes the account profile's in).</summary>
+        /// <summary>The lobby Config window's settings (a copy; the launcher passes the client-wide ones in).</summary>
         public LobbySettings Settings
         {
             get { lock (SyncRoot) return _settings.Clone(); }
@@ -75,8 +81,38 @@ namespace Gordian.Engine.Ui.Lobby
             }
         }
 
-        /// <summary>Raised (under <see cref="SyncRoot"/>) with a copy of the settings after the Config window changed one.</summary>
+        /// <summary>
+        /// Raised with a copy of the settings after the Config window changed one, once <see cref="SyncRoot"/> is let go: the
+        /// handler saves the settings file, and the renderer takes that lock every frame.
+        /// </summary>
         public event Action<LobbySettings>? SettingsChanged;
+
+        private LobbySettings? _changedSettings;
+
+        /// <summary>The slider being adjusted (<see cref="ConfigVolumeButton"/>), or 0.</summary>
+        public int AdjustingSlider { get; private set; }
+
+        /// <summary>The volume slider's fill, 0-1.</summary>
+        public float VolumeFraction
+        {
+            get { lock (SyncRoot) return _settings.Volume / (float)LobbySettings.VolumeMax; }
+        }
+
+        /// <summary>Whether a Config button shows its row's chosen value (the red underline): the chosen song and destination.</summary>
+        public bool IsChosen(int buttonId)
+        {
+            lock (SyncRoot)
+            {
+                int music = Array.IndexOf(TitleMusicButtons, buttonId);
+                if (music >= 0) return music == (int)_settings.TitleMusic;
+                return buttonId switch
+                {
+                    ConfigLogoutTitleButton => _settings.LogoutDestination == LobbyLogoutDestination.TitleScreen,
+                    ConfigLogoutSelectButton => _settings.LogoutDestination == LobbyLogoutDestination.SelectCharacter,
+                    _ => false,
+                };
+            }
+        }
 
         /// <summary>The Config window while it is open (input and hit testing).</summary>
         public LobbyMenu? ConfigWindow { get; private set; }
@@ -113,6 +149,7 @@ namespace Gordian.Engine.Ui.Lobby
             var definition = WithoutAspectRow(Menu(ConfigMenuName, TitleMusicButtons[(int)_settings.TitleMusic]).Definition, _library, out var frameImage);
             ConfigWindow = new LobbyMenu(definition, TitleMusicButtons[(int)_settings.TitleMusic]);
             ConfigView = new StockUiOpenMenu(definition, null, Array.Empty<string>(), null) { FrameImage = frameImage };
+            AdjustingSlider = 0;
             UpdateHelp();
         }
 
@@ -120,6 +157,7 @@ namespace Gordian.Engine.Ui.Lobby
         {
             ConfigWindow = null;
             ConfigView = null;
+            AdjustingSlider = 0;
             CloseGamepadList();
             UpdateHelp();
         }
@@ -128,15 +166,21 @@ namespace Gordian.Engine.Ui.Lobby
         {
             var window = ConfigWindow!;
             int selected = window.SelectedButtonId;
+            if (AdjustingSlider != 0)
+            {
+                switch (input)
+                {
+                    case LobbyInput.Left: ChangeSettings(s => s.Volume -= ConfigSliderStep); break;
+                    case LobbyInput.Right: ChangeSettings(s => s.Volume += ConfigSliderStep); break;
+                    case LobbyInput.Confirm:
+                    case LobbyInput.Cancel: AdjustingSlider = 0; break; // the value stays: retail has no undo
+                }
+                return;
+            }
             switch (input)
             {
                 case LobbyInput.Left:
                 case LobbyInput.Right:
-                    if (selected == ConfigVolumeButton)
-                    {
-                        ChangeSettings(s => s.Volume += input == LobbyInput.Right ? ConfigSliderStep : -ConfigSliderStep);
-                        break;
-                    }
                     Navigate(window, input, _ => true);
                     UpdateHelp();
                     break;
@@ -166,11 +210,43 @@ namespace Gordian.Engine.Ui.Lobby
             {
                 case ConfigLogoutTitleButton: ChangeSettings(s => s.LogoutDestination = LobbyLogoutDestination.TitleScreen); break;
                 case ConfigLogoutSelectButton: ChangeSettings(s => s.LogoutDestination = LobbyLogoutDestination.SelectCharacter); break;
+                case ConfigVolumeButton: AdjustingSlider = ConfigVolumeButton; break;
                 case ConfigGamepadButton: OpenGamepadList(); break;
             }
         }
 
-        /// <summary>Applies a change; raises <see cref="SettingsChanged"/> when it changed anything.</summary>
+        /// <summary>
+        /// A mouse click on a Config window slider: sets it to the clicked place, <paramref name="fraction"/> 0 at its left
+        /// end and 1 at its right, and ends any adjusting. GordianXI's own behaviour (retail's mouse was not tried, PR #930).
+        /// </summary>
+        public void SetSlider(LobbyMenu menu, int buttonId, float fraction)
+        {
+            lock (SyncRoot)
+            {
+                if (IsBusy || Prompt != null || !ReferenceEquals(menu, ConfigWindow) || GamepadList != null || buttonId != ConfigVolumeButton) return;
+                menu.SelectedButtonId = buttonId;
+                AdjustingSlider = 0;
+                int volume = (int)MathF.Round(Math.Clamp(fraction, 0f, 1f) * LobbySettings.VolumeMax);
+                ChangeSettings(s => s.Volume = volume);
+                UpdateHelp();
+                Touch();
+            }
+            RaiseSettingsChanged();
+        }
+
+        /// <summary>Raises <see cref="SettingsChanged"/> for a change made under the lock (call with the lock let go).</summary>
+        private void RaiseSettingsChanged()
+        {
+            LobbySettings? changed;
+            lock (SyncRoot)
+            {
+                changed = _changedSettings;
+                _changedSettings = null;
+            }
+            if (changed != null) SettingsChanged?.Invoke(changed);
+        }
+
+        /// <summary>Applies a change; <see cref="SettingsChanged"/> follows once the lock is let go when it changed anything.</summary>
         private void ChangeSettings(Action<LobbySettings> change)
         {
             var before = _settings.Clone();
@@ -179,7 +255,7 @@ namespace Gordian.Engine.Ui.Lobby
                 && before.LogoutDestination == _settings.LogoutDestination) return;
             GordianLog.Info(LogCategories.Lobby, $"Lobby config: title music {_settings.TitleMusic}, volume {_settings.Volume}, " +
                 $"logout to {_settings.LogoutDestination}.");
-            SettingsChanged?.Invoke(_settings.Clone());
+            _changedSettings = _settings.Clone();
         }
 
         /// <summary>The Config window's help line (ROM/97/36), or null for a button without one (Gamepad).</summary>
@@ -210,16 +286,9 @@ namespace Gordian.Engine.Ui.Lobby
         {
             if (ConfigView is { } view && ConfigWindow is { } window)
             {
-                view.SelectedButtonId = window.SelectedButtonId;
-                view.SetMarks(new HashSet<int>
-                {
-                    TitleMusicButtons[(int)_settings.TitleMusic],
-                    _settings.LogoutDestination == LobbyLogoutDestination.SelectCharacter ? ConfigLogoutSelectButton : ConfigLogoutTitleButton,
-                });
-                view.SliderFractions = new Dictionary<int, float>
-                {
-                    [ConfigVolumeButton] = _settings.Volume / (float)LobbySettings.VolumeMax,
-                };
+                // While a slider is adjusted retail hides the cursor (PR #930). The chosen values' underlines and the slider's
+                // fill are drawn by the lobby itself in retail's colours (StockUiLobby), not as the in-game pages' marks.
+                view.SelectedButtonId = AdjustingSlider != 0 ? 0 : window.SelectedButtonId;
             }
             if (GamepadListView is { } list && GamepadList is { } input)
             {

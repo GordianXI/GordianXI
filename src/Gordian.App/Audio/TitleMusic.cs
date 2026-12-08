@@ -1,6 +1,6 @@
 // src/Gordian.App/Audio/TitleMusic.cs
 using System;
-using Gordian.Core.Profiles;
+using Gordian.Engine.Ui.Lobby;
 
 namespace Gordian.App.Audio
 {
@@ -12,9 +12,10 @@ namespace Gordian.App.Audio
     /// <remarks>
     /// Track ids referenced from LandSandBoat (https://github.com/LandSandBoat/server, <c>docs/MusicIDs.txt</c>: 108 "Title
     /// Screen 1 (Original+Zilart)", 242 "Title Screen 2 (CoP)", 179 "Title Screen 3 (ToAU)", 140 "Title Screen 4 (WotG)", 58
-    /// "Title Screen 5 (Seekers)", 34 "??? (New title screen?)"). Provisional, for a retail check: that the default is
-    /// <see cref="LobbyTitleMusic.Latest"/>, that with every expansion installed it plays "A New Direction", and that
-    /// "We Are Vana'diel" is track 34 (the only unnamed title-screen track in that list).
+    /// "Title Screen 5 (Seekers)", 34 "??? (New title screen?)"). Measured in the retail client under Ashita on LSB
+    /// (PR #930, 2026-12-08, <c>ffxi audio music</c>): <see cref="LobbyTitleMusic.Latest"/> (the orb, the default) and song 6
+    /// both play 34, song 1 plays 108, each from the moment it is confirmed. <b>Beyond LandSandBoat:</b> 34 is "We Are
+    /// Vana'diel". The other songs' ids are LandSandBoat's, not heard in retail.
     /// </remarks>
     public static class TitleMusic
     {
@@ -25,8 +26,8 @@ namespace Gordian.App.Audio
         public const int ANewDirection = 58;
         public const int WeAreVanadiel = 34;
 
-        /// <summary>The expansions' title songs, oldest first: the ones "at random" draws from.</summary>
-        public static readonly int[] Tracks = [VanadielMarch, Unity, VanadielMarch4, WingsOfTheGoddess, ANewDirection];
+        /// <summary>The window's six songs, oldest first: the ones "at random" draws from.</summary>
+        public static readonly int[] Tracks = [VanadielMarch, Unity, VanadielMarch4, WingsOfTheGoddess, ANewDirection, WeAreVanadiel];
 
         /// <summary>The track an option plays (<paramref name="random"/> picks for <see cref="LobbyTitleMusic.Random"/>).</summary>
         public static int Track(LobbyTitleMusic option, Random random)
@@ -39,9 +40,8 @@ namespace Gordian.App.Audio
                 LobbyTitleMusic.VanadielMarch4 => VanadielMarch4,
                 LobbyTitleMusic.WingsOfTheGoddess => WingsOfTheGoddess,
                 LobbyTitleMusic.ANewDirection => ANewDirection,
-                LobbyTitleMusic.WeAreVanadiel => WeAreVanadiel,
                 LobbyTitleMusic.Random => Tracks[random.Next(Tracks.Length)],
-                _ => Tracks[^1],
+                _ => WeAreVanadiel, // Latest (the most recent version's song) and song 6
             };
         }
     }

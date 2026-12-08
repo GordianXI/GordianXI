@@ -224,15 +224,67 @@ namespace Gordian.App.Graphics
         /// <summary>
         /// The Config window or its gamepad list, with the light top and bottom border lines the in-game Config pages carry
         /// (round-2 test, 2026-12-08: the maintainer asked for the in-game gamepad menu's borders). The lines come from the
-        /// lobby DAT's own <c>hfr1</c>, whose line is in rows 1-3, at the in-game windows' 16 px end fade.
+        /// lobby DAT's own <c>hfr1</c>, whose line is in rows 1-3, at the in-game windows' 16 px end fade. On the Config
+        /// window the volume slider's fill and the chosen values' underlines are drawn here in retail's colours
+        /// (<see cref="DrawConfigValues"/>).
         /// </summary>
         private static void DrawConfigWindow(StockUiRenderer renderer, UiResourceLibrary library, UiFont? font, StockUiLogFont? logFont,
-            StockUiOpenMenu window, long timestamp)
+            LobbyController lobby, StockUiOpenMenu window, long timestamp)
         {
             var placement = ConfigPlacement(library);
             StockUiMenuWindow.Draw(renderer, library, font, window, placement, timestamp, logFont: logFont, border: false);
             var frame = window.Menu.Frame;
             renderer.DrawWindowBorder(placement.X, placement.Y, frame.Width, frame.Height, placement.Scale, sourceRow: LicenceBorderRow);
+            if (ReferenceEquals(window, lobby.ConfigView)) DrawConfigValues(renderer, lobby, window.Menu, placement);
+        }
+
+        /// <summary>
+        /// The Config window's values as the retail client under Ashita draws them (PR #930, 2026-12-08, 1920 x 1080): the
+        /// volume slider's fill, the whole <c>gauge</c> strip (64 x 8, white along its middle row) stretched over the bar's
+        /// 192 x 16 to the value and tinted (188, 194, 255), brighter (234, 242, 255) while it is being adjusted; and a red
+        /// (240, 25, 62) underline under the chosen song (one row, 17 px below the icon's top, 14 px long) and the chosen
+        /// destination (two rows, 18 px below its top, 77 px long from 7 px in).
+        /// </summary>
+        private static void DrawConfigValues(StockUiRenderer renderer, LobbyController lobby, UiMenuDefinition definition, StockUiPlacement placement)
+        {
+            float s = placement.Scale;
+            foreach (var button in definition.Buttons)
+            {
+                float bx = placement.X + button.X * s, by = placement.Y + button.Y * s;
+                if (button.ButtonId == LobbyController.ConfigVolumeButton)
+                {
+                    float fraction = lobby.VolumeFraction;
+                    var tint = lobby.AdjustingSlider == button.ButtonId ? SliderAdjustingTint : SliderTint;
+                    renderer.DrawTextureRect(GaugeTexture, 0, 0, GaugeWidth * fraction, GaugeHeight, bx, by, button.Width * fraction * s, button.Height * s, tint);
+                    continue;
+                }
+                if (!lobby.IsChosen(button.ButtonId)) continue;
+                bool icon = button.Width <= IconWidth;
+                renderer.DrawTextureRect(GaugeTexture, GaugeSolidX, GaugeSolidY, 1, 1,
+                    bx + (icon ? 0 : DestinationUnderlineInset) * s, by + (icon ? IconUnderlineTop : DestinationUnderlineTop) * s,
+                    (icon ? IconUnderlineLength : DestinationUnderlineLength) * s, (icon ? 1 : 2) * s, ChosenUnderline);
+            }
+        }
+
+        private const string GaugeTexture = "gauge";
+        private const float GaugeWidth = 64, GaugeHeight = 8, GaugeSolidX = 30, GaugeSolidY = 4, IconWidth = 16;
+        private const float IconUnderlineTop = 17, IconUnderlineLength = 14, DestinationUnderlineTop = 18, DestinationUnderlineInset = 7,
+            DestinationUnderlineLength = 77;
+
+        // UiColor is half-scale (0x80 = full): retail's (188, 194, 255), (234, 242, 255) and (240, 25, 62) halved.
+        private static readonly UiColor SliderTint = new(0x5E, 0x61, 0x80, 0x80), SliderAdjustingTint = new(0x75, 0x79, 0x80, 0x80),
+            ChosenUnderline = new(0x78, 0x0D, 0x1F, 0x80);
+
+        /// <summary>
+        /// Where a click at window x <paramref name="x"/> falls along the Config window's volume slider, 0 at its left end and
+        /// 1 at its right; null when the hit is not that slider (mouse click-to-set, #554).
+        /// </summary>
+        public static float? SliderFractionAt(LobbyController lobby, LobbyMenu menu, int buttonId, float x)
+        {
+            if (!ReferenceEquals(menu, lobby.ConfigWindow) || buttonId != LobbyController.ConfigVolumeButton) return null;
+            if (menu.Definition.FindButton(buttonId) is not { } button) return null;
+            var placement = ConfigPlacement(lobby.Library);
+            return Math.Clamp((x - placement.X - button.X * placement.Scale) / (button.Width * placement.Scale), 0f, 1f);
         }
 
         /// <summary>The Mog Wardrobe 3-8 icons (<c>lobbywin</c> #227-#232: a 16 x 16 chest and its digit), drawn on the title (#921).</summary>
@@ -242,22 +294,21 @@ namespace Gordian.App.Graphics
         public const int FirstWardrobeFeatureBit = 2;
 
         /// <summary>
-        /// Where the wardrobe icons go: a row along the bottom left of the title, laid out in the 640 x 480 space stretched
-        /// over the whole window as the title's own layout is (at 2558 x 1440: 4.0x wide, 3.0x tall): the first icon's top
-        /// left at (73.9, 361), the icons 21.1 apart, each 16 x 16 icon drawn 17.3 x 16 units (wider than the space's own
-        /// stretch). Fitted to the maintainer's capture <c>Lobby_Title_Select_Create_Delete_Retail.mp4</c> (2558 x 1440,
-        /// 2026-11-13; the same pixels in <c>Lobby_Config_Window_Retail.png</c>) from where the first chest and digit fall
-        /// (chest x 302-361, y 1088-1125; digit, the icon's x 9-16 and y 7-15, at x 341-358, y 1107-1126; the digits 84.4 px
-        /// apart): 4.33 px per icon unit across, 3.0 down, from (295.5, 1083). Only that size was captured, so how the row
-        /// follows other window sizes (here: with the stretched space) is inferred.
+        /// Where the wardrobe icons go: a row along the bottom left of the title, in the title's 1024 x 768 layout stretched
+        /// over the whole window (<see cref="TitleTransform"/>): each 16 x 16 icon at 1.5x, the first from (121, 578), the
+        /// icons 33.6 apart. Measured in the retail client under Ashita on LSB (PR #930, 2026-12-08): at 1920 x 1080 the
+        /// chests are 33 px tall from x 227, 63 px apart, tops at y 814; at 1440 x 1080 from x 170, 47 apart. The maintainer's
+        /// capture <c>Lobby_Title_Select_Create_Delete_Retail.mp4</c> (2558 x 1440, 2026-11-13) agrees: first chest x
+        /// 302-361, digits 84.4 px apart (this layout: x 302.2, 83.9 apart). Round 1 fitted a 640 x 480 layout to that one
+        /// capture; it was 5 px left of retail at 1920 x 1080.
         /// </summary>
         public static (float X, float Y, float ScaleX, float ScaleY, float Pitch) WardrobeLayout(uint width, uint height)
         {
-            float sx = width / 640f, sy = height / 480f;
-            return (WardrobeLeft * sx, WardrobeTop * sy, sx * WardrobeIconWidth / 16f, sy, WardrobePitch * sx);
+            float sx = width / TitleSpaceWidth, sy = height / TitleSpaceHeight;
+            return (WardrobeLeft * sx, WardrobeTop * sy, WardrobeIconScale * sx, WardrobeIconScale * sy, WardrobePitch * sx);
         }
 
-        private const float WardrobeLeft = 73.9f, WardrobeTop = 361f, WardrobePitch = 21.1f, WardrobeIconWidth = 17.3f;
+        private const float WardrobeLeft = 121f, WardrobeTop = 578f, WardrobePitch = 33.6f, WardrobeIconScale = 1.5f;
 
         /// <summary>
         /// The wardrobe icons of the Mog Wardrobes the account has (<see cref="LobbyController.AccountFeatures"/> bits 2-7),
@@ -317,7 +368,7 @@ namespace Gordian.App.Graphics
                             DrawExpansionBanners(renderer, library, lobby.AccountExpansions, width, height);
                             DrawWardrobeIcons(renderer, library, lobby.AccountFeatures, width, height);
                             if ((lobby.GamepadListView ?? lobby.ConfigView) is { } window)
-                                DrawConfigWindow(renderer, library, font, logFont, window, timestamp);
+                                DrawConfigWindow(renderer, library, font, logFont, lobby, window, timestamp);
                         }
                         break;
                     case LobbyScreen.CharacterList:

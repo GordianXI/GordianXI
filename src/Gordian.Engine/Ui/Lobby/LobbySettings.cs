@@ -1,7 +1,7 @@
-// src/Gordian.Core/Profiles/LobbySettings.cs
+// src/Gordian.Engine/Ui/Lobby/LobbySettings.cs
 using System;
 
-namespace Gordian.Core.Profiles
+namespace Gordian.Engine.Ui.Lobby
 {
     /// <summary>
     /// The lobby Config window's Title Music choices (#554), in the window's order left to right (<c>lobycwin</c> buttons
@@ -37,12 +37,17 @@ namespace Gordian.Core.Profiles
     }
 
     /// <summary>
-    /// The lobby Config window's settings (#554), saved on the account profile: the lobby runs before a character is
-    /// chosen, so no character's config applies there (maintainer decision 2026-12-07).
+    /// The lobby Config window's settings (#554): one set for the whole client, as retail keeps them per install and as
+    /// GordianXI keeps the gamepad assignments. The App saves them in <c>app_settings.json</c> (section <c>lobby</c>,
+    /// <c>LobbySettingsStore</c>; round-3 test, 2026-12-08). Rounds 1-2 kept them on the account profile; a profile that
+    /// still has them loads, and the old field is ignored.
     /// </summary>
     public sealed class LobbySettings
     {
-        /// <summary>The volume sliders' maximum (0-100, as the in-game config page's sliders).</summary>
+        /// <summary>
+        /// The volume slider's maximum: 100 steps, one per key press (retail's fill moves 1.92 px of its 192 px bar a
+        /// press: PR #930, retail client under Ashita on LSB, 2026-12-08).
+        /// </summary>
         public const int VolumeMax = 100;
 
 
@@ -63,6 +68,18 @@ namespace Gordian.Core.Profiles
 
         /// <summary>Where Log Out goes.</summary>
         public LobbyLogoutDestination LogoutDestination { get; set; } = LobbyLogoutDestination.TitleScreen;
+
+        /// <summary>Puts a hand-edited value back in range (an unknown enum number becomes the default).</summary>
+        public LobbySettings Normalized()
+        {
+            var copy = Clone();
+            if (!Enum.IsDefined(copy.TitleMusic)) copy.TitleMusic = LobbyTitleMusic.Latest;
+            if (!Enum.IsDefined(copy.LogoutDestination)) copy.LogoutDestination = LobbyLogoutDestination.TitleScreen;
+            return copy;
+        }
+
+        /// <summary>The settings as one log line.</summary>
+        public override string ToString() => $"title music {TitleMusic}, volume {Volume}, logout to {LogoutDestination}";
 
         /// <summary>A copy.</summary>
         public LobbySettings Clone() => new()

@@ -2,16 +2,17 @@
 using System;
 using System.Linq;
 using Gordian.App.Audio;
-using Gordian.Core.Profiles;
+using Gordian.Engine.Ui.Lobby;
 using Xunit;
 
 namespace Gordian.App.Tests.Audio
 {
     /// <summary>The lobby's title music choices (#378).</summary>
+    [Collection(Gordian.App.Tests.Services.LobbyAudioStaticsCollection.Name)]
     public class TitleMusicTests
     {
         [Theory]
-        [InlineData(LobbyTitleMusic.Latest, 58)]
+        [InlineData(LobbyTitleMusic.Latest, 34)] // measured in retail (PR #930, 2026-12-08), as song 6 and song 1
         [InlineData(LobbyTitleMusic.VanadielMarch, 108)]
         [InlineData(LobbyTitleMusic.Unity, 242)]
         [InlineData(LobbyTitleMusic.VanadielMarch4, 179)]

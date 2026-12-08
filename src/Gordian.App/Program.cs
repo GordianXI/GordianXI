@@ -51,6 +51,7 @@ namespace Gordian.App
             InitializeLogging(appSettings.Settings.Logging);
             GordianLog.Info(LogCategories.App, $"GordianXI starting. GC: ServerGC={GCSettings.IsServerGC}, LatencyMode={GCSettings.LatencyMode}. Logs: {GordianLog.LogsDirectory}");
             LogStorage(storageNotes, appSettings.Notes);
+            LobbySettingsStore.Initialize(appSettings.Settings.Lobby);
 
             if (OperatingSystem.IsLinux())
             {
