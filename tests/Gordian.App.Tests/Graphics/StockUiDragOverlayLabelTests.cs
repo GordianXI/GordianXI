@@ -6,33 +6,26 @@ using Xunit;
 
 namespace Gordian.App.Tests.Graphics
 {
-    /// <summary>Where the unlocked UI's overlay puts a window's id label (round 2 of the #211 test).</summary>
+    /// <summary>Which windows the unlocked UI's overlay labels (round 3 of the #211 test).</summary>
     public class StockUiDragOverlayLabelTests
     {
-        private static StockUiDragRegion Region(string id, float x, float y, float w, float h, bool placeholder = false) =>
-            new(id, new UiMenuFrame(), x, y, 1, x, y, w, h, placeholder);
+        private static StockUiDragRegion Region(string id, bool placeholder = false) =>
+            new(id, new UiMenuFrame(), 10, 1000, 1, 10, 1000, 500, 20, placeholder);
 
         [Fact]
-        public void WindowLabel_SitsInsideTheTopLeftCorner()
+        public void Windows_AreLabelled()
         {
-            Assert.Equal((104f, 203f), StockUiDragOverlay.LabelOrigin(Region(StockUiWindowIds.Party, 100, 200, 300, 120), 40, 12));
+            Assert.True(StockUiDragOverlay.ShowsLabel(Region(StockUiWindowIds.Party)));
+            Assert.True(StockUiDragOverlay.ShowsLabel(Region(StockUiWindowIds.Log)));
+            Assert.True(StockUiDragOverlay.ShowsLabel(Region(StockUiWindowIds.StatusIcons, placeholder: true)));
         }
 
         [Fact]
-        public void ChatInputLabel_SitsAboveTheLine_RightAligned_SoItNeverCoversTypedText()
-        {
-            var input = Region(StockUiWindowIds.ChatInput, 10, 1000, 500, 20, placeholder: true);
-            var (x, y) = StockUiDragOverlay.LabelOrigin(input, 80, 12);
-            Assert.Equal(10 + 500 - 80 - 4f, x);
-            Assert.Equal(1000 - 12 - 1f, y);
-            Assert.True(y + 12 <= input.Y); // clear of the line's text
-        }
+        public void ClosedChatInput_IsLabelled() =>
+            Assert.True(StockUiDragOverlay.ShowsLabel(Region(StockUiWindowIds.ChatInput, placeholder: true))); // "chat (empty)"
 
         [Fact]
-        public void ChatInputLabel_AtTheTopOfTheScreen_GoesBelowTheLine()
-        {
-            var (_, y) = StockUiDragOverlay.LabelOrigin(Region(StockUiWindowIds.ChatInput, 0, 4, 500, 20), 80, 12);
-            Assert.Equal(25f, y);
-        }
+        public void OpenChatInput_HasNoLabel_SoTypedTextIsClear() =>
+            Assert.False(StockUiDragOverlay.ShowsLabel(Region(StockUiWindowIds.ChatInput)));
     }
 }
