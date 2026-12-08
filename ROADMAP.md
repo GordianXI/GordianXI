@@ -40,7 +40,7 @@ Blowfish, UDP framing, zero-allocation O(1) dispatcher, 86 S2C decoders / 77 C2S
 - Open: the [XiPackets coverage audit](docs/network/session-and-packets.md#xipackets-coverage-audit-2026-09-28) gaps still open: #117 (scheduler playback from 0x038 / 0x03A done).
 
 ### ✅ Phase 4: World State, DAT Resource Pipeline & Modular VFS
-Spatial entity store, dead reckoning, state caches, DAT decoders, XIPivot-compatible VFS with hot reload. → [docs/world/world-state-and-resources.md](docs/world/world-state-and-resources.md)
+Spatial entity store, dead reckoning, state caches, DAT decoders, XIPivot-compatible VFS with hot reload and a Mods settings page to switch and order the packs (#382). → [docs/world/world-state-and-resources.md](docs/world/world-state-and-resources.md)
 
 ### ⏳ Phase 5: Viewport Rendering, CLI Console & Input Subsystem (MVP Completion)
 | Sub-phase | Status | Doc |
