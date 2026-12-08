@@ -12,7 +12,8 @@ namespace Gordian.App.ViewModels
     /// <summary>
     /// The desktop shell's Mods tab (#382): the DAT and asset packs <c>vfs.json</c> lists, each with its switch, its
     /// place in the priority order and its file count, plus the VFS and hot reload switches. Edits stay on the page until
-    /// Save, which writes <c>vfs.json</c> through <see cref="IVirtualFileSystem.SaveSettings"/> and reloads; Discard reads
+    /// Save, which writes <c>vfs.json</c> through <see cref="IVirtualFileSystem.SaveSettings"/> and, with hot reload on,
+    /// reloads; with it off the page says the saved changes wait for Reload DATs (<see cref="IsReloadPending"/>). Discard reads
     /// the file again, and Reload DATs runs <see cref="DatReload"/> as the Graphics &amp; Viewport page does. The page
     /// reads the packs when it is first shown (so opening the shell does not load the game install) and again after
     /// every VFS reload (a hot reload, <c>/reloaddats</c>), unless it holds unsaved edits.
@@ -28,6 +29,7 @@ namespace Gordian.App.ViewModels
         private bool _hasResources;
         private bool _isPageShown;
         private bool _loading;
+        private bool _isReloadPending;
         private string _statusText = string.Empty;
 
         /// <summary>The page as the shell builds it: the loaded install's VFS, refreshes posted to the UI thread.</summary>
@@ -92,6 +94,19 @@ namespace Gordian.App.ViewModels
             }
         }
 
+        /// <summary>
+        /// True while changes saved with hot reload off wait for Reload DATs (#382); the page shows
+        /// <see cref="ReloadPendingText"/> then.
+        /// </summary>
+        public bool IsReloadPending
+        {
+            get => _isReloadPending;
+            private set => SetProperty(ref _isReloadPending, value);
+        }
+
+        /// <summary>The page's note while a reload is pending.</summary>
+        public string ReloadPendingText => "Saved changes are waiting: " + DatReload.PendingNote;
+
         /// <summary>True when <c>vfs.json</c> lists no DAT pack.</summary>
         public bool NoDatPacks => DatPacks.Count == 0;
 
@@ -139,13 +154,15 @@ namespace Gordian.App.ViewModels
                 if (vfs == null)
                 {
                     ResourcesFolder = string.Empty;
+                    IsReloadPending = false;
                     StatusText = "No game install is loaded, so there are no packs to show.";
                 }
                 else
                 {
                     ResourcesFolder = vfs.ResourcesDirectory;
-                    VfsEnabled = vfs.IsEnabled;
+                    VfsEnabled = vfs.SavedEnabled;
                     HotReload = vfs.HotReload;
+                    IsReloadPending = vfs.IsReloadPending;
                     foreach (var pack in vfs.GetPacks())
                     {
                         var rows = pack.Kind == VfsPackKind.Dat ? DatPacks : AssetPacks;

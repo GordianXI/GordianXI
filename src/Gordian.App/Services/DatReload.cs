@@ -20,6 +20,10 @@ namespace Gordian.App.Services
     {
         private static readonly object Gate = new();
 
+        /// <summary>What the Mods page says while a Save made with hot reload off waits for a reload (#382).</summary>
+        internal const string PendingNote =
+            "Hot reload is off, so the pack changes take effect when you press Reload DATs (or at the next start).";
+
         private const string NotLoaded = "The game's resources are not loaded; nothing to reload.";
 
         /// <summary>Reloads and returns a one-line report for the console or the settings page.</summary>
@@ -51,8 +55,9 @@ namespace Gordian.App.Services
         }
 
         /// <summary>
-        /// The Mods page's Save (#382): writes the pack switches and order to <c>vfs.json</c> and reloads, as Reload DATs
-        /// does. Returns a one-line report.
+        /// The Mods page's Save (#382): writes the pack switches and order to <c>vfs.json</c>. With hot reload on it
+        /// reloads, as Reload DATs does; with it off the pack changes wait for Reload DATs or the next start. Returns a
+        /// one-line report.
         /// </summary>
         internal static string Save(IVirtualFileSystem vfs, VfsSettings settings)
         {
@@ -64,7 +69,11 @@ namespace Gordian.App.Services
                     {
                         return "Could not save vfs.json (see the log); nothing was reloaded.";
                     }
-                    string report = $"Saved vfs.json and reloaded: {Describe(vfs)}";
+                    string report = settings.HotReload
+                        ? $"Saved vfs.json and reloaded: {Describe(vfs)}"
+                        : vfs.IsReloadPending
+                            ? $"Saved vfs.json. {PendingNote}"
+                            : "Saved vfs.json. The packs in use already match it.";
                     GordianLog.Info(LogCategories.Vfs, report);
                     return report;
                 }

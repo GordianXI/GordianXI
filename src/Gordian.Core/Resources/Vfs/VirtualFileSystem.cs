@@ -146,6 +146,8 @@ namespace Gordian.Core.Resources.Vfs
 
             string configPath = Path.Combine(_resourcesDirectory, "vfs.json");
             _config = VfsConfig.LoadOrCreate(configPath);
+            _savedConfig = null;
+            _reloadPending = false;
             _isEnabled = _config.Enabled;
 
             string datsRoot = Path.Combine(_resourcesDirectory, "dats");
@@ -267,6 +269,33 @@ namespace Gordian.Core.Resources.Vfs
         /// <inheritdoc />
         public bool HotReload => _config.HotReload;
 
+        /// <inheritdoc />
+        public bool SavedEnabled
+        {
+            get
+            {
+                lock (_lock) { return (_savedConfig ?? _config).Enabled; }
+            }
+        }
+
+        /// <inheritdoc />
+        public bool IsReloadPending
+        {
+            get
+            {
+                lock (_lock) { return _reloadPending; }
+            }
+        }
+
+        /// <summary>
+        /// <c>vfs.json</c> as a Save made with hot reload off wrote it (#382), listed by <see cref="GetPacks"/> until a
+        /// reload mounts it; null after every reload.
+        /// </summary>
+        private VfsConfig? _savedConfig;
+
+        /// <summary>True when <see cref="_savedConfig"/> would mount something different from what is mounted.</summary>
+        private bool _reloadPending;
+
         /// <summary>True while the hot reload watcher runs (<c>hotReload</c> on and the resources folder present).</summary>
         public bool IsHotReloadActive
         {
@@ -284,8 +313,9 @@ namespace Gordian.Core.Resources.Vfs
             lock (_lock)
             {
                 vfsOn = _isEnabled;
-                Snapshot(VfsPackKind.Dat, _config.Dats, "dats", _activeDatPacks.Select(p => (p.Id, p.FileCount)));
-                Snapshot(VfsPackKind.Asset, _config.Assets, "assets", _activeAssetPacks.Select(p => (p.Id, p.FileCount)));
+                var listed = _savedConfig ?? _config;
+                Snapshot(VfsPackKind.Dat, listed.Dats, "dats", _activeDatPacks.Select(p => (p.Id, p.FileCount)));
+                Snapshot(VfsPackKind.Asset, listed.Assets, "assets", _activeAssetPacks.Select(p => (p.Id, p.FileCount)));
             }
 
             // Counting an unmounted pack's files walks its folder: done outside the lock, which DAT reads take.
@@ -358,11 +388,43 @@ namespace Gordian.Core.Resources.Vfs
                 }
                 // Our own write: the watcher must not reload a second time for it.
                 try { _ownConfigText = File.ReadAllText(configPath); } catch (IOException) { _ownConfigText = null; }
+
+                if (!config.HotReload)
+                {
+                    // Hot reload off (#382, round 1): the packs stay as mounted until Reload DATs or the next start.
+                    // The switch itself takes effect now: the watcher stops below.
+                    _config.HotReload = false;
+                    _savedConfig = config;
+                    _reloadPending = !SameMounts(config, _config);
+                }
+            }
+
+            if (!settings.HotReload)
+            {
+                UpdateHotReload();
+                GordianLog.Info(LogCategories.Vfs, IsReloadPending
+                    ? "Mod settings saved to vfs.json; hot reload is off, so the pack changes wait for Reload DATs."
+                    : "Mod settings saved to vfs.json; the mounted packs already match it.");
+                return true;
             }
 
             GordianLog.Info(LogCategories.Vfs, "Mod settings saved to vfs.json: reloading the packs.");
             Reload();
             return true;
+        }
+
+        /// <summary>
+        /// True when a reload of <paramref name="saved"/> would mount what <paramref name="live"/> mounted: the same VFS
+        /// switch and the same switched-on packs in the same priority order.
+        /// </summary>
+        private static bool SameMounts(VfsConfig saved, VfsConfig live)
+        {
+            return saved.Enabled == live.Enabled &&
+                   Order(saved.Dats).SequenceEqual(Order(live.Dats), StringComparer.OrdinalIgnoreCase) &&
+                   Order(saved.Assets).SequenceEqual(Order(live.Assets), StringComparer.OrdinalIgnoreCase);
+
+            static IEnumerable<string> Order(List<VfsPackEntry> entries) =>
+                entries.Where(e => e.Enabled).OrderByDescending(e => e.Priority).Select(e => e.Id);
         }
 
         /// <summary>

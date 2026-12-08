@@ -133,11 +133,11 @@ namespace Gordian.Core.Tests.Resources
         }
 
         [Fact]
-        public void SaveSettings_TogglingAndReordering_WritesVfsJson_AndReloads()
+        public void SaveSettings_WithHotReloadOn_TogglingAndReordering_WritesVfsJson_AndReloads()
         {
             MakeDatPack("A", "a");
             MakeDatPack("B", "b");
-            WriteConfig(false, ("A", true, 20), ("B", false, 10));
+            WriteConfig(true, ("A", true, 20), ("B", false, 10));
 
             using var vfs = new VirtualFileSystem(_game, _resources);
             Assert.Equal("a", ReadResolved(vfs));
@@ -145,9 +145,10 @@ namespace Gordian.Core.Tests.Resources
             vfs.OnReloaded += () => reloads++;
 
             // Switch B on and move it above A.
-            Assert.True(vfs.SaveSettings(new VfsSettings(true, false, [new VfsPackChoice("B", true), new VfsPackChoice("A", true)], [])));
+            Assert.True(vfs.SaveSettings(new VfsSettings(true, true, [new VfsPackChoice("B", true), new VfsPackChoice("A", true)], [])));
 
             Assert.Equal(1, reloads);
+            Assert.False(vfs.IsReloadPending);
             Assert.Equal("b", ReadResolved(vfs));
             var saved = VfsConfig.LoadOrCreate(ConfigPath);
             Assert.Equal(["B", "A"], saved.Dats.Select(d => d.Id));
@@ -155,9 +156,58 @@ namespace Gordian.Core.Tests.Resources
             Assert.True(saved.Dats[0].Priority > saved.Dats[1].Priority);
 
             // Switch both off: the game's own file again.
-            Assert.True(vfs.SaveSettings(new VfsSettings(true, false, [new VfsPackChoice("B", false), new VfsPackChoice("A", false)], [])));
+            Assert.True(vfs.SaveSettings(new VfsSettings(true, true, [new VfsPackChoice("B", false), new VfsPackChoice("A", false)], [])));
             Assert.Equal("base", ReadResolved(vfs));
             Assert.Empty(vfs.ActiveDatPacks);
+        }
+
+        [Fact]
+        public void SaveSettings_WithHotReloadOff_WritesVfsJson_ButWaitsForAReload()
+        {
+            MakeDatPack("A", "a");
+            MakeDatPack("B", "b");
+            WriteConfig(false, ("A", true, 20), ("B", false, 10));
+            using var vfs = new VirtualFileSystem(_game, _resources);
+            int reloads = 0;
+            vfs.OnReloaded += () => reloads++;
+
+            Assert.True(vfs.SaveSettings(new VfsSettings(false, false, [new VfsPackChoice("B", true), new VfsPackChoice("A", true)], [])));
+
+            Assert.Equal(0, reloads);
+            Assert.True(vfs.IsReloadPending);
+            Assert.Equal("a", ReadResolved(vfs));          // still mounted as before
+            Assert.True(vfs.IsEnabled);
+            Assert.False(vfs.SavedEnabled);
+            var saved = VfsConfig.LoadOrCreate(ConfigPath);
+            Assert.False(saved.Enabled);
+            Assert.Equal(["B", "A"], saved.Dats.Select(d => d.Id));
+
+            // The page lists what vfs.json holds, with what is mounted now.
+            var dats = vfs.GetPacks().Where(p => p.Kind == VfsPackKind.Dat).ToList();
+            Assert.Equal(["B", "A"], dats.Select(p => p.Id));
+            Assert.All(dats, p => Assert.True(p.Enabled));
+            Assert.False(dats[0].IsMounted);
+            Assert.True(dats[1].IsMounted);
+
+            vfs.Reload();                                    // Reload DATs
+            Assert.Equal(1, reloads);
+            Assert.False(vfs.IsReloadPending);
+            Assert.False(vfs.IsEnabled);
+            Assert.Equal("base", ReadResolved(vfs));
+        }
+
+        [Fact]
+        public void SaveSettings_WithHotReloadOff_AndTheSameMounts_IsNotPending()
+        {
+            MakeDatPack("A", "a");
+            MakeDatPack("B", "b");
+            WriteConfig(false, ("A", true, 20), ("B", false, 10));
+            using var vfs = new VirtualFileSystem(_game, _resources);
+
+            // B (off) moved above A: nothing would mount differently.
+            Assert.True(vfs.SaveSettings(new VfsSettings(true, false, [new VfsPackChoice("B", false), new VfsPackChoice("A", true)], [])));
+            Assert.False(vfs.IsReloadPending);
+            Assert.Equal(["B", "A"], vfs.GetPacks().Select(p => p.Id));
         }
 
         [Fact]
@@ -167,7 +217,7 @@ namespace Gordian.Core.Tests.Resources
             WriteConfig(false, ("A", true, 10));
             using var vfs = new VirtualFileSystem(_game, _resources);
 
-            Assert.True(vfs.SaveSettings(new VfsSettings(false, false, [new VfsPackChoice("A", true)], [])));
+            Assert.True(vfs.SaveSettings(new VfsSettings(false, true, [new VfsPackChoice("A", true)], [])));
 
             Assert.False(vfs.IsEnabled);
             Assert.Equal("base", ReadResolved(vfs));
@@ -196,6 +246,8 @@ namespace Gordian.Core.Tests.Resources
             Assert.True(vfs.SaveSettings(new VfsSettings(true, false, [new VfsPackChoice("A", true)], [])));
             Assert.False(vfs.HotReload);
             Assert.False(vfs.IsHotReloadActive);
+            Assert.False(vfs.IsReloadPending);              // only the switch changed
+            Assert.Equal("a", ReadResolved(vfs));
         }
 
         [Fact]

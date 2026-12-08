@@ -78,9 +78,10 @@ namespace Gordian.App.Tests.ViewModels
         }
 
         [Fact]
-        public void ToggleAndReorder_ThenSave_WritesVfsJsonAndReloads()
+        public void ToggleAndReorder_ThenSave_WithHotReloadOn_WritesVfsJsonAndReloads()
         {
             var page = Page();
+            page.HotReload = true;
 
             page.DatPacks[2].Enabled = true;                 // C on
             page.DatPacks[2].MoveUpCommand.Execute(null);    // C above B
@@ -101,6 +102,49 @@ namespace Gordian.App.Tests.ViewModels
             Assert.Equal([30, 20, 10], saved.Dats.Select(d => d.Priority));
             Assert.Equal(["C", "A", "B"], page.DatPacks.Select(r => r.Id));
             Assert.Equal("in use", page.DatPacks[0].StateText);
+            Assert.False(page.IsReloadPending);
+        }
+
+        [Fact]
+        public void Save_WithHotReloadOff_WritesVfsJson_AndWaitsForReloadDats()
+        {
+            var page = Page();
+            Assert.False(page.HotReload);
+
+            page.DatPacks[0].Enabled = false;                // A off
+            page.DatPacks[2].Enabled = true;                 // C on
+            page.SaveCommand.Execute(null);
+
+            // Written, but the packs in use are unchanged.
+            Assert.False(page.IsDirty);
+            Assert.Equal([false, false, true], Saved().Dats.Select(d => d.Enabled));
+            Assert.Equal("A", Resolved());
+            Assert.True(page.IsReloadPending);
+            Assert.Contains("Reload DATs", page.StatusText, StringComparison.Ordinal);
+            Assert.Contains("Reload DATs", page.ReloadPendingText, StringComparison.Ordinal);
+            // The page shows what was saved; the row states still say what is mounted.
+            Assert.Equal([false, false, true], page.DatPacks.Select(r => r.Enabled));
+            Assert.Equal("in use", page.DatPacks[0].StateText);
+
+            page.ReloadDatsCommand.Execute(null);
+
+            Assert.Equal("C", Resolved());
+            Assert.False(page.IsReloadPending);
+            Assert.Equal("not in use", page.DatPacks[0].StateText);
+            Assert.Equal("in use", page.DatPacks[2].StateText);
+        }
+
+        [Fact]
+        public void Save_WithHotReloadOff_AndNoPackChange_IsNotPending()
+        {
+            var page = Page();
+            page.DatPacks[1].Enabled = true;                 // B on, then off again: nothing to mount differently
+            page.DatPacks[1].Enabled = false;
+            page.DatPacks[2].MoveUpCommand.Execute(null);    // reorder two switched-off packs
+            page.SaveCommand.Execute(null);
+
+            Assert.False(page.IsReloadPending);
+            Assert.Contains("already match", page.StatusText, StringComparison.Ordinal);
         }
 
         [Fact]
@@ -116,6 +160,14 @@ namespace Gordian.App.Tests.ViewModels
             Assert.True(Saved().HotReload);
             Assert.True(_vfs.IsHotReloadActive);
             Assert.True(page.HotReload);
+
+            page.HotReload = false;
+            page.SaveCommand.Execute(null);
+
+            Assert.False(Saved().HotReload);
+            Assert.False(_vfs.IsHotReloadActive);
+            Assert.False(page.HotReload);
+            Assert.False(page.IsReloadPending);
         }
 
         [Fact]

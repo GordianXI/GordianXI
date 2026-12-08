@@ -78,7 +78,7 @@ Tested in `WindowingBackendChoiceTests` and `ApplicationSettingsViewModelTests`.
 
 ## Mods tab (#382)
 
-The **Mods** tab, before Application, lists the DAT and asset packs in `resources/vfs.json` with a switch, ▲ / ▼ for the priority order, the file count and whether each is in use, plus the VFS and hot reload switches. Save writes `vfs.json` and reloads; Discard and Reload DATs are beside it. How it works: [world-state-and-resources.md](../world/world-state-and-resources.md#virtual-file-system-and-asset-overrides).
+The **Mods** tab, before Application, lists the DAT and asset packs in `resources/vfs.json` with a switch, ▲ / ▼ for the priority order, the file count and whether each is in use, plus the VFS and hot reload switches. Save writes `vfs.json`; with hot reload on it also reloads, and with it off the page says the saved changes wait for Reload DATs (or the next start). Discard and Reload DATs are beside it. How it works: [world-state-and-resources.md](../world/world-state-and-resources.md#virtual-file-system-and-asset-overrides).
 
 ## Native Wayland (opt-in, #687)
 
