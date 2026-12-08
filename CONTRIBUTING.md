@@ -17,7 +17,9 @@ under [docs/](docs/README.md).
 
 1. **Start from an issue.** Open work is in [Issues](https://github.com/jimmy58663/GordianXI/issues), grouped by milestone and
    `area:*` label; `next-up` marks what comes next. For anything not already an issue, open one first, so the approach
-   can be agreed before you write the code. Current status is in [ROADMAP.md](ROADMAP.md).
+   can be agreed before you write the code. Current status is in [ROADMAP.md](ROADMAP.md). An issue assigned to someone
+   is already being worked on (the maintainer assigns issues when work on them starts), so pick another one or ask on
+   the issue before starting. To claim an issue, comment on it and the maintainer will assign it to you.
 2. **Fork and branch.** One short-lived branch per issue, named `<area>/<issue>-<slug>` (for example
    `network/1-register-0x073`), or `docs/<slug>` / `chore/<slug>` / `ci/<slug>` for work without an issue. Nothing is
    committed to `main` directly; every change, docs included, goes through a pull request.
