@@ -39,6 +39,14 @@ namespace Gordian.Engine.Ui
 
         /// <summary>Our own name, drawn in our window's top band.</summary>
         public string TradeOwnName { get; init; } = string.Empty;
+
+        /// <summary>
+        /// Whether a prompt stands in a window's place under the trade windows (#868; retail on local LSB, 2026-12-07): the
+        /// picker's count prompt (<c>itemctrl</c>) takes "Current Gil"'s, and the gil's Price Set (<c>moneyctr</c>, which
+        /// draws "Current Gil" itself) takes the description's.
+        /// </summary>
+        public bool HasTradePromptOver => ItemOwner?.HasChild(this, m => m is { Picker: not null, ShowsQuantity: true }
+            || m is { AuctionView: StockUiAuctionView.Price, PriceFor: StockUiAuctionPriceFor.TradeGil }) == true;
     }
 
     public sealed partial class StockUiMenuController

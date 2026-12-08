@@ -1,6 +1,7 @@
 // tests/Gordian.App.Tests/Graphics/ActorColorFadeTests.cs
 using System.Numerics;
 using Gordian.App.Graphics;
+using Gordian.Core.Resources.Events;
 using Gordian.Core.World;
 using Xunit;
 
@@ -44,8 +45,16 @@ namespace Gordian.App.Tests.Graphics
         {
             // File 3309's main: 0x29 to 80000000 at frame 0 over 40 (black, opaque), back to 80808080 at 80.
             var track = new ActorColorTrack();
-            track.FadeTo(0, 40 / 60.0, ActorColorTrack.ColorOf(0x80000000));
-            track.FadeTo(80 / 60.0, 40 / 60.0, ActorColorTrack.ColorOf(0x80808080));
+            track.Schedule(new SceneRoutine
+            {
+                Name = "main",
+                TotalFrames = 170,
+                Commands = new[]
+                {
+                    new SceneCommand(0x29, SceneCommandKind.ActorColor, 0, 40, string.Empty, 0x80000000),
+                    new SceneCommand(0x29, SceneCommandKind.ActorColor, 80, 40, string.Empty, 0x80808080),
+                },
+            }, 0);
             var dark = track.Sample(60 / 60.0);
             Assert.Equal(Vector3.Zero, new Vector3(dark.X, dark.Y, dark.Z));
             Assert.Equal(1f, dark.W);

@@ -276,6 +276,52 @@ namespace Gordian.Engine.Tests.Resources
             Assert.True(shared.Textures.ContainsKey("hit3    hit31"));
         }
 
+        /// <summary>
+        /// #889: the shared effects DAT's point lists are kept (<c>syst/effe/sann</c>, three points on a 0.5-yalm circle), as
+        /// Astral Flow's orbs (file 4507's <c>g006</c>) take their spawn points from it.
+        /// </summary>
+        [Fact]
+        public void SharedEffectResources_Parse_KeepsThePointLists()
+        {
+            byte[] points = new byte[16 + 3 * 16];
+            BitConverter.GetBytes(3).CopyTo(points, 0);
+            float[][] sann = [[0.5f, 0f, 0f], [-0.25f, 0f, 0.433f], [-0.25f, 0f, -0.433f]];
+            for (int i = 0; i < 3; i++)
+            {
+                for (int k = 0; k < 3; k++) BitConverter.GetBytes(sann[i][k]).CopyTo(points, 16 + i * 16 + k * 4);
+                BitConverter.GetBytes(1f).CopyTo(points, 16 + i * 16 + 12);
+            }
+            byte[] dat = Concat(
+                BuildChunk(DatSectionType.Directory, Array.Empty<byte>(), "syst"),
+                BuildChunk(DatSectionType.PointList, points, "sann"),
+                BuildChunk(DatSectionType.End, Array.Empty<byte>(), "end"));
+
+            var shared = SharedEffectResources.Parse(dat);
+
+            Assert.Equal(3, shared.PointLists["sann"].Length);
+            Assert.Equal(new System.Numerics.Vector3(-0.25f, 0f, 0.433f), shared.PointLists["sann"][1]);
+        }
+
+        /// <summary>
+        /// #889: a generator's point list comes from its own directory first, then anywhere in its file, and only for an
+        /// action or actor effect from the shared effects DAT (Astral Flow's orbs name <c>sann</c>, which only ROM/0/0 has);
+        /// a zone's own effects get none from there.
+        /// </summary>
+        [Fact]
+        public void ResolvePointList_FallsBackToTheSharedList_ForActionEffectsOnly()
+        {
+            Vector3[] own = [Vector3.UnitX], anywhere = [Vector3.UnitY], sann = [Vector3.UnitZ];
+            var lists = new Dictionary<string, Vector3[]> { ["dir:effe/g006/sann"] = own, ["p0"] = anywhere };
+            var shared = new SharedEffectResources();
+            shared.PointLists["sann"] = sann;
+            shared.PointLists["p0"] = [Vector3.One];
+
+            Assert.Same(own, ZoneDataLoader.ResolvePointList("sann", "effe/g006", lists, shared));
+            Assert.Same(anywhere, ZoneDataLoader.ResolvePointList("p0", "effe/g006", lists, shared));
+            Assert.Same(sann, ZoneDataLoader.ResolvePointList("sann", "effe/g007", lists, shared));
+            Assert.Null(ZoneDataLoader.ResolvePointList("sann", "effe/g007", lists, null));
+        }
+
         [Fact]
         public void ParseZoneContainer_MoonLensFlareBuildsFlareLayerWithOffsets()
         {

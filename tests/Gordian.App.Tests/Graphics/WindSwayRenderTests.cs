@@ -97,13 +97,13 @@ namespace Gordian.App.Tests.Graphics
                 int withHaze = Shimmer();
                 int hazeDraws = renderer.DistortionDraws;
                 if (Environment.GetEnvironmentVariable("GORDIAN_WIND_DUMP") is { } dump) StockUiRendererTests.SavePng(Path.Combine(dump, "haze-100.png"), Frame(), Width, Height);
-                renderer.EnableHeatHaze = false;
+                renderer.EnableDistortions = false;
                 for (int i = 0; i < 10; i++) Frame();
                 int without = Shimmer();
                 _out.WriteLine($"torch: {withHaze} changed pixels with the haze ({hazeDraws} haze draws), {without} without");
 
                 // From across the field the warp is under half a pixel: no haze is drawn, so the frame stays on screen (#603 round 1).
-                renderer.EnableHeatHaze = true;
+                renderer.EnableDistortions = true;
                 camera.Update(haze.Position + new Vector3(0f, -0.5f, 0f), 5f, 270f, 120f, (float)Width / Height);
                 for (int i = 0; i < 10; i++) Frame();
                 int farDraws = renderer.DistortionDraws;

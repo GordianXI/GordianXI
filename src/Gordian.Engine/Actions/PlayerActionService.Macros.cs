@@ -332,7 +332,7 @@ namespace Gordian.Engine.Actions
                 return FindRecast(word["recast=".Length..]) is { } recast ? $"[{recast.Name}] {ChatTextTokens.Recast(recast.Left)}" : null;
             }
             // Target placeholders become the entity's name; the sub-target cursor ones (<st> ...) stay as typed.
-            if (SubTargetFilter(word) != null) return null;
+            if (TypedSubTarget(word) != null) return null;
             return ResolveTargetToken(word, out _)?.Name is { Length: > 0 } name ? name : null;
         }
 

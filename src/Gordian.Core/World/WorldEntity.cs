@@ -1204,6 +1204,29 @@ namespace Gordian.Core.World
         public long PetSpawnTimestamp { get; set; }
 
         /// <summary>
+        /// The server's PetKillFlag (0x00E Flags3 bit 3): a pet or Trust leaving, whose model then plays its departure
+        /// (<c>sdep</c>, <c>ActionEffectTracker</c>, #889). LandSandBoat sends it with status 3 about 0.4 s after a Release,
+        /// 2.4 s before its S2C 0x038 <c>kesu</c> (retail and LandSandBoat packet logs, West Sarutabaruta, 2026-12-07).
+        /// The flag stays as last sent: see <see cref="PetDepartureTimestamp"/>.
+        /// </summary>
+        public bool IsPetDeparting
+        {
+            get => _isPetDeparting;
+            set
+            {
+                if (value && !_isPetDeparting) PetDepartureTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
+                _isPetDeparting = value;
+            }
+        }
+        private bool _isPetDeparting;
+
+        /// <summary>
+        /// When <see cref="IsPetDeparting"/> was last raised (<see cref="System.Diagnostics.Stopwatch"/> ticks; 0 never), so the
+        /// departure plays once, and only while it is recent, as for <see cref="PetSpawnTimestamp"/>.
+        /// </summary>
+        public long PetDepartureTimestamp { get; set; }
+
+        /// <summary>
         /// The server's MotStopFlag (Flags3 bit 4): the motion is paused, so the entity freezes in its current pose (petrify,
         /// terror; XiPackets). The renderer stops advancing its animation and its head look.
         /// </summary>

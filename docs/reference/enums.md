@@ -298,6 +298,26 @@ Item valid targets (the DAT item record's `ValidTargets`, LandSandBoat `TARGETTY
 
 DAT item types (the item record's type field, read from the English item DATs 2026-10-12; `StockUiItems.ItemType*`, and `ItemTableDecoder.WeaponType` / `ArmorType` for 4 and 5, the only types whose records carry the weapon fields or the equipment Use, [#799](https://github.com/jimmy58663/GordianXI/issues/799)): 1 general (materials, key-like items, also some usable boxes and food flagged CanUse), 4 weapon (weapons, ammo, instruments, lures), 5 armour (armour and shields), 6 linkshell / pearl, 7 usable (medicine, food, boxes), 8 crystal, 10 furnishing, 12 flowerpot (Brass Flowerpot 217), 14 mannequin (256-263; types 12 and 14 checked against the retail item DAT 2026-11-02, `MogHouseFurniture.*ItemType`, #93). Only types 4 and 5 are equipment: a Linkshell's equip-slot field reads 0x01. The Items window's Type 1 sort is built on these (`StockUiItems.SortCategory`, [stock-ui.md](../ui/stock-ui.md#items-and-equipment-windows-351-352)).
 
+## Spell and command target bits
+
+`ActionTargetFlags` (`Actions/ActionCatalog.cs`), the target word of the client's spell (`mgc_` +0x06) and command (`comm` +0x0A) records ([dat-files.md](../world/dat-files.md#spell-and-command-tables)): what the Magic and Abilities menus' sub-target cursor offers. Read in retail on local LandSandBoat, WHM 99 and DRG 99 / WHM 49 casters, 2026-12-06 and -07 ([#811](https://github.com/jimmy58663/GordianXI/issues/811)); which actions carry which bits read from the retail table the same day.
+
+| Bit | GordianXI name | Offers | Carried by |
+|---|---|---|---|
+| 0x01 | `Self` | yourself | every self-target action; Escape, Trusts 0x01 |
+| 0x02 | `Pet` | your own pet (PROVISIONAL: read from the table only; your pet is also offered by 0x10) | Cure, Full Cure, Curing Waltz (0x3F); every pet command and Ready move (0x03) |
+| 0x04 | `Party` | your party's players and your own trusts, not their pets | Curaga, Regen (0x05); Martyr, Devotion (0x04) |
+| 0x08 | `Alliance` | the alliance's other parties' players | Protect, Shell, Haste, the -na spells, Embrava (0x1D); Raise, Arise, Tractor (0x9D) |
+| 0x10 | `Outsider` | players outside your party and alliance, every pet (yours and your party's too), other players' trusts | as 0x08 |
+| 0x20 | `Enemy` | monsters | Cure; every weapon skill, Fire, Provoke (0x20) |
+| 0x40 | | no action has it | |
+| 0x80 | `NoTrust` | takes away every trust, yours or another player's; it does not limit the cursor to KO'd targets (a living player is offered) | Raise I-III, Arise, Tractor I-II |
+| 0x100 | `Npc` | NPCs and doors: GordianXI's own bit, never in the table (item use, Trade, `<stnpc>`) | |
+
+**Differs from Windower's resources**, which name 0x02 "Player" and 0x10 "NPC": no spell's menu cursor offers a talkable NPC, Cure included (the gate guards of West Ronfaure). **Differs from LandSandBoat**, whose `TARGETTYPE` numbers the kinds differently (enemy 0x04, player 0x10, dead player 0x20). 0x08 and 0x10 can't yet be told apart, as every spell with one has both. Open: once, Raise offered Zovriace, a patrolling West Ronfaure NPC passing close by, while Protect, Cure and the gate guards (the same kind of NPC in LandSandBoat's data) never were.
+
+A typed `<st>`, `<stpc>` or `<stnpc>` ignores these bits: retail's `<st>` cycles everything targetable, `<stpc>` players and pets, `<stnpc>` monsters and pets; GordianXI's `<stnpc>` also takes NPCs, and trusts follow `<stpc>` (PROVISIONAL). `<stpt>` and `<stal>` narrow the bits ([console-and-input.md](../input/console-and-input.md)).
+
 ## Area-of-effect shapes (`AreaOfEffectShape`)
 
 The shape byte of the client's spell (`mgc_` +0x47) and command (`comm` +0x12, xi-tools' "AoE type") records, read from the retail table 2026-11-12 (#356); the radius beside it (+0x46 / +0x11) is a code in the range table, not yalms ([dat-files.md](../world/dat-files.md#spell-and-command-tables)). 0 single target (a few self buffs such as Occultation carry radius 15 with shape 0), 1 around the target (the -ga spells, Curaga, Protectra, party songs, Horde Lullaby, Corsair's Rolls, Circle Blade, Cyclone, Warcry), 2 cone (Poison Breath, Radiant Breath, Sonic Thrust, Foxfire, breath moves), 3 around the caster (Self-Destruct, Cold Wave, Mysterious Light, monster self-centred moves). **Beyond xi-tools:** the meanings, named from the spells and moves carrying each value. Only 1 draws the range guide.
@@ -328,7 +348,7 @@ The terrain of a collision triangle, from bit 3 of each of its four index words'
 |---|---|---|---|
 | 0x0 | None | placed in the zone | the actor's origin |
 | 0x1 | SourceActor | rides the routine's caster (else target) | source joint reference (bits 4-9) |
-| 0x2 | TargetActor | rides the target (else caster) | target joint reference (bits 10-15, or bits 4-9 when those are 0: #750, PROVISIONAL, [particles](../rendering/particles.md)); the action's or the model routine's target |
+| 0x2 | TargetActor | rides the target (else caster) | target joint reference (bits 10-15, or bits 4-9 when those are 0 and the routine plays toward a target: #750, #825, PROVISIONAL, [particles](../rendering/particles.md)); the action's or the model routine's target |
 | 0x3 | SourceToTargetBasis | rides the caster | source joint; in an action effect +X runs along the line to the target's target joint, one unit the whole way (positions only; references 49 / 50 at either end are the centre, 21), `ActionEffectPlayer.SpanBasis`, #731 (Spirits Within checked in retail, the rest PROVISIONAL). **Beyond xi-tools and xi-model-viewer** |
 | 0x4 | TargetActorSourceFacing | **placed in the zone** (its bases are zone positions; **Beyond xi-tools**, *inference*) | target joint (as 0x2); the action's or the model routine's target; +X along the action, from the source through the target (`AlongTheActionBasis`, #731, PROVISIONAL; **Beyond xi-tools**, which keep the carrier's heading) |
 | 0x5 | SourceActorTargetFacing | rides the caster (weather sky layers: the camera) | source joint; in an action effect turned to face the other actor (+Z toward it along the ground, +X on the carrier's right, `ActionEffectPlayer.FacingBasis`; the spikes' rings, retail capture of `sb00` 2026-11-30, #718; the other 24 of `ROM/0/0` PROVISIONAL). **Beyond xi-tools and xi-model-viewer**, which place it in the actor's heading |

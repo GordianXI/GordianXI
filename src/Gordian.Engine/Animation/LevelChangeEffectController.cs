@@ -101,13 +101,10 @@ namespace Gordian.Engine.Animation
         private void Play(WorldEntity entity, ActionAsset asset)
         {
             double now = ActorColorTrack.Now;
-            if (asset.Effects is { } effects)
+            if (asset.Effects != null)
             {
                 _world!.PostActorEffect(new ActorEffectRequest(entity.ServerId, entity.ServerId, string.Empty, asset));
-                if (effects.TryGetRoutine(ActionAsset.MainRoutine, out var main))
-                {
-                    entity.ActorColor.Schedule(main, now, name => effects.TryGetRoutine(name, out var r) ? r : null);
-                }
+                asset.ScheduleColour(entity.ActorColor, now);
             }
             EffectStarted?.Invoke(entity, asset, now);
         }

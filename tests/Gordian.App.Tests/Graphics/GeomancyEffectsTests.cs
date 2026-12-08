@@ -14,6 +14,36 @@ namespace Gordian.App.Tests.Graphics
     /// </summary>
     public class GeomancyEffectsTests
     {
+        /// <summary>
+        /// #889: an action effect's generator scales each axis by the actor it names: the source (a Tarutaru summoner, box
+        /// 0.8 x 1.04: 0.547) or the target (Ifrit, 4 x 4: 2.35); a spanning generator keeps its positions at the placement's
+        /// scale; an actor not drawn counts as a plain body at the placement's scale.
+        /// </summary>
+        [Theory]
+        [InlineData(ParticleActorScale.Source, ParticleActorScale.Source, false, 0.547f, 0.547f)]
+        [InlineData(ParticleActorScale.None, ParticleActorScale.Target, false, 1f, 2.353f)]
+        [InlineData(ParticleActorScale.Target, ParticleActorScale.Source, true, 1.1f, 0.547f)]
+        public void ActionEffectScales_FollowTheNamedActor(ParticleActorScale position, ParticleActorScale size, bool spans, float expectedPosition, float expectedSize)
+        {
+            var own = new ParticleGeneratorDefinition { ScalePositionActor = position, ScaleSizeActor = size };
+            var taru = new ActorAnchor(Matrix4x4.Identity, SkeletonBuilder.WithBody(0.8f, 1.04f), default);
+            var ifrit = new ActorAnchor(Matrix4x4.Identity, SkeletonBuilder.WithBody(4f, 4f), default);
+            var placement = Matrix4x4.CreateScale(1.1f);
+
+            var (p, z) = ZoneTerrainRenderer.ActionEffectScales(own, spans, taru, ifrit, placement);
+
+            Assert.Equal(expectedPosition, p, 3);
+            Assert.Equal(expectedSize, z, 3);
+        }
+
+        /// <summary>An action effect's named actor that is not drawn counts as a plain body at the placement's scale.</summary>
+        [Fact]
+        public void ActionEffectScales_ForAnActorNotDrawn_UseThePlacement()
+        {
+            var own = new ParticleGeneratorDefinition { ScaleSizeActor = ParticleActorScale.Target };
+            Assert.Equal(0.9f, ZoneTerrainRenderer.ActionEffectScales(own, false, null, null, Matrix4x4.CreateScale(0.9f)).Size, 4);
+        }
+
         [Fact]
         public void RescaledAnchor_KeepsPlaceAndHeading_AndSwapsTheSize()
         {

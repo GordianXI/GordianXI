@@ -160,12 +160,27 @@ public class ControllerFollowupTests
         session.Party.UpsertMember(new PartyMember { ServerId = 2, MemberNumber = 1 });
         session.ActionService.SetTargetByServerId(1);
         Assert.True(session.ActionService.BeginSubTarget("Fixture", Gordian.Engine.Actions.ActionTargetFlags.Self | Gordian.Engine.Actions.ActionTargetFlags.Party,
-            _ => throw new InvalidOperationException("Selection must not execute an action")).Success);
+            _ => throw new InvalidOperationException("Selection must not execute an action"), walksYou: true).Success); // a Party menu cursor
         Press(session, GamepadButton.DPadDown);
         Assert.Equal(2u, session.ActionService.SubTargeting?.Current.ServerId);
         Assert.Equal(1u, session.ActionService.CurrentTarget?.ServerId);
         Press(session, GamepadButton.DPadUp);
         Assert.Equal(1u, session.ActionService.SubTargeting?.Current.ServerId);
+    }
+
+    /// <summary>The cursor's direction keys leave you and never come back to you (#811): a second press stays on the one other entity.</summary>
+    [Fact]
+    public void SubTargetCursor_DirectionKeys_NeverComeBackToYou()
+    {
+        using var session = Session(new InputProfileHub(InputProfile.CreateCompact()));
+        session.World.UpsertEntity(new PlayerEntity(2, 2) { Name = "Stranger", IsSpawned = true, Position = new System.Numerics.Vector3(0, 0, 4) });
+        Assert.True(session.ActionService.BeginSubTarget("Fixture", Gordian.Engine.Actions.ActionTargetFlags.Self | Gordian.Engine.Actions.ActionTargetFlags.Outsider,
+            _ => throw new InvalidOperationException("Selection must not execute an action")).Success);
+        Assert.Equal(1u, session.ActionService.SubTargeting?.Current.ServerId);
+        Press(session, GamepadButton.DPadRight);
+        Assert.Equal(2u, session.ActionService.SubTargeting?.Current.ServerId);
+        Press(session, GamepadButton.DPadRight);
+        Assert.Equal(2u, session.ActionService.SubTargeting?.Current.ServerId);
     }
 
     private static GamepadFunction Function(InputAction action) => GamepadAssignments.Functions.Single(f => f.Actions.Contains(action));

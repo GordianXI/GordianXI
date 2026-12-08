@@ -181,17 +181,22 @@ namespace Gordian.Core.Resources.Graphics
         public bool AttachSourceOriented { get; set; }
 
         /// <summary>
-        /// The actor whose size scales the particles' positions (<see cref="ScalePositionAmount"/>): additional attach flags
+        /// The actor whose size scales the particles' positions (<c>ActorEffectScale</c>): additional attach flags
         /// (+0x02) bit 6 the source, bit 7 the target. Layout referenced from xi-model-viewer
         /// (https://github.com/vekien/xi-model-viewer, ui/js/particle/parser.js, after xim).
         /// </summary>
         public ParticleActorScale ScalePositionActor { get; set; }
 
-        /// <summary>The actor whose size scales the particles' sizes (<see cref="ScaleSizeAmount"/>): bit 10 the source, bit 11 the target.</summary>
+        /// <summary>The actor whose size scales the particles' sizes (<c>ActorEffectScale</c>): bit 10 the source, bit 11 the target.</summary>
         public ParticleActorScale ScaleSizeActor { get; set; }
 
-        // Scale parameters (+0x10)
+        /// <summary>
+        /// The f32 at +0x10, xim's growth amount for <see cref="ScalePositionActor"/>. Not applied: retail's scale does not
+        /// follow it (<c>ActorEffectScale</c>, #889).
+        /// </summary>
         public float ScalePositionAmount { get; set; }
+
+        /// <summary>The f32 at +0x14, xim's growth amount for <see cref="ScaleSizeActor"/>; not applied, as <see cref="ScalePositionAmount"/>.</summary>
         public float ScaleSizeAmount { get; set; }
 
         // Environment & unknown identifiers (+0x50)

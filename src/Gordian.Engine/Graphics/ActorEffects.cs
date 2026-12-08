@@ -268,15 +268,20 @@ namespace Gordian.Engine.Graphics
         /// attach types, the target reference (bits 10-15) for target-side ones, on the actor they ride
         /// (<see cref="TargetOf"/>). An action's effects (<see cref="ActionEffectPlayer"/>) place target-side ones on the
         /// action's target, the weapon skills' included (#731). A target-side generator whose target reference is 0 takes its
-        /// source reference (PROVISIONAL, #750): the Home Point's <c>pou0</c> (<c>TargetActor</c>, bits 4-9 = 21, bits 10-15 = 0)
-        /// glows at the player's chest in retail, not at the feet, and Protectra's crystal (file 2927) forms around the body
-        /// centre. Evidence and counts: docs/rendering/particles.md (*A target-side generator with no target reference*).
+        /// source reference when its routine is played <paramref name="towardTarget"/> (PROVISIONAL, #750): the Home Point's
+        /// <c>pou0</c> (<c>TargetActor</c>, bits 4-9 = 21, bits 10-15 = 0), played toward the player who sets it, glows at the
+        /// player's chest in retail, not at the feet, and Protectra's crystal (file 2927) forms around the body centre.
+        /// Played toward no target (a model's own routine, <see cref="TargetOf"/> 0), it keeps its target reference, 0
+        /// included (#825): a luopan's orb and rings (<c>mh01</c>-<c>mh0b</c> of models 2850-2865: <c>TargetActor</c>, source
+        /// reference 43, target reference 0, based 1 yalm up) sit 1 yalm up in retail, on reference 0; reference 43, 1.8 up the
+        /// luopan's skeleton, put them 2.35 up. Evidence and counts: docs/rendering/particles.md (*A target-side generator with
+        /// no target reference*, *Geomancy bubbles*).
         /// <b>Beyond xi-model-viewer.</b>
         /// </summary>
-        public static int GetJointReference(ParticleGeneratorDefinition generator) => generator.AttachType switch
+        public static int GetJointReference(ParticleGeneratorDefinition generator, bool towardTarget = true) => generator.AttachType switch
         {
             ParticleAttachType.TargetActor or ParticleAttachType.TargetActorSourceFacing or ParticleAttachType.TargetToSourceBasis
-                => generator.AttachedJoint1 != 0 ? generator.AttachedJoint1 : generator.AttachedJoint0,
+                => generator.AttachedJoint1 != 0 || !towardTarget ? generator.AttachedJoint1 : generator.AttachedJoint0,
             _ => generator.AttachedJoint0
         };
     }

@@ -60,7 +60,10 @@ namespace Gordian.Core.World.Collision
         /// <summary>Characters further than this above or below the player are on another floor and never block.</summary>
         public const float MaxHeightDifference = 3.0f;
 
-        /// <summary>A push that pauses for longer than this starts over.</summary>
+        /// <summary>
+        /// A push that pauses for longer than this starts over, however long the player stands (<see cref="Advance"/>).
+        /// PROVISIONAL: guessed; retail's gap is not measured.
+        /// </summary>
         private const float PressGapSeconds = 0.25f;
 
         /// <summary>
@@ -133,14 +136,21 @@ namespace Gordian.Core.World.Collision
         };
 
         /// <summary>
-        /// Whether the local player may move from <paramref name="from"/> to <paramref name="to"/> this tick, advancing
-        /// the press timer by <paramref name="deltaSeconds"/>. False means the player stops where it is.
+        /// Lets <paramref name="deltaSeconds"/> pass for the press gap (<see cref="PressGapSeconds"/>). The locomotion tick
+        /// calls it once per tick, moving or standing, so a pause between pushes counts while the player stands still and
+        /// the next push starts a fresh hold (#714): taps with rests between them never add up to a pass-through.
+        /// </summary>
+        public void Advance(float deltaSeconds) => _sincePress += deltaSeconds;
+
+        /// <summary>
+        /// Whether the local player may move from <paramref name="from"/> to <paramref name="to"/> this tick, adding
+        /// <paramref name="deltaSeconds"/> to the hold when a character blocks it. False means the player stops where it is.
+        /// The time between pushes comes from <see cref="Advance"/>.
         /// </summary>
         public bool TryMove(WorldState world, WorldEntity self, Vector3 from, Vector3 to, float deltaSeconds)
         {
             ArgumentNullException.ThrowIfNull(world);
             ArgumentNullException.ThrowIfNull(self);
-            _sincePress += deltaSeconds;
             ForgetDeparted(world, self);
 
             WorldEntity? blocker = FindBlocker(world, self, from, to);

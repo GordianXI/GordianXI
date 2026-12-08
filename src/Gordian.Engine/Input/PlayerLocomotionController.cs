@@ -557,6 +557,8 @@ namespace Gordian.Engine.Input
         private void UpdateTick(TimeSpan elapsed)
         {
             _updateSeconds = elapsed.TotalSeconds;
+            // The pause between pushes into a character counts on every tick, moving or not (#714).
+            _entityBump.Advance((float)elapsed.TotalSeconds);
 
             // 1. Evaluate physical keys and mouse against active profile. While a stock menu is open the menu
             //    navigation bindings win over the camera/party-targeting keys they share (retail behaviour).
@@ -2025,7 +2027,7 @@ namespace Gordian.Engine.Input
             if (step == 0) return;
             // A party-only cursor walks the party window's rows in order; any other moves in screen order.
             uint pick = service.StepPartySubTarget(step);
-            if (pick == 0) pick = SubTargetSelection.Step(service.SubTargetCandidates(_camera), selection.Current.ServerId, step);
+            if (pick == 0) pick = SubTargetSelection.Step(service.SubTargetCandidates(_camera), selection.Current.ServerId, step, _localPlayer.ServerId);
             service.MoveSubTarget(pick);
         }
 

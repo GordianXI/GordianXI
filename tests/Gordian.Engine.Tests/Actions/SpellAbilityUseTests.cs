@@ -10,6 +10,8 @@ using Gordian.Core.Config;
 using Gordian.Engine.Input;
 using Gordian.Core.Network;
 using Gordian.Core.Network.Packets;
+using Gordian.Core.Resources.Containers;
+using Gordian.Core.Resources.Tables;
 using Gordian.Core.Resources.Ui;
 using Gordian.Engine.Ui;
 using Gordian.Core.World;
@@ -256,14 +258,14 @@ namespace Gordian.Engine.Tests.Actions
             _party.UpsertMember(new PartyMember { ServerId = FriendId, TargetIndex = FriendIndex, Name = "Tarudrake", MemberNumber = 1 });
             _service.SetTargetByName("Tarudrake");
 
-            // Without Pianissimo a song lands only on yourself: no target given casts it at once, and <st> stays on you
-            // with the area guide drawn.
+            // Without Pianissimo a song lands only on yourself: no target given casts it at once, and <st> starts on you
+            // with the area guide drawn. The typed cursor still moves to anyone, as retail's does whatever the spell (#811).
             Assert.True((await _service.ExecuteCommandAsync("/ma \"Valor Minuet\"")).Success);
             Assert.Equal((SelfId, SelfIndex, CliActionId.CastMagic, (uint)TestCatalog.ValorMinuet), LastAction());
             await _service.ExecuteCommandAsync("/ma \"Valor Minuet\" <st>");
             Assert.Equal(SelfId, _service.SubTargeting!.Current.ServerId);
-            Assert.False(_service.MoveSubTarget(FriendId));
             Assert.NotNull(_service.AreaOfEffect);
+            Assert.True(_service.MoveSubTarget(FriendId));
             _service.CancelSubTarget();
 
             // Pianissimo (status effect 409: low byte 0x99, high bits 1) on: the cursor starts on the targeted party
@@ -348,6 +350,32 @@ namespace Gordian.Engine.Tests.Actions
             var self = new StockUiTargetContext(StockUiTargetKind.Self, SelfId, "Gemini");
             var blackOnSelf = StockUiActionMenu.SpellRows(catalog, State(JobId.BlackMage, 20, 50), 2, self, usableOnly: true);
             Assert.Null(Assert.Single(blackOnSelf).GreyedReason);
+        }
+
+        /// <summary>
+        /// #836: every spell list is in spell id order, not the table's menu index. Retail on local LandSandBoat, 2026-12-06:
+        /// White Magic runs Curaga V, Raise, Raise II (Cura, menu index 12, comes later), and a Red Mage / White Mage's
+        /// command menu Magic list puts Refresh II (473) after the black magic, though its menu index is in the white block.
+        /// </summary>
+        [Fact]
+        public void SpellRows_AreInSpellIdOrder_NotTheMenuIndex()
+        {
+            const int Rdm = (int)JobId.RedMage;
+            const ushort Cure = 1, Raise = 12, Cura = 93, Fire = 144, RefreshII = 473;
+            var names = new Dictionary<int, string> { [Cure] = "Cure", [Raise] = "Raise", [Cura] = "Cura", [Fire] = "Fire", [RefreshII] = "Refresh II" };
+            var spells = new byte[SpellCommandTables.SpellRecordSize * 1024];
+            TestCatalog.Spell(spells, Cure, kind: 1, flags: 0x3F, mp: 8, menu: 1, (Rdm, 3));
+            TestCatalog.Spell(spells, Cura, kind: 1, flags: 0x01, mp: 30, menu: 12, (Rdm, 30));
+            TestCatalog.Spell(spells, Raise, kind: 1, flags: 0x3F, mp: 150, menu: 16, (Rdm, 35));
+            TestCatalog.Spell(spells, RefreshII, kind: 1, flags: 0x3F, mp: 60, menu: 150, (Rdm, 82));
+            TestCatalog.Spell(spells, Fire, kind: 2, flags: 0x20, mp: 7, menu: 197, (Rdm, 24));
+            var tables = SpellCommandTables.Parse(TestCatalog.Section("mgc_", DatSectionType.SpellList, spells))!;
+            var catalog = new ActionCatalog(tables, id => names.GetValueOrDefault(id), _ => null);
+            var state = new StockUiActionState { HasSpell = id => names.ContainsKey(id), MainJob = JobId.RedMage, MainJobLevel = 99, CurrentMp = 999 };
+
+            Assert.Equal(new[] { "Cure", "Raise", "Cura", "Refresh II" }, StockUiActionMenu.SpellRows(catalog, state, 1, null).Select(r => r.Name));
+            Assert.Equal(new[] { "Cure", "Raise", "Cura", "Fire", "Refresh II" },
+                StockUiActionMenu.SpellRows(catalog, state, 0, null, usableOnly: true).Select(r => r.Name));
         }
 
         [Fact]
@@ -590,7 +618,7 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Equal(ActionTargetFlags.Self, ItemTargetFlags.ToActionTargets(0x01));
             Assert.Equal(ActionTargetFlags.Self | ActionTargetFlags.Party, ItemTargetFlags.ToActionTargets(0x03));
             Assert.Equal(ActionTargetFlags.Enemy, ItemTargetFlags.ToActionTargets(0x04));
-            Assert.Equal(ActionTargetFlags.Alliance | ActionTargetFlags.Player | ActionTargetFlags.Npc, ItemTargetFlags.ToActionTargets(0x08 | 0x10 | 0x40));
+            Assert.Equal(ActionTargetFlags.Party | ActionTargetFlags.Alliance | ActionTargetFlags.Outsider | ActionTargetFlags.Npc, ItemTargetFlags.ToActionTargets(0x08 | 0x10 | 0x40));
             Assert.Equal(ActionTargetFlags.None, ItemTargetFlags.ToActionTargets(0x20)); // dead players: no cursor bit
         }
 
@@ -724,19 +752,21 @@ namespace Gordian.Engine.Tests.Actions
             var menus = _service.Menus;
             Assert.True(menus.OpenCommandMenu(new StockUiTargetContext(StockUiTargetKind.Monster, HareId, "Forest_Hare")));
             var magic = menus.OpenActionList(StockUiActionList.Spells, 0, menus.Top!)!;
-            Assert.Equal(new[] { "Sandspin" }, magic.ActionRows.Select(r => r.Name));
+            Assert.Equal(new[] { "Sandspin", "Thunderbolt" }, magic.ActionRows.Select(r => r.Name));
+            Assert.Equal(StockUiActionMenu.UnbridledInactiveText, magic.ActionRows[1].GreyedReason); // greyed until Unbridled Learning (#852)
 
             // The server's answer to a set (a new S2C 0x044) reaches the open list.
             SetSpells(Sandspin - 512, VenomShell - 512);
-            Assert.Equal(new[] { "Sandspin", "Venom Shell" }, magic.ActionRows.Select(r => r.Name));
+            Assert.Equal(new[] { "Venom Shell", "Sandspin", "Thunderbolt" }, magic.ActionRows.Select(r => r.Name));
 
-            // Unbridled Learning (485: low byte 0xE5 in slot 0, its high bits 1) brings Thunderbolt in.
+            // Unbridled Learning (485: low byte 0xE5 in slot 0, its high bits 1) makes Thunderbolt castable.
             var status = new byte[0x60];
             Array.Fill(status, (byte)0xFF, 0, 32);
             status[0] = 0xE5;
             status[72] = 1;
             _localPlayer.UpdateFromCharStatus(new S2C_0x037_CharStatus(status));
-            Assert.Equal(new[] { "Sandspin", "Venom Shell", "Thunderbolt" }, magic.ActionRows.Select(r => r.Name));
+            Assert.Equal(new[] { "Venom Shell", "Sandspin", "Thunderbolt" }, magic.ActionRows.Select(r => r.Name));
+            Assert.Null(magic.ActionRows[2].GreyedReason);
         }
 
         private const uint RabbitId = 0x02020203, GuardId = 0x01100101;
@@ -1122,7 +1152,7 @@ namespace Gordian.Engine.Tests.Actions
             _party.UpsertMember(new PartyMember { ServerId = 0x01050505, Name = "Gordian", MemberNumber = 1, ZoneId = 250 });
             WorldEntity? picked = null;
             _service.BeginSubTarget("Rmv. Member", ActionTargetFlags.Self | ActionTargetFlags.Party,
-                entity => { picked = entity; return Task.FromResult(PlayerActionResult.Ok("")); }, menus: SubTargetMenus.StepAside);
+                entity => { picked = entity; return Task.FromResult(PlayerActionResult.Ok("")); }, menus: SubTargetMenus.StepAside, walksYou: true);
             Assert.Equal(SelfId, _service.SubTargeting!.Current.ServerId);
             uint next = _service.StepPartySubTarget(1);
             Assert.Equal(0x01050505u, next);

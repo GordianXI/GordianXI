@@ -323,6 +323,7 @@ namespace Gordian.App.Graphics
                 _partyPlacement = party?.Placement;
                 DrawAllianceWindows(renderer, library, session, groups, width, height);
                 DrawLogWindows(renderer, library, session, party, width, height);
+                if (party?.Pet is { } petRow) DrawPetRow(renderer, session, petRow);
                 DrawTargetWindow(renderer, library, session, party?.Placement, width, height);
                 DrawStatusIcons(renderer, library, session, width, height);
             }
@@ -889,9 +890,10 @@ namespace Gordian.App.Graphics
                     bool underHelp = rootOnLog && !StockUiMogHouse.StandsOnLog(menu.Name);
                     float x = shopWindow ? authored.X : Math.Clamp(authored.X + (underHelp ? mainDx : dx), 0, Math.Max(0, width - frame.Width * root.Scale));
                     float y = shopWindow ? authored.Y : Math.Clamp(authored.Y + (underHelp ? mainDy : dy), 0, Math.Max(0, height - frame.Height * root.Scale));
-                    if (menu.ItemDropRow != null)
+                    if (menu.ItemDropRow != null && menu.PickerRow == null)
                     {
                         // A Drop / Recycling Bin count box sits at the bottom left, its description beside it (retail capture 2026-10-11).
+                        // A picker's count box keeps its authored place under the trade windows, in Current Gil's (retail 2026-12-07, #868).
                         y = Math.Max(0, StockUiWindowPlacement.BottomOf(new StockUiScreen(width, height, _window1Top), root.Scale) - frame.Height * root.Scale);
                     }
                     else if (menu.PageRing.Count > 0)
@@ -1010,6 +1012,9 @@ namespace Gordian.App.Graphics
 
         /// <summary>Window 1's left edge (screen px) and scale as drawn this frame: the Map window's Change Map lists sit on the log.</summary>
         private (float X, float Scale) _window1Left;
+
+        /// <summary>The log windows (Window 1, Window 2) as drawn this frame, screen px: the pet row clears them (#867).</summary>
+        private readonly List<(float X, float Y, float Width, float Height)> _logWindowRects = new();
 
         /// <summary>
         /// Over a clickable menu entry the system cursor is hidden and the hover pointer (arrow and ring) is drawn here,
@@ -1152,6 +1157,7 @@ namespace Gordian.App.Graphics
             chat.SetMultiWindow(multi != 0);
             var logFont = _logFont;
             _window1Top = null;
+            _logWindowRects.Clear();
             UseLogSession(session);
             // Reactive sizing picks each window's line count (and so its frame) from the lines arriving; it shows the
             // maximum while the player reads the window (selected, scrolled back, typing, or placing the UI).
@@ -1238,6 +1244,7 @@ namespace Gordian.App.Graphics
                     StockUiChatWindow.RowsThatFit(textBottom1, maxRows1), multi != 0 ? $"Window 1:{modeLabel}" : modeLabel,
                     chat.IsLogSelected, logFont, rise1);
                 Drag.Register(StockUiWindowIds.Log, menu1.Frame, placement, window1.X, window1.Y, width1 * s, height1 * s);
+                _logWindowRects.Add((window1.X, window1.Y, width1 * s, height1 * s));
             }
 
             float display2 = _logSizing[1].DisplayLines;
@@ -1256,6 +1263,7 @@ namespace Gordian.App.Graphics
                     StockUiChatWindow.RowsThatFit(fullHeight2 - StockUiChatWindow.BottomPadding, maxRows2), "Window 2",
                     chat.IsLogSelected, logFont, rise2);
                 Drag.Register(StockUiWindowIds.Log, menu1.Frame, placement, window2.X, window2.Y, width2 * s, height2 * s);
+                _logWindowRects.Add((window2.X, window2.Y, width2 * s, height2 * s));
             }
 
             DrawInputLine();
@@ -1469,8 +1477,25 @@ namespace Gordian.App.Graphics
         /// The party window shows your own party: "ptw0" (titled Solo) outside a party and "ptw1".."ptw6" by member
         /// count in one (or in an alliance).
         /// </summary>
-        /// <summary>The party window as drawn this frame: its placement, its frame and whether the player moved it.</summary>
-        private readonly record struct PartyWindow(StockUiPlacement Placement, UiMenuFrame Frame, bool Moved);
+        /// <summary>
+        /// The party window as drawn this frame: its placement, its frame, whether the player moved it, and the pet row to draw
+        /// beside it once the log is drawn (null with no pet).
+        /// </summary>
+        private readonly record struct PartyWindow(StockUiPlacement Placement, UiMenuFrame Frame, bool Moved, PetRow? Pet = null);
+
+        /// <summary>The pet row: the pet's name and HP, and its place beside your own party row (name's top-left, screen px).</summary>
+        private readonly record struct PetRow(string Name, int Hpp, float X, float Y, float Scale);
+
+        /// <summary>
+        /// The pet row, drawn after the log windows, which it clears: lifted above the one that covers its place while the log
+        /// is shown, and not drawn while the full-screen log is open (#867, <see cref="StockUiPartyWindow.PetRowTop"/>).
+        /// </summary>
+        private void DrawPetRow(StockUiRenderer renderer, CharacterSession session, PetRow pet)
+        {
+            if (_font is not { } font
+                || StockUiPartyWindow.PetRowTop(pet.X, pet.Y, pet.Scale, _logWindowRects, session.Chat.FullLogOpen) is not { } y) return;
+            StockUiPartyWindow.DrawPetRow(renderer, font, pet.Name, pet.Hpp, pet.X, y, pet.Scale);
+        }
 
         private PartyWindow? DrawPartyWindow(StockUiRenderer renderer, UiResourceLibrary library, CharacterSession session,
             PartyGroups groups, uint width, uint height)
@@ -1492,10 +1517,12 @@ namespace Gordian.App.Graphics
             var memberIds = groups.InGroup ? groups.Own.Take(count).Select(m => m.ServerId).ToList() : new List<uint> { session.LocalPlayer.ServerId };
             DrawRowSelector(renderer, library, session, menu, placement, memberIds);
             // The pet beside your own row (retail image-45 / -48), unless a blood pact list shows it in its info window (image-46).
-            if (session.Pet.Current is { } pet && !ShowsPetInInfo(session.ActionService.Menus))
+            // It is drawn after the log, which it clears (#867).
+            if (session.Pet.Current is { } pet && !ShowsPetInInfo(session.ActionService.Menus)
+                && StockUiPartyWindow.PetRowPlace(menu, placement, Math.Max(0, memberIds.IndexOf(session.LocalPlayer.ServerId))) is { } petPlace)
             {
                 string petName = string.IsNullOrEmpty(pet.Name) && session.World.TryGetByServerId(pet.ServerId, out var petEntity) && petEntity != null ? petEntity.Name : pet.Name;
-                StockUiPartyWindow.DrawPetRow(renderer, font, menu, placement, Math.Max(0, memberIds.IndexOf(session.LocalPlayer.ServerId)), petName, pet.Hpp);
+                result = result with { Pet = new PetRow(petName, pet.Hpp, petPlace.X, petPlace.Y, placement.Scale) };
             }
             if (RollTexts(session, groups.InGroup ? groups.Own.Take(count).Select(m => m.ServerId) : new[] { session.LocalPlayer.ServerId }) is { } rolls)
             {

@@ -84,7 +84,9 @@ namespace Gordian.Engine.Ui
         /// <summary>
         /// Whether the client draws a name over the entity. Hidden and invisible entities, entities a running event hides
         /// the name of (opcode 0x92, <see cref="WorldEntity.HidesEventName"/>), NPCs flagged to hide their
-        /// name, and NPCs that have no name plate at all (<see cref="HasNamePlate"/>) have none. While a cutscene shows a
+        /// name, luopans (<see cref="GeomancyModels.IsLuopanModel"/>, #825: the plate only; the target window keeps the name
+        /// and HP gauge, as a burrowing worm's <see cref="NamePlateFlags.MonsterNameHidden"/> does), and NPCs that have no
+        /// name plate at all (<see cref="HasNamePlate"/>) have none. While a cutscene shows a
         /// stage zone (<paramref name="inStageZone"/>: event opcode 0x34 opened one, <c>WorldState.EventZoneId</c>) only
         /// characters keep theirs (#459): every NPC of Pso'Xja's event 2 (stage zone 541) and Lower Delkfutt's Tower's
         /// event 36 (540) is drawn without a plate in retail, the named ones and the "???" too, while the player's own
@@ -100,7 +102,8 @@ namespace Gordian.Engine.Ui
             if (inStageZone && entity is not PlayerEntity) return false;
             if (!entity.IsSpawned || ((entity.IsHidden || entity.IsSleeping || entity.IsAutoTargetOnly) && !entity.IsInEvent)
                 || entity.IsInvisible || string.IsNullOrWhiteSpace(entity.Name)) return false;
-            if (entity.HidesEventName || (flags & NamePlateFlags.MonsterNameHidden) != 0) return false;
+            if (entity.HidesEventName || (flags & NamePlateFlags.MonsterNameHidden) != 0
+                || GeomancyModels.IsLuopanModel(entity.DrawnAppearance.ModelId)) return false;
             return HasNamePlate(entity, flags);
         }
 

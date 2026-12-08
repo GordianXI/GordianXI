@@ -17,7 +17,9 @@ namespace Gordian.Core.Animation
 
         /// <summary>
         /// A melee swing: one of the actor's standing swing routines <c>ati0</c>-<c>ati9</c> at random, or the moving swing
-        /// for the direction it is moving (<c>atf0</c> forward, <c>atb0</c> back, <c>atl0</c> left, <c>atr0</c> right).
+        /// for the direction it is moving (<c>atf0</c> forward, <c>atb0</c> back, <c>atl0</c> left, <c>atr0</c> right). A
+        /// model with the direction swings <c>atnn</c>...<c>atwn</c> plays the one for <see cref="ActionRequest.TargetBearingRadians"/>
+        /// instead of a random one (#637).
         /// </summary>
         Swing,
 
@@ -84,6 +86,13 @@ namespace Gordian.Core.Animation
         /// <summary>The result's <c>sub_kind</c> (for a basic attack: 0 main hand, 1 off hand, 2/3 kicks, 4 throw).</summary>
         public ushort SubKind { get; init; }
 
+        /// <summary>
+        /// Where a basic attack's target stood when the action arrived: radians clockwise from the actor's facing, in
+        /// [0, 2π) (0 in front, π/2 on its right, π behind). Null when unknown. A model with the direction swings
+        /// <c>atnn</c>...<c>atwn</c> plays the one for this bearing (#637).
+        /// </summary>
+        public float? TargetBearingRadians { get; init; }
+
         public IReadOnlyList<ActionHit> Hits { get; init; } = Array.Empty<ActionHit>();
 
         /// <summary>
@@ -144,6 +153,20 @@ namespace Gordian.Core.Animation
         /// LandSandBoat, 2026-12-05).
         /// </summary>
         public bool IsRaiseAccept { get; init; }
+
+        /// <summary>
+        /// Whether the action is the presentation a pet's or Trust's own appearance <c>spop</c> or departure <c>sdep</c> plays
+        /// on it with op 0x19 (#889): the body plays its clips (Carbuncle's leap, Garuda's and Shiva's descent and rise). Its
+        /// effects and sounds play with the routine that started it (<c>ActionEffectTracker</c>, <c>ActionSoundTracker</c>),
+        /// so the trackers take none from the body's routine.
+        /// </summary>
+        public bool IsPetPresentation { get; init; }
+
+        /// <summary>
+        /// Whether the action plays while its actor lies dead: a Raise being accepted (<see cref="IsRaiseAccept"/>), and a
+        /// pet's presentation (<see cref="IsPetPresentation"/>), since an avatar's departure arrives with status 3.
+        /// </summary>
+        public bool PlaysWhileDead => IsRaiseAccept || IsPetPresentation;
 
         /// <summary>
         /// The presentation's <c>main</c> on <paramref name="model"/> as this action plays it: on one target, on several

@@ -861,6 +861,37 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
+        public void CountAndGilPrompts_StandUnderTheWindows_InThePlaceOfCurrentGilOrTheDescription()
+        {
+            var h = new Harness();
+            var window = h.Open();
+            Assert.False(window.HasTradePromptOver);
+
+            // The picker alone keeps "Current Gil"; its count prompt takes its place until the count is confirmed.
+            window.SelectedButtonId = 1;
+            h.Menus.Activate();
+            var list = h.Menus.Top!;
+            Assert.False(window.HasTradePromptOver);
+            Harness.Select(list, Seashell);
+            h.Menus.Activate();
+            Assert.True(h.Menus.Top!.IsQuantity);
+            Assert.True(window.HasTradePromptOver);
+            h.Menus.CloseTop();
+            Assert.Same(list, h.Menus.Top);
+            Assert.False(window.HasTradePromptOver);
+            h.Menus.CloseTop();
+
+            // The gil's Price Set takes the description's place.
+            window.SelectedButtonId = StockUiTrade.GilButton;
+            h.Menus.Activate();
+            Assert.Equal(StockUiAuction.PriceMenu, h.Menus.Top!.Name);
+            Assert.True(window.HasTradePromptOver);
+            h.Menus.CloseTop();
+            Assert.Same(window, h.Menus.Top);
+            Assert.False(window.HasTradePromptOver);
+        }
+
+        [Fact]
         public void Gil_IsTypedInThePriceWindow_AndGoesOutOnTradeSlotZero()
         {
             var h = new Harness();

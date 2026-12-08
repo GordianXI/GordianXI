@@ -161,6 +161,91 @@ namespace Gordian.Engine.Tests.World.Collision
             Assert.Equal(0, bump.PassedThroughCount);
         }
 
+        /// <summary>
+        /// Pushes into the character for <paramref name="pushSeconds"/>, then stands for <paramref name="restSeconds"/>, as
+        /// the locomotion tick drives the bump: time passes every tick, a push only while the key is held. True once the
+        /// player passes through.
+        /// </summary>
+        private static bool Tap(EntityBumpCollision bump, WorldState world, WorldEntity self, float pushSeconds, float restSeconds)
+        {
+            for (float t = 0; t < pushSeconds; t += Tick)
+            {
+                bump.Advance(Tick);
+                if (bump.TryMove(world, self, new Vector3(0.2f, 0, 0), new Vector3(0.45f, 0, 0), Tick)) return true;
+            }
+            for (float t = 0; t < restSeconds; t += Tick) bump.Advance(Tick);
+            return false;
+        }
+
+        [Fact]
+        public void Bump_TapsWithRestsNeverPass()
+        {
+            // #714: 0.2 s pushes with 0.4 s rests between them. Each rest is longer than the press gap, so every push starts
+            // a fresh hold and none reaches HoldSeconds.
+            var (world, self, _) = Pair(new WorldEntity(100, 100, EntityType.Npc));
+            var bump = new EntityBumpCollision();
+            for (int tap = 0; tap < 20; tap++) Assert.False(Tap(bump, world, self, 0.2f, 0.4f), $"passed through on tap {tap + 1}");
+        }
+
+        [Fact]
+        public void Bump_RestsShorterThanTheGapKeepTheHold()
+        {
+            // A push that pauses for no longer than the press gap carries on: 0.2 s pushes with 0.1 s rests pass on the third.
+            var (world, self, _) = Pair(new WorldEntity(100, 100, EntityType.Npc));
+            var bump = new EntityBumpCollision();
+            Assert.False(Tap(bump, world, self, 0.2f, 0.1f));
+            Assert.False(Tap(bump, world, self, 0.2f, 0.1f));
+            Assert.True(Tap(bump, world, self, 0.2f, 0.1f));
+        }
+
+        [Fact]
+        public void Bump_TapsOfTheForwardKeyNeverPass_ButAHeldPushDoes_ThroughTheLocomotionController()
+        {
+            // #714 in game: walk into an NPC, then tap forward. The controller lets the pause pass while the player stands.
+            var world = new WorldState();
+            var player = new LocalPlayerState { ServerId = 0x12345678 };
+            var me = new PlayerEntity(player.ServerId, 1) { Name = "T", Position = Vector3.Zero, IsSpawned = true, Hpp = 100 };
+            world.UpsertEntity(me);
+            var input = new InputState();
+            var controller = new PlayerLocomotionController(input, InputProfile.CreateCompact(), world, player);
+            var step = TimeSpan.FromSeconds(Tick);
+            void Hold(float seconds)
+            {
+                input.SetKeyDown(GordianKey.W);
+                for (float t = 0; t < seconds; t += Tick) controller.Update(step);
+                input.SetKeyUp(GordianKey.W);
+            }
+            void Rest(float seconds)
+            {
+                for (float t = 0; t < seconds; t += Tick) controller.Update(step);
+            }
+
+            // The way forward walks, then an NPC 2 yalms along it.
+            Hold(0.1f);
+            Assert.NotEqual(Vector3.Zero, me.Position);
+            var ahead = Vector3.Normalize(me.Position with { Y = 0 });
+            var npc = new WorldEntity(100, 100, EntityType.Npc) { Position = me.Position + ahead * 2.0f, IsSpawned = true, Hpp = 100 };
+            world.UpsertEntity(npc);
+            float contact = EntityBumpCollision.RadiusOf(me, null) + EntityBumpCollision.RadiusOf(npc, null);
+            float Gap() => Vector2.Distance(new Vector2(me.Position.X, me.Position.Z), new Vector2(npc.Position.X, npc.Position.Z));
+
+            // Walk up and push for a quarter second (shorter than the hold), rest, then tap.
+            float speed = me.Position.Length() / 0.1f;
+            Hold(((2.0f - contact) / speed) + 0.25f);
+            Assert.InRange(Gap(), contact - 0.01f, contact + 0.3f);
+            Rest(2.0f);
+            for (int tap = 0; tap < 10; tap++)
+            {
+                Hold(0.2f);
+                Rest(0.4f);
+                Assert.True(Gap() >= contact - 0.01f, $"inside the NPC after tap {tap + 1}: {Gap():F3} < {contact:F3}");
+            }
+
+            // Holding on without a break still passes once the hold is over.
+            Hold(EntityBumpCollision.HoldSeconds + 0.1f);
+            Assert.True(Gap() < contact - 0.01f, $"still outside the NPC after a full hold: {Gap():F3}");
+        }
+
         [Fact]
         public void Bump_HoldIsTwoPositionUpdates_ForEverySize()
         {

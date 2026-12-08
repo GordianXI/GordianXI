@@ -913,8 +913,8 @@ namespace Gordian.Core.Resources
 
         /// <summary>
         /// The particle effects of a cutscene scene resource DAT (the files the scheduler opcodes 0x45 / 0x9F load, see
-        /// <see cref="Events.EventSceneResource"/>), camera-following generators included, or null when it has none.
-        /// Cached per file id.
+        /// <see cref="Events.EventSceneResource"/>) or of an action presentation, camera-following generators included and
+        /// Distortion generators as shifted copies (#882), or null when it has none. Cached per file id.
         /// </summary>
         public Gordian.Core.Resources.Graphics.ActorEffectSet? GetSceneEffects(int fileId)
         {

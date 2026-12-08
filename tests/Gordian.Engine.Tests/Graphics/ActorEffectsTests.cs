@@ -324,6 +324,24 @@ namespace Gordian.Engine.Tests.Graphics
             Assert.Equal(expected, ActorEffectInstance.GetJointReference(generator));
         }
 
+        /// <summary>
+        /// #825: a model's own generator played toward no target keeps its target reference, 0 included (a luopan's orb,
+        /// <c>TargetActor</c> with 43 in bits 4-9, sits on reference 0 in retail); source-side ones keep their source reference.
+        /// </summary>
+        [Theory]
+        [InlineData(ParticleAttachType.TargetActor, 0, 0)]
+        [InlineData(ParticleAttachType.TargetActorSourceFacing, 0, 0)]
+        [InlineData(ParticleAttachType.TargetToSourceBasis, 0, 0)]
+        [InlineData(ParticleAttachType.TargetActor, 9, 9)]
+        [InlineData(ParticleAttachType.SourceActor, 9, 43)]
+        [InlineData(ParticleAttachType.None, 0, 43)]
+        public void GetJointReference_TowardNoTarget_KeepsTheTargetReference(ParticleAttachType attach, int targetReference, int expected)
+        {
+            var generator = new ParticleGeneratorDefinition { AttachType = attach, AttachedJoint0 = 43, AttachedJoint1 = targetReference };
+
+            Assert.Equal(expected, ActorEffectInstance.GetJointReference(generator, towardTarget: false));
+        }
+
         [Fact]
         public void ResolveJointReference_OffsetsTheJointByItsPose()
         {
@@ -655,6 +673,17 @@ namespace Gordian.Engine.Tests.Graphics
 
             var luopan = rm.GetActorEffects(2856)!;
             Assert.Equal(new[] { ("eff0", 70), ("mh00", 120) }, luopan.RoutineChain(GeomancyModels.BubbleRoutine).Select(s => (s.RoutineId, s.StartFrame)).ToArray());
+
+            // #825: the orb and rings (mh0x) name reference 43 on the source side only; played toward no target they sit
+            // on reference 0, the luopan's origin, at their 1-yalm base, where retail draws them.
+            var orb = luopan.Layers.Where(l => l.Emitter != null && l.Name.StartsWith("mh", StringComparison.Ordinal)).Select(l => l.Emitter!.Definition).ToList();
+            Assert.Equal(5, orb.Count);
+            Assert.All(orb, d =>
+            {
+                Assert.Equal(43, ActorEffectInstance.GetJointReference(d));
+                Assert.Equal(Vector3.Zero, luopan.OwnJointReference(ActorEffectInstance.GetJointReference(d, towardTarget: false)));
+                Assert.Equal(-1f, d.Setup!.BasePosition.Y, 3);
+            });
 
             // eff0 starts the aura's six auto-running generators; before it nothing of them shows.
             var instance = new ActorEffectInstance(aura);
