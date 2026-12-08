@@ -120,21 +120,12 @@ namespace Gordian.App.Graphics
         /// </summary>
         public static float WindowHeight(float lines) => lines >= 1 ? 22 + 16 * (lines - 1) + TitleBand : Math.Max(0, lines) * (22 + TitleBand);
 
-        /// <summary>
-        /// Rows that fit in a window of <paramref name="textBottom"/> layout pixels (from its top) of text area. At a larger log
-        /// text size (#617) a row is <paramref name="textSize"/> times the pitch, so the same frame shows fewer, larger rows.
-        /// </summary>
-        public static int RowsThatFit(float textBottom, int maxRows, int textSize = 1)
+        /// <summary>Rows that fit in a window of <paramref name="textBottom"/> layout pixels (from its top) of text area.</summary>
+        public static int RowsThatFit(float textBottom, int maxRows)
         {
-            int rows = (int)Math.Floor((textBottom - RowTop) / (RowPitch * Math.Max(1, textSize)));
+            int rows = (int)Math.Floor((textBottom - RowTop) / RowPitch);
             return Math.Clamp(rows, 0, maxRows);
         }
-
-        /// <summary>
-        /// The chat input line's height (layout px) at a log text size (#617): the <c>inline</c> strip's own height at size 1, a
-        /// 16-px row taller per size above it, so the larger text and caret keep the strip's margins.
-        /// </summary>
-        public static float InputHeight(float frameHeight, int textSize) => frameHeight + StockUiLogFont.CellHeight * (Math.Max(1, textSize) - 1);
 
         /// <summary>
         /// The slide of a log window's new rows (retail recording, 2026-09-28): a new row enters from the window's
@@ -172,13 +163,9 @@ namespace Gordian.App.Graphics
         public static void DrawLog(StockUiRenderer renderer, UiResourceLibrary library, UiMenuDefinition frame, StockUiLogFont logFont,
             UiFont? titleFallback, StockUiPlacement placement, float frameWidth, float frameHeight, int rows,
             IReadOnlyList<ChatLogLine> lines, int timestampMode, bool scrolledBack, string title, bool selected, bool dialogWaiting = false,
-            LogScrollState? scroll = null, StockUiSettings? settings = null, float riseRows = 0, int textSize = 1)
+            LogScrollState? scroll = null, StockUiSettings? settings = null, float riseRows = 0)
         {
             float s = placement.Scale;
-            // The log text size (#617): rows are t pitches tall and their glyphs t times larger, wrapped to the same width (in
-            // the text's own units, the width over t). riseRows stays in frame lines (16 px), as the frame's sizing counts them.
-            int t = Math.Max(1, textSize);
-            float pitch = RowPitch * t, ts = s * t;
             var titles = StockUiTitleText.For(library);
             float titleWidth = string.IsNullOrEmpty(title) ? 0 : titles.Measure(title, titleFallback);
             float titleLeft = frameWidth - TitleRightInset - titleWidth;
@@ -187,7 +174,7 @@ namespace Gordian.App.Graphics
                 topBorderGap: gap);
             if (titleWidth > 0) titles.Draw(renderer, title, placement.X + titleLeft * s, placement.Y + TitleTop * s, s, titleFallback);
 
-            float textWidth = (frameWidth - TextLeft - TextRight) / t;
+            float textWidth = frameWidth - TextLeft - TextRight;
             if (rows <= 0 || textWidth <= 0) return;
 
             // Collect wrapped rows from the newest line back until the window is full (and a little past it, for the
@@ -203,17 +190,17 @@ namespace Gordian.App.Graphics
             float slide = scrolledBack ? 0 : UpdateSlide(scroll, lines, logFont, textWidth, timestampMode, rows);
             // A window being resized (reactive sizing) is drawn shorter than its rows: they keep their place against the
             // bottom edge (moved up by riseRows) and the ones above the top are clipped.
-            float rise = Math.Clamp(riseRows * RowPitch, 0, rows * pitch);
-            bool clipped = slide > 0 || rise > 0;
-            if (clipped) renderer.SetClip(placement.X, placement.Y + RowTop * s, frameWidth * s, Math.Max(0, rows * pitch - rise) * s);
+            riseRows = Math.Clamp(riseRows, 0, rows);
+            bool clipped = slide > 0 || riseRows > 0;
+            if (clipped) renderer.SetClip(placement.X, placement.Y + RowTop * s, frameWidth * s, Math.Max(0, rows - riseRows) * RowPitch * s);
 
             float newestEnd = 0, newestY = 0;
             for (int k = 0; k < visible.Count; k++)
             {
                 float row = rows - 1 - k + slide;
                 if (row >= rows || row <= -1) continue;
-                float x = placement.X + TextLeft * s, y = placement.Y + (RowTop + row * pitch - rise) * s;
-                float end = DrawRow(renderer, library, logFont, visible[k].Line, visible[k].Row, timestampMode, x, y, ts, settings);
+                float x = placement.X + TextLeft * s, y = placement.Y + (RowTop + (row - riseRows) * RowPitch) * s;
+                float end = DrawRow(renderer, library, logFont, visible[k].Line, visible[k].Row, timestampMode, x, y, s, settings);
                 if (k == 0)
                 {
                     newestEnd = end;
@@ -231,12 +218,12 @@ namespace Gordian.App.Graphics
                 int cycle = Math.Max(1, 2 * wait.Images.Count - 2);
                 int frameIndex = step % cycle;
                 if (frameIndex >= wait.Images.Count) frameIndex = cycle - frameIndex;
-                renderer.DrawImage(wait.Images[frameIndex], newestEnd + WaitArrowGap * ts, newestY + WaitArrowTop * ts, ts);
+                renderer.DrawImage(wait.Images[frameIndex], newestEnd + WaitArrowGap * s, newestY + WaitArrowTop * s, s);
             }
 
             if (scrolledBack && library.TryGetGroup("kaipage", out var marker) && marker.Images.Count > 0)
             {
-                float bottom = RowTop + rows * pitch - rise;
+                float bottom = RowTop + (rows - riseRows) * RowPitch;
                 renderer.DrawImage(marker.Images[0], placement.X + (frameWidth - MoreMarkerInset) * s,
                     placement.Y + (bottom - MoreMarkerInset + 2) * s, s);
             }
@@ -340,9 +327,8 @@ namespace Gordian.App.Graphics
         /// </summary>
         public static int DrawFullLog(StockUiRenderer renderer, UiResourceLibrary library, StockUiLogFont logFont, StockUiChat chat,
             float x, float bottom, float width, float scale, int timestampMode, StockUiSettings? settings, float bottomRoom = BottomPadding,
-            bool seeThrough = false, int textSize = 1)
+            bool seeThrough = false)
         {
-            int t = Math.Max(1, textSize);
             if (!library.TryGetMenu(FullLogMenu, out var frame)) return 0;
             float s = scale;
             float top = FullLogTop * s;
@@ -363,10 +349,8 @@ namespace Gordian.App.Graphics
                 }
             }
 
-            // At a larger log text size (#617) the rows are t pitches tall, so a page holds fewer of them.
-            float pitch = RowPitch * t;
-            int rows = Math.Max(1, (int)Math.Floor((height - RowTop - bottomRoom) / pitch));
-            float textWidth = (width - TextLeft - TextRight - ScrollbarRoom) / t;
+            int rows = Math.Max(1, (int)Math.Floor((height - RowTop - bottomRoom) / RowPitch));
+            float textWidth = width - TextLeft - TextRight - ScrollbarRoom;
             int total = chat.Log.CopyTab(chat.FullLogTab, chat.FullLogScroll, rows, FullLogLines);
             var visible = new List<(ChatLogRow Row, ChatLogLine Line)>(rows);
             for (int i = FullLogLines.Count - 1; i >= 0 && visible.Count < rows; i--)
@@ -376,15 +360,15 @@ namespace Gordian.App.Graphics
             }
             for (int k = 0; k < visible.Count; k++)
             {
-                float rx = x + TextLeft * s, ry = top + (RowTop + (rows - 1 - k) * pitch) * s;
-                DrawRow(renderer, library, logFont, visible[k].Line, visible[k].Row, timestampMode, rx, ry, s * t, settings);
+                float rx = x + TextLeft * s, ry = top + (RowTop + (rows - 1 - k) * RowPitch) * s;
+                DrawRow(renderer, library, logFont, visible[k].Line, visible[k].Row, timestampMode, rx, ry, s, settings);
             }
 
             // The scrollbar (retail: a pale pink thumb at the right edge): the track over the text area, the thumb as
             // long as the rows' share of the tab's lines, at the scroll position.
             if (total > 0)
             {
-                float trackX = x + (width - ScrollbarInset) * s, trackY = top + RowTop * s, trackH = rows * pitch * s;
+                float trackX = x + (width - ScrollbarInset) * s, trackY = top + RowTop * s, trackH = rows * RowPitch * s;
                 renderer.DrawTextureRect(CaretTexture, 30, 3, 1, 1, trackX, trackY, ScrollbarWidth * s, trackH, ScrollTrackTint);
                 float share = Math.Min(1f, rows / (float)total);
                 float thumbH = Math.Max(4 * s, trackH * share);
@@ -403,17 +387,13 @@ namespace Gordian.App.Graphics
         /// <summary>
         /// Draws the chat input line: the <c>inline</c> strip opaque (as menus are) and stretched to
         /// <paramref name="frameWidth"/>, the chat mode's tab on its top edge (while the line is not a slash
-        /// command), the text in the log font (scrolled left so the caret stays in view) and a blinking caret. At a larger
-        /// log text size (#617) the strip is taller (<see cref="InputHeight"/>) and the text, caret and completion list larger.
+        /// command), the text in the log font (scrolled left so the caret stays in view) and a blinking caret.
         /// </summary>
         public static void DrawInput(StockUiRenderer renderer, UiResourceLibrary library, StockUiLogFont logFont, UiMenuDefinition inline,
-            StockUiPlacement placement, float frameWidth, StockUiChatInput input, long timestamp, int textSize = 1)
+            StockUiPlacement placement, float frameWidth, StockUiChatInput input, long timestamp)
         {
             float s = placement.Scale;
-            int t = Math.Max(1, textSize);
-            float ts = s * t;
-            float stripHeight = InputHeight(inline.Frame.Height, t);
-            renderer.DrawMenu(inline, placement, includeButtons: false, frameWidth, opaqueBody: true, frameHeight: t > 1 ? stripHeight : null);
+            renderer.DrawMenu(inline, placement, includeButtons: false, frameWidth, opaqueBody: true);
 
             var rich = input.RichText;
             string text = rich.Display;
@@ -430,15 +410,15 @@ namespace Gordian.App.Graphics
                 if (phrase.Start + phrase.Length <= plainCaret) caret++;
             }
             caret = Math.Clamp(caret, 0, text.Length);
-            float available = (frameWidth - TextLeft - TextRight) / t;
+            float available = frameWidth - TextLeft - TextRight;
             int start = VisibleStart(logFont, text, caret, available);
             int end = start;
             float width = 0;
             while (end < text.Length && width + logFont.GetAdvance(text[end]) <= available) width += logFont.GetAdvance(text[end++]);
 
             float textX = placement.X + TextLeft * s;
-            float rowY = placement.Y + (stripHeight - StockUiLogFont.CellHeight * t) * 0.5f * s;
-            logFont.Draw(renderer, text.AsSpan(start, end - start), textX, rowY, ts, StockUiFontColors.FixedColor(ChatLogChannel.Say));
+            float rowY = placement.Y + (inline.Frame.Height - StockUiLogFont.CellHeight) * 0.5f * s;
+            logFont.Draw(renderer, text.AsSpan(start, end - start), textX, rowY, s, StockUiFontColors.FixedColor(ChatLogChannel.Say));
 
             int markers = 0;
             foreach (var phrase in rich.Phrases)
@@ -446,13 +426,13 @@ namespace Gordian.App.Graphics
                 int from = Math.Max(start, phrase.Start + markers);
                 int to = Math.Min(end, phrase.Start + markers + phrase.Length + 2);
                 if (to > from) logFont.Draw(renderer, text.AsSpan(from, to - from),
-                    textX + logFont.MeasureWidth(text.AsSpan(start, from - start)) * ts, rowY, ts, new UiColor(100, 255, 150, 255));
+                    textX + logFont.MeasureWidth(text.AsSpan(start, from - start)) * s, rowY, s, new UiColor(100, 255, 150, 255));
                 markers += 2;
             }
             var lines = CompletionLines(input.Completion);
             if (lines.Count > 0)
             {
-                float height = lines.Count * StockUiLogFont.CellHeight * t + 12;
+                float height = (lines.Count * StockUiLogFont.CellHeight + 12);
                 float top = Math.Max(0, placement.Y - height * s);
                 renderer.DrawMenu(inline, new StockUiPlacement(placement.X, top, s, false), includeButtons: false,
                     frameWidth: frameWidth, frameHeight: height, opaqueBody: true);
@@ -462,17 +442,17 @@ namespace Gordian.App.Graphics
                     int count = 0; float lineWidth = 0;
                     while (count < label.Length && lineWidth + logFont.GetAdvance(label[count]) <= available)
                         lineWidth += logFont.GetAdvance(label[count++]);
-                    logFont.Draw(renderer, label.AsSpan(0, count), textX, top + (6 + i * StockUiLogFont.CellHeight * t) * s,
-                        ts, StockUiFontColors.FixedColor(ChatLogChannel.Say));
+                    logFont.Draw(renderer, label.AsSpan(0, count), textX, top + (6 + i * StockUiLogFont.CellHeight) * s,
+                        s, StockUiFontColors.FixedColor(ChatLogChannel.Say));
                 }
             }
 
             // Blink at 0.5 s on, 0.5 s off.
             if (Stopwatch.GetElapsedTime(0, timestamp).TotalMilliseconds % 1000 < 500)
             {
-                float caretX = textX + (logFont.MeasureWidth(text.AsSpan(start, caret - start)) + 1) * ts;
-                float caretY = rowY + (StockUiLogFont.CellHeight - CaretHeight) * 0.5f * ts;
-                renderer.DrawTextureRect(CaretTexture, CaretSourceX, CaretSourceY, 1, 1, caretX, caretY, Math.Max(1, ts), CaretHeight * ts, Neutral);
+                float caretX = textX + (logFont.MeasureWidth(text.AsSpan(start, caret - start)) + 1) * s;
+                float caretY = rowY + (StockUiLogFont.CellHeight - CaretHeight) * 0.5f * s;
+                renderer.DrawTextureRect(CaretTexture, CaretSourceX, CaretSourceY, 1, 1, caretX, caretY, Math.Max(1, s), CaretHeight * s, Neutral);
             }
         }
 

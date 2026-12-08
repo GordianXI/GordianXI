@@ -3176,7 +3176,7 @@ namespace Gordian.Engine.Actions
         }
 
         private const string UiLayoutUsage =
-            "Usage: /uilayout [unlock | lock | grid <on|off|4-64> | snap <on|off> | snap edges <on|off> | scale <n> | display <auto|off> | skin <1-8> | tp <on|off> | merits <on|off> | buffs <on|off|left|right> | names <n|default> | font log size <1-3|default> | reset [positions|sizes]] or /uilayout <window> <hide | show | reset | scale <n|default> | move <x> <y> [topleft|topright|bottomleft|bottomright]>. " +
+            "Usage: /uilayout [unlock | lock | grid <on|off|4-64> | snap <on|off> | snap edges <on|off> | scale <n> | display <auto|off> | skin <1-8> | tp <on|off> | merits <on|off> | buffs <on|off|left|right> | names <n|default> | reset [positions|sizes]] or /uilayout <window> <hide | show | reset | scale <n|default> | move <x> <y> [topleft|topright|bottomleft|bottomright]>. " +
             "Windows: log, log2, chat, party, alliance1, alliance2, target, status, menu, query, command, shop, dead, check; help, iteminfo, prompt, comment and eventtext take scale and reset only. Positions are 512x448 layout pixels, measured from the side of the window's anchor corner. " +
             "While unlocked, drag the outlined windows with the mouse, and their corner handles to resize them.";
 
@@ -3218,23 +3218,6 @@ namespace Gordian.Engine.Actions
                 // #621: drops every window's own scale (set by its resize handle or /uilayout <window> scale).
                 layout.ResetSizes();
                 return PlayerActionResult.Ok("Every stock window is back at the global scale.", Kind);
-            }
-            if (first == "font" && parts.Length == 4 && parts[1].Equals("log", StringComparison.OrdinalIgnoreCase)
-                && parts[2].Equals("size", StringComparison.OrdinalIgnoreCase))
-            {
-                // Opt-in (#617, not in the legacy client): whole-number sizes of the log-font text (the chat log and input line,
-                // the help bar, the text boxes); menus keep retail size.
-                int size;
-                if (parts[3].Equals("default", StringComparison.OrdinalIgnoreCase)) size = 1;
-                else if (!int.TryParse(parts[3].TrimEnd('x', 'X'), NumberStyles.Integer, CultureInfo.InvariantCulture, out size)
-                    || size < StockUiLayout.MinLogTextSize || size > StockUiLayout.MaxLogTextSize)
-                {
-                    return PlayerActionResult.Warn($"Log text size is a whole number from {StockUiLayout.MinLogTextSize} to {StockUiLayout.MaxLogTextSize}: /uilayout font log size <n|default>.", Kind);
-                }
-                layout.SetLogTextSize(size);
-                return PlayerActionResult.Ok(layout.LogTextSize == 1
-                    ? "Log text at retail size."
-                    : $"Log text {layout.LogTextSize}x: the chat log and input line, the help bar and the text boxes (menus keep retail size).", Kind);
             }
             if (first is "unlock" or "lock" && parts.Length == 1)
             {
@@ -3389,8 +3372,7 @@ namespace Gordian.Engine.Actions
                 (layout.NamePlateScale != 1.0f ? $", name plates {layout.NamePlateScale:0.##}x" : string.Empty) +
                 (layout.ShowGrid ? $", grid shown ({layout.GridSize} units)" : string.Empty) +
                 (layout.SnapToGrid ? $", snap to the {layout.GridSize}-unit grid" : string.Empty) +
-                (layout.SnapToEdges ? ", snap to edges" : string.Empty) +
-                (layout.LogTextSize != 1 ? $", log text {layout.LogTextSize}x" : string.Empty));
+                (layout.SnapToEdges ? ", snap to edges" : string.Empty));
             var overrides = layout.GetOverrides();
             if (overrides.Count == 0) return sb.Append("; every window at its retail placement.").ToString();
             foreach (var (id, o) in overrides)

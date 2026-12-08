@@ -113,37 +113,33 @@ namespace Gordian.App.Graphics
         /// a box <paramref name="width"/> x <paramref name="height"/> layout px wide and tall at scale <paramref name="scale"/>;
         /// lines past the box's height are left out. <paramref name="linePitch"/> overrides the font's pitch (the shop info's 14 px);
         /// a line whose <paramref name="tinted"/> flag is set takes <paramref name="tint"/> instead of <paramref name="color"/> (an
-        /// augment page's lines, #800). <paramref name="textSize"/> (#617) draws the text that many times larger, its pitch with it,
-        /// in the same box.
+        /// augment page's lines, #800).
         /// </summary>
         public static void DrawLines(StockUiRenderer renderer, UiFont font, StockUiLogFont? logFont, IReadOnlyList<string> lines,
             float x, float y, float width, float height, float scale, UiColor? color = null, float? linePitch = null,
-            IReadOnlyList<bool>? tinted = null, UiColor? tint = null, int textSize = 1)
+            IReadOnlyList<bool>? tinted = null, UiColor? tint = null)
         {
             if (lines.Count == 0 || width <= 0 || height <= 0) return;
-            int t = Math.Max(1, textSize);
-            float pitch = (linePitch ?? LinePitch(font, logFont)) * t;
+            float pitch = linePitch ?? LinePitch(font, logFont);
             int fit = Math.Min(lines.Count, Math.Max(1, StockUiTextLayout.LinesIn(height, pitch)));
             renderer.SetClip(x, y, width * scale, height * scale);
             for (int i = 0; i < fit; i++)
             {
-                DrawLine(renderer, font, logFont, lines[i], x, y + i * pitch * scale, scale * t, tinted != null && i < tinted.Count && tinted[i] ? tint : color);
+                DrawLine(renderer, font, logFont, lines[i], x, y + i * pitch * scale, scale, tinted != null && i < tinted.Count && tinted[i] ? tint : color);
             }
             renderer.ClearClip();
         }
 
         /// <summary>
         /// Wraps <paramref name="text"/> to the box (<see cref="StockUiTextLayout.Wrap"/>) and draws it there
-        /// (<see cref="DrawLines"/>); returns the lines drawn. At a <paramref name="textSize"/> above 1 (#617) the text wraps to the
-        /// same box in larger glyphs, so it takes more, taller lines.
+        /// (<see cref="DrawLines"/>); returns the lines drawn.
         /// </summary>
         public static int DrawWrapped(StockUiRenderer renderer, UiFont font, StockUiLogFont? logFont, string? text,
-            float x, float y, float width, float height, float scale, UiColor? color = null, bool keepBlankLines = false, int textSize = 1)
+            float x, float y, float width, float height, float scale, UiColor? color = null, bool keepBlankLines = false)
         {
-            int t = Math.Max(1, textSize);
-            int maxLines = Math.Max(1, StockUiTextLayout.LinesIn(height, LinePitch(font, logFont) * t));
-            var lines = StockUiTextLayout.Wrap(text, Measure(font, logFont), width / t, maxLines, keepBlankLines);
-            DrawLines(renderer, font, logFont, lines, x, y, width, height, scale, color, textSize: t);
+            int maxLines = Math.Max(1, StockUiTextLayout.LinesIn(height, LinePitch(font, logFont)));
+            var lines = StockUiTextLayout.Wrap(text, Measure(font, logFont), width, maxLines, keepBlankLines);
+            DrawLines(renderer, font, logFont, lines, x, y, width, height, scale, color);
             return lines.Count;
         }
     }

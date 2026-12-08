@@ -207,6 +207,102 @@ namespace Gordian.App.Tests.Graphics
         }
 
         /// <summary>
+        /// Log-font text drawn at a size of its own (the event text, a resized log; #621 round 3) has no dark lines along its
+        /// glyphs' edges: each glyph's quad is filtered bilinearly, and at the quad's edge the filter reads the texel just outside
+        /// its atlas cell, which was the next cell's outline before the atlas kept a transparent gutter between cells. Every
+        /// printable character is drawn at 1.5x over a light background; for each glyph whose cell's outer ring (its outline pad)
+        /// is empty, the quad's outermost screen pixels must be the background. Writes logfont_1_5x.png when GORDIAN_UI_DUMP is set.
+        /// </summary>
+        [Fact]
+        public void LogFontAtOneAndAHalf_HasNoLinesAlongItsGlyphs()
+        {
+            RetailData.SkipIfMissing(windowsOnly: true);
+            var rm = new Gordian.Core.Resources.ResourceManager(GameDirectory);
+            rm.InitializeFileTable();
+            var library = UiResourceLibrary.Load(rm);
+            var logFont = library != null ? StockUiLogFont.FromLibrary(library) : null;
+            if (library == null || logFont == null) return;
+
+            const uint width = 720, height = 280;
+            const float scale = 1.5f, pitch = 44;
+            IntPtr hwnd = CreateWindowExW(0, "static", "StockUiLogFontEdgeTest", unchecked((int)0x80000000), 0, 0, (int)width, (int)height, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+            var devices = new VeldridDeviceManager();
+            devices.Initialize(NeoVeldrid.SwapchainSource.CreateWin32(hwnd, IntPtr.Zero), width, height, GraphicsBackendPreference.Direct3D11, vsync: false);
+            var gd = devices.Device;
+            if (gd == null) { DestroyWindow(hwnd); return; }
+            try
+            {
+                var format = gd.SwapchainFramebuffer.ColorTargets[0].Target.Format;
+                var color = gd.ResourceFactory.CreateTexture(NeoVeldrid.TextureDescription.Texture2D(width, height, 1, 1, format, NeoVeldrid.TextureUsage.RenderTarget | NeoVeldrid.TextureUsage.Sampled));
+                var framebuffer = gd.ResourceFactory.CreateFramebuffer(new NeoVeldrid.FramebufferDescription(null, color));
+                var cl = gd.ResourceFactory.CreateCommandList();
+                cl.Begin();
+                cl.SetFramebuffer(framebuffer);
+                cl.ClearColorTarget(0, new NeoVeldrid.RgbaFloat(0.9f, 0.9f, 0.9f, 1.0f));
+                cl.End();
+                gd.SubmitCommands(cl);
+
+                // Each character on its own, its quad's top left at a whole pixel (StockUiLogFont.Draw snaps it there).
+                int pad = Math.Max(1, logFont.SourceCell / 16), cell = logFont.SourceCell + 2 * pad;
+                float quad = cell * 16f / logFont.SourceCell * scale, screenPad = pad * 16f / logFont.SourceCell * scale;
+                var placed = new System.Collections.Generic.List<(char C, int X, int Y)>();
+                using var renderer = new StockUiRenderer(gd, framebuffer.OutputDescription);
+                renderer.Begin(library);
+                for (char c = '!'; c <= '~'; c++)
+                {
+                    int i = c - '!';
+                    float x = 10 + i % 16 * pitch, y = 10 + i / 16 * pitch;
+                    logFont.Draw(renderer, c.ToString(), x + screenPad, y + screenPad, scale, new UiColor(0x80, 0x80, 0x80, 0x80));
+                    placed.Add((c, (int)MathF.Round(x), (int)MathF.Round(y)));
+                }
+                renderer.End(framebuffer, width, height);
+
+                var pixels = ReadBack(gd, color, width, height);
+                string? dumpDir = Environment.GetEnvironmentVariable("GORDIAN_UI_DUMP");
+                if (!string.IsNullOrEmpty(dumpDir))
+                {
+                    Directory.CreateDirectory(dumpDir);
+                    SavePng(Path.Combine(dumpDir, "logfont_1_5x.png"), pixels, (int)width, (int)height);
+                }
+
+                var background = Pixel(pixels, width, 2, 2);
+                int checkedGlyphs = 0;
+                var lines = new System.Collections.Generic.List<string>();
+                foreach (var (c, qx, qy) in placed)
+                {
+                    // Only glyphs whose own outline pad is empty: their quad's edge must show nothing at all.
+                    var (ax, ay) = logFont.CellOrigin(c);
+                    bool emptyRing = true;
+                    for (int k = 0; k < cell && emptyRing; k++)
+                    {
+                        emptyRing = Alpha(ax + k, ay) == 0 && Alpha(ax + k, ay + cell - 1) == 0
+                            && Alpha(ax, ay + k) == 0 && Alpha(ax + cell - 1, ay + k) == 0;
+                    }
+                    if (!emptyRing) continue;
+                    checkedGlyphs++;
+                    int size = (int)MathF.Floor(quad);
+                    for (int k = 0; k < size; k++)
+                    {
+                        foreach (var (px, py) in new[] { (qx + k, qy), (qx + k, qy + size - 1), (qx, qy + k), (qx + size - 1, qy + k) })
+                        {
+                            var p = Pixel(pixels, width, px, py);
+                            int diff = Math.Abs(p.R - background.R) + Math.Abs(p.G - background.G) + Math.Abs(p.B - background.B);
+                            if (diff > 12) lines.Add($"'{c}' at ({px},{py}): {p}");
+                        }
+                    }
+                }
+                Assert.True(checkedGlyphs > 40, $"only {checkedGlyphs} glyphs with an empty outline ring");
+                Assert.True(lines.Count == 0, $"{lines.Count} edge pixels off the background, e.g. {string.Join("; ", lines.GetRange(0, Math.Min(5, lines.Count)))}");
+                byte Alpha(int x, int y) => logFont.Atlas.RgbaPixels[(y * logFont.Atlas.Width + x) * 4 + 3];
+            }
+            finally
+            {
+                devices.Dispose();
+                DestroyWindow(hwnd);
+            }
+        }
+
+        /// <summary>
         /// Renders the open main menu (cursor on the third entry) and a "Log out?" prompt at 1:1 through the menu
         /// controller and <see cref="StockUiMenuWindow"/>; writes gpu_menu.png when GORDIAN_UI_DUMP is set.
         /// </summary>
@@ -1286,12 +1382,11 @@ namespace Gordian.App.Tests.Graphics
         }
 
         /// <summary>
-        /// The opt-in log text size (#617) at 2x: an eight-line Window 1 keeps its frame and shows two larger rows above a
-        /// taller input line, the help bar's boxes are a row taller with larger text, and the unlocked overlay draws a resize
-        /// handle (#621) on the window's top-right corner. Writes text_size_2x.png when GORDIAN_UI_DUMP is set.
+        /// An eight-line Window 1 with the input line under its rows, the help bar, and the unlocked overlay's resize handle
+        /// (#621) on the window's top-right corner. Writes log_resize_handle.png when GORDIAN_UI_DUMP is set.
         /// </summary>
         [Fact]
-        public void RendersTheLogAndHelpBarAtTextSize2_WithAResizeHandle()
+        public void RendersTheLogAndHelpBar_WithAResizeHandle()
         {
             RetailData.SkipIfMissing(windowsOnly: true);
             var rm = new Gordian.Core.Resources.ResourceManager(GameDirectory);
@@ -1303,8 +1398,7 @@ namespace Gordian.App.Tests.Graphics
                 || !library.TryGetMenu("inline", out var inline)) return;
 
             const uint width = 900, height = 330;
-            const int size = 2;
-            IntPtr hwnd = CreateWindowExW(0, "static", "StockUiTextSizeTest", unchecked((int)0x80000000), 0, 0, (int)width, (int)height, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+            IntPtr hwnd = CreateWindowExW(0, "static", "StockUiResizeHandleTest", unchecked((int)0x80000000), 0, 0, (int)width, (int)height, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
             var devices = new VeldridDeviceManager();
             devices.Initialize(NeoVeldrid.SwapchainSource.CreateWin32(hwnd, IntPtr.Zero), width, height, GraphicsBackendPreference.Direct3D11, vsync: false);
             var gd = devices.Device;
@@ -1326,27 +1420,26 @@ namespace Gordian.App.Tests.Graphics
                 var lines = new[]
                 {
                     new ChatLogLine(ChatLogChannel.System, "=== Area: Bibiki Bay ===", t),
-                    new ChatLogLine(ChatLogChannel.Say, "Tarudrake : the text is easier to read at twice the size", t.AddSeconds(7)),
+                    new ChatLogLine(ChatLogChannel.Say, "Tarudrake : the log reads better at one and a half", t.AddSeconds(7)),
                     new ChatLogLine(ChatLogChannel.Tell, ">>Cybin : timestamps keep their spacing", t.AddSeconds(12)),
                     new ChatLogLine(ChatLogChannel.Party, "(Tarudrake) 11:11 and 08:08 line up", t.AddSeconds(15)),
                 };
                 var input = new StockUiChatInput();
                 input.Open();
-                input.InsertText("/uilayout font log size 2");
+                input.InsertText("/uilayout log scale 1.5");
 
                 using var renderer = new StockUiRenderer(gd, framebuffer.OutputDescription);
                 renderer.Begin(library);
-                renderer.LogTextSize = size;
                 float frameHeight = log.Frame.Height + StockUiChatWindow.TitleBand;
                 const float width1 = 520;
                 var window1 = new StockUiPlacement(4, height - 4 - frameHeight, 1, false);
-                float strip = StockUiChatWindow.InputHeight(inline.Frame.Height, size);
-                int rows = StockUiChatWindow.RowsThatFit(frameHeight - strip - 1, 8, size);
-                Assert.Equal(2, rows); // the same frame: two 32-px rows above the 38-px input line (six at 1x)
+                float strip = inline.Frame.Height;
+                int rows = StockUiChatWindow.RowsThatFit(frameHeight - strip - 1, 8);
+                Assert.Equal(6, rows); // six 16-px rows above the 22-px input line
                 StockUiChatWindow.DrawLog(renderer, library, log, logFont, font, window1, width1, frameHeight, rows, lines,
-                    timestampMode: 2, scrolledBack: false, "Window 1:Say", selected: false, textSize: size);
+                    timestampMode: 2, scrolledBack: false, "Window 1:Say", selected: false);
                 StockUiChatWindow.DrawInput(renderer, library, logFont, inline,
-                    new StockUiPlacement(4, window1.Y + frameHeight - strip, 1, false), width1, input, 0, size);
+                    new StockUiPlacement(4, window1.Y + frameHeight - strip, 1, false), width1, input, 0);
                 StockUiHelpBar.DrawOnScreen(renderer, library, font, logFont, "Equipment", "Shows the equipment you have on.", 1, width, height);
 
                 // The unlocked overlay's outline and resize handle on the log (anchored bottom-left: handle top-right).
@@ -1361,10 +1454,10 @@ namespace Gordian.App.Tests.Graphics
                 if (!string.IsNullOrEmpty(dumpDir))
                 {
                     Directory.CreateDirectory(dumpDir);
-                    SavePng(Path.Combine(dumpDir, "text_size_2x.png"), pixels, (int)width, (int)height);
+                    SavePng(Path.Combine(dumpDir, "log_resize_handle.png"), pixels, (int)width, (int)height);
                 }
 
-                // The input line's body is opaque navy over its whole taller strip, near its top too.
+                // The input line's body is opaque navy, near its top too.
                 var body = Pixel(pixels, width, 400, (int)(window1.Y + frameHeight - strip + 4));
                 Assert.True(body.B > body.R + 20, $"input line body {body}");
                 // The handle's dark fill on the window's top-right corner, just inside it.

@@ -191,16 +191,18 @@ namespace Gordian.App.Graphics
         /// The palette in play (#339): the held palette's row (Full <c>mcr1long</c> / <c>mcr2long</c>, or the Compact
         /// <c>mcr1pall</c> / <c>mcr2pall</c>) at its authored place (16,48), moved <see cref="CombatShift"/> right when Misc. 2
         /// "Macro Palette Position" says so (Static always, Dynamic while engaged), with each key's macro title and the key picked
-        /// with Left / Right (the d-pad on a pad) highlighted as a selected menu entry. Returns where it was drawn.
+        /// with Left / Right (the d-pad on a pad) highlighted as a selected menu entry. <paramref name="helpBarPush"/> gives how far
+        /// (screen px) the palette moves down to clear a larger help bar (#621 round 3). Returns where it was drawn.
         /// </summary>
         public static StockUiPlacement? DrawPlayPalette(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, MacroController macros,
-            bool compact, bool shifted, float scale, uint width, uint height)
+            bool compact, bool shifted, float scale, uint width, uint height, Func<UiMenuFrame, float, float>? helpBarPush = null)
         {
             var palette = macros.ShownPalette;
             if (palette == MacroPalette.None || !library.TryGetMenu(StockUiMacroMenus.PaletteMenu(palette, compact), out var definition)) return null;
             var f = definition.Frame;
             var at = StockUiLayout.Place(f.Anchor, f.X, f.Y, f.Width, f.Height, scale, width, height);
             if (shifted) at = at with { X = at.X + CombatShift * scale };
+            if (helpBarPush?.Invoke(f, scale) is float push && push > 0) at = at with { Y = Math.Min(at.Y + push, Math.Max(0, height - f.Height * scale)) };
             // Opaque like the menu windows: the maintainer's retail check (#454, round A1 of the 2026-10-27 test).
             renderer.DrawMenu(definition, at, includeButtons: false, opaqueBody: true);
             int selected = macros.SelectedKey + 1;

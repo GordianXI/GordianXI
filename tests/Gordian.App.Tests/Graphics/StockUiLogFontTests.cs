@@ -31,8 +31,9 @@ namespace Gordian.App.Tests.Graphics
         /// <summary>The atlas alpha of <see cref="Glyph"/>'s cell at sheet pixel (x, y).</summary>
         private static byte AtlasAlpha(StockUiLogFont font, int x, int y)
         {
-            int pad = System.Math.Max(1, font.SourceCell / 16), cell = font.SourceCell + 2 * pad, slot = Glyph - 0x20;
-            int ax = slot % 16 * cell + pad + x, ay = slot / 16 * cell + pad + y;
+            int pad = System.Math.Max(1, font.SourceCell / 16);
+            var (cx, cy) = font.CellOrigin(Glyph);
+            int ax = cx + pad + x, ay = cy + pad + y;
             return font.Atlas.RgbaPixels[(ay * font.Atlas.Width + ax) * 4 + 3];
         }
 

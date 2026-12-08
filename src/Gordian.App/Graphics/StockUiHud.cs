@@ -176,7 +176,6 @@ namespace Gordian.App.Graphics
             Layout.DisplayScale = DisplayScale;
             Settings = session.ActionService.UiSettings;
             Drag = session.ActionService.UiDrag;
-            ApplyLogTextSize(renderer, Layout.LogTextSize);
             EnsureWindowSkin(library, Layout.WindowSkin);
             Drag.BeginFrame(Layout, width, height);
             // The windows with a size but no place of their own (#621 round 2): the help bar, item info, the prompts on the log,
@@ -403,27 +402,6 @@ namespace Gordian.App.Graphics
             DrawLoadingIndicator(renderer, library, width, height);
             renderer.End(framebuffer, width, height);
         }
-
-        /// <summary>
-        /// Applies the drawn character's log text size (#617) for this frame: the renderer carries it to the help bar and the
-        /// text boxes, and the item descriptions wrap and page for it (a new size gives a new measure, so open descriptions are
-        /// built again).
-        /// </summary>
-        private void ApplyLogTextSize(StockUiRenderer renderer, int size)
-        {
-            renderer.LogTextSize = size;
-            size = renderer.LogTextSize;
-            if (_logFont is not { } wrapFont || _font is not { } font) return;
-            if (size == _descriptionTextSize && ReferenceEquals(wrapFont, _descriptionFont)) return;
-            _descriptionTextSize = size;
-            _descriptionFont = wrapFont;
-            var measure = StockUiTextBoxes.Measure(font, wrapFont);
-            StockUiItemDescription.TextSize = size;
-            StockUiItemDescription.FontMeasure = size == 1 ? measure : text => measure(text) * size;
-        }
-
-        private int _descriptionTextSize;
-        private StockUiLogFont? _descriptionFont;
 
         private Func<string, float>? _ownWindowScale;
 
@@ -796,7 +774,9 @@ namespace Gordian.App.Graphics
             bool compact = settings.GetValue(StockUiSettingKey.MacroPaletteSize) == 1;
             // Static: always shifted right; Dynamic: while engaged, when retail draws your own HP / MP / TP bars at its left.
             bool shifted = settings.GetValue(StockUiSettingKey.MacroPalettePosition) == 1 || session.ActionService.Combat?.IsEngaged == true;
-            StockUiMacroWindow.DrawPlayPalette(renderer, library, font, macros, compact, shifted, Layout.EffectiveScale, width, height);
+            // The palette always shows with its help bar, so it goes below that bar at its own size (#621 round 3).
+            StockUiMacroWindow.DrawPlayPalette(renderer, library, font, macros, compact, shifted, Layout.EffectiveScale, width, height,
+                (frame, scale) => BelowHelpBarPush(renderer, library, frame, scale, width, height));
             var library2 = macros.Library;
             StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, StockUiMacroMenus.PaletteTitle,
                 $"Macro Set {library2.GetBookTitle(library2.CurrentBook)} (#{library2.CurrentSet + 1})", Layout.EffectiveScale, width, height);
@@ -860,8 +840,7 @@ namespace Gordian.App.Graphics
         {
             var font = _logFont;
             if (font == null || lines.Count == 0) return;
-            // The log text size (#617) applies to the event's screen lines too.
-            float s = renderer.ScaleOf(StockUiWindowIds.EventText, Layout.EffectiveScale) * renderer.LogTextSize;
+            float s = renderer.ScaleOf(StockUiWindowIds.EventText, Layout.EffectiveScale);
             float k = height / EventTextReferenceHeight;
             float x = codeX * k;
             float y = codeY * k - StockUiLogFont.CellHeight * s / 2f;
@@ -1228,6 +1207,18 @@ namespace Gordian.App.Graphics
             if (session.ActionService.IsLockedOn && picking == null) StockUiTargetWindow.DrawLockOverlay(renderer, library, placement);
         }
 
+        /// <summary>
+        /// How far (screen px) a window authored at <paramref name="frame"/>, drawn at <paramref name="scale"/>, moves down to
+        /// clear the help bar at its own size (#621 round 3), whether or not a help bar shows this frame; 0 at the bar's retail
+        /// size, or for a window not hanging from the top below the bar's top (<see cref="StockUiWindowPlacement.HelpBarPush(float?, float, float, UiMenuFrame, float)"/>).
+        /// </summary>
+        private float BelowHelpBarPush(StockUiRenderer renderer, UiResourceLibrary library, UiMenuFrame frame, float scale, uint width, uint height)
+        {
+            if (StockUiHelpBar.AuthoredEdges(library) is not { } edges) return 0;
+            float? bottom = StockUiHelpBar.OnScreenBottom(library, renderer.ScaleOf(StockUiWindowIds.HelpBar, Layout.EffectiveScale), width, height);
+            return StockUiWindowPlacement.HelpBarPush(bottom, edges.Top, edges.Bottom, frame, scale);
+        }
+
         private readonly List<float> _statusOpacities = new();
         private readonly List<string?> _statusDurations = new();
 
@@ -1236,8 +1227,15 @@ namespace Gordian.App.Graphics
             var icons = _statusIcons;
             if (icons == null || !library.TryGetMenu("buff", out var grid)) return;
             var ids = session.LocalPlayer.GetStatusEffectIds();
-            var placement = ResolveWindow(StockUiWindowIds.StatusIcons, grid.Frame, width, height, out _);
+            var placement = ResolveWindow(StockUiWindowIds.StatusIcons, grid.Frame, width, height, out bool moved);
             if (placement.Hidden) return;
+            // Unless moved, the icons stand below the help bar at its own size (#621 round 3), whether or not one shows this
+            // frame, so they do not jump as menus open and close; at the bar's retail size nothing moves.
+            if (!moved)
+            {
+                float push = BelowHelpBarPush(renderer, library, grid.Frame, placement.Scale, width, height);
+                if (push > 0) placement = placement with { Y = placement.Y + push };
+            }
             // The grid's frame is only a strip; the draggable extent is the icon slots in use (all of them when empty).
             var extent = StockUiTargetWindow.StatusGridExtent(grid, placement, ids.Count);
             if (ids.Count == 0)
@@ -1287,23 +1285,24 @@ namespace Gordian.App.Graphics
             // Reactive sizing picks each window's line count (and so its frame) from the lines arriving; it shows the
             // maximum while the player reads the window (selected, scrolled back, typing, or placing the UI).
             double now = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
-            // The log text size (#617): the frame keeps its line count (16-px lines) and shows fewer, larger rows; a new line
-            // grows a reactive window by as many frame lines as its rows take.
-            int textSize = renderer.LogTextSize;
-            UpdateLogSizing(_logSizing, chat, Settings, Drag.Unlocked, multi, now, DialogFloors(session, chat, _logFont, _logTextWidth, textSize),
-                NewestRows(chat, _logFont, _logTextWidth, Settings.GetValue(StockUiSettingKey.LogTimestamp), textSize));
+            UpdateLogSizing(_logSizing, chat, Settings, Drag.Unlocked, multi, now, DialogFloors(session, chat, _logFont, _logTextWidth),
+                NewestRows(chat, _logFont, _logTextWidth, Settings.GetValue(StockUiSettingKey.LogTimestamp)));
             // The drawn height follows the line count smoothly: the frame is the next whole line count up, drawn
-            // shorter, its rows held against the bottom edge (StockUiChatWindow.DrawLog's riseRows). An open window is at
-            // least one row of the text size tall (#617), so a row always fits.
-            float display1 = AtLeastOneRow(_logSizing[0].DisplayLines, textSize);
-            if (!TryGetLogFrame(library, (int)Math.Ceiling(display1), out var menu1, out int maxRows1)) return;
-            var placement = ResolveWindow(StockUiWindowIds.Log, menu1.Frame, width, height, out _);
+            // shorter, its rows held against the bottom edge (StockUiChatWindow.DrawLog's riseRows).
+            float display1 = _logSizing[0].DisplayLines;
+            if (!TryGetLogFrame(library, (int)Math.Ceiling(display1), out var menu1, out int maxRows1)
+                || !TryGetLogFrame(library, 8, out var place1, out _)) return;
+            // Window 1 is placed by the eight-line frame whatever its line count (#621 round 3), as Window 2 is: a moved log's
+            // saved position is that frame's corner, so the log keeps its bottom edge as reactive sizing grows and shrinks it
+            // (placed by the frame of the moment, a moved log kept its top instead, and its bottom rose as it shrank). The
+            // authored frames log1..log8 share their bottom edge (layout y 432), so a log at its retail place is unchanged.
+            var placement = ResolveWindow(StockUiWindowIds.Log, place1.Frame, width, height, out _);
             if (placement.Hidden) return;
             float s = placement.Scale;
 
             // Retail leaves a 2-pixel gap between the log and the party window (366 wide at 16 vs 384), measured in
             // the retail arrangement: the log at its authored left edge, the party window at its authored place.
-            var retailLog = StockUiLayout.Place(menu1.Frame.Anchor, menu1.Frame.X, menu1.Frame.Y, menu1.Frame.Width, menu1.Frame.Height, s, width, height);
+            var retailLog = StockUiLayout.Place(place1.Frame.Anchor, place1.Frame.X, place1.Frame.Y, place1.Frame.Width, place1.Frame.Height, s, width, height);
             float rightEdge = width - 16 * s;
             if (party is { Placement.Hidden: false } p)
             {
@@ -1311,10 +1310,10 @@ namespace Gordian.App.Graphics
                 float partyLeft = p.Moved ? StockUiLayout.Place(pf.Anchor, pf.X, pf.Y, pf.Width, pf.Height, p.Placement.Scale, width, height).X : p.Placement.X;
                 rightEdge = partyLeft - 2 * s;
             }
-            float fullWidth = Math.Max(menu1.Frame.Width, (rightEdge - retailLog.X) / s);
+            float fullWidth = Math.Max(place1.Frame.Width, (rightEdge - retailLog.X) / s);
             // A moved log keeps that width, so keep it on screen.
             placement = placement with { X = Math.Clamp(placement.X, 0, Math.Max(0, width - fullWidth * s)) };
-            float logBottom = placement.Y + menu1.Frame.Height * s;
+            float logBottom = placement.Y + place1.Frame.Height * s;
 
             bool horizontal = multi == 2;
             float width1 = fullWidth, width2 = 0;
@@ -1337,18 +1336,11 @@ namespace Gordian.App.Graphics
             if (hasInline)
             {
                 var chatPlacement = ResolveWindow(StockUiWindowIds.ChatInput, inline.Frame, width, height, out inputMoved);
-                inputPlacement = inputMoved ? chatPlacement : new StockUiPlacement(placement.X, logBottom - InputStripHeight() * s, s, chatPlacement.Hidden);
-                if (inputMoved)
-                {
-                    // A taller line (#617) stays on screen.
-                    float h = InputStripHeight() * inputPlacement.Scale;
-                    inputPlacement = inputPlacement with { Y = Math.Clamp(inputPlacement.Y, 0, Math.Max(0, height - h)) };
-                }
+                inputPlacement = inputMoved ? chatPlacement : new StockUiPlacement(placement.X, logBottom - inline.Frame.Height * s, s, chatPlacement.Hidden);
             }
-            float InputStripHeight() => StockUiChatWindow.InputHeight(inline.Frame.Height, textSize);
             bool inputOnWindow1 = inputOpen && !inputMoved && !inputPlacement.Hidden;
             // The room below the rows of Window 1 or the full log: the input line and 1 px above it, else the padding.
-            float bottomRoom = inputOnWindow1 ? InputStripHeight() + 1 : StockUiChatWindow.BottomPadding;
+            float bottomRoom = inputOnWindow1 ? inline.Frame.Height + 1 : StockUiChatWindow.BottomPadding;
 
             // The full-screen log (Confirm with the log selected) takes the log's place: Window 1's left edge and width,
             // from near the top of the screen down to the log's bottom edge. An input line opened over it (Space, the chat
@@ -1357,7 +1349,7 @@ namespace Gordian.App.Graphics
             if (chat.FullLogOpen && logFont != null)
             {
                 int pageRows = StockUiChatWindow.DrawFullLog(renderer, library, logFont, chat, placement.X, logBottom, width1, s,
-                    Settings.GetValue(StockUiSettingKey.LogTimestamp), Settings, bottomRoom, inputOpen, textSize);
+                    Settings.GetValue(StockUiSettingKey.LogTimestamp), Settings, bottomRoom, inputOpen);
                 if (pageRows > 0) chat.FullLogPageLines = pageRows;
                 _window1Top = StockUiChatWindow.FullLogTop * s;
                 _window1Left = (placement.X, s);
@@ -1377,13 +1369,13 @@ namespace Gordian.App.Graphics
             if (display1 > 0.01f)
             {
                 DrawLog(renderer, library, chat.Log, 1, menu1, window1, width1, height1,
-                    StockUiChatWindow.RowsThatFit(textBottom1, maxRows1, textSize), multi != 0 ? $"Window 1:{modeLabel}" : modeLabel,
-                    chat.IsLogSelected, logFont, rise1, textSize);
-                Drag.Register(StockUiWindowIds.Log, menu1.Frame, placement, window1.X, window1.Y, width1 * s, height1 * s);
+                    StockUiChatWindow.RowsThatFit(textBottom1, maxRows1), multi != 0 ? $"Window 1:{modeLabel}" : modeLabel,
+                    chat.IsLogSelected, logFont, rise1);
+                Drag.Register(StockUiWindowIds.Log, place1.Frame, placement, window1.X, window1.Y, width1 * s, height1 * s);
                 _logWindowRects.Add((window1.X, window1.Y, width1 * s, height1 * s));
             }
 
-            float display2 = AtLeastOneRow(_logSizing[1].DisplayLines, textSize);
+            float display2 = _logSizing[1].DisplayLines;
             if (multi != 0 && display2 > 0.01f && TryGetLogFrame(library, (int)Math.Ceiling(display2), out var menu2, out int maxRows2)
                 && TryGetLogFrame(library, 8, out var place2, out _))
             {
@@ -1418,8 +1410,8 @@ namespace Gordian.App.Graphics
                     }
                     var window2 = new StockUiPlacement(x2, bottom2 - height2 * s2, s2, false);
                     DrawLog(renderer, library, chat.Log, 2, menu2, window2, width2, height2,
-                        StockUiChatWindow.RowsThatFit(fullHeight2 - StockUiChatWindow.BottomPadding, maxRows2, textSize), "Window 2",
-                        chat.IsLogSelected, logFont, rise2, textSize);
+                        StockUiChatWindow.RowsThatFit(fullHeight2 - StockUiChatWindow.BottomPadding, maxRows2), "Window 2",
+                        chat.IsLogSelected, logFont, rise2);
                     var origin2 = new StockUiPlacement(x2, bottom2 - place2.Frame.Height * s2, s2, false);
                     Drag.Register(StockUiWindowIds.Log2, place2.Frame, origin2, window2.X, window2.Y, width2 * s2, height2 * s2,
                         fixedCorner: horizontal ? UiAnchor.BottomRight : UiAnchor.BottomLeft);
@@ -1435,24 +1427,24 @@ namespace Gordian.App.Graphics
                 float inputWidth = width1;
                 float inputScale = inputPlacement.Scale;
                 if (inputMoved) inputPlacement = inputPlacement with { X = Math.Clamp(inputPlacement.X, 0, Math.Max(0, width - inputWidth * inputScale)) };
-                float stripHeight = InputStripHeight();
+                float stripHeight = inline.Frame.Height;
                 if (!inputOpen || logFont == null)
                 {
                     if (Drag.Unlocked)
                     {
-                        renderer.DrawMenu(inline, inputPlacement, includeButtons: false, inputWidth, opaqueBody: true, frameHeight: textSize > 1 ? stripHeight : null);
+                        renderer.DrawMenu(inline, inputPlacement, includeButtons: false, inputWidth, opaqueBody: true);
                         Drag.Register(StockUiWindowIds.ChatInput, inline.Frame, inputPlacement, hitWidth: inputWidth * inputScale, hitHeight: stripHeight * inputScale, placeholder: true);
                     }
                     return;
                 }
-                StockUiChatWindow.DrawInput(renderer, library, logFont, inline, inputPlacement, inputWidth, input, Stopwatch.GetTimestamp(), textSize);
+                StockUiChatWindow.DrawInput(renderer, library, logFont, inline, inputPlacement, inputWidth, input, Stopwatch.GetTimestamp());
                 Drag.Register(StockUiWindowIds.ChatInput, inline.Frame, inputPlacement, hitWidth: inputWidth * inputScale, hitHeight: stripHeight * inputScale);
             }
         }
 
         private void DrawLog(StockUiRenderer renderer, UiResourceLibrary library, StockUiChatLog log, int window,
             UiMenuDefinition menu, StockUiPlacement placement, float frameWidth, float frameHeight, int rows, string title, bool selected,
-            StockUiLogFont? logFont, float riseRows = 0, int textSize = 1)
+            StockUiLogFont? logFont, float riseRows = 0)
         {
             if (logFont == null)
             {
@@ -1464,7 +1456,7 @@ namespace Gordian.App.Graphics
             log.CopyVisible(window, rows + 2, _logLines);
             StockUiChatWindow.DrawLog(renderer, library, menu, logFont, _font, placement, frameWidth, frameHeight, rows, _logLines,
                 Settings.GetValue(StockUiSettingKey.LogTimestamp), log.ScrollOffset(window) > 0, title, selected, _dialogWaiting,
-                _logScroll[Math.Clamp(window - 1, 0, 1)], Settings, riseRows, textSize);
+                _logScroll[Math.Clamp(window - 1, 0, 1)], Settings, riseRows);
         }
 
         /// <summary>Each log window's slide of newly arrived rows (see StockUiChatWindow.LogScrollState).</summary>
@@ -1533,28 +1525,19 @@ namespace Gordian.App.Graphics
         /// <summary>
         /// Counts the wrapped rows of a log window's newest lines (window, line count), as the log draws them, so a line that wraps
         /// grows the window by all its rows (#519). Null before the log font loads (each line then counts one row).
-        /// At a larger log text size (#617) a row takes that many frame lines, and the lines wrap to the width in the text's units.
         /// </summary>
-        private static Func<int, int, int>? NewestRows(StockUiChat chat, StockUiLogFont? logFont, float[] textWidth, int timestamp, int textSize = 1)
+        private static Func<int, int, int>? NewestRows(StockUiChat chat, StockUiLogFont? logFont, float[] textWidth, int timestamp)
         {
             if (logFont == null) return null;
-            int t = Math.Max(1, textSize);
             return (window, count) =>
             {
                 var lines = new List<ChatLogLine>(count);
                 chat.Log.CopyVisible(window, count, lines);
                 int rows = 0;
-                foreach (var line in lines) rows += StockUiChatLog.GetWrappedRows(line, logFont.GetAdvance, textWidth[window - 1] / t, timestamp).Count;
-                return Math.Max(count, rows) * t;
+                foreach (var line in lines) rows += StockUiChatLog.GetWrappedRows(line, logFont.GetAdvance, textWidth[window - 1], timestamp).Count;
+                return Math.Max(count, rows);
             };
         }
-
-        /// <summary>
-        /// A log window's displayed line count (16-px frame lines) held at one row of the text size (#617) once it is fully open,
-        /// so a frame shorter than one larger row (Maximum lines below the size) still shows a row.
-        /// </summary>
-        internal static float AtLeastOneRow(float displayLines, int textSize) =>
-            textSize > 1 && displayLines >= 1 ? Math.Max(displayLines, textSize) : displayLines;
 
         /// <summary>Each log window's text width as last drawn (authored pixels), for working out how many rows a dialog line takes.</summary>
         private readonly float[] _logTextWidth = { 366 - StockUiChatWindow.TextLeft - StockUiChatWindow.TextRight, 366 - StockUiChatWindow.TextLeft - StockUiChatWindow.TextRight };
@@ -1564,9 +1547,8 @@ namespace Gordian.App.Graphics
         /// added to that window (<see cref="Gordian.Engine.Events.EventDialogController.DialogLogMark"/>), the window still growing and
         /// shrinking above that. Zero when nothing waits.
         /// </summary>
-        private static (int Window1, int Window2) DialogFloors(CharacterSession session, StockUiChat chat, StockUiLogFont? logFont, float[] textWidth, int textSize = 1)
+        private static (int Window1, int Window2) DialogFloors(CharacterSession session, StockUiChat chat, StockUiLogFont? logFont, float[] textWidth)
         {
-            int t = Math.Max(1, textSize);
             if (!session.Events.IsWaitingForConfirm) return (0, 0);
             var mark = session.Events.DialogLogMark;
             int timestamp = session.ActionService.UiSettings.GetValue(StockUiSettingKey.LogTimestamp);
@@ -1576,10 +1558,10 @@ namespace Gordian.App.Graphics
                 if (added <= 0) return 0;
                 var lines = new List<ChatLogLine>();
                 chat.Log.CopyVisible(window, (int)Math.Min(added, 40), lines);
-                if (logFont == null) return lines.Count * t;
+                if (logFont == null) return lines.Count;
                 int rows = 0;
-                foreach (var line in lines) rows += StockUiChatLog.GetWrappedRows(line, logFont.GetAdvance, textWidth[window - 1] / t, timestamp).Count;
-                return Math.Max(1, rows) * t;
+                foreach (var line in lines) rows += StockUiChatLog.GetWrappedRows(line, logFont.GetAdvance, textWidth[window - 1], timestamp).Count;
+                return Math.Max(1, rows);
             }
             return (Rows(1, mark.Window1), chat.Log.MultiWindow ? Rows(2, mark.Window2) : 0);
         }
@@ -1595,10 +1577,9 @@ namespace Gordian.App.Graphics
             var settings = session.ActionService.UiSettings;
             int multi = settings.GetValue(StockUiSettingKey.LogMultiWindow);
             session.Chat.SetMultiWindow(multi != 0);
-            int textSize = Math.Clamp(session.ActionService.UiLayout.LogTextSize, StockUiLayout.MinLogTextSize, StockUiLayout.MaxLogTextSize);
             UpdateLogSizing(LogSizingFor(session), session.Chat, settings, session.ActionService.UiDrag.Unlocked, multi,
-                Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency, DialogFloors(session, session.Chat, _logFont, _logTextWidth, textSize),
-                NewestRows(session.Chat, _logFont, _logTextWidth, settings.GetValue(StockUiSettingKey.LogTimestamp), textSize));
+                Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency, DialogFloors(session, session.Chat, _logFont, _logTextWidth),
+                NewestRows(session.Chat, _logFont, _logTextWidth, settings.GetValue(StockUiSettingKey.LogTimestamp)));
         }
 
         /// <summary>

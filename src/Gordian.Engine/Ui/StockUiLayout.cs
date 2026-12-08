@@ -243,16 +243,6 @@ namespace Gordian.Engine.Ui
         public const int DefaultGridSize = 32, MinGridSize = 4, MaxGridSize = 64;
 
         /// <summary>
-        /// Opt-in (#617, not in the legacy client): the size of the free-flowing log-font text, a whole multiple of retail's
-        /// 16-px row (<c>/uilayout font log size &lt;n&gt;</c>). It applies to the chat log and its timestamps, the chat input
-        /// line and caret, the help bar, the Check window's comment, the item info description and the event's screen text;
-        /// menus keep retail size (their rows are fixed-size sprites). 1 (retail) by default.
-        /// </summary>
-        public int LogTextSize { get; set; } = 1;
-
-        public const int MinLogTextSize = 1, MaxLogTextSize = 3;
-
-        /// <summary>
         /// The range and step of a window's own scale set by dragging its resize handle in the unlocked UI (#621): 0.5x to 3x in
         /// quarter steps. <c>/uilayout &lt;window&gt; scale</c> still takes any value in its wider range.
         /// </summary>
@@ -508,13 +498,6 @@ namespace Gordian.Engine.Ui
             Changed?.Invoke();
         }
 
-        /// <summary>Sets the log-font text size (#617), clamped to <see cref="MinLogTextSize"/>-<see cref="MaxLogTextSize"/>.</summary>
-        public void SetLogTextSize(int size)
-        {
-            lock (_sync) LogTextSize = Math.Clamp(size, MinLogTextSize, MaxLogTextSize);
-            Changed?.Invoke();
-        }
-
         /// <summary>Restores one window's authored placement.</summary>
         public void Reset(string windowId)
         {
@@ -601,7 +584,6 @@ namespace Gordian.Engine.Ui
                 ShowMeritCategoryTotals = false;
                 PartyStatusIconSide = PartyStatusIconSide.Left;
                 NamePlateScale = 1.0f;
-                LogTextSize = 1;
             }
             Changed?.Invoke();
         }
@@ -654,7 +636,6 @@ namespace Gordian.Engine.Ui
                         layout.Scale = Math.Clamp(layout.Scale, 0.25f, 8.0f);
                         layout.WindowSkin = Math.Clamp(layout.WindowSkin, 1, UiResourceLibrary.WindowSkinCount);
                         layout.GridSize = Math.Clamp(layout.GridSize, MinGridSize, MaxGridSize);
-                        layout.LogTextSize = Math.Clamp(layout.LogTextSize, MinLogTextSize, MaxLogTextSize);
                         return layout;
                     }
                 }

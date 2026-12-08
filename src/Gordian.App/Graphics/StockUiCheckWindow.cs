@@ -1,7 +1,5 @@
 // src/Gordian.App/Graphics/StockUiCheckWindow.cs
 using System;
-using System.Collections.Generic;
-using System.Linq;
 using Gordian.Core.Network.Packets;
 using Gordian.Core.Resources.Ui;
 using Gordian.Engine.Ui;
@@ -92,42 +90,18 @@ namespace Gordian.App.Graphics
             if (lines.Count == 0 || !library.TryGetMenu(StockUiCheck.CommentMenu, out var comment)) return;
             // The comment has a size of its own (#621 round 2): its left edge where the check window puts it, its bottom on the log.
             float s = renderer.ScaleOf(StockUiWindowIds.CheckComment, placement.Scale);
-            int t = renderer.LogTextSize;
-            var shown = CommentRows(lines, StockUiTextBoxes.Measure(font, logFont), comment.Frame.Width, t);
-            float frameHeight = CommentHeight(comment.Frame.Height, shown.Count, t);
             var beside = StockUiWindowPlacement.Beside(placement, frame, comment.Frame) with { Scale = s };
-            float h = frameHeight * s;
+            float h = comment.Frame.Height * s;
             float? hidden = screen.Height > 0
-                ? StockUiLayout.Place(comment.Frame.Anchor, comment.Frame.X, comment.Frame.Y, comment.Frame.Width, frameHeight, s, screen.Width, screen.Height).Y
+                ? StockUiLayout.Place(comment.Frame.Anchor, comment.Frame.X, comment.Frame.Y, comment.Frame.Width, comment.Frame.Height, s, screen.Width, screen.Height).Y
                 : null;
             var at = beside with { Y = StockUiWindowPlacement.TopOnLog(screen, s, h, beside.Y, hidden) };
             renderer.ReportResizable(StockUiWindowIds.CheckComment, comment.Frame, at, comment.Frame.Width * s, h, UiAnchor.BottomLeft);
-            renderer.DrawMenu(comment, at, includeButtons: false, opaqueBody: true, frameHeight: frameHeight != comment.Frame.Height ? frameHeight : null);
-            for (int i = 0; i < shown.Count; i++)
+            renderer.DrawMenu(comment, at, includeButtons: false, opaqueBody: true);
+            for (int i = 0; i < lines.Count && i < 3; i++)
             {
-                StockUiTextBoxes.DrawLine(renderer, font, logFont, shown[i], at.X + CommentTextX * s, at.Y + (CommentTextY + i * StockUiLogFont.CellHeight * t) * s, s * t);
+                StockUiTextBoxes.DrawLine(renderer, font, logFont, lines[i], at.X + CommentTextX * s, at.Y + (CommentTextY + i * StockUiLogFont.CellHeight) * s, s);
             }
         }
-
-        /// <summary>The bazaar message's most lines (three 16 px rows fill the 56 px comment window).</summary>
-        public const int CommentMaxLines = 3;
-
-        /// <summary>
-        /// The bazaar message's lines as drawn: retail's up to three at text size 1; at a larger log text size (#617) the message
-        /// wraps again to the window's text width in the larger glyphs, its own line breaks kept, every line shown (the window
-        /// grows to fit them, <see cref="CommentHeight"/>).
-        /// </summary>
-        public static IReadOnlyList<string> CommentRows(IReadOnlyList<string> lines, Func<string, float> measure, float frameWidth, int textSize)
-        {
-            if (textSize <= 1) return lines.Count <= CommentMaxLines ? lines : lines.Take(CommentMaxLines).ToList();
-            var rows = new List<string>();
-            float width = (frameWidth - 2 * CommentTextX) / textSize;
-            foreach (var line in lines.Take(CommentMaxLines)) rows.AddRange(StockUiTextLayout.Wrap(line, measure, width));
-            return rows;
-        }
-
-        /// <summary>The comment window's height (layout px) for <paramref name="rows"/> lines at a text size: the frame's, or taller to fit them.</summary>
-        public static float CommentHeight(float frameHeight, int rows, int textSize) =>
-            Math.Max(frameHeight, CommentTextY + rows * StockUiLogFont.CellHeight * Math.Max(1, textSize) + 4);
     }
 }
