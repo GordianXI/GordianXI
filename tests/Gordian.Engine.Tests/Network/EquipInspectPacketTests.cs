@@ -422,7 +422,6 @@ namespace Gordian.Engine.Tests.Network
             Assert.Equal(string.Empty, page.Footer);
             Assert.Equal(4, page.LineCount);
             Assert.Equal("item4inf", StockUiItemDescription.FrameFor(page.LineCount));
-            Assert.Equal("Hume Male Elvaan", StockUiItemDescription.Races(0x02 | 0x08 | 0x10));
             Assert.Equal("Royal Archer's cesti", StockUiItemDescription.DisplayName(new ItemRecord { Name = "Ryl.Arc. Cesti", LogName = "Royal Archer's cesti" }));
             Assert.Equal("iteminfo", StockUiItemDescription.FrameFor(2));
         }

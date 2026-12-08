@@ -30,7 +30,10 @@ namespace Gordian.Engine.Tests.Ui
             [Thunderbolt] = "Thunderbolt",
         };
 
-        /// <summary>Five blue spells with their retail levels (mgc_) and menu order, and the Unbridled Thunderbolt.</summary>
+        /// <summary>
+        /// Five blue spells with their retail levels (mgc_), and the Unbridled Thunderbolt (Blue Mage 95). The menu indices run
+        /// against the ids, as the retail table's do, so a list sorted by them shows up (#836: retail sorts by id).
+        /// </summary>
         internal static ActionCatalog Catalog()
         {
             var spells = new byte[SpellCommandTables.SpellRecordSize * 1024];
@@ -39,7 +42,7 @@ namespace Gordian.Engine.Tests.Ui
             TestCatalog.Spell(spells, MetallicBody, kind: 6, flags: 0x01, mp: 19, menu: 3, (Blu, 8));
             TestCatalog.Spell(spells, VenomShell, kind: 6, flags: 0x20, mp: 86, menu: 4, (Blu, 42));
             TestCatalog.Spell(spells, Maelstrom, kind: 6, flags: 0x20, mp: 162, menu: 5, (Blu, 61));
-            TestCatalog.Spell(spells, Thunderbolt, kind: 6, flags: 0x20, mp: 138, menu: 6, (Blu, 1));
+            TestCatalog.Spell(spells, Thunderbolt, kind: 6, flags: 0x20, mp: 138, menu: 6, (Blu, 95));
             var tables = SpellCommandTables.Parse(TestCatalog.Section("mgc_", DatSectionType.SpellList, spells))!;
             return new ActionCatalog(tables, id => Names.GetValueOrDefault(id), _ => null, id => id == Pollen ? "Restores HP." : null);
         }
@@ -71,7 +74,7 @@ namespace Gordian.Engine.Tests.Ui
         {
             public readonly StockUiMenuController Menus = new() { Library = Library() };
             public readonly byte[] Slots = new byte[20];
-            public readonly HashSet<ushort> Learned = new() { Pollen, Sandspin, MetallicBody, VenomShell, Maelstrom };
+            public readonly HashSet<ushort> Learned = new() { Pollen, Sandspin, MetallicBody, VenomShell, Maelstrom, Thunderbolt };
             public readonly List<string> Sent = new();
             public readonly List<string> Notices = new();
             public int Level = 40;
@@ -171,11 +174,12 @@ namespace Gordian.Engine.Tests.Ui
             var learned = slots.BlueSpells;
             Assert.True(learned[0].TypeHeader);
             Assert.True(learned[1].RemoveAll);
-            Assert.Equal(new[] { Pollen, Sandspin, MetallicBody, VenomShell, Maelstrom }, learned.Skip(2).Select(r => r.SpellId));
-            Assert.True(learned[3].IsSet);
+            // Spell id order, and no Unbridled Thunderbolt: no slot takes it (#836, #837: retail on local LandSandBoat, 2026-12-06).
+            Assert.Equal(new[] { VenomShell, Maelstrom, MetallicBody, Sandspin, Pollen }, learned.Skip(2).Select(r => r.SpellId));
+            Assert.Equal("You cannot set Venom Shell at your current level.", learned[2].GreyedReason); // level 42
+            Assert.Equal("You cannot set Maelstrom at your current level.", learned[3].GreyedReason);
             Assert.Null(learned[4].GreyedReason); // Metallic Body, level 8
-            Assert.Equal("You cannot set Venom Shell at your current level.", learned[5].GreyedReason); // level 42
-            Assert.Equal("You cannot set Maelstrom at your current level.", learned[6].GreyedReason);
+            Assert.True(learned[5].IsSet);
             Assert.Equal(Sandspin, slots.BlueDescribedSpell);
         }
 
@@ -190,9 +194,9 @@ namespace Gordian.Engine.Tests.Ui
             var learned = h.Menus.Top!;
             Assert.Equal(StockUiBlueMagicView.Learned, learned.BlueMagicView);
             Assert.True(slots.BlueLearnedOpen);
-            Assert.Equal(Pollen, learned.BlueDescribedSpell); // past "Type" and "(Remove All)"
+            Assert.Equal(VenomShell, learned.BlueDescribedSpell); // past "Type" and "(Remove All)"
 
-            learned.SelectedButtonId = 6; // Venom Shell
+            learned.SelectedButtonId = 3; // Venom Shell
             h.Menus.Activate();
             SpinUntil(() => h.HasSent($"set 0 {VenomShell - 512} False"));
             Assert.Same(slots, h.Menus.Top);
@@ -215,15 +219,15 @@ namespace Gordian.Engine.Tests.Ui
             slots.SelectedButtonId = 6;
             h.Menus.Activate();
             var learned = h.Menus.Top!;
-            Assert.Equal("You do not have enough Blue Magic Points to set Pollen.", learned.BlueSpells[2].GreyedReason);
-            learned.SelectedButtonId = 3;
+            Assert.Equal("You do not have enough Blue Magic Points to set Pollen.", learned.BlueSpells[6].GreyedReason);
+            learned.SelectedButtonId = 7;
             h.Menus.Activate();
             Assert.Contains("You do not have enough Blue Magic Points to set Pollen.", h.Notices);
 
             // The merit and job point bonus the server reports raises the cap.
             h.Bonus = 5;
             h.Menus.RefreshBlueMagic();
-            Assert.Null(learned.BlueSpells[2].GreyedReason);
+            Assert.Null(learned.BlueSpells[6].GreyedReason);
         }
 
         [Fact]
@@ -260,7 +264,7 @@ namespace Gordian.Engine.Tests.Ui
             slots.SelectedButtonId = 1;
             h.Menus.Activate();
             var learned = h.Menus.Top!;
-            learned.SelectedButtonId = 4; // Sandspin, set in slot 2
+            learned.SelectedButtonId = 6; // Sandspin, set in slot 2
             h.Menus.Activate();
             Assert.Contains("Sandspin is already set.", h.Notices);
             learned.SelectedButtonId = 5; // Metallic Body
@@ -366,14 +370,14 @@ namespace Gordian.Engine.Tests.Ui
 
             // Main menu > Magic > Blue Magic: every learned spell; the unset ones greyed, and Confirm says why.
             var rows = StockUiActionMenu.SpellRows(catalog, State(JobId.BlueMage), StockUiActionMenu.BlueMagicKind, null);
-            Assert.Equal(new[] { "Pollen", "Sandspin", "Metallic Body", "Venom Shell", "Maelstrom" }, rows.Select(r => r.Name));
-            Assert.Equal(new[] { "Sandspin", "Venom Shell" }, rows.Where(r => !r.IsGreyed).Select(r => r.Name));
+            Assert.Equal(new[] { "Venom Shell", "Maelstrom", "Metallic Body", "Sandspin", "Pollen" }, rows.Select(r => r.Name)); // id order (#836)
+            Assert.Equal(new[] { "Venom Shell", "Sandspin" }, rows.Where(r => !r.IsGreyed).Select(r => r.Name));
             Assert.Equal(StockUiActionMenu.BlueSpellNotSetText, rows.Single(r => r.Name == "Pollen").GreyedReason);
 
             // The command menu's Magic list and its Blue Magic category: only the set spells.
-            Assert.Equal(new[] { "Sandspin", "Venom Shell" },
+            Assert.Equal(new[] { "Venom Shell", "Sandspin" },
                 StockUiActionMenu.SpellRows(catalog, State(JobId.BlueMage), 0, target, usableOnly: true).Select(r => r.Name));
-            Assert.Equal(new[] { "Sandspin", "Venom Shell" },
+            Assert.Equal(new[] { "Venom Shell", "Sandspin" },
                 StockUiActionMenu.SpellRows(catalog, State(JobId.BlueMage), StockUiActionMenu.BlueMagicKind, target, usableOnly: true).Select(r => r.Name));
 
             // Off Blue Mage the job and level reason comes first, as for any other spell.
@@ -385,7 +389,9 @@ namespace Gordian.Engine.Tests.Ui
         public void BlueMagicList_UnbridledSpellsNeedUnbridledLearningOrWisdom_NotASlot()
         {
             // Retail on local LandSandBoat (#686, 2026-12-05): Blue Mage 99 with nothing set; Thunderbolt is greyed with
-            // "Incorrect job, ..." until Unbridled Learning is used, then listed in the command menu and in white.
+            // "Incorrect job, ..." until Unbridled Learning is used, then listed in the command menu and in white. The command
+            // menu's lists show it greyed before that (#852, 2026-12-06; the maintainer's retail video on PR #860 for the
+            // list of all magic).
             var catalog = Catalog();
             var learned = new HashSet<ushort> { Pollen, Thunderbolt };
             StockUiActionState State(params ushort[] effects) => new()
@@ -400,15 +406,33 @@ namespace Gordian.Engine.Tests.Ui
 
             var rows = StockUiActionMenu.SpellRows(catalog, State(), StockUiActionMenu.BlueMagicKind, null);
             Assert.Equal(StockUiActionMenu.UnbridledInactiveText, rows.Single(r => r.Name == "Thunderbolt").GreyedReason);
-            Assert.Empty(StockUiActionMenu.SpellRows(catalog, State(), 0, target, usableOnly: true));
+            foreach (int kind in new[] { 0, StockUiActionMenu.BlueMagicKind })
+            {
+                var command = Assert.Single(StockUiActionMenu.SpellRows(catalog, State(), kind, target, usableOnly: true));
+                Assert.Equal(("Thunderbolt", StockUiActionMenu.UnbridledInactiveText), (command.Name, command.GreyedReason));
+            }
 
             foreach (ushort effect in new[] { StockUiActionMenu.UnbridledLearningEffect, StockUiActionMenu.UnbridledWisdomEffect })
             {
                 rows = StockUiActionMenu.SpellRows(catalog, State(effect), StockUiActionMenu.BlueMagicKind, null);
                 Assert.Null(rows.Single(r => r.Name == "Thunderbolt").GreyedReason);
                 Assert.Equal(StockUiActionMenu.BlueSpellNotSetText, rows.Single(r => r.Name == "Pollen").GreyedReason);
-                Assert.Equal(new[] { "Thunderbolt" }, StockUiActionMenu.SpellRows(catalog, State(effect), 0, target, usableOnly: true).Select(r => r.Name));
+                foreach (int kind in new[] { 0, StockUiActionMenu.BlueMagicKind })
+                {
+                    var command = Assert.Single(StockUiActionMenu.SpellRows(catalog, State(effect), kind, target, usableOnly: true));
+                    Assert.Equal(("Thunderbolt", (string?)null), (command.Name, command.GreyedReason));
+                }
             }
+
+            // Below its level (Blue Mage 95), and with Blue Mage the support job (retail NIN99/BLU49, 2026-12-06), the
+            // command menu does not list it, as any spell the jobs cannot cast.
+            var low = new StockUiActionState { HasSpell = learned.Contains, MainJob = JobId.BlueMage, MainJobLevel = 94, CurrentMp = 999 };
+            Assert.Empty(StockUiActionMenu.SpellRows(catalog, low, StockUiActionMenu.BlueMagicKind, target, usableOnly: true));
+            var support = new StockUiActionState
+            {
+                HasSpell = learned.Contains, MainJob = JobId.Ninja, MainJobLevel = 99, SubJob = JobId.BlueMage, SubJobLevel = 49, CurrentMp = 999,
+            };
+            Assert.Empty(StockUiActionMenu.SpellRows(catalog, support, StockUiActionMenu.BlueMagicKind, target, usableOnly: true));
         }
 
         /// <summary>The retail Set Spells windows and texts (skipped without the install).</summary>

@@ -25,7 +25,7 @@ namespace Gordian.App.Graphics
         public Vector4 EyePosition;
         public Vector4 WeatherParams; // X = UVOffset.X, Y = UVOffset.Y, Z = Time, W = IsCelestial (1.0 = bypass fog)
         public Vector4 SkyTextureFactor; // Weather-sky generator color (texture factor), read only by the weather-sky shaders
-        public Vector4 SkyLayerParams; // Weather-sky: X = fog enabled, Y = fog toward black (additive layers); actors: Z = target flash, W = event transparency (1 - alpha)
+        public Vector4 SkyLayerParams; // Weather-sky: X = fog enabled, Y = fog toward black (additive layers); distortion: Y = 1 a shifted copy (#882); actors: Z = target flash, W = event transparency (1 - alpha)
         public Vector4 MoonColor; // Moonlight color; the moon shines opposite SunDirection
         public Vector4 TerrainTone; // Terrain highlight shoulder: X = knee, Y = ceiling (Y <= X: plain clamp, as retail); actors leave it 0
     }
@@ -301,6 +301,13 @@ void main()
         /// retail capture of West Ronfaure's torches (a shimmer 3-11 Hz, no rigid shift, about 1 grey level of change; see
         /// docs/rendering/particles.md) and xi-model-viewer's refraction pass (ui/js/particleDrawer.js, a scene grab nudged
         /// by the haze offset over a radial falloff), written anew.
+        /// <para>
+        /// An action's or scene's distortion (#882, <c>SkyLayerParams.y</c> = 1) is a shifted copy instead: over the whole
+        /// quad, hard-edged, the scene is sampled <c>WeatherParams.xy</c> pixels away (left and below, so the copy shows up
+        /// and to the right), tinted by the generator colour at modulate-2x and blended at the particle's alpha (its curve's
+        /// 0x80 = half), whatever the generator's own blend. Retail draws Utsusemi's images so: half-transparent copies of
+        /// everything inside a rectangle.
+        /// </para>
         /// </summary>
         public const string FragmentShaderDistortionGlsl = @"#version 450
 
@@ -332,6 +339,18 @@ layout(set = 1, binding = 1) uniform sampler uSampler;
 void main()
 {
     vec2 size = vec2(textureSize(sampler2D(uScene, uSampler), 0));
+    if (SkyLayerParams.y > 0.5)
+    {
+        float alpha = clamp(SkyTextureFactor.a * fsin_Color.a * 2.0, 0.0, 1.0) * fsin_Fog;
+        if (alpha < 0.004)
+        {
+            discard;
+        }
+        vec2 shifted = clamp((gl_FragCoord.xy + WeatherParams.xy) / size, vec2(0.0), vec2(1.0));
+        vec3 copy = texture(sampler2D(uScene, uSampler), shifted).rgb;
+        fsout_Color = vec4(clamp(copy * 2.0 * fsin_Color.rgb * 2.0 * SkyTextureFactor.rgb, 0.0, 1.0), alpha);
+        return;
+    }
     vec2 c = fsin_TexCoord - 0.5;
     float falloff = clamp(1.0 - 2.0 * length(c), 0.0, 1.0);
     falloff *= falloff;

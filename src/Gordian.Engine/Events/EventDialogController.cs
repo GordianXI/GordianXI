@@ -2002,13 +2002,14 @@ namespace Gordian.Engine.Events
             // Retail's 0x6C (CodeTRANSPAR) and a routine's 0x29 write the same actor colour alpha (#238): Northern San
             // d'Oria 898 makes the Trust Mumor invisible with 0x6C and brings her in only with 70612's main. The routine
             // takes the alpha over from where 0x6C left it. *Inferred from that scene.*
-            double now = ActorColorTrack.Now;
+            // The routine's own hold (0x2E) drops that starting alpha with the routine's changes.
+            Vector4? from = null;
             if (entity.EventAlpha < WorldEntity.OpaqueEventAlpha)
             {
-                entity.ActorColor.FadeTo(now, 0, ActorColorTrack.AsDrawn with { W = Math.Max(0, entity.EventAlpha) / (float)WorldEntity.OpaqueEventAlpha });
+                from = ActorColorTrack.AsDrawn with { W = Math.Max(0, entity.EventAlpha) / (float)WorldEntity.OpaqueEventAlpha };
                 entity.EventAlpha = WorldEntity.OpaqueEventAlpha;
             }
-            entity.ActorColor.Schedule(routine, now, resolve);
+            entity.ActorColor.Schedule(routine, ActorColorTrack.Now, resolve, from);
             if (!_colored.Contains(entity)) _colored.Add(entity);
             return true;
         }

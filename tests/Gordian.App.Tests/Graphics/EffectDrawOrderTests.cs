@@ -63,7 +63,8 @@ namespace Gordian.App.Tests.Graphics
 
         /// <summary>
         /// The opaque snap (#731): a zone's alpha-blended particle mesh at half alpha or more draws opaque, an action
-        /// effect's keeps its alpha (Spirits Within's ground swirl drew as a solid dark ring).
+        /// effect's keeps its alpha (Spirits Within's ground swirl drew as a solid dark ring), and so does a scene file's
+        /// shifted copy (#882).
         /// </summary>
         [Theory]
         [InlineData(false, 0.5f, true)]
@@ -74,6 +75,8 @@ namespace Gordian.App.Tests.Graphics
             var mesh = new WeatherSkyLayer { IsParticleMesh = true, BlendFunc = ParticleBlendFunc.SrcInvSrcAdd };
             Assert.Equal(expected, ZoneTerrainRenderer.SnapsOpaque(mesh, alpha, action));
             Assert.False(ZoneTerrainRenderer.SnapsOpaque(new WeatherSkyLayer { IsParticleMesh = true }, 0.5f, action: false));
+            var copy = new WeatherSkyLayer { IsParticleMesh = true, BlendFunc = ParticleBlendFunc.SrcInvSrcAdd, IsShiftedCopy = true };
+            Assert.False(ZoneTerrainRenderer.SnapsOpaque(copy, alpha, action));
         }
 
         [Fact]

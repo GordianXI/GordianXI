@@ -167,8 +167,9 @@ namespace Gordian.Core.Resources.Graphics
     {
         /// <summary>
         /// Returns the model's effects, or null when it has no generator that draws anything. With
-        /// <paramref name="cameraEffects"/> (a cutscene scene DAT, played by <c>SceneEffectPlayer</c>) the
-        /// camera-following generators are kept as well: the scene draws them in front of the camera. <paramref name="table1"/>
+        /// <paramref name="cameraEffects"/> (a cutscene scene DAT or an action presentation, played by <c>SceneEffectPlayer</c>)
+        /// the camera-following generators are kept as well: the scene draws them in front of the camera; and its Distortion
+        /// generators load as shifted copies (#882, see <c>ZoneDataLoader.ParseZoneContainer</c>). <paramref name="table1"/>
         /// and <paramref name="table2"/> are the zone mesh key tables: a scene DAT's generators may draw Section 0x2E meshes,
         /// stored encrypted like a zone's (#459: Lower Delkfutt's Tower event 37's sea, coral and Bahamut, file 51252
         /// <c>1sea</c> / <c>3sea</c> / <c>4sea</c> / <c>1cor</c>), which without them do not decode and their generators drop.

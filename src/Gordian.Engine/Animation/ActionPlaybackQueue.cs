@@ -135,6 +135,8 @@ namespace Gordian.Engine.Animation
                 // One swing per result: a double attack or dual wield round swings each hit in turn.
                 foreach (var target in record.Targets)
                 {
+                    _world.TryGetByServerId(target.TargetId, out var targetEntity);
+                    float? bearing = BearingOf(actor, targetEntity);
                     foreach (var result in target.Results)
                     {
                         Post(actor, new ActionRequest
@@ -143,6 +145,7 @@ namespace Gordian.Engine.Animation
                             Category = record.Category,
                             Motion = ActionMotion.Swing,
                             SubKind = result.Animation,
+                            TargetBearingRadians = bearing,
                             Hits = [new ActionHit(target.TargetId, result)],
                             ReceivedTimestamp = now,
                             Sink = this
@@ -384,6 +387,20 @@ namespace Gordian.Engine.Animation
             {
                 GordianLog.Debug(LogCategories.Anim, $"0x{entity.ServerId:X8} turned invisible with no hit coming: body fades out now (#777).");
             }
+        }
+
+        /// <summary>
+        /// Where <paramref name="target"/> stands as seen from <paramref name="actor"/>: radians clockwise from the actor's
+        /// server heading, in [0, 2π). Null when either is unknown or they stand on the same spot (#637).
+        /// </summary>
+        internal static float? BearingOf(WorldEntity? actor, WorldEntity? target)
+        {
+            if (actor == null || target == null || ReferenceEquals(actor, target)) return null;
+            float dx = target.Position.X - actor.Position.X;
+            float dz = target.Position.Z - actor.Position.Z;
+            if ((dx * dx) + (dz * dz) < 1e-6f) return null;
+            float bearing = WorldEntity.HeadingOf(dx, dz) - actor.HeadingRadians;
+            return bearing < 0f ? bearing + MathF.Tau : bearing;
         }
 
         /// <summary>

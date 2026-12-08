@@ -172,6 +172,15 @@ namespace Gordian.App.Graphics
         private readonly List<OverheadAnchor> _overheadAnchors = new();
 
         /// <summary>
+        /// Whether the last frame left <paramref name="serverId"/>'s body out because its routine colour had faded it out
+        /// (a summoned avatar before its presentation brings it in, a released one after; #889): its own model's effects are
+        /// not drawn either.
+        /// </summary>
+        public bool IsHiddenByRoutine(uint serverId) => _hiddenByRoutine.Contains(serverId);
+
+        private readonly HashSet<uint> _hiddenByRoutine = new();
+
+        /// <summary>
         /// Where each spawned entity was placed this frame: its model-to-display transform and, for a skinned model drawn
         /// this frame or earlier, its last pose. Actor effects attach to it (joint references and the actor's facing).
         /// </summary>
@@ -602,6 +611,7 @@ namespace Gordian.App.Graphics
             TargetAnchor = null;
             SubTargetAnchor = null;
             _overheadAnchors.Clear();
+            _hiddenByRoutine.Clear();
 
             float fogFar = (environment.FogEnabled && environment.FogEnd > environment.FogStart) ? environment.FogEnd : -1.0f;
             float fogRange = Math.Max(0.001f, fogFar - environment.FogStart);
@@ -805,22 +815,31 @@ namespace Gordian.App.Graphics
 
                 // An event faded it out completely (0x6C to alpha 0): nothing to draw.
                 int eventAlpha = entity.EventAlpha;
-                // A routine's colour fade (0x29: kesu on a despawning entity, the battlefield warps; #206 / #311), and its
-                // RGB (level down's darkening to black and back, #590).
-                var routineColor = Vector3.One;
-                if (entity.ActorColor.IsActive)
-                {
-                    var sampled = entity.ActorColor.Sample(ActorColorTrack.Now);
-                    float routineAlpha = Math.Clamp(sampled.W, 0f, 1f);
-                    eventAlpha = Math.Min(eventAlpha, (int)MathF.Round(routineAlpha * WorldEntity.OpaqueEventAlpha));
-                    routineColor = new Vector3(sampled.X, sampled.Y, sampled.Z);
-                }
                 // Another character turning invisible: its body fades out once the action that made it so lands (#777).
                 if (FadesInvisibleBody(entity, localPlayerServerId))
                 {
                     eventAlpha = Math.Min(eventAlpha, (int)MathF.Round(entity.InvisibleBodyOpacity(now) * WorldEntity.OpaqueEventAlpha));
                 }
                 if (eventAlpha <= 0) continue;
+                // A routine's colour fade (0x29: kesu on a despawning entity, the battlefield warps; #206 / #311), and its
+                // RGB (level down's darkening to black and back, #590). A summoned pet or Trust faded out by it alone is still
+                // there: it animates and keeps its overhead point and name plate, with nothing of it drawn. Retail shows a summoned
+                // avatar's name before its presentation brings the body in, and a released one's grey name until its despawn,
+                // after kesu has faded the body (#889). Any other entity faded out is left out whole, as before (retail not
+                // compared for a despawning mob).
+                var routineColor = Vector3.One;
+                bool routineHidden = false;
+                if (entity.ActorColor.IsActive)
+                {
+                    var sampled = entity.ActorColor.Sample(ActorColorTrack.Now);
+                    float routineAlpha = Math.Clamp(sampled.W, 0f, 1f);
+                    eventAlpha = Math.Min(eventAlpha, (int)MathF.Round(routineAlpha * WorldEntity.OpaqueEventAlpha));
+                    // A summoned pet or Trust (spawned with the PetNewFlag, or leaving with the PetKillFlag): an avatar is sent as
+                    // a monster, so its type does not tell.
+                    routineHidden = eventAlpha <= 0 && (entity.PetSpawnTimestamp != 0 || entity.IsPetDeparting);
+                    if (eventAlpha <= 0 && !routineHidden) continue;
+                    routineColor = new Vector3(sampled.X, sampled.Y, sampled.Z);
+                }
                 // 0x00E Flags3 bit 31 (LandSandBoat ghost_phase): retail draws the entity at alpha 0.5 (XiPackets 0x000E).
                 if (entity.IsHalfTransparent) eventAlpha = Math.Min(eventAlpha, WorldEntity.OpaqueEventAlpha / 2);
                 // A see-through body casts no shadow, except the invisible local player's, which keeps it as on retail.
@@ -921,7 +940,8 @@ namespace Gordian.App.Graphics
                     lights = indoorLights;
                 }
                 lights.ApplyTo(ref uniform);
-                ApplyActorColor(ref uniform, routineColor);
+                // An aura's rings tint the body it surrounds (#889: Carbuncle pale cyan, not the texture's teal).
+                ApplyActorColor(ref uniform, entityModel?.BlurAura is { } bodyAura ? routineColor * AuraBodyTint(bodyAura) : routineColor);
 
                 var entitySet = SceneSet(uniform);
 
@@ -995,7 +1015,8 @@ namespace Gordian.App.Graphics
                 if (isTarget) TargetAnchor = overhead;
                 if (SubTargetServerId != 0 && entity.ServerId == SubTargetServerId) SubTargetAnchor = overhead;
 
-                if (HideLocalPlayer && entity.ServerId == localPlayerServerId) continue;
+                if (routineHidden) _hiddenByRoutine.Add(entity.ServerId);
+                if (routineHidden || (HideLocalPlayer && entity.ServerId == localPlayerServerId)) continue;
 
                 draws += DrawSubmeshes(cl, gpuModel, hiddenWeapons, uniform);
                 if (!faded && paletteSet != null && skinnedModel?.BlurAura is { } aura) QueueBlurAura(uniform, paletteSet, gpuModel, hiddenWeapons, aura, entity.ServerId, _actorAnchors[entity.ServerId].Pose);

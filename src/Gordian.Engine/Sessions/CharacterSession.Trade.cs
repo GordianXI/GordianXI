@@ -9,6 +9,9 @@ namespace Gordian.Engine.Sessions
 {
     public sealed partial class CharacterSession
     {
+        /// <summary>The Trade cursor's bits: players wherever they are, and NPCs (#756); its filter leaves out the pets and trusts these also take.</summary>
+        private const ActionTargetFlags TradeTargets = ActionTargetFlags.Party | ActionTargetFlags.Alliance | ActionTargetFlags.Outsider | ActionTargetFlags.Npc;
+
         /// <summary>
         /// The trade windows (#486): the main menu's and command menu's Trade resolve the target through the world, a player
         /// trade goes out as C2S 0x032 / 0x033 / 0x034 and an NPC hand-over as C2S 0x036 through the inventory module; the
@@ -38,7 +41,7 @@ namespace Gordian.Engine.Sessions
             menus.TradeSubTarget = (startServerId, help, onConfirm) =>
             {
                 WorldEntity? start = startServerId != 0 && World.TryGetByServerId(startServerId, out var entity) ? entity : null;
-                var result = ActionService.BeginSubTarget(StockUiTrade.Title, ActionTargetFlags.Player | ActionTargetFlags.Npc, picked =>
+                var result = ActionService.BeginSubTarget(StockUiTrade.Title, TradeTargets, picked =>
                 {
                     onConfirm(picked.ServerId);
                     return Task.FromResult(PlayerActionResult.Ok(string.Empty));

@@ -1,11 +1,15 @@
 // tests/Gordian.Engine.Tests/Animation/ActionPlaybackQueueTests.cs
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Numerics;
 using Gordian.Core.Animation;
 using Gordian.Core.Network.Packets;
+using Gordian.Core.Resources.Graphics;
+using Gordian.Core.Resources.Models;
 using Gordian.Core.World;
 using Gordian.Engine.Animation;
+using Gordian.Tests.Shared;
 using Xunit;
 
 namespace Gordian.Engine.Tests.Animation
@@ -225,6 +229,64 @@ namespace Gordian.Engine.Tests.Animation
             Assert.Equal(2, reaction.KnockbackLevel);
             Assert.Equal(1f, reaction.PushDirectionX, 3); // away from the attacker: East
             Assert.Equal(0f, reaction.PushDirectionZ, 3);
+        }
+
+        /// <summary>#637: the bearing is clockwise from the actor's heading, so a target on its right is a quarter turn.</summary>
+        [Theory]
+        [InlineData(0, 3f, 0f, 0f)]      // facing East, target East: in front
+        [InlineData(0, 0f, -3f, 90f)]    // facing East, target South: on its right
+        [InlineData(0, -3f, 0f, 180f)]   // behind
+        [InlineData(0, 0f, 3f, 270f)]    // target North: on its left
+        [InlineData(64, 0f, -3f, 0f)]    // facing South, target South: in front
+        [InlineData(64, 3f, 0f, 270f)]   // facing South, target East: on its left
+        public void BearingOf_IsClockwiseFromTheActorsFacing(byte direction, float targetX, float targetZ, float expectedDegrees)
+        {
+            var actor = new WorldEntity(3, 3, EntityType.Monster) { Position = Vector3.Zero, Direction = direction };
+            var target = new WorldEntity(4, 4, EntityType.Player) { Position = new Vector3(targetX, 0f, targetZ) };
+
+            float bearing = ActionPlaybackQueue.BearingOf(actor, target)!.Value;
+
+            Assert.Equal(expectedDegrees, bearing * (180f / MathF.PI), 2);
+        }
+
+        /// <summary>
+        /// #637: a basic attack carries its target's bearing to the actor, whose model plays the direction swing for it. The
+        /// actor faces East with the target West of it, so the target is behind: <c>atss</c>.
+        /// </summary>
+        [Fact]
+        public void BasicAttack_PlaysTheDirectionSwingForWhereTheTargetStands()
+        {
+            Assert.True(_world.TryGetByServerId(ActorId, out var actor));
+            var model = new EntityModel { Name = "Test" };
+            foreach (var clip in new[] { "idl", "btl", "at0", "at6" })
+            {
+                model.Animations[clip] = new AnimationClip { Name = clip, KeyFrameDuration = 1f, NumFrames = 31 };
+            }
+            foreach (var (name, clip) in new[] { ("ati0", "at0"), ("atnn", "at0"), ("atss", "at6") })
+            {
+                byte[] payload = MotionRoutineBuilder.Routine(60,
+                    MotionRoutineBuilder.PlayClip(clip + "?", 30, 60, 12, 20, 1),
+                    MotionRoutineBuilder.Link(0x03, "dada", 30));
+                model.RawMotionRoutines[name] = MotionRoutineDecoder.Decode(payload, name)!;
+            }
+            model.RebuildMotionRoutines();
+            actor!.Animation.Advance(0f, AnimationCategory.Combat, 0, model);
+
+            _combat.RecordAction(Record(ActionCategory.BasicAttack, 812348513, Result()));
+            actor.Animation.Advance(1f / 60f, AnimationCategory.Combat, 0, model);
+
+            Assert.Equal("atss", actor.Animation.ActiveRoutine!.Name);
+            Assert.Equal(MathF.PI, actor.Animation.ActiveRequest!.TargetBearingRadians!.Value, 3);
+        }
+
+        [Fact]
+        public void BearingOf_IsUnknownWithoutBothEntitiesOrOnTheSameSpot()
+        {
+            var actor = new WorldEntity(3, 3, EntityType.Monster) { Position = Vector3.Zero };
+            Assert.Null(ActionPlaybackQueue.BearingOf(actor, null));
+            Assert.Null(ActionPlaybackQueue.BearingOf(null, actor));
+            Assert.Null(ActionPlaybackQueue.BearingOf(actor, actor));
+            Assert.Null(ActionPlaybackQueue.BearingOf(actor, new WorldEntity(4, 4, EntityType.Player) { Position = Vector3.Zero }));
         }
 
         [Fact]

@@ -10,22 +10,62 @@ namespace Gordian.Engine.Actions
 {
     /// <summary>
     /// The client's target bits on a spell (<see cref="SpellRecord.TargetFlags"/>) or command
-    /// (<see cref="CommandRecord.TargetFlags"/>): who the target cursor may land on. Read from the retail table
-    /// (2026-10-11): Cure 0x3F (anyone, enemies included for undead), Curaga 0x05 (yourself and your party), Raise 0x1D
-    /// (yourself, party, alliance, NPCs), Fire / Provoke / Steal / every weapon skill 0x20 (enemies), Escape and every
-    /// Trust 0x01 (yourself). Windower's resources name the same bits. The meaning of 0x40 and up is not known.
-    /// <b>Differs from LandSandBoat:</b> its <c>TARGETTYPE</c> numbers the kinds differently (enemy 0x04, player 0x10).
+    /// (<see cref="CommandRecord.TargetFlags"/>): who the menu's sub-target cursor may land on. In the retail table
+    /// (2026-12-07): Cure, Full Cure and Curing Waltz 0x3F, Protect, Shell, Haste, the -na spells and Embrava 0x1D,
+    /// Raise, Arise and Tractor 0x9D, Curaga and Regen 0x05, every pet command and Ready move 0x03, Martyr and Devotion
+    /// 0x04, Fire / Provoke / every weapon skill 0x20, Escape and every Trust 0x01. No action has 0x40.
+    /// What each bit offers was read in retail on local LandSandBoat (#811, 2026-12-06 and -07: Cure, Protect, Raise,
+    /// Curaga and Regen from the Magic menu beside players in and out of the party and alliance, their pets, trusts,
+    /// monsters and NPCs). <b>Differs from Windower's resources</b>, which call 0x02 "Player" and 0x10 "NPC": no spell
+    /// offers a talkable NPC, Cure included. <b>Differs from LandSandBoat:</b> its <c>TARGETTYPE</c> numbers the kinds
+    /// differently (enemy 0x04, player 0x10). A typed <c>&lt;st&gt;</c> does not follow these bits at all
+    /// (<c>PlayerActionService</c>).
     /// </summary>
     [Flags]
     public enum ActionTargetFlags : ushort
     {
         None = 0,
         Self = 0x01,
-        Player = 0x02,
+
+        /// <summary>
+        /// Your own pet. PROVISIONAL: read from the table (every BST and DRG pet command, Sic, Reward, Spirit Bond and the
+        /// Ready moves, has 0x03); in retail your pet is offered by 0x10 as well (Protect, #811).
+        /// </summary>
+        Pet = 0x02,
+
+        /// <summary>Your party's players and your own trusts; not their pets (retail: Curaga and Regen never offer a pet, #811).</summary>
         Party = 0x04,
+
+        /// <summary>The alliance's other parties' players. PROVISIONAL: retail can't tell it from 0x10 yet, as every spell with it has both (#811).</summary>
         Alliance = 0x08,
-        Npc = 0x10,
+
+        /// <summary>
+        /// Everyone else who is on your side: players outside your party and alliance, every pet, your own and those of
+        /// party and alliance members included, and other players' trusts (retail, #811: Protect and Raise offer them,
+        /// Curaga does not).
+        /// </summary>
+        Outsider = 0x10,
+
         Enemy = 0x20,
+
+        /// <summary>
+        /// Never a trust, yours or another player's (retail: Raise, which has it, is the only one of these spells that offers
+        /// no trust, #811). It does not limit the cursor to KO'd targets.
+        /// </summary>
+        NoTrust = 0x80,
+
+        /// <summary>
+        /// NPCs and doors. GordianXI's own bit, never in the table: no spell offers an NPC (retail, #811). Item use (an item's
+        /// NPC bit), Trade and <c>&lt;stnpc&gt;</c> take them.
+        /// </summary>
+        Npc = 0x100,
+    }
+
+    /// <summary>Reads the target bits of the spell and command tables.</summary>
+    public static class TableTargetFlags
+    {
+        /// <summary>The bits GordianXI reads from a table record: 0x01-0x20 and 0x80 (<see cref="ActionTargetFlags.NoTrust"/>).</summary>
+        public static ActionTargetFlags From(int tableFlags) => (ActionTargetFlags)(tableFlags & 0xBF);
     }
 
     /// <summary>Maps target bits between the item DAT's layout and the spell / command tables' (<see cref="ActionTargetFlags"/>).</summary>
@@ -33,7 +73,8 @@ namespace Gordian.Engine.Actions
     {
         /// <summary>
         /// An item record's ValidTargets (the item DAT; the layout of LandSandBoat's <c>TARGETTYPE</c>, src/map/entities/battle_entity.h: 0x01 self,
-        /// 0x02 party, 0x04 enemy, 0x08 alliance, 0x10 player, 0x40 NPC) as <see cref="ActionTargetFlags"/>; other bits are dropped.
+        /// 0x02 party, 0x04 enemy, 0x08 alliance, 0x10 player, 0x40 NPC) as <see cref="ActionTargetFlags"/>; other bits are dropped. The
+        /// player bit takes any other player, party and alliance members included, and with them every pet and trust.
         /// </summary>
         public static ActionTargetFlags ToActionTargets(int validTargets)
         {
@@ -42,7 +83,7 @@ namespace Gordian.Engine.Actions
             if ((validTargets & 0x02) != 0) flags |= ActionTargetFlags.Party;
             if ((validTargets & 0x04) != 0) flags |= ActionTargetFlags.Enemy;
             if ((validTargets & 0x08) != 0) flags |= ActionTargetFlags.Alliance;
-            if ((validTargets & 0x10) != 0) flags |= ActionTargetFlags.Player;
+            if ((validTargets & 0x10) != 0) flags |= ActionTargetFlags.Party | ActionTargetFlags.Alliance | ActionTargetFlags.Outsider;
             if ((validTargets & 0x40) != 0) flags |= ActionTargetFlags.Npc;
             return flags;
         }

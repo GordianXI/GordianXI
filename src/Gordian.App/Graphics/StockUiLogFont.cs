@@ -55,20 +55,23 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// Non-ASCII characters the log draws, with their <c>moji</c> cell: the arrow of an Auction House sale line
-        /// (CP932 0x81A8, cell 96 + 0xA8 - 0x40 = 199; round 2 N21, retail prints it between seller and buyer), and the eighth note
-        /// mount key item names start with (U+266A, CP932 0x81F4, cell 238: the sheet skips CP932's unassigned codes 0x81AD-0x81B7,
-        /// 0x81C0-0x81C7, 0x81CF-0x81D9 and 0x81E9-0x81EF, checked on a dump of the cells; #385, retail capture on local LSB
+        /// (CP932 0x81A8, cell 96 + 0xA8 - 0x40 - 1 = 199, the sheet having no cell for CP932's unassigned 0x817F; round 2 N21,
+        /// retail prints it between seller and buyer), and the eighth note mount key item names start with (U+266A, CP932 0x81F4,
+        /// cell 238: the sheet skips CP932's unassigned codes 0x81AD-0x81B7, 0x81C0-0x81C7, 0x81CF-0x81D9 and 0x81E9-0x81EF,
+        /// checked on a dump of the cells; #385, retail capture on local LSB
         /// 2026-11-08, <c>385-key-items-mount-note-glyph.png</c>: one eighth note about 8 px wide in the log font, no gap after it), and
         /// the reference mark of a search's truncation note (U+203B, CP932 0x81A6, cell 197: "(※ Note: The list of people found has
         /// been truncated.)", #643), and the evolith shapes of an Evolith's description footer (#800: ☆ ★ ○ ● ◎ ◇ ◆ □ ■ △ ▲ ▽ ▼,
         /// CP932 0x8199-0x81A5, cells 184-196; retail draws shape 1 as "▼" and 5 as "□", local LSB 2026-12-04), and the wave dash
         /// of the Trusts' lines (U+FF5E, CP932 0x8160, cell 128: retail prints Kupipi's "You can entrust e～verything to the
-        /// meticulous Kupipi!" with it, local LSB 2026-12-06, #815).
+        /// meticulous Kupipi!" with it, local LSB 2026-12-06, #815), and the male and female signs of the item info window's race
+        /// shorthand (U+2642 ♂ CP932 0x8189, cell 168; U+2640 ♀ 0x818A, cell 169; "All ♂", "H♀", #893: checked on a dump of the
+        /// English menu DAT's sheet, 2026-12-07).
         /// </summary>
         private static readonly (char Char, int Cell)[] Symbols =
         {
             ('→', 199), ('♪', 238), ('※', 197), ('☆', 184), ('★', 185), ('○', 186), ('●', 187), ('◎', 188), ('◇', 189), ('◆', 190),
-            ('□', 191), ('■', 192), ('△', 193), ('▲', 194), ('▽', 195), ('▼', 196), ('～', 128),
+            ('□', 191), ('■', 192), ('△', 193), ('▲', 194), ('▽', 195), ('▼', 196), ('～', 128), ('♂', 168), ('♀', 169),
         };
 
         private readonly float[] _advances = new float[AsciiCount + Symbols.Length];

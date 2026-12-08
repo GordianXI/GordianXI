@@ -253,6 +253,27 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         /// <summary>
+        /// #825: retail draws no plate over a luopan (models 2850-2865), whatever its flags, and keeps the target window's
+        /// HP gauge; a dummy wearing the older geomancy set's model 1916 kept its plate.
+        /// </summary>
+        [Theory]
+        [InlineData(2850u, false)]
+        [InlineData(2856u, false)]
+        [InlineData(2865u, false)]
+        [InlineData(2849u, true)]
+        [InlineData(2866u, true)]
+        [InlineData(1916u, true)]
+        public void Luopan_HidesTheNameOnly(uint modelId, bool showsName)
+        {
+            var luopan = new WorldEntity(0x01073827, 1831, EntityType.Npc) { Name = "Luopan" };
+            luopan.Appearance.ModelId = modelId;
+
+            Assert.Equal(showsName, NamePlateStyle.ShowsName(luopan, NamePlateFlags.None));
+            Assert.True(NamePlateStyle.HasNamePlate(luopan, NamePlateFlags.None));
+            Assert.True(NamePlateStyle.ShowsTargetHealthBar(luopan, NamePlateFlags.None));
+        }
+
+        /// <summary>
         /// While a cutscene shows a stage zone (0x34) only characters keep their plates (#459): retail draws none over the
         /// NPCs of Pso'Xja's event 2 or Lower Delkfutt's Tower's event 36, and the player's own in the wide shots.
         /// </summary>

@@ -37,7 +37,8 @@ namespace Gordian.App.Graphics
         /// <summary>The shared <c>ROM/0/0</c> routines each actor's motion routines linked, one player per actor.</summary>
         private readonly Dictionary<uint, ActionEffectSlot> _sharedActorEffects = new();
 
-        private readonly ActionEffectTracker _actionEffectTracker = new();
+        /// <summary>The tracker; a pet's appearance and departure play their op 0x19 presentation on the pet too (#889).</summary>
+        private readonly ActionEffectTracker _actionEffectTracker = new(ActionMotionLibrary.Shared.ResolveSpellEffect);
         private readonly List<ActionEffectEvent> _actionEffectEvents = new();
         private readonly List<uint> _finishedSharedEffects = new();
 
@@ -417,6 +418,27 @@ namespace Gordian.App.Graphics
         internal static Vector3 ParticleCentre(Vector3 raw, Matrix4x4 frame, float spanLength) =>
             Vector3.Transform(ToDisplay(raw with { X = raw.X * spanLength }), frame);
 
+        /// <summary>
+        /// The position and size scales of an action effect's generator <paramref name="own"/> that names an actor
+        /// (<see cref="ActorEffectScale"/>, #889): each axis by the actor it names, the action's actor (<paramref name="source"/>)
+        /// or its target (<paramref name="target"/>), by its skeleton at the scale it is drawn at, or, while it is not drawn
+        /// (null), at <paramref name="placement"/>'s scale as a plain body; 1 for an axis that names none. A generator that
+        /// <paramref name="spans"/> the two actors keeps its positions at the placement's scale: its length stretches them (xim).
+        /// </summary>
+        internal static (float Position, float Size) ActionEffectScales(ParticleGeneratorDefinition own, bool spans, ActorAnchor? source,
+            ActorAnchor? target, in Matrix4x4 placement)
+        {
+            float drawn = AnchorScale(placement);
+            float Of(ParticleActorScale actor)
+            {
+                var named = actor == ParticleActorScale.Source ? source : actor == ParticleActorScale.Target ? target : null;
+                return named is { } anchor
+                    ? ActorEffectScale.Of(actor, AnchorScale(anchor.ModelToWorld), anchor.Skeleton)
+                    : ActorEffectScale.Of(actor, drawn, null);
+            }
+            return (spans ? drawn : Of(own.ScalePositionActor), Of(own.ScaleSizeActor));
+        }
+
         private void AddActionEffectDraws(ViewportCamera camera, ActionEffectSlot slot, Matrix4x4 cameraToWorld)
         {
             var player = slot.Player;
@@ -429,6 +451,7 @@ namespace Gordian.App.Graphics
                 Matrix4x4 frame;
                 float distance;
                 float spanLength = 1f;
+                float sizeScale = 1f;
                 if (SceneEffectPlayer.IsCameraSpace(emitter.Template))
                 {
                     frame = cameraToWorld;
@@ -440,11 +463,25 @@ namespace Gordian.App.Graphics
                     uint carrier = onTarget ? player.TargetId : player.ActorId;
                     Matrix4x4 placement = onTarget ? slot.TargetToWorld : slot.ActorToWorld;
                     ActorAnchor? anchor = _entityRenderer!.ActorAnchors.TryGetValue(carrier, out var posed) ? posed : null;
-                    frame = DisplayFlip * ActionJointFrame(definition, carrier, anchor, placement,
-                        onTarget ? player.ActorId : player.TargetId, onTarget ? slot.ActorToWorld : slot.TargetToWorld, out spanLength) * placement;
+                    var joint = ActionJointFrame(definition, carrier, anchor, placement,
+                        onTarget ? player.ActorId : player.TargetId, onTarget ? slot.ActorToWorld : slot.TargetToWorld, out spanLength);
+                    frame = DisplayFlip * joint * placement;
+                    var own = emitter.Template.Definition;
+                    if (ActorEffectScale.NamesAnActor(own))
+                    {
+                        // A generator that names an actor scales by it, as an actor model's own effects do (#889): Ifrit's
+                        // summon pillar by its 4 x 4 body (2.35 times), a Tarutaru's Astral Flow rings and hand glow down. A
+                        // span keeps its positions: its length stretches them (xim).
+                        var anchors = _entityRenderer.ActorAnchors;
+                        var (position, size) = ActionEffectScales(own, ActionEffectPlayer.SpansToTheOtherActor(definition),
+                            anchors.TryGetValue(player.ActorId, out var source) ? source : null,
+                            anchors.TryGetValue(player.TargetId, out var target) ? target : null, placement);
+                        frame = ActorScaledFrame(joint, placement, position);
+                        sizeScale = ActorScaledSize(own, size, position);
+                    }
                     distance = Vector3.Distance(camera.Position, ParticleCentre(emitter, frame, spanLength));
                 }
-                foreach (var mesh in meshes) _effectDrawList.Add(new EffectDraw(mesh, distance, emitter, frame, Action: true, SpanLength: spanLength));
+                foreach (var mesh in meshes) _effectDrawList.Add(new EffectDraw(mesh, distance, emitter, frame, Action: true, SpanLength: spanLength, SizeScale: sizeScale));
             }
         }
     }

@@ -9,10 +9,10 @@ namespace Gordian.App.Graphics
     /// Draws a trade window's client content (#486) over its DAT frame (<c>trade</c>, or <c>handover</c> with an NPC): each
     /// slot's item icon with the count over its bottom right (as the synthesis grid), the gil offered right-aligned in the
     /// red field before the coin, OK in its kind-3 alternate (lit) once pressed, the inventory beside the window at x 198
-    /// while the window has the cursor, the help bar, and the slot's item described under the windows at (16, 240). With a
-    /// player the partner's offer is a second <c>trade</c> frame under ours (layout y 144) with their name in its top band
-    /// and their OK lit once they pressed it. PROVISIONAL: no retail capture of a trade yet; the partner window's place and
-    /// the name's place are ours.
+    /// while the window has the cursor, the help bar, and under the windows "Current Gil" (<c>money</c>, 16,240) with the
+    /// slot's item described beside it at x 130 (#868; retail on local LSB, 2026-12-07). With a player the partner's offer
+    /// is a second <c>trade</c> frame under ours (layout y 144) with their name in its top band and their OK lit once they
+    /// pressed it. PROVISIONAL: the partner window's place and the name's place are ours.
     /// </summary>
     public static class StockUiTradeWindow
     {
@@ -55,7 +55,12 @@ namespace Gordian.App.Graphics
                 StockUiItemWindow.DrawCompanion(renderer, library, font, menu, list, at, menu.CompanionRows);
             }
             if (menu.ItemHelpBar is { } bar) StockUiItemWindow.DrawHelpBar(renderer, library, font, logFont, menu, bar, placement, screen);
-            if (listOpen) return;
+            // "Current Gil" (the gil held, not less the offer) and the description beside it stay under the windows while the
+            // picker is open (it draws its own description there); a count or gil prompt stands in the place of one of them.
+            bool promptOver = menu.HasTradePromptOver;
+            if (!promptOver && menu.Inventory is { } inventory && library.TryGetMenu(StockUiItems.GilMenu, out var gil))
+                StockUiMenuWindow.DrawGilWindow(renderer, font, gil, StockUiWindowPlacement.Beside(placement, frame, gil.Frame), inventory.Gil);
+            if (listOpen || promptOver) return;
             StockUiItemInfoWindow.Draw(renderer, library, font, logFont, menu,
                 StockUiWindowPlacement.Beside(placement, frame, StockUiTrade.DescriptionX, StockUiItemInfoWindow.DefaultTop), timestamp, emptyWhenNone: true);
         }

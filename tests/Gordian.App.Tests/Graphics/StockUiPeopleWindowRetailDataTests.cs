@@ -9,8 +9,9 @@ namespace Gordian.App.Tests.Graphics
 {
     /// <summary>
     /// The search list against the retail DATs (#642, #643), without a GPU: the jobs column's monospaced cells line every row's
-    /// slash and bracket up, its glyphs fit their cells, the truncation note's reference mark has a glyph, and the sprites the
-    /// window draws (the anonymous icon, the bar's arrow) are where it looks for them.
+    /// slash and bracket up, its glyphs fit their cells, the truncation note's reference mark has a glyph (as do the log font's
+    /// wave dash and the race shorthand's ♂ and ♀), and the sprites the window draws (the anonymous icon, the bar's arrow) are
+    /// where it looks for them.
     /// </summary>
     public sealed class StockUiPeopleWindowRetailDataTests
     {
@@ -82,6 +83,16 @@ namespace Gordian.App.Tests.Graphics
         {
             // moji cell 128 (CP932 0x8160): the Trusts' lines use it, "You can entrust e～verything to the meticulous Kupipi!" (#815).
             Assert.InRange(LoadLogFont().GetAdvance('～'), 8, 18);
+        }
+
+        [Fact]
+        public void LogFont_DrawsTheSexSigns()
+        {
+            // moji cells 168 (♂, CP932 0x8189) and 169 (♀, 0x818A): the item info window's race shorthand, "All ♂", "H♀" (#893).
+            // On the native sheet their ink runs over columns 1-14 and 2-12 of the cell (16 and 14 px advances).
+            var font = LoadLogFont();
+            Assert.InRange(font.GetAdvance('♂'), 12, 18);
+            Assert.InRange(font.GetAdvance('♀'), 12, 18);
         }
 
         [Fact]

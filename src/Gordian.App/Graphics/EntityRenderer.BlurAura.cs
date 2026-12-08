@@ -56,6 +56,35 @@ namespace Gordian.App.Graphics
         /// <summary>Shimmer phase speed per unit of the section's frequency byte, in radians per second.</summary>
         public const float AuraShimmerRate = 0.6f;
 
+        /// <summary>How strongly an aura's rings tint the body they surround (<see cref="AuraBodyTint"/>).</summary>
+        public const float AuraBodyTintStrength = 0.3f;
+
+        /// <summary>
+        /// The colour multiplier an aura gives the body it surrounds (#889): 1 plus <see cref="AuraBodyTintStrength"/> times the
+        /// rings' alpha-weighted mean colour and the base colour, each read modulate-2x (0x80 = 1). Carbuncle's rings (model
+        /// 16: (0, 0, 255) at alpha 30 and 20, (98-102, 98-102, 255) at 15-30, base 128) give (1.17, 1.17, 1.6), which turns
+        /// its teal texture (main colours (45, 84, 81) and (29, 65, 61)) the pale sky blue retail draws: in daylight retail's
+        /// body reads (55, 126, 190) to (119, 210, 232), GordianXI's untinted (87, 154, 152) (LandSandBoat, West Sarutabaruta,
+        /// 2026-12-07; the same posed camera on both clients). Garuda's neutral rings with base 192 brighten her; Shiva's cyan
+        /// ones turn her paler and bluer. How retail uses the section is not decoded: the form and strength are fitted by eye
+        /// to the Carbuncle captures (PROVISIONAL).
+        /// </summary>
+        internal static Vector3 AuraBodyTint(BlurAura aura)
+        {
+            var sum = Vector3.Zero;
+            float weight = 0f;
+            // Indexed: it runs for each aura actor every frame, and a foreach over the interface boxes its enumerator.
+            for (int i = 0; i < aura.Rings.Count; i++)
+            {
+                var ring = aura.Rings[i];
+                sum += ring.Color * ring.Alpha;
+                weight += ring.Alpha;
+            }
+            if (weight <= 0f) return Vector3.One;
+            var tint = 2f * (sum / weight) * 2f * new Vector3(aura.BaseColor.X, aura.BaseColor.Y, aura.BaseColor.Z);
+            return Vector3.One + AuraBodyTintStrength * tint;
+        }
+
         /// <summary>Draws the 0x5E blur aura of avatars and other models that carry one (on by default).</summary>
         public bool EnableBlurAura { get; set; } = true;
 
@@ -129,41 +158,19 @@ namespace Gordian.App.Graphics
         /// </summary>
         internal static Vector4 AuraScreenBounds(Vector3[]? joints, Matrix4x4 world, Matrix4x4 viewProjection)
         {
-            var full = new Vector4(-1f, -1f, 1f, 1f);
-            if (joints == null || joints.Length == 0) return full;
+            if (joints == null || joints.Length == 0) return ScreenRect.FullScreen;
             float m = AuraBoundsMarginYalms;
-            var min = new Vector2(float.MaxValue);
-            var max = new Vector2(float.MinValue);
+            var ndc = ScreenRect.Empty;
             foreach (var joint in joints)
             {
                 var centre = Vector3.Transform(joint, world);
                 for (int corner = 0; corner < 8; corner++)
                 {
                     var p = centre + new Vector3((corner & 1) != 0 ? m : -m, (corner & 2) != 0 ? m : -m, (corner & 4) != 0 ? m : -m);
-                    var clip = Vector4.Transform(new Vector4(p, 1f), viewProjection);
-                    if (clip.W <= 0.01f) return full;
-                    var ndc = new Vector2(clip.X, clip.Y) / clip.W;
-                    min = Vector2.Min(min, ndc);
-                    max = Vector2.Max(max, ndc);
+                    if (!ScreenRect.Include(p, viewProjection, ref ndc)) return ScreenRect.FullScreen;
                 }
             }
-            return new Vector4(Math.Clamp(min.X, -1f, 1f), Math.Clamp(min.Y, -1f, 1f), Math.Clamp(max.X, -1f, 1f), Math.Clamp(max.Y, -1f, 1f));
-        }
-
-        /// <summary>
-        /// The pixel rectangle (x, y, width, height; rows from the top) of an NDC rectangle on a <paramref name="width"/> x
-        /// <paramref name="height"/> target, grown by <paramref name="padPixels"/>; empty when it is off the target.
-        /// </summary>
-        internal static (uint X, uint Y, uint Width, uint Height) AuraPixelRect(Vector4 ndc, uint width, uint height, float padPixels, bool clipYInverted)
-        {
-            float x0 = (ndc.X + 1f) * 0.5f * width - padPixels;
-            float x1 = (ndc.Z + 1f) * 0.5f * width + padPixels;
-            float top = clipYInverted ? (ndc.Y + 1f) * 0.5f : (1f - ndc.W) * 0.5f;
-            float bottom = clipYInverted ? (ndc.W + 1f) * 0.5f : (1f - ndc.Y) * 0.5f;
-            float y0 = top * height - padPixels, y1 = bottom * height + padPixels;
-            uint ix0 = (uint)Math.Clamp(MathF.Floor(x0), 0f, width), ix1 = (uint)Math.Clamp(MathF.Ceiling(x1), 0f, width);
-            uint iy0 = (uint)Math.Clamp(MathF.Floor(y0), 0f, height), iy1 = (uint)Math.Clamp(MathF.Ceiling(y1), 0f, height);
-            return ix1 <= ix0 || iy1 <= iy0 ? (0, 0, 0, 0) : (ix0, iy0, ix1 - ix0, iy1 - iy0);
+            return ScreenRect.Clamp(ndc);
         }
 
         /// <summary>
@@ -284,7 +291,7 @@ namespace Gordian.App.Graphics
                 ndc = new Vector4(MathF.Min(ndc.X, draw.ScreenBounds.X), MathF.Min(ndc.Y, draw.ScreenBounds.Y),
                     MathF.Max(ndc.Z, draw.ScreenBounds.Z), MathF.Max(ndc.W, draw.ScreenBounds.W));
             }
-            var rect = AuraPixelRect(ndc, color.Width, color.Height, reach, _gd.IsClipSpaceYInverted);
+            var rect = ScreenRect.Pixels(ndc, color.Width, color.Height, reach, _gd.IsClipSpaceYInverted);
             if (rect.Width == 0) return 0;
 
             EnsureAuraEdgeBlurResources(scene, color);

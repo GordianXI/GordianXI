@@ -183,15 +183,57 @@ namespace Gordian.App.Graphics
             renderer.DrawText(font, name, x, y, s * TextScale, PetNameColor);
         }
 
-        /// <summary>The pet row beside your own row of the party window (row <paramref name="ownRow"/>).</summary>
-        public static void DrawPetRow(StockUiRenderer renderer, UiFont font, UiMenuDefinition menu, StockUiPlacement placement, int ownRow,
-            string name, int hpPercent)
+        /// <summary>
+        /// How far the pet row's top sits above the top edge of a log window that covers its place (#867), layout pixels.
+        /// Retail under Ashita on LSB, West Ronfaure, 2026-12-07, 1920 x 1080 at UI scale 1 (Zenith with Carbuncle): the pet's
+        /// name has its first ink row 23 px above the log's top border with the log at full height (876 / 899), shrunk to
+        /// five lines (956 / 979) and at one line (1020 / 1043), and follows the border as the log opens and closes. 22 here
+        /// puts GordianXI's first ink row there (side by side, same day).
+        /// </summary>
+        public const float PetRowAboveLog = 22;
+
+        /// <summary>The pet row's width from its name's left edge to its HP gauge's right end, layout pixels.</summary>
+        private const float PetRowWidth = PetGaugeDx + BarWidth + 2 * BallHalf;
+
+        /// <summary>
+        /// The pet row's place beside your own row of the party window (row <paramref name="ownRow"/>): its name's top-left,
+        /// or null when the window has no such row.
+        /// </summary>
+        public static (float X, float Y)? PetRowPlace(UiMenuDefinition menu, StockUiPlacement placement, int ownRow)
         {
-            if (ownRow < 0 || ownRow >= menu.Buttons.Count) return;
+            if (ownRow < 0 || ownRow >= menu.Buttons.Count) return null;
             float s = placement.Scale;
             var button = menu.Buttons[ownRow];
-            float x = placement.X + (button.X + PetRowOffsetX) * s, y = placement.Y + (button.Y + PetRowOffsetY) * s;
-            DrawPetRow(renderer, font, name, hpPercent, x, y, s);
+            return (placement.X + (button.X + PetRowOffsetX) * s, placement.Y + (button.Y + PetRowOffsetY) * s);
+        }
+
+        /// <summary>
+        /// The pet row's top for its place (<paramref name="x"/>, <paramref name="y"/>) with the log windows drawn this frame
+        /// (#867), or null while the full-screen log is open, which hides the row in retail (2026-12-07). Retail lifts the row
+        /// to <see cref="PetRowAboveLog"/> above a log window's top edge while that window covers its place, so it moves with
+        /// the log as reactive sizing grows and shrinks it, and puts it back beside the party row once the log closes. A window
+        /// that the lifted row would land on (Window 2 stacked above Window 1) lifts it again.
+        /// </summary>
+        public static float? PetRowTop(float x, float y, float s, IReadOnlyList<(float X, float Y, float Width, float Height)> logWindows,
+            bool fullLogOpen)
+        {
+            if (fullLogOpen) return null;
+            float right = x + PetRowWidth * s;
+            bool lifted;
+            do
+            {
+                lifted = false;
+                for (int i = 0; i < logWindows.Count; i++)
+                {
+                    var w = logWindows[i];
+                    float top = w.Y - PetRowAboveLog * s;
+                    if (x >= w.X + w.Width || right <= w.X || y <= top || y >= w.Y + w.Height) continue;
+                    y = top;
+                    lifted = true;
+                }
+            }
+            while (lifted);
+            return y;
         }
 
         public static void Draw(StockUiRenderer renderer, UiFont font, UiMenuDefinition menu, StockUiPlacement placement,

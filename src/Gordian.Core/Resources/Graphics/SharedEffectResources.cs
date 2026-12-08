@@ -1,6 +1,7 @@
 // src/Gordian.Core/Resources/Graphics/SharedEffectResources.cs
 using System;
 using System.Collections.Generic;
+using System.Numerics;
 using Gordian.Core.Resources.Containers;
 using Gordian.Core.Resources.Models;
 
@@ -29,6 +30,15 @@ namespace Gordian.Core.Resources.Graphics
         public Dictionary<string, List<MeshGroup>> ParticleMeshes { get; } = new(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>
+        /// The Section 0x3E point lists. An action effect's spawn points may live only here: <c>syst/effe/sann</c>, three
+        /// points on a 0.5-yalm circle, places the orbs of Astral Flow's <c>g006</c> (file 4507), whose flame children leave
+        /// its fire spiral and the trails along the ground; 96 generators of 67 presentation files name it, and no
+        /// presentation file carries it (#889, retail DATs read 2026-12-07). **Beyond xi-model-viewer**, which reads the
+        /// spawn point ops 0x4E / 0x4F but looks for the list in the generator's own file only.
+        /// </summary>
+        public Dictionary<string, Vector3[]> PointLists { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
         /// Decodes the sprite sheets and textures of a shared effects DAT. The first section with a given DatId wins.
         /// </summary>
         public static SharedEffectResources Parse(ReadOnlySpan<byte> datBytes, string? datSource = null)
@@ -48,6 +58,10 @@ namespace Gordian.Core.Resources.Graphics
                 {
                     var meshes = ParticleMeshDecoder.Decode(payload, header.DatId, zoneResource: false);
                     if (meshes is { Count: > 0 }) shared.ParticleMeshes[header.DatId] = meshes;
+                }
+                else if (header.TypeCode == DatSectionType.PointList && !shared.PointLists.ContainsKey(header.DatId))
+                {
+                    if (PointListDecoder.Decode(payload) is { } points) shared.PointLists[header.DatId] = points;
                 }
                 else if (header.TypeCode == DatSectionType.Texture)
                 {

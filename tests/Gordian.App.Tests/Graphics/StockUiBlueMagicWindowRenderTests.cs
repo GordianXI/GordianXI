@@ -24,7 +24,9 @@ namespace Gordian.App.Tests.Graphics
             var slots = new byte[20];
             slots[0] = 549 - 512; // Pollen
             slots[1] = 517 - 512; // Metallic Body
-            var learned = new HashSet<ushort> { 549, 517, 524, 513, 515, 519, 529 };
+            // Metallic Body (517, set) heads the list in id order (#836); a spell above level 40 there (Venom Shell, 513, level 42)
+            // would be greyed and fail the learned-list check below.
+            var learned = new HashSet<ushort> { 549, 517, 524, 519, 529 };
             var menus = new StockUiMenuController
             {
                 Library = screen.Library,

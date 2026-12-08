@@ -66,8 +66,11 @@ namespace Gordian.Engine.Ui
         /// <summary>Layout y of the partner's offer: under ours (48 + 94) with a 2 px gap. PROVISIONAL.</summary>
         public const int PartnerY = 144;
 
-        /// <summary>Layout x / y of the item description under the windows (as the synthesis grid's, 16,240).</summary>
-        public const int DescriptionX = 16;
+        /// <summary>
+        /// Layout x of the item description under the windows (top at y 240), beside "Current Gil" (<c>money</c>, 16,240), as
+        /// the shop and the Equipment window have them; the item picker's too (retail on local LSB, 2026-12-07, #868).
+        /// </summary>
+        public const int DescriptionX = StockUiItems.EquipDescriptionX;
 
         /// <summary>The gil's trade slot and item id (LandSandBoat <c>PlayerTradeTransaction::GilSlot</c>, <c>ITEMID::GIL</c>).</summary>
         public const byte GilTradeIndex = 0;

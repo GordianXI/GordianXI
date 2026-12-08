@@ -73,6 +73,18 @@ namespace Gordian.Core.Animation
 
         public override string ToString() => $"{Kind} {Animation} (file {FileId})";
 
+        /// <summary>
+        /// Puts the 0x29 / 0x2E colour commands of <see cref="MainRoutine"/> and the routines it starts on <paramref name="track"/>
+        /// from <paramref name="startSeconds"/> (level down's darkening, #581; a pet's appearance and departure, #889). Returns
+        /// whether there were any.
+        /// </summary>
+        public bool ScheduleColour(World.ActorColorTrack track, double startSeconds)
+        {
+            ArgumentNullException.ThrowIfNull(track);
+            return Effects is { } effects && effects.TryGetRoutine(MainRoutine, out var main)
+                && track.Schedule(main, startSeconds, name => effects.TryGetRoutine(name, out var linked) ? linked : null);
+        }
+
         private IReadOnlyList<RoutineSoundCue>? _generatorSounds;
 
         /// <summary><see cref="GetSoundsOnModel"/> per model, by target count.</summary>
