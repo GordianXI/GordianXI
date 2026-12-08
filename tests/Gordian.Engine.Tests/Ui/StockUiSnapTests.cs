@@ -96,7 +96,7 @@ namespace Gordian.Engine.Tests.Ui
             Assert.False(fresh.ShowGrid);
             Assert.False(fresh.SnapToGrid);
             Assert.False(fresh.SnapToEdges);
-            Assert.Equal(StockUiLayout.DefaultGridSize, fresh.GridSize);
+            Assert.Equal(32, fresh.GridSize); // the maintainer's default (round 1)
 
             string path = Path.Combine(Path.GetTempPath(), "gordian_ui_grid_" + Guid.NewGuid().ToString("N") + ".json");
             try
@@ -107,7 +107,7 @@ namespace Gordian.Engine.Tests.Ui
                 layout.SetShowGrid(true);
                 layout.SetSnapToGrid(true);
                 layout.SetSnapToEdges(true);
-                layout.SetGridSize(32);
+                layout.SetGridSize(48);
                 Assert.Equal(4, changes);
                 layout.SaveToFile(path);
 
@@ -115,7 +115,7 @@ namespace Gordian.Engine.Tests.Ui
                 Assert.True(loaded.ShowGrid);
                 Assert.True(loaded.SnapToGrid);
                 Assert.True(loaded.SnapToEdges);
-                Assert.Equal(32, loaded.GridSize);
+                Assert.Equal(48, loaded.GridSize);
 
                 loaded.ResetAll();
                 Assert.False(loaded.ShowGrid);

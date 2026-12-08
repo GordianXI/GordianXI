@@ -49,8 +49,8 @@ namespace Gordian.Engine.Tests.Ui
             Assert.True(service.ApplyUiLayoutCommand("grid on").Success);
             Assert.True(layout.ShowGrid);
             Assert.False(layout.SnapToGrid); // independent toggles
-            Assert.True(service.ApplyUiLayoutCommand("grid 32").Success);
-            Assert.Equal(32, layout.GridSize);
+            Assert.True(service.ApplyUiLayoutCommand("grid 48").Success);
+            Assert.Equal(48, layout.GridSize);
             Assert.True(service.ApplyUiLayoutCommand("grid 2").Success);
             Assert.Equal(StockUiLayout.MinGridSize, layout.GridSize);
             Assert.True(service.ApplyUiLayoutCommand("grid off").Success);

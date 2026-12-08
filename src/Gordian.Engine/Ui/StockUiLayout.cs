@@ -209,10 +209,10 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public bool SnapToEdges { get; set; }
 
-        /// <summary>The grid's cell in UI units (#211; times the UI scale on screen): <see cref="MinGridSize"/>-<see cref="MaxGridSize"/>, 16 by default.</summary>
+        /// <summary>The grid's cell in UI units (#211; times the UI scale on screen): <see cref="MinGridSize"/>-<see cref="MaxGridSize"/>, 32 by default (maintainer's pick, round 1).</summary>
         public int GridSize { get; set; } = DefaultGridSize;
 
-        public const int DefaultGridSize = 16, MinGridSize = 4, MaxGridSize = 64;
+        public const int DefaultGridSize = 32, MinGridSize = 4, MaxGridSize = 64;
 
         /// <summary>
         /// Overrides keyed by logical window id (<see cref="StockUiWindowIds"/>), case-insensitive. Ids are logical

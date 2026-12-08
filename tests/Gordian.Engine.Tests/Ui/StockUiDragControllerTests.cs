@@ -154,12 +154,12 @@ namespace Gordian.Engine.Tests.Ui
             Assert.True(drag.OnMouseDown(party.X + 10, party.Y + 8));
             Assert.True(drag.OnMouseMove(1003 + 10, 495 + 8)); // the window's top-left would be (1003, 495)
             Assert.True(drag.TryGetDragPosition(StockUiWindowIds.Party, out float x, out float y));
-            Assert.Equal((1008f, 496f), (x, y)); // the nearest lines of the 16-px grid
+            Assert.Equal((992f, 480f), (x, y)); // the nearest lines of the default 32-px grid
 
             Assert.True(drag.OnMouseUp(1013, 503));
             var moved = layout.Resolve(StockUiWindowIds.Party, Party, ScreenWidth, ScreenHeight);
-            Assert.Equal(1008f, moved.X, 3);
-            Assert.Equal(496f, moved.Y, 3);
+            Assert.Equal(992f, moved.X, 3);
+            Assert.Equal(480f, moved.Y, 3);
         }
 
         [Fact]
