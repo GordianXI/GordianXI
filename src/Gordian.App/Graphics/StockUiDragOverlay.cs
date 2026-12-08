@@ -79,9 +79,25 @@ namespace Gordian.App.Graphics
                 {
                     string label = region.Placeholder ? region.WindowId + " (empty)" : region.WindowId;
                     float scale = region.Scale * 0.875f;
-                    renderer.DrawText(font, label, region.X + OutlineThickness + 2, region.Y + OutlineThickness + 1, scale, LabelColor);
+                    var (labelX, labelY) = LabelOrigin(region, font.MeasureWidth(label) * scale, font.LineHeight * scale);
+                    renderer.DrawText(font, label, labelX, labelY, scale, LabelColor);
                 }
             }
+        }
+
+        /// <summary>
+        /// Where a window's id label goes (screen pixels): inside the window's top-left corner, except for the chat input
+        /// line, whose label sits just outside it, right-aligned above the line (below it when the line is at the top of
+        /// the screen). Inside the one-row input line the label would cover what the player types, and the
+        /// <c>/uilayout</c> commands are typed there while the UI is unlocked (round 2 of the #211 test).
+        /// </summary>
+        public static (float X, float Y) LabelOrigin(StockUiDragRegion region, float labelWidth, float labelHeight)
+        {
+            if (!string.Equals(region.WindowId, StockUiWindowIds.ChatInput, StringComparison.OrdinalIgnoreCase))
+                return (region.X + OutlineThickness + 2, region.Y + OutlineThickness + 1);
+            float x = Math.Max(region.X, region.X + region.Width - labelWidth - OutlineThickness - 2);
+            float above = region.Y - labelHeight - 1;
+            return (x, above >= 0 ? above : region.Y + region.Height + 1);
         }
 
         /// <summary>
