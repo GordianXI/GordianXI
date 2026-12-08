@@ -23,8 +23,7 @@ The App's `AutoTranslateKeyRoutingTests` exercise the real viewport's registered
 key handlers on an isolated Avalonia headless dispatcher. Tab and Shift+Tab complete
 a synthetic phrase without entering gameplay target input; routed Escape cancels
 completion before the draft, and target bindings work again after chat closes.
-This is routed-event integration coverage, not native OS input, rendering or in-game
-acceptance. Run with `dotnet test tests/Gordian.App.Tests --filter FullyQualifiedName~AutoTranslateKeyRoutingTests`.
+Run with `dotnet test tests/Gordian.App.Tests --filter FullyQualifiedName~AutoTranslateKeyRoutingTests`.
 
 ### Fixed-phrase data and protocol
 
@@ -95,10 +94,7 @@ identity and packet bytes, incoming decoding, CP932 injection rejection and the
 check completion, editing/history, body slicing, expansion and command safety;
 App `AutoTranslateMenuTests` check completion menu layout. Run `dotnet build
 GordianXI.slnx` and `dotnet test GordianXI.slnx --no-build` with a private absolute
-TMPDIR. Fixtures use no server login or public messages. CPU tests do not establish
-native-window, GPU, Windows or live-server acceptance; maintainer in-game testing
-remains required. A safe manual first check is `/shut`, Tab, inspect the marked
-still-open draft, then Escape, not Enter.
+TMPDIR. Fixtures use no server login or public messages.
 
 ## Input subsystem
 
@@ -240,13 +236,12 @@ Regression coverage lives in the solution: `SharedKeyboardMigrationTests`,
 `ViewportShortcutsTests`. `ViewportKeyboardRoutingTests` constructs the real window
 on Avalonia's headless backend and raises KeyDown, TextInput and KeyUp through its
 registered tunnelling handlers; it covers Full assignment capture, held-repeat
-layout changes, release and fresh presses. These are routed-event tests, not native
-keyboard injection. They cover migration, exact archive/idempotence, unknown
+layout changes, release and fresh presses (routed events; no native keyboard
+injection). They cover migration, exact archive/idempotence, unknown
 schemas/entries, all layout transitions, customization/unbinding, fresh-hub disk
 restart, two-character sharing, stale character settings, drafts, held keys,
 assignment swaps and non-keyboard preservation. Run `dotnet build GordianXI.slnx`
-and `dotnet test GordianXI.slnx --no-build`. These isolated unit tests are not
-Windows, physical-controller, native-compositor or in-game acceptance.
+and `dotnet test GordianXI.slnx --no-build`.
 
 ### Gamepad layout and key assignment (#21, #326)
 
@@ -279,11 +274,11 @@ Windows, physical-controller, native-compositor or in-game acceptance.
 
 ### Party cycling and controller assignment compatibility
 
-Outside menus, `TargetPartyUp` / `TargetPartyDown` start at self when no own-party member is selected, then step through own-party window order in opposite directions and wrap, including self. Members absent/unspawned in the current world and other alliance parties are excluded. Solo self does not require a party packet. Menu and sub-target cursors retain their menu context; F1–F6 remain fixed shortcuts. The initial Down-to-self expectation is owner-reported; exact cycling/wrapping still needs physical-controller and Windows in-game acceptance.
+Outside menus, `TargetPartyUp` / `TargetPartyDown` start at self when no own-party member is selected, then step through own-party window order in opposite directions and wrap, including self. Members absent/unspawned in the current world and other alliance parties are excluded. Solo self does not require a party packet. Menu and sub-target cursors retain their menu context; F1–F6 remain fixed shortcuts. Down starting at self, and the cycling and wrapping, follow the maintainer's in-game check with a controller on Windows.
 
 `InputProfile.EnsurePartyCycleBindings` migrates only old-default-shaped vertical D-pad pairs: Up with MenuUp/TargetParty1, Down with MenuDown/TargetParty2, without competing gameplay chords. Either cycling action's presence, including an empty entry, marks migration complete. Arbitrary custom buttons, modifiers, keyboard chords, shoulders and camera settings are not reset. Custom fixed-slot buttons remain visible as explicit F2/F3 assignment rows. A deliberate configuration identical to the old defaults is indistinguishable and migrates; a remapped fixed-slot row stays fixed-slot.
 
-`ControllerFollowupTests` checks disconnected sessions, solo/party/wrapping/other-party targeting, absent-zone members, menu/sub-target contexts, macro suppression, fixed keyboard slots, migration, custom shoulders, disk reload and hub refresh. The owner's report that physical LB activates an RB-labelled Autorun is **unresolved**: logical SDL shoulder mapping and profile labels must not be globally swapped on that report alone. Use the existing Controls & Input live monitor to record device name, Buttons for LB then RB, and the Autorun row in the same session. This is an app-scoped observation, not a global input grab.
+`ControllerFollowupTests` checks disconnected sessions, solo/party/wrapping/other-party targeting, absent-zone members, menu/sub-target contexts, macro suppression, fixed keyboard slots, migration, custom shoulders, disk reload and hub refresh. **Open:** one controller was reported to fire the RB-labelled Autorun from the physical LB. The SDL shoulder mapping and the profile labels stay as they are until the Controls & Input live monitor records, in one session, the device name, the Buttons for LB then RB, and the Autorun row (the monitor reads GordianXI's own input only).
 
 ### Moving stands you up from /heal or /sit
 
@@ -300,9 +295,9 @@ Outside menus, `TargetPartyUp` / `TargetPartyDown` start at self when no own-par
 - Sensitivity stays on Controls & Input, since retail has no rows for it. Mouse (`InputProfile`) and the right stick (`GamepadSettings`) each have an optional first-person set (`SeparateFirstPersonMouse` / `SeparateFirstPersonCamera`, #306). It is off by default, and first person then uses the third-person sensitivity. `UpdateCamera` picks the set by camera mode (`InputProfile.MouseCamera(firstPerson)`, `GamepadSettings.Camera(firstPerson)`).
 - Before #672: #668 wrote the rows into the session's profile copy, over the Controls & Input values, and left an unchosen row to the profile, so the Controls & Input toggles looked dead once a row was set. Choosing a first-person row also turned on the separate first-person settings, and an unchosen first-person row followed third person. All three are gone.
 - **Old profiles (#672):** builds before #672 always saved `invertMouseX`, `invertMouseY`, `firstPersonInvertMouseX` and `firstPersonInvertMouseY` at the top level, and `invertCameraX`, `invertCameraY`, `firstPersonInvertCameraX` and `firstPersonInvertCameraY` under `gamepadSettings`, so their presence marks such a file. This build does not read them as settings. They stay in the extension data (`InputProfile.ExtensionData`, `GamepadSettings.ExtensionData`) and are written back unchanged. When a character logs in, or the shared profile changes, `CameraInversion.FromLegacyProfile` works out what that build applied for the character. A Mouse/Cam. row the character had chosen replaced the profile value for both devices (#668). An unchosen first-person row used the device's first-person value when its separate set was on, else the third-person one (a chosen third-person row included). "Was on" means the flag as that build saved it: `InputProfile.FromJson` pins it once into the extension data (`separateFirstPersonMouseBefore672`, `separateFirstPersonCameraBefore672`), because the live flag now covers sensitivity and a player may change it before every character has logged in. An axis counts as inverted when either device had it inverted, because one row now drives both. The character's unchosen rows are then written once with those values, Normal included, and saved, so a row chosen later on this build is never taken for an old one. A row the player chose is left alone. A profile this build created (no old keys) seeds nothing. The `INPUT` log records each seed with the rows it wrote (`ThirdPersonInvertY=1 ...`).
-- **Normal direction oracle:** the owner's explicit retail comparison defines third-person Left → view Right, Right → Left, Up → Down, Down → Up; first person follows the stick on both axes. Inverted reverses only the chosen axis. This is owner-provided evidence, not an independent implementer retail capture.
+- **Normal direction (the maintainer's retail comparison):** in third person Left turns the view right, Right left, Up down and Down up; first person follows the stick on both axes. Inverted reverses only the chosen axis.
 - SDL Y is negated on entry to `GamepadState` (up-positive, like XInput). `ViewportCamera` positive pitch looks down in orbit but up in first person. `UpdateCamera` corrects first-person pad yaw before the common yaw negation and reverses pad pitch in first-person/orbit only. Third-person X, free-camera, mouse look, normalization and settings defaults remain unchanged. Compact Q/E use the virtual right-stick X, so they take its inversion; literal directional camera actions remain unchanged, with no virtual keyboard stick Y.
-- `CameraConfigMotionTests` checks all four config paths and cardinal directions in both Normal/Inverted through real locomotion into `ViewportCamera.Forward/Right`. `CameraConfigSessionTests` activates real option rows with synthetic geometry, checks live motion, persistence, fresh session loads, hub replacement, separate characters, mouse/Q/E parity and sensitivity/unselected axes. `CameraInversionTests` checks Normal with no rows chosen, one row driving mouse and pad together, and the old-profile seed (read rules, round trip, seeded once, a chosen row wins). These disconnected engine fixtures do not establish physical-controller, owner-compositor or Windows in-game acceptance.
+- `CameraConfigMotionTests` checks all four config paths and cardinal directions in both Normal/Inverted through real locomotion into `ViewportCamera.Forward/Right`. `CameraConfigSessionTests` activates real option rows with synthetic geometry, checks live motion, persistence, fresh session loads, hub replacement, separate characters, mouse/Q/E parity and sensitivity/unselected axes. `CameraInversionTests` checks Normal with no rows chosen, one row driving mouse and pad together, and the old-profile seed (read rules, round trip, seeded once, a chosen row wins).
 
   ```sh
   dotnet test tests/Gordian.Engine.Tests --filter 'FullyQualifiedName~CameraConfig|FullyQualifiedName~CameraInversion|FullyQualifiedName~ControllerFollowup'

@@ -40,6 +40,7 @@ namespace Gordian.App.ViewModels
         private PerformanceOverlayMode _performanceOverlay = PerformanceOverlayMode.Hidden;
         private bool _zoneBackFaceCulling = true;
         private ZoneDrawPreset _drawDistancePreset = ZoneDrawPreset.Retail;
+        private bool _drawFullZone;
         private RenderScaleMode _renderScaleMode = RenderScaleMode.Native;
         private float _simpleRenderScale = 1.0f;
         private float _sharpness;
@@ -88,6 +89,7 @@ namespace Gordian.App.ViewModels
                 _settings.PerformanceOverlay = _performanceOverlay;
                 _settings.ZoneBackFaceCulling = _zoneBackFaceCulling;
                 _settings.DrawDistancePreset = _drawDistancePreset;
+                _settings.DrawFullZone = _drawFullZone;
                 _settings.RenderScaleMode = _renderScaleMode;
                 _settings.SimpleRenderScale = _simpleRenderScale;
                 _settings.Sharpness = _sharpness;
@@ -148,6 +150,7 @@ namespace Gordian.App.ViewModels
             _performanceOverlay = _settings.PerformanceOverlay;
             _zoneBackFaceCulling = _settings.ZoneBackFaceCulling;
             _drawDistancePreset = Enum.IsDefined(_settings.DrawDistancePreset) ? _settings.DrawDistancePreset : ZoneDrawPreset.Retail;
+            _drawFullZone = _settings.DrawFullZone;
             _renderScaleMode = Enum.IsDefined(_settings.RenderScaleMode) ? _settings.RenderScaleMode : RenderScaleMode.Native;
             _simpleRenderScale = RenderScale.SnapSimple(_settings.SimpleRenderScale);
             _sharpness = SceneScaler.SnapSharpness(_settings.Sharpness);
@@ -602,6 +605,22 @@ namespace Gordian.App.ViewModels
                 if (SetProperty(ref _drawDistancePreset, value))
                 {
                     ViewportRenderSettings.DrawDistancePreset = value;
+                    AutoSaveSettings();
+                }
+            }
+        }
+
+        /// <summary>
+        /// Draw the full zone, ignoring the culling tables (#500); off by default (retail). Every window at once.
+        /// </summary>
+        public bool DrawFullZone
+        {
+            get => _drawFullZone;
+            set
+            {
+                if (SetProperty(ref _drawFullZone, value))
+                {
+                    ViewportRenderSettings.DrawFullZone = value;
                     AutoSaveSettings();
                 }
             }

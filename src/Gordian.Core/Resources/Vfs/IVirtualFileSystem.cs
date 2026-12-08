@@ -30,6 +30,39 @@ namespace Gordian.Core.Resources.Vfs
         void Reload();
 
         /// <summary>
+        /// The <c>hotReload</c> switch in <c>vfs.json</c> as last read or saved; every reload and every Mods page Save
+        /// applies it (#382).
+        /// </summary>
+        bool HotReload { get; }
+
+        /// <summary>
+        /// The <c>enabled</c> switch as <c>vfs.json</c> holds it. Differs from <see cref="IsEnabled"/> while a Save made
+        /// with hot reload off waits for a reload (#382).
+        /// </summary>
+        bool SavedEnabled { get; }
+
+        /// <summary>
+        /// True when a Save made with hot reload off changed the packs or the VFS switch in <c>vfs.json</c> and no reload
+        /// has applied them yet (#382): Reload DATs, <c>/reloaddats</c> or the next start does.
+        /// </summary>
+        bool IsReloadPending { get; }
+
+        /// <summary>
+        /// Every pack <c>vfs.json</c> lists, DAT packs then asset packs, each highest priority first, with its file
+        /// count, for the Mods settings page (#382). The switches and order are those <c>vfs.json</c> holds (a Save
+        /// waiting for a reload included); <see cref="VfsPackInfo.IsMounted"/> is what the last reload mounted.
+        /// </summary>
+        IReadOnlyList<VfsPackInfo> GetPacks();
+
+        /// <summary>
+        /// Writes the Mods settings page's switches and pack order to <c>vfs.json</c> (#382). With the saved
+        /// <c>hotReload</c> on it reloads, as a hot reload of that save would; with it off the packs stay as they are
+        /// until a reload (<see cref="IsReloadPending"/>), and only the hot reload watcher is stopped. False when there
+        /// is no resources folder or the file cannot be written; nothing changes then.
+        /// </summary>
+        bool SaveSettings(VfsSettings settings);
+
+        /// <summary>
         /// Attempts to resolve a legacy DAT path through modern DAT aliases, active DAT overlays,
         /// and falling back to the genuine base game directory.
         /// </summary>

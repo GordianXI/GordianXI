@@ -52,7 +52,10 @@ namespace Gordian.Core.Resources.Vfs
             return new VfsConfig();
         }
 
-        public void Save(string configPath)
+        public void Save(string configPath) => TrySave(configPath);
+
+        /// <summary>Writes <c>vfs.json</c>; false (and an error logged) when it cannot be written.</summary>
+        public bool TrySave(string configPath)
         {
             try
             {
@@ -64,10 +67,12 @@ namespace Gordian.Core.Resources.Vfs
 
                 string json = JsonSerializer.Serialize(this, JsonOptions);
                 File.WriteAllText(configPath, json);
+                return true;
             }
             catch (Exception ex)
             {
                 GordianLog.Error(LogCategories.Vfs, $"Failed to save vfs.json to {configPath}: {ex.Message}");
+                return false;
             }
         }
 
@@ -116,6 +121,57 @@ namespace Gordian.Core.Resources.Vfs
             }
 
             return modified;
+        }
+
+        /// <summary>Gap between neighbouring priorities that <see cref="ApplySettings"/> writes, so a hand edit can slot a pack between two.</summary>
+        public const int PriorityStep = 10;
+
+        /// <summary>
+        /// Applies what the Mods settings page saves (#382): the VFS and hot reload switches, each pack's switch, and the
+        /// order of each kind's packs. The packs are renumbered from that order, highest first, in steps of
+        /// <see cref="PriorityStep"/> down to <see cref="PriorityStep"/>. A pack the settings leave out (one discovered
+        /// since the page was opened) keeps its switch and goes below the listed ones, in its old order. A listed pack
+        /// that <c>vfs.json</c> does not hold is left out: the page lists only what the config holds.
+        /// </summary>
+        public void ApplySettings(VfsSettings settings)
+        {
+            ArgumentNullException.ThrowIfNull(settings);
+            Enabled = settings.Enabled;
+            HotReload = settings.HotReload;
+            Dats = Reorder(Dats, settings.Dats);
+            Assets = Reorder(Assets, settings.Assets);
+        }
+
+        private static List<VfsPackEntry> Reorder(List<VfsPackEntry> entries, IReadOnlyList<VfsPackChoice> choices)
+        {
+            var byId = new Dictionary<string, VfsPackEntry>(StringComparer.OrdinalIgnoreCase);
+            foreach (var entry in entries)
+            {
+                byId.TryAdd(entry.Id, entry);
+            }
+
+            var ordered = new List<VfsPackEntry>(entries.Count);
+            var placed = new HashSet<VfsPackEntry>();
+            foreach (var choice in choices)
+            {
+                if (byId.TryGetValue(choice.Id, out var entry) && placed.Add(entry))
+                {
+                    entry.Enabled = choice.Enabled;
+                    ordered.Add(entry);
+                }
+            }
+
+            // Packs the settings left out keep their place among themselves, below the listed ones.
+            foreach (var entry in entries.OrderByDescending(e => e.Priority))
+            {
+                if (placed.Add(entry)) ordered.Add(entry);
+            }
+
+            for (int i = 0; i < ordered.Count; i++)
+            {
+                ordered[i].Priority = (ordered.Count - i) * PriorityStep;
+            }
+            return ordered;
         }
 
         private static readonly JsonSerializerOptions JsonOptions = new()

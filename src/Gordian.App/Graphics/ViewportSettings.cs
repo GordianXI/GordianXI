@@ -78,6 +78,13 @@ namespace Gordian.App.Graphics
         /// </summary>
         public Gordian.Engine.Graphics.ZoneDrawPreset DrawDistancePreset { get; set; } = Gordian.Engine.Graphics.ZoneDrawPreset.Retail;
 
+        /// <summary>
+        /// Draw the full zone, ignoring the culling tables (#500): every placement within its draw distance draws, wherever
+        /// the camera stands. Off by default, as the retail client, which draws only what the culling table of the floor
+        /// under the camera lists.
+        /// </summary>
+        public bool DrawFullZone { get; set; }
+
         /// <summary>The main viewport's render scale mode (#410): Native (default) or Simple.</summary>
         public RenderScaleMode RenderScaleMode { get; set; } = RenderScaleMode.Native;
 

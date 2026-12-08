@@ -32,6 +32,17 @@ namespace Gordian.App.Graphics
         private static volatile bool s_softTerrainHighlights;
         private static volatile bool s_zoneBackFaceCulling = true;
         private static volatile int s_drawDistancePreset = (int)Gordian.Engine.Graphics.ZoneDrawPreset.Retail;
+        private static volatile bool s_drawFullZone;
+
+        /// <summary>
+        /// Opt-in (#500): every viewport window draws the full zone within the draw distances, ignoring the culling tables
+        /// (<see cref="ZoneTerrainRenderer.EnableCullingTables"/> off). Off by default: retail's culling tables apply.
+        /// </summary>
+        public static bool DrawFullZone
+        {
+            get => s_drawFullZone;
+            set => s_drawFullZone = value;
+        }
 
         /// <summary>The draw-distance preset every viewport window draws with (#606 round 4); Retail by default.</summary>
         public static Gordian.Engine.Graphics.ZoneDrawPreset DrawDistancePreset
@@ -236,6 +247,7 @@ namespace Gordian.App.Graphics
             SoftTerrainHighlights = settings.SoftTerrainHighlights;
             ZoneBackFaceCulling = settings.ZoneBackFaceCulling;
             DrawDistancePreset = settings.DrawDistancePreset;
+            DrawFullZone = settings.DrawFullZone;
             RenderScaleMode = settings.RenderScaleMode;
             SimpleRenderScale = settings.SimpleRenderScale;
             Sharpness = settings.Sharpness;

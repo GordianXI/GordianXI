@@ -10,9 +10,15 @@ namespace Gordian.Core.Network;
 public readonly record struct ChatPhraseSpan(int Start, int Length, uint Key);
 
 /// <summary>
-/// Display text plus explicit phrase identities, never magic Unicode markers. Wire format:
-/// FD/type/language/group/id/FD (https://github.com/jimmy58663/GordianXI/issues/388).
-/// Ordinary text uses CP932; selected phrases alone become six-byte codes.
+/// Display text plus explicit phrase identities, never magic Unicode markers. Ordinary text uses CP932; selected
+/// phrases alone become six-byte auto-translate codes: <c>FD</c>, type, language, category (group), index, <c>FD</c>.
+/// <see cref="ChatPhraseSpan.Key"/> holds the four middle bytes in wire order, read little-endian (so the type is the
+/// low byte: fixed phrases are type 2, English language 2, <c>Key &amp; 0xFFFF == 0x0202</c>); a zero byte cannot go
+/// on the wire.
+/// Auto-translate code layout referenced from LandSandBoat (https://github.com/LandSandBoat/server,
+/// <c>src/map/autotranslate.cpp</c>, <c>replaceBytes</c>: "0xFD type language category index 0xFD") and XiPackets
+/// (https://github.com/atom0s/XiPackets, <c>world/server/0x0047</c>: the item tag the client builds, <c>FD</c>, type,
+/// language index + 1, id high, id low, <c>FD</c>).
 /// </summary>
 public sealed class ChatText
 {
