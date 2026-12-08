@@ -1785,7 +1785,9 @@ namespace Gordian.App.ViewModels
                 IsSelectedForLaunch = existing != null ? isSelected : true,
                 // Not on the form: the zoom an older build saved on the profile carries over, to seed its characters (#680).
                 // SecretsNeedReentry is left false: the player has seen the editor, with any undecryptable secret empty (#531).
-                LegacyCameraZoom = existing?.Profile.LegacyCameraZoom
+                LegacyCameraZoom = existing?.Profile.LegacyCameraZoom,
+                // Not on the form either: the lobby Config window's settings (#554) stay as the lobby saved them.
+                Lobby = existing?.Profile.Lobby.Clone() ?? new LobbySettings(),
             };
 
             // A locked profile's saved secrets go back to the file exactly as they were.
@@ -2277,6 +2279,7 @@ namespace Gordian.App.ViewModels
             var text = resources != null ? Gordian.Core.Resources.Tables.LobbyTextTables.Load(resources.LoadDatBytes) : null;
             // The licence page shows once per launch, not again when a Log Out returns to the title menu.
             var lobby = new Gordian.Engine.Ui.Lobby.LobbyController(lobbySession, library, text, showLicence);
+            ConfigureLobby(lobby, profile, afterLogout: !showLicence);
 
             lobby.CharacterSelected += ticket => _ = Task.Run(async () =>
             {
@@ -2309,6 +2312,52 @@ namespace Gordian.App.ViewModels
             GordianLog.Info(LogCategories.LsbLogin, $"Profile '{profile.ProfileName}' has no character set: opening the character select screen ({lobbySession.Characters.Count} content ids).");
             ViewportWindowManager.Default.ShowLobby(lobby);
             Avalonia.Threading.Dispatcher.UIThread.Post(() => StatusMessage = $"[{profile.ProfileName}] Character select: choose a character in the viewport.");
+        }
+
+        /// <summary>
+        /// The lobby Config window's side (#554): the account profile's lobby settings go in, every change is saved on the
+        /// profile and applied to the title music and its volume, the gamepad list edits the shared input profile, and a Log
+        /// Out with the destination set to Select Character opens on the character list.
+        /// </summary>
+        private void ConfigureLobby(Gordian.Engine.Ui.Lobby.LobbyController lobby, AccountProfile profile, bool afterLogout)
+        {
+            // The lobby opens on a pool thread: the profile it was launched with, which every change below keeps current.
+            var settings = profile.Lobby.Clone();
+            lobby.Settings = settings;
+            ApplyLobbyAudio(settings);
+            lobby.GamepadProfile = () => Gordian.Engine.Input.InputProfileHub.Default.Profile;
+            lobby.GamepadProfileEdited = edit => Gordian.Engine.Input.InputProfileHub.Default.Edit(edit, lobby);
+            lobby.SettingsChanged += changed =>
+            {
+                ApplyLobbyAudio(changed);
+                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                {
+                    // The profile as the launcher holds it now: the editor replaces the object when it saves.
+                    var current = CurrentProfile(profile);
+                    current.Lobby = changed;
+                    if (!ReferenceEquals(current, profile)) profile.Lobby = changed.Clone();
+                    try
+                    {
+                        SaveProfilesToStore();
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        GordianLog.Warn(LogCategories.Profile, $"Could not save the lobby settings of '{current.ProfileName}': {ex.Message}");
+                    }
+                });
+            };
+            if (afterLogout && settings.LogoutDestination == LobbyLogoutDestination.SelectCharacter) lobby.ShowCharacterSelect();
+        }
+
+        /// <summary>The launch list's profile with <paramref name="profile"/>'s id (the editor may have replaced it), else <paramref name="profile"/>.</summary>
+        private AccountProfile CurrentProfile(AccountProfile profile) =>
+            Profiles.FirstOrDefault(p => string.Equals(p.Profile.Id, profile.Id, StringComparison.Ordinal))?.Profile ?? profile;
+
+        /// <summary>The lobby's title song and volume (the audio service reads them each frame while the lobby is up).</summary>
+        private static void ApplyLobbyAudio(LobbySettings settings)
+        {
+            Audio.GameAudioService.TitleMusicChoice = settings.TitleMusic;
+            Audio.GameAudioService.LobbyVolume = settings.Volume;
         }
 
         /// <summary>
@@ -2388,6 +2437,7 @@ namespace Gordian.App.ViewModels
             var library = resources != null ? Gordian.Core.Resources.Ui.UiResourceLibrary.LoadLobby(resources) : null;
             var text = resources != null ? Gordian.Core.Resources.Tables.LobbyTextTables.Load(resources.LoadDatBytes) : null;
             var lobby = new Gordian.Engine.Ui.Lobby.LobbyController(lobbySession, library, text, showLicence);
+            ConfigureLobby(lobby, profile, afterLogout: !showLicence);
 
             lobby.CharacterSelected += ticket => _ = Task.Run(async () =>
             {

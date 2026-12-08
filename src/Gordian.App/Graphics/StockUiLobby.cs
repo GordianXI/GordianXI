@@ -196,9 +196,71 @@ namespace Gordian.App.Graphics
         /// </summary>
         public static StockUiPlacement PlaceWindow(LobbyController lobby, UiMenuDefinition definition, LobbyRect rect, uint width, uint height)
         {
+            if (IsConfigWindow(lobby, definition)) return ConfigPlacement(lobby.Library);
             if (!IsLicence(definition)) return Place(definition, rect);
             float boxX = (width - UiResourceLibrary.LayoutWidth) * 0.5f, boxY = (height - UiResourceLibrary.LayoutHeight) * 0.5f;
             return new StockUiPlacement(MathF.Round(boxX + definition.Frame.X), MathF.Round(boxY + definition.Frame.Y), 1f, false);
+        }
+
+        /// <summary>The lobby Config window or the gamepad list that replaces it (#554).</summary>
+        private static bool IsConfigWindow(LobbyController lobby, UiMenuDefinition definition) =>
+            definition.Name.Equals(LobbyController.ConfigMenuName, StringComparison.OrdinalIgnoreCase)
+            || (lobby.GamepadList != null && ReferenceEquals(definition, lobby.GamepadList.Definition));
+
+        /// <summary>
+        /// Where the lobby Config window goes (#554): its frame's place, (100, 100), in screen pixels from the window's top
+        /// left at one screen pixel per layout pixel. Retail's capture (<c>Lobby_Config_Window_Retail.png</c>, 2026-11-13) is a
+        /// 1727 x 1125 crop of the 2558 x 1440 window of <c>Lobby_Title_Select_Create_Delete_Retail.mp4</c> (its wardrobe
+        /// digits sit 56 px left and 74 px up of the video's, 84.4 px apart in both): the 366 x 248 window's top left at
+        /// (44, 26) in the crop is (100, 100) on screen. The gamepad list (<c>conf11s</c>, the same size) takes its place.
+        /// How retail places it at other window sizes is not captured.
+        /// </summary>
+        public static StockUiPlacement ConfigPlacement(UiResourceLibrary? library)
+        {
+            var frame = library != null && library.TryGetMenu(LobbyController.ConfigMenuName, out var config) ? config.Frame : null;
+            return new StockUiPlacement(frame?.X ?? 100, frame?.Y ?? 100, 1f, false);
+        }
+
+        /// <summary>The Mog Wardrobe 3-8 icons (<c>lobbywin</c> #227-#232: a 16 x 16 chest and its digit), drawn on the title (#921).</summary>
+        public static readonly int[] WardrobeIcons = { 227, 228, 229, 230, 231, 232 };
+
+        /// <summary>The first wardrobe icon's feature bit (LandSandBoat <c>FEATURE_DISPLAY</c>: Mog Wardrobe 3 is bit 2 ... 8 is bit 7).</summary>
+        public const int FirstWardrobeFeatureBit = 2;
+
+        /// <summary>
+        /// Where the wardrobe icons go: a row along the bottom left of the title, laid out in the 640 x 480 space stretched
+        /// over the whole window as the title's own layout is (at 2558 x 1440: 4.0x wide, 3.0x tall): the first icon's top
+        /// left at (73.9, 361), the icons 21.1 apart, each 16 x 16 icon drawn 17.3 x 16 units (wider than the space's own
+        /// stretch). Fitted to the maintainer's capture <c>Lobby_Title_Select_Create_Delete_Retail.mp4</c> (2558 x 1440,
+        /// 2026-11-13; the same pixels in <c>Lobby_Config_Window_Retail.png</c>) from where the first chest and digit fall
+        /// (chest x 302-361, y 1088-1125; digit, the icon's x 9-16 and y 7-15, at x 341-358, y 1107-1126; the digits 84.4 px
+        /// apart): 4.33 px per icon unit across, 3.0 down, from (295.5, 1083). Only that size was captured, so how the row
+        /// follows other window sizes (here: with the stretched space) is inferred.
+        /// </summary>
+        public static (float X, float Y, float ScaleX, float ScaleY, float Pitch) WardrobeLayout(uint width, uint height)
+        {
+            float sx = width / 640f, sy = height / 480f;
+            return (WardrobeLeft * sx, WardrobeTop * sy, sx * WardrobeIconWidth / 16f, sy, WardrobePitch * sx);
+        }
+
+        private const float WardrobeLeft = 73.9f, WardrobeTop = 361f, WardrobePitch = 21.1f, WardrobeIconWidth = 17.3f;
+
+        /// <summary>
+        /// The wardrobe icons of the Mog Wardrobes the account has (<see cref="LobbyController.AccountFeatures"/> bits 2-7),
+        /// in order, packed from the left (retail shows all six for an account with every wardrobe; which gaps it leaves for
+        /// a partial set is not captured). None when the features are unknown.
+        /// </summary>
+        private static void DrawWardrobeIcons(StockUiRenderer renderer, UiResourceLibrary library, uint? features, uint width, uint height)
+        {
+            if (features is not { } mask || !library.TryGetGroup("lobbywin", out var group)) return;
+            var (x, y, sx, sy, pitch) = WardrobeLayout(width, height);
+            int drawn = 0;
+            for (int i = 0; i < WardrobeIcons.Length; i++)
+            {
+                if ((mask & (1u << (FirstWardrobeFeatureBit + i))) == 0 || WardrobeIcons[i] >= group.Images.Count) continue;
+                renderer.DrawImage(group.Images[WardrobeIcons[i]], Matrix3x2.CreateScale(sx, sy) * Matrix3x2.CreateTranslation(x + drawn * pitch, y));
+                drawn++;
+            }
         }
 
         /// <summary>Full opacity (0x80 on the half scale): image-8's backdrop matches the corner colours drawn opaque.</summary>
@@ -235,8 +297,13 @@ namespace Gordian.App.Graphics
                         // Behind the licence page only the title art shows.
                         if (lobby.MainMenu != null && !lobby.IsLicencePending)
                         {
-                            DrawTitleMenu(renderer, library, lobby.MainMenu, width, height, timestamp, cursor: !promptOpen);
+                            // With the Config window open the title menu stays behind it, Config in orange, without its cursor.
+                            bool configOpen = lobby.ConfigView != null;
+                            DrawTitleMenu(renderer, library, lobby.MainMenu, width, height, timestamp, cursor: !promptOpen && !configOpen);
                             DrawExpansionBanners(renderer, library, lobby.AccountExpansions, width, height);
+                            DrawWardrobeIcons(renderer, library, lobby.AccountFeatures, width, height);
+                            if ((lobby.GamepadListView ?? lobby.ConfigView) is { } window)
+                                StockUiMenuWindow.Draw(renderer, library, font, window, ConfigPlacement(library), timestamp, logFont: logFont, border: false);
                         }
                         break;
                     case LobbyScreen.CharacterList:

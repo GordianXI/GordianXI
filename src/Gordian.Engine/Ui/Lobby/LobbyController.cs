@@ -240,6 +240,8 @@ namespace Gordian.Engine.Ui.Lobby
                 {
                     switch (Screen)
                     {
+                        case LobbyScreen.MainMenu when GamepadList != null: HandleGamepadList(input); break;
+                        case LobbyScreen.MainMenu when ConfigWindow != null: HandleConfig(input); break;
                         case LobbyScreen.MainMenu: HandleMainMenu(input); break;
                         case LobbyScreen.CharacterList: HandleList(input); break;
                         case LobbyScreen.Creation: HandleCreation(input); break;
@@ -259,7 +261,7 @@ namespace Gordian.Engine.Ui.Lobby
                     if (Prompt != null) return Prompt.HasButtons ? Prompt.Menu : null;
                     return Screen switch
                     {
-                        LobbyScreen.MainMenu => MainMenu,
+                        LobbyScreen.MainMenu => GamepadList ?? ConfigWindow ?? MainMenu,
                         LobbyScreen.CharacterList => CharacterList,
                         LobbyScreen.Creation => CreationMenu,
                         _ => null,
@@ -274,6 +276,7 @@ namespace Gordian.Engine.Ui.Lobby
             if (Prompt != null && ReferenceEquals(menu, Prompt.Menu)) return buttonId is PromptFirstButton or PromptSecondButton && menu.Definition.FindButton(buttonId) != null;
             if (ReferenceEquals(menu, CharacterList)) return CharacterInSlot(buttonId) != null;
             if (ReferenceEquals(menu, CreationMenu)) return IsCreationChoice(buttonId);
+            if (ReferenceEquals(menu, GamepadList)) return _captureEntry < 0 && IsGamepadRow(buttonId);
             return menu.Definition.FindButton(buttonId) != null;
         }
 
@@ -319,10 +322,26 @@ namespace Gordian.Engine.Ui.Lobby
                         case SelectButton: OpenList(deleting: false); break;
                         case DeleteButton: OpenList(deleting: true); break;
                         case CreateButton: StartCreation(); break;
-                        case ConfigButton: break; // the lobby config window (lobycwin) is not built
+                        case ConfigButton: OpenConfig(); break;
                         case BackButton: Close(null); break;
                     }
                     break;
+            }
+        }
+
+        /// <summary>
+        /// Shows the character list (to play) at once: a Log Out with the Config window's Logout Destination set to Select
+        /// Character comes back here rather than to the title menu (#554). Stays on the title menu when the account has no
+        /// character, or while the licence page waits.
+        /// </summary>
+        public void ShowCharacterSelect()
+        {
+            lock (SyncRoot)
+            {
+                if (IsLicencePending || IsBusy || Screen != LobbyScreen.MainMenu || Prompt != null) return;
+                CloseConfig();
+                OpenList(deleting: false);
+                Touch();
             }
         }
 
@@ -647,6 +666,35 @@ namespace Gordian.Engine.Ui.Lobby
                         });
                     }
                     break;
+                case ConfigMenuName:
+                    // lobycwin's layout (ROM/119/50, read 2026-12-07): the music icons in a row, then the sliders, the
+                    // destination pair and Gamepad, with the DAT's links.
+                    for (int i = 0; i < TitleMusicButtons.Length; i++)
+                    {
+                        int id = TitleMusicButtons[i];
+                        buttons.Add(new UiMenuButton
+                        {
+                            ButtonId = (short)id, X = (short)(62 + 28 * i), Y = 38, Width = 16, Height = 16, NavUp = ConfigGamepadButton, NavDown = ConfigVolumeButton,
+                            NavLeft = (sbyte)TitleMusicButtons[(i + TitleMusicButtons.Length - 1) % TitleMusicButtons.Length],
+                            NavRight = (sbyte)TitleMusicButtons[(i + 1) % TitleMusicButtons.Length],
+                        });
+                    }
+                    buttons.Add(new UiMenuButton { ButtonId = ConfigVolumeButton, X = 72, Y = 78, Width = 192, Height = 16, NavUp = 5, NavDown = 2, NavLeft = 1, NavRight = 1 });
+                    buttons.Add(new UiMenuButton { ButtonId = ConfigLogoutTitleButton, X = 62, Y = 115, Width = 88, Height = 16, NavUp = 1, NavDown = 4, NavLeft = 3, NavRight = 3 });
+                    buttons.Add(new UiMenuButton { ButtonId = ConfigLogoutSelectButton, X = 174, Y = 115, Width = 88, Height = 16, NavUp = 1, NavDown = 4, NavLeft = 2, NavRight = 2 });
+                    buttons.Add(new UiMenuButton { ButtonId = ConfigAspectButton, X = 72, Y = 154, Width = 192, Height = 16, NavUp = 2, NavDown = 13, NavLeft = 4, NavRight = 4 });
+                    buttons.Add(new UiMenuButton { ButtonId = ConfigGamepadButton, X = 62, Y = 191, Width = 88, Height = 16, NavUp = 4, NavDown = 5, NavLeft = 13, NavRight = 13 });
+                    return new UiMenuDefinition { Name = name, Frame = new UiMenuFrame { X = 100, Y = 100, Width = 366, Height = 248 }, Buttons = buttons };
+                case GamepadListMenuName:
+                    for (int row = 1; row <= StockUiConfigPages.GamepadAssignRows; row++)
+                    {
+                        buttons.Add(new UiMenuButton
+                        {
+                            ButtonId = (short)row, X = 16, Y = (short)(8 + 16 * (row - 1)), Width = 256, Height = 16,
+                            NavUp = (sbyte)row, NavDown = (sbyte)row, NavLeft = (sbyte)row, NavRight = (sbyte)row,
+                        });
+                    }
+                    return new UiMenuDefinition { Name = name, Frame = new UiMenuFrame { X = 16, Y = 48, Width = 366, Height = 248 }, Buttons = buttons };
                 case OkPromptMenu:
                     buttons.Add(new UiMenuButton { ButtonId = 1, X = 104, Y = 86, Width = 118, Height = 22, NavUp = 1, NavDown = 1, NavLeft = 1, NavRight = 1 });
                     break;
@@ -679,10 +727,17 @@ namespace Gordian.Engine.Ui.Lobby
                 _ => -1,
             };
             HelpText = line >= 0 && !IsLicencePending ? Status(line) : string.Empty;
+            if (Screen == LobbyScreen.MainMenu && !IsLicencePending)
+            {
+                // The Config button's line and the Config window's are in ROM/97/36, not ROM/165/71 (#554).
+                if (ConfigWindow != null) HelpText = ConfigHelpLine() ?? string.Empty;
+                else if (MainMenu?.SelectedButtonId == ConfigButton) HelpText = _text?.Config(LobbyTextTables.HelpConfigMenu) ?? string.Empty;
+            }
         }
 
         private void Touch()
         {
+            SyncConfigViews();
             Version++;
             Changed?.Invoke();
         }

@@ -1,0 +1,395 @@
+// src/Gordian.Engine/Ui/Lobby/LobbyController.Config.cs
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using Gordian.Core.Diagnostics;
+using Gordian.Core.Profiles;
+using Gordian.Core.Resources.Tables;
+using Gordian.Core.Resources.Ui;
+using Gordian.Engine.Input;
+
+namespace Gordian.Engine.Ui.Lobby
+{
+    /// <summary>
+    /// The lobby Config window (#554): the title menu's Config opens <c>lobycwin</c> (ROM/119/50, the PC variant; frame
+    /// (100, 100), 366 x 248, labels baked into <c>lobbywin</c> #184) over the title menu. Its rows, top to bottom:
+    /// <list type="bullet">
+    /// <item><b>Title Music</b>: eight 16 x 16 icons at y 38, buttons 5, 7-12, 6 left to right (the orb = the most recent
+    /// version's song, 1-6, the globe = at random). Confirm chooses one (the red bar under it), and the title music changes.</item>
+    /// <item><b>Title Music and Sound Effects Volume</b>: one 192 x 16 slider (button 1); left / right change it.</item>
+    /// <item><b>Logout Destination</b>: Title Screen (2) / Select Character (3); Confirm chooses.</item>
+    /// <item><b>Background Aspect Ratio</b>: a second slider (4), saved and shown (provisional: what it changes is not known).</item>
+    /// <item><b>Gamepad Settings</b>: Gamepad (13) opens GordianXI's gamepad assignment list (Config -> Gamepad in game,
+    /// #21) in the window's place; retail's PC client starts its separate gamepad program here.</item>
+    /// </list>
+    /// The cursor follows the buttons' authored links. Cancel closes the window (the list first). Help lines: ROM/97/36
+    /// (<see cref="LobbyTextTables.Config"/>). The settings live on the account profile (<see cref="LobbySettings"/>):
+    /// every change raises <see cref="SettingsChanged"/>, which the launcher saves and the audio service applies.
+    /// </summary>
+    public sealed partial class LobbyController
+    {
+        /// <summary>The PC Config window (the Xbox 360 one, <c>lobyc360</c>, has no Gamepad button and no aspect slider).</summary>
+        public const string ConfigMenuName = "lobycwin";
+
+        /// <summary>lobycwin ButtonIds.</summary>
+        public const int ConfigVolumeButton = 1, ConfigLogoutTitleButton = 2, ConfigLogoutSelectButton = 3, ConfigAspectButton = 4,
+            ConfigGamepadButton = 13;
+
+        /// <summary>
+        /// The Title Music icons' ButtonIds, indexed by <see cref="LobbyTitleMusic"/>: the window's order left to right
+        /// (5 the orb, 7-12 the icons 1-6, 6 the globe). Button 12 (icon 6, <c>lobbywin</c> #204 where the others are
+        /// <c>lobbyps2</c> images) is missing from the Xbox 360 window, which has seven icons: it is the later
+        /// "We Are Vana'diel" (ROM/97/36 entry 270, after the original 251-257).
+        /// </summary>
+        public static readonly int[] TitleMusicButtons = { 5, 7, 8, 9, 10, 11, 12, 6 };
+
+        /// <summary>How far one left / right moves a slider (0-100; retail's step is not measured).</summary>
+        public const int ConfigSliderStep = 5;
+
+        /// <summary>The gamepad list's window: the in-game list frame (<c>conf11s</c>, 366 x 248 like the Config window).</summary>
+        public const string GamepadListMenuName = StockUiConfigPages.GamepadAssignMenu;
+
+        private LobbySettings _settings = new();
+
+        /// <summary>The lobby Config window's settings (a copy; the launcher passes the account profile's in).</summary>
+        public LobbySettings Settings
+        {
+            get { lock (SyncRoot) return _settings.Clone(); }
+            set
+            {
+                ArgumentNullException.ThrowIfNull(value);
+                lock (SyncRoot)
+                {
+                    _settings = value.Clone();
+                    Touch();
+                }
+            }
+        }
+
+        /// <summary>Raised (under <see cref="SyncRoot"/>) with a copy of the settings after the Config window changed one.</summary>
+        public event Action<LobbySettings>? SettingsChanged;
+
+        /// <summary>The Config window while it is open (input and hit testing).</summary>
+        public LobbyMenu? ConfigWindow { get; private set; }
+
+        /// <summary>The Config window as the stock windows draw it: its slider fills, the chosen music and destination marked.</summary>
+        public StockUiOpenMenu? ConfigView { get; private set; }
+
+        /// <summary>The gamepad assignment list while it is open (over the Config window).</summary>
+        public LobbyMenu? GamepadList { get; private set; }
+
+        /// <summary>The gamepad assignment list as the stock list windows draw it (rows, scroll, the row waiting for a button).</summary>
+        public StockUiOpenMenu? GamepadListView { get; private set; }
+
+        /// <summary>The user's input profile the gamepad list shows (the launcher wires the shared profile; null shows no buttons).</summary>
+        public Func<InputProfile?>? GamepadProfile { get; set; }
+
+        /// <summary>Applies an edit to the user's input profile (the launcher wires <see cref="InputProfileHub.Edit"/>).</summary>
+        public Action<Action<InputProfile>>? GamepadProfileEdited { get; set; }
+
+        private int _captureEntry = -1;
+        private TimeSpan _captureLeft;
+
+        /// <summary>Whether the gamepad list waits for a button (<see cref="LobbyGamepad"/> then hands it the next press).</summary>
+        public bool IsCapturingGamepad
+        {
+            get { lock (SyncRoot) return GamepadList != null && _captureEntry >= 0; }
+        }
+
+        /// <summary>The account's features (<see cref="ILobbyBackend.AccountFeatures"/>): the Mog Wardrobe bits, or null when not known.</summary>
+        public uint? AccountFeatures => _backend.AccountFeatures;
+
+        private void OpenConfig()
+        {
+            var definition = Menu(ConfigMenuName, TitleMusicButtons[(int)_settings.TitleMusic]).Definition;
+            ConfigWindow = new LobbyMenu(definition, TitleMusicButtons[(int)_settings.TitleMusic]);
+            ConfigView = new StockUiOpenMenu(definition, null, Array.Empty<string>(), null);
+            UpdateHelp();
+        }
+
+        private void CloseConfig()
+        {
+            ConfigWindow = null;
+            ConfigView = null;
+            CloseGamepadList();
+            UpdateHelp();
+        }
+
+        private void HandleConfig(LobbyInput input)
+        {
+            var window = ConfigWindow!;
+            int selected = window.SelectedButtonId;
+            switch (input)
+            {
+                case LobbyInput.Left:
+                case LobbyInput.Right:
+                    if (selected is ConfigVolumeButton or ConfigAspectButton)
+                    {
+                        AdjustSlider(selected, input == LobbyInput.Right ? ConfigSliderStep : -ConfigSliderStep);
+                        break;
+                    }
+                    Navigate(window, input, _ => true);
+                    UpdateHelp();
+                    break;
+                case LobbyInput.Up:
+                case LobbyInput.Down:
+                    Navigate(window, input, _ => true);
+                    UpdateHelp();
+                    break;
+                case LobbyInput.Confirm:
+                    ConfirmConfig(selected);
+                    break;
+                case LobbyInput.Cancel:
+                    CloseConfig();
+                    break;
+            }
+        }
+
+        private void ConfirmConfig(int buttonId)
+        {
+            int music = Array.IndexOf(TitleMusicButtons, buttonId);
+            if (music >= 0)
+            {
+                ChangeSettings(s => s.TitleMusic = (LobbyTitleMusic)music);
+                return;
+            }
+            switch (buttonId)
+            {
+                case ConfigLogoutTitleButton: ChangeSettings(s => s.LogoutDestination = LobbyLogoutDestination.TitleScreen); break;
+                case ConfigLogoutSelectButton: ChangeSettings(s => s.LogoutDestination = LobbyLogoutDestination.SelectCharacter); break;
+                case ConfigGamepadButton: OpenGamepadList(); break;
+            }
+        }
+
+        private void AdjustSlider(int buttonId, int delta)
+        {
+            if (buttonId == ConfigVolumeButton) ChangeSettings(s => s.Volume += delta);
+            else ChangeSettings(s => s.BackgroundAspect += delta);
+        }
+
+        /// <summary>Applies a change; raises <see cref="SettingsChanged"/> when it changed anything.</summary>
+        private void ChangeSettings(Action<LobbySettings> change)
+        {
+            var before = _settings.Clone();
+            change(_settings);
+            if (before.TitleMusic == _settings.TitleMusic && before.Volume == _settings.Volume
+                && before.LogoutDestination == _settings.LogoutDestination && before.BackgroundAspect == _settings.BackgroundAspect) return;
+            GordianLog.Info(LogCategories.Lobby, $"Lobby config: title music {_settings.TitleMusic}, volume {_settings.Volume}, " +
+                $"logout to {_settings.LogoutDestination}, background aspect {_settings.BackgroundAspect}.");
+            SettingsChanged?.Invoke(_settings.Clone());
+        }
+
+        /// <summary>The Config window's help line (ROM/97/36), or null for a button without one (Gamepad).</summary>
+        private string? ConfigHelpLine()
+        {
+            if (ConfigWindow == null || GamepadList != null) return null;
+            int id = ConfigWindow.SelectedButtonId;
+            int music = Array.IndexOf(TitleMusicButtons, id);
+            int row = music >= 0
+                ? (LobbyTitleMusic)music switch
+                {
+                    LobbyTitleMusic.WeAreVanadiel => LobbyTextTables.HelpTitleMusicWeAreVanadiel,
+                    LobbyTitleMusic.Random => LobbyTextTables.HelpTitleMusicRandom,
+                    _ => LobbyTextTables.HelpTitleMusicLatest + music,
+                }
+                : id switch
+                {
+                    ConfigVolumeButton => LobbyTextTables.HelpVolume,
+                    ConfigLogoutTitleButton => LobbyTextTables.HelpLogoutTitleScreen,
+                    ConfigLogoutSelectButton => LobbyTextTables.HelpLogoutSelectCharacter,
+                    ConfigAspectButton => LobbyTextTables.HelpBackgroundAspect,
+                    _ => -1,
+                };
+            return row >= 0 ? _text?.Config(row) ?? string.Empty : string.Empty;
+        }
+
+        /// <summary>Brings the drawn views up to date with the input state (every <see cref="Touch"/>).</summary>
+        private void SyncConfigViews()
+        {
+            if (ConfigView is { } view && ConfigWindow is { } window)
+            {
+                view.SelectedButtonId = window.SelectedButtonId;
+                view.SetMarks(new HashSet<int>
+                {
+                    TitleMusicButtons[(int)_settings.TitleMusic],
+                    _settings.LogoutDestination == LobbyLogoutDestination.SelectCharacter ? ConfigLogoutSelectButton : ConfigLogoutTitleButton,
+                });
+                view.SliderFractions = new Dictionary<int, float>
+                {
+                    [ConfigVolumeButton] = _settings.Volume / (float)LobbySettings.VolumeMax,
+                    [ConfigAspectButton] = _settings.BackgroundAspect / (float)LobbySettings.AspectMax,
+                };
+            }
+            if (GamepadListView is { } list && GamepadList is { } input)
+            {
+                RefreshGamepadRows(list);
+                list.SelectedButtonId = input.SelectedButtonId;
+            }
+        }
+
+        // ---- The gamepad assignment list ----
+
+        private void OpenGamepadList()
+        {
+            var definition = Menu(GamepadListMenuName, 1).Definition;
+            GamepadList = new LobbyMenu(definition, 1);
+            GamepadListView = new StockUiOpenMenu(definition, null, Array.Empty<string>(), null, listKind: StockUiListKind.GamepadAssign);
+            _captureEntry = -1;
+            RefreshGamepadRows(GamepadListView);
+            UpdateHelp();
+        }
+
+        private void CloseGamepadList()
+        {
+            GamepadList = null;
+            GamepadListView = null;
+            _captureEntry = -1;
+            UpdateHelp();
+        }
+
+        /// <summary>The rows: each function and its buttons, then "Reset to Default" (as the in-game list, #21).</summary>
+        private void RefreshGamepadRows(StockUiOpenMenu list)
+        {
+            var profile = GamepadProfile?.Invoke();
+            var functions = GamepadAssignments.Functions;
+            var rows = new List<StockUiListRow>(functions.Count + 1);
+            for (int i = 0; i < functions.Count; i++)
+            {
+                string value = _captureEntry == i ? StockUiMenuController.GamepadCapturePrompt
+                    : profile != null ? GamepadAssignments.Describe(profile, functions[i]) : "-";
+                rows.Add(new StockUiListRow(rows.Count + 1, functions[i].Label, false, Value: value));
+            }
+            rows.Add(new StockUiListRow(rows.Count + 1, StockUiMenuController.GamepadResetLabel, false));
+            list.Rows = rows;
+        }
+
+        private int GamepadRowCount => GamepadAssignments.Functions.Count + 1;
+
+        /// <summary>How many rows the list shows at once (its 14 row buttons, or fewer without the DAT).</summary>
+        private int GamepadVisibleRows => GamepadListView is { VisibleRows: > 0 } view ? view.VisibleRows : StockUiConfigPages.GamepadAssignRows;
+
+        private bool IsGamepadRow(int buttonId)
+        {
+            if (GamepadListView is not { } view || buttonId < 1 || buttonId > GamepadVisibleRows) return false;
+            return view.EntryIndex(buttonId) < GamepadRowCount && GamepadList?.Definition.FindButton(buttonId) != null;
+        }
+
+        private void HandleGamepadList(LobbyInput input)
+        {
+            var list = GamepadList!;
+            var view = GamepadListView!;
+            if (_captureEntry >= 0)
+            {
+                // Waiting for a button: the keyboard's Cancel gives up (the pad's buttons are assigned, LobbyGamepad).
+                if (input == LobbyInput.Cancel) EndGamepadCapture();
+                return;
+            }
+            int visible = Math.Min(GamepadVisibleRows, GamepadRowCount);
+            int maxFirst = Math.Max(0, GamepadRowCount - visible);
+            switch (input)
+            {
+                case LobbyInput.Up:
+                case LobbyInput.Down:
+                {
+                    // One row at a time, scrolling at the ends and wrapping, as the in-game lists do.
+                    int entry = view.EntryIndex(list.SelectedButtonId) + (input == LobbyInput.Down ? 1 : -1);
+                    if (entry < 0) entry = GamepadRowCount - 1;
+                    if (entry >= GamepadRowCount) entry = 0;
+                    ScrollGamepadListTo(entry, visible, maxFirst);
+                    break;
+                }
+                case LobbyInput.Left:
+                case LobbyInput.Right:
+                {
+                    // A page at a time.
+                    int entry = Math.Clamp(view.EntryIndex(list.SelectedButtonId) + (input == LobbyInput.Right ? visible : -visible), 0, GamepadRowCount - 1);
+                    ScrollGamepadListTo(entry, visible, maxFirst);
+                    break;
+                }
+                case LobbyInput.Confirm:
+                    ActivateGamepadRow(view.EntryIndex(list.SelectedButtonId));
+                    break;
+                case LobbyInput.Cancel:
+                    CloseGamepadList();
+                    break;
+            }
+        }
+
+        private void ScrollGamepadListTo(int entry, int visible, int maxFirst)
+        {
+            var view = GamepadListView!;
+            int first = view.FirstRow;
+            if (entry < first) first = entry;
+            else if (entry >= first + visible) first = entry - visible + 1;
+            first = Math.Clamp(first, 0, maxFirst);
+            if (first != view.FirstRow)
+            {
+                view.ScrollFrom = Math.Abs(first - view.FirstRow) == 1 ? view.FirstRow : first;
+                view.ScrollStartedAt = Stopwatch.GetTimestamp();
+                view.FirstRow = first;
+            }
+            GamepadList!.SelectedButtonId = entry - first + 1;
+        }
+
+        private void ActivateGamepadRow(int entry)
+        {
+            if (entry < 0 || entry >= GamepadRowCount) return;
+            if (entry >= GamepadAssignments.Functions.Count)
+            {
+                ShowChoice(YesNoPromptMenu, new[] { StockUiMenuController.GamepadResetPrompt }, PromptSecondButton, yes =>
+                {
+                    UpdateHelp();
+                    if (yes) _pendingGamepadEdit = GamepadAssignments.ResetDefaults;
+                });
+                return;
+            }
+            if (GamepadProfile?.Invoke() == null || GamepadProfileEdited == null) return;
+            _captureEntry = entry;
+            _captureLeft = StockUiMenuController.GamepadCaptureTimeout;
+        }
+
+        private void EndGamepadCapture() => _captureEntry = -1;
+
+        /// <summary>An edit of the input profile to apply once the lock is let go (the hub tells its listeners synchronously).</summary>
+        private Action<InputProfile>? _pendingGamepadEdit;
+
+        /// <summary>
+        /// One input tick of the gamepad list (<see cref="LobbyGamepad"/>): while it waits, <paramref name="pressed"/> (the
+        /// first button pressed this tick, or none) is assigned to the row's function, swapping as the in-game list does;
+        /// five seconds without one give up. Also applies a confirmed reset. Returns true while the list owns the pad.
+        /// </summary>
+        public bool UpdateGamepadCapture(GamepadButton pressed, TimeSpan elapsed)
+        {
+            Action<InputProfile>? edit;
+            bool owned;
+            lock (SyncRoot)
+            {
+                edit = _pendingGamepadEdit;
+                _pendingGamepadEdit = null;
+                owned = GamepadList != null && _captureEntry >= 0;
+                if (owned)
+                {
+                    if (pressed != GamepadButton.None)
+                    {
+                        var function = GamepadAssignments.Functions[_captureEntry];
+                        edit += profile => GamepadAssignments.Assign(profile, function, pressed);
+                        GordianLog.Info(LogCategories.Input, $"Gamepad (lobby): {GamepadAssignments.ButtonName(pressed)} assigned to {function.Label}.");
+                        EndGamepadCapture();
+                    }
+                    else
+                    {
+                        _captureLeft -= elapsed;
+                        if (_captureLeft <= TimeSpan.Zero) EndGamepadCapture();
+                    }
+                }
+                if (owned || edit != null) Touch();
+            }
+            if (edit != null && GamepadProfileEdited is { } apply)
+            {
+                apply(edit);
+                lock (SyncRoot) Touch();
+            }
+            return owned;
+        }
+    }
+}

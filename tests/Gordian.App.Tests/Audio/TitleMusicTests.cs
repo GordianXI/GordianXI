@@ -2,6 +2,7 @@
 using System;
 using System.Linq;
 using Gordian.App.Audio;
+using Gordian.Core.Profiles;
 using Xunit;
 
 namespace Gordian.App.Tests.Audio
@@ -10,24 +11,25 @@ namespace Gordian.App.Tests.Audio
     public class TitleMusicTests
     {
         [Theory]
-        [InlineData(TitleMusicOption.Latest, 58)]
-        [InlineData(TitleMusicOption.VanadielMarch, 108)]
-        [InlineData(TitleMusicOption.Unity, 242)]
-        [InlineData(TitleMusicOption.VanadielMarch4, 179)]
-        [InlineData(TitleMusicOption.WingsOfTheGoddess, 140)]
-        [InlineData(TitleMusicOption.ANewDirection, 58)]
-        public void EachOption_PlaysItsTrack(TitleMusicOption option, int track) =>
+        [InlineData(LobbyTitleMusic.Latest, 58)]
+        [InlineData(LobbyTitleMusic.VanadielMarch, 108)]
+        [InlineData(LobbyTitleMusic.Unity, 242)]
+        [InlineData(LobbyTitleMusic.VanadielMarch4, 179)]
+        [InlineData(LobbyTitleMusic.WingsOfTheGoddess, 140)]
+        [InlineData(LobbyTitleMusic.ANewDirection, 58)]
+        [InlineData(LobbyTitleMusic.WeAreVanadiel, 34)]
+        public void EachOption_PlaysItsTrack(LobbyTitleMusic option, int track) =>
             Assert.Equal(track, TitleMusic.Track(option, new Random(1)));
 
         [Fact]
         public void Random_PicksAmongTheTitleSongs()
         {
             var random = new Random(7);
-            var picked = Enumerable.Range(0, 200).Select(_ => TitleMusic.Track(TitleMusicOption.Random, random)).Distinct().OrderBy(t => t).ToArray();
+            var picked = Enumerable.Range(0, 200).Select(_ => TitleMusic.Track(LobbyTitleMusic.Random, random)).Distinct().OrderBy(t => t).ToArray();
             Assert.Equal(TitleMusic.Tracks.OrderBy(t => t).ToArray(), picked);
         }
 
         [Fact]
-        public void TheDefaultIsTheLatestTitle() => Assert.Equal(TitleMusicOption.Latest, GameAudioService.TitleMusicChoice);
+        public void TheDefaultIsTheLatestTitle() => Assert.Equal(LobbyTitleMusic.Latest, GameAudioService.TitleMusicChoice);
     }
 }
