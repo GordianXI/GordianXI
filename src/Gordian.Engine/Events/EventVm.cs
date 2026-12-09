@@ -176,7 +176,7 @@ namespace Gordian.Engine.Events
         /// step, then the idle) ends then on an NPC; the player's runs its 255 ticks.</item>
         /// </list>
         /// The rate, threshold and minimum are fitted to the turn's end in nine retail runs (7 to 133 degrees); eight land on
-        /// the retail frame and the 50-degree run one frame early. The minimum rests on the 7-degree run alone.
+        /// the retail frame and the 47.5-degree run one frame late. The minimum rests on the 7-degree run alone.
         /// </summary>
         private const float TurnEaseRate = 8f, TurnDoneRadians = 0.025f, TurnMinTicks = 16f;
 
