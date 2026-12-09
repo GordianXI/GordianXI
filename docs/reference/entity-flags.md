@@ -244,7 +244,7 @@ These are not wire fields. They are the retail client's per-entity `Render.Flags
 | Bit | Mask | Set / cleared by | Tested by | Reading | GordianXI |
 |---|---|---|---|---|---|
 | 0 | 0x1 | 0x84 sets | | unknown | not run |
-| 1 | 0x2 | turns | 0x70 (yields while set, else cancels the movement), 0x76 (yields while set) | turning | `EventScene.StartTurn` / `IsTurning`: a turn counts as running for the viewport ease's time, `ln(angle / 0.05) / 8` s |
+| 1 | 0x2 | turns | 0x70 (yields while set, else cancels the movement), 0x76 (yields while set) | turning | `EventScene.StartTurn` / `IsTurning`: a turn counts as running from the opcode until its eased remaining angle is under 0.025 rad, at least 16 ticks after its start (4 ticks after the opcode; [#969](https://github.com/GordianXI/GordianXI/issues/969)) |
 | 3 | 0x8 | 0x86 (actor with a ready model) | | unknown | not run |
 | 8-9 | 0x300 | lookatone (0x1E, 0x4A, 0x79 sub 0 / 1) sets a look mode; 0x79 sub 2 sets mode 2; 0x7B clears both bits; XiEventInit adjusts the word | | look mode | `WorldEntity.EventLook` (target or fixed axis) and `HeadLook`; 0x7B clears it |
 | 11 | 0x800 | 0xA5 | | unknown | not run |
