@@ -122,7 +122,7 @@ namespace Gordian.Core.World
     /// (LandSandBoat moves the entity to a hiding place or a staging point part-way through some animations). No file of the
     /// install holds these ways (every container DAT scanned, 2026-12-09), and the event cutscenes that show a departure only
     /// point their cameras at it (scene file 30765), so the client keeps them by ship number and animation. The ways here are
-    /// fitted to retail video and to those cameras, which follow the ship (see the doc). Animations and their timing from
+    /// fitted to retail video and to those cameras, which follow the ship, and to a capture of the retail client on local LandSandBoat (see the doc). Animations and their timing from
     /// LandSandBoat (https://github.com/LandSandBoat/server, data/zones/*/zone.yaml <c>transport</c>, transports/ship.cpp).
     /// **Beyond LandSandBoat / XiPackets**, which do not say what the client draws.
     /// </summary>
@@ -143,14 +143,15 @@ namespace Gordian.Core.World
                 new Vector3(450f, 0f, 538f), new Vector3(507f, 0f, 501f), new Vector3(560f, 0f, 466f),
             };
             Add(new ShipPath(17, 19, ShipPathKind.Departure, 41f, 30f, bibikiOut, DockHeading: 128, TurnYalms: 10f));
-            // Arriving, it comes in from the same east-south-east channel and runs west along the pier to stop bow west
-            // (*inferred*: the arrival cutscene's camera cp00 starts on (530, 653), east of the dock).
+            // Arriving, it comes nearly straight in from the east along the pier and slows to rest bow west (the retail client
+            // on local LandSandBoat seen from the pier, 587-bibiki-manaclipper-arrival-from-pier.mp4: far out east, a little
+            // south, 8 s in; still about 160 yalms out at 24 s; at rest at the berth by 40 s: about 12 yalms a second until the last 6 s).
             var bibikiIn = new[]
             {
-                new Vector3(640f, 0f, 520f), new Vector3(600f, 0f, 580f), new Vector3(565f, 0f, 640f), new Vector3(530f, 0f, 678f),
-                new Vector3(505f, 0f, 686f), new Vector3(491.728f, 0f, 687.394f),
+                new Vector3(940f, 0f, 640f), new Vector3(840f, 0f, 652f), new Vector3(740f, 0f, 663f), new Vector3(640f, 0f, 676f),
+                new Vector3(560f, 0f, 686f), new Vector3(510f, 0f, 688f), new Vector3(491.728f, 0f, 687.394f),
             };
-            Add(new ShipPath(17, 18, ShipPathKind.Arrival, 41f, 24f, bibikiIn, DockHeading: 128, TurnYalms: 10f));
+            Add(new ShipPath(17, 18, ShipPathKind.Arrival, 40f, 6f, bibikiIn, DockHeading: 128, TurnYalms: 10f));
 
             // The barge (16) at Carpenters' Landing's South Landing (246.377, 0, -529.793), heading 192 (bow north). It eases out
             // east into the river and runs north up it (retail departure cutscene, event 14,
