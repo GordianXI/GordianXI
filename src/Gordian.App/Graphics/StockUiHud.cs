@@ -532,7 +532,13 @@ namespace Gordian.App.Graphics
                 || menus.OpenMenus.LastOrDefault() is not { } top) return;
             var (title, help) = StockUiMenuHelpBar.Of(top, menus.MenuTitleText, menus.MenuHelpText);
             if (title == null && help == null) return;
+            // The main menu opened from nothing fades its help bar in over its opening (#698; the Items list's bar, opened from
+            // nothing, was there from the first frame).
+            float before = renderer.Opacity;
+            if (menus.OpenMenus is { Count: > 0 } stack && stack[0].PageRing.Count > 0)
+                renderer.Opacity = before * _windowEffects.HelpBarOpacity(Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency);
             StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, title, help, Layout.EffectiveScale, width, height);
+            renderer.Opacity = before;
         }
 
         /// <summary>The Map window's zone map and help bar under the open <c>map0</c> list (#23); maps decode once and stay cached.</summary>
@@ -905,12 +911,18 @@ namespace Gordian.App.Graphics
         {
             var open = menus.OpenMenus;
             _menuPlacements.Clear();
+            // The opening and closing effects (#698): presentation only, the menus take input as soon as they open.
+            double now = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
+            bool menusShown = !menus.Suspended && !session.Chat.HidesMenus;
+            _windowEffects.Update(open, now, session.ActionService.UiSettings.IsOn(StockUiSettingKey.WindowEffect), menusShown);
             // While the sub-target cursor picks the target of an action chosen in the menus they step aside (#240); an exclusive
             // view (the full-screen log) hides them too, and with no placements published the mouse cannot reach them (#339 round 5).
-            if (open.Count == 0 || menus.Suspended || session.Chat.HidesMenus)
+            if (open.Count == 0 || !menusShown)
             {
                 menus.SetScreenPlacements(_menuPlacements);
+                _windowEffects.EndFrame(now);
                 if (open.Count > 0) return;
+                DrawClosingWindows(renderer, now);
                 if (Drag.Unlocked && library.TryGetMenu("menuwind", out var closedMenu))
                 {
                     DrawPlaceholder(renderer, StockUiWindowIds.MainMenu, closedMenu, ResolveWindow(StockUiWindowIds.MainMenu, closedMenu.Frame, width, height, out _));
@@ -1049,6 +1061,15 @@ namespace Gordian.App.Graphics
                 }
                 // A View House list with the cursor on the inventory draws at the inventory's place, the storage beside it (#23).
                 if (menu.StorageInventorySide) placement = placement with { X = placement.X + (StockUiViewHouse.InventoryX - menu.Menu.Frame.X) * placement.Scale };
+                _windowEffects.Placed(menu, placement);
+                var effect = _windowEffects.Opening(menu, now);
+                if (!effect.ShowsContents)
+                {
+                    // Opening: the panels in the window's place; its contents and companion windows come on the last frame.
+                    StockUiWindowEffectView.Draw(renderer, menu, placement, effect);
+                    _menuPlacements.Add(new StockUiMenuPlacement(menu, placement.X, placement.Y, placement.Scale));
+                    continue;
+                }
                 int drawnBefore = renderer.DrawnWindows.Count;
                 StockUiMenuWindow.Draw(renderer, library, _font, menu, placement, timestamp, logFont: _logFont,
                     screen: new StockUiScreen(width, height, _window1Top));
@@ -1096,13 +1117,27 @@ namespace Gordian.App.Graphics
                 }
                 _menuPlacements.Add(new StockUiMenuPlacement(menu, placement.X, placement.Y, placement.Scale));
             }
-            if (_font is { } infoFont && open.LastOrDefault(m => m.IsActionList) is { } actionList)
+            _windowEffects.EndFrame(now);
+            DrawClosingWindows(renderer, now);
+            if (_font is { } infoFont && open.LastOrDefault(m => m.IsActionList) is { } actionList && _windowEffects.Opening(actionList, now).ShowsContents)
             {
                 var petNow = session.Pet.Current;
                 StockUiMenuWindow.DrawActionInfo(renderer, library, infoFont, actionList, _actionInfoAnchor, root.Scale, timestamp,
                     session.LocalPlayer.CurrentTp, petNow != null ? (petNow.Name, petNow.Hpp) : null);
             }
             menus.SetScreenPlacements(_menuPlacements);
+        }
+
+        /// <summary>The open menus' opening and closing effects (#698).</summary>
+        private readonly StockUiWindowEffects _windowEffects = new();
+
+        /// <summary>The windows that closed collapsing where they were last drawn (#698).</summary>
+        private void DrawClosingWindows(StockUiRenderer renderer, double now)
+        {
+            foreach (var closing in _windowEffects.Closing)
+            {
+                StockUiWindowEffectView.Draw(renderer, closing.Menu, closing.Placement, StockUiWindowEffect.Closing(now - closing.ClosedAt));
+            }
         }
 
         /// <summary>The target window's (or, with no target, the party window's) left and top edge: the action info window sits on it.</summary>
