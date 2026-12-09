@@ -50,7 +50,7 @@ When a change makes an opcode run, update its row and detail section in the same
 | 0x1B | | 1 | runs | 4,980 | Returns from the last call; with nothing to return to it frees the running stack. |
 | 0x1C | | 3 | runs | 28,161 | Waits a number of 60 Hz frames, yielding each frame. |
 | 0x1D | | 3 | runs | 17,009 | Prints a dialog message with the event's own entity as the speaker. |
-| 0x1E | | 5 | runs | 16,101 | Turns the event's entity toward an actor and has it look at the actor ([#174](https://github.com/GordianXI/GordianXI/issues/174)). The turn starts 4 ticks later and plays `@tl0` / `@tr0` beyond 45 degrees ([vm.md](vm.md), [#969](https://github.com/GordianXI/GordianXI/issues/969)). **Beyond XiEvents.** |
+| 0x1E | | 5 | runs | 16,101 | Turns the event's entity toward an actor and has it look at the actor ([#174](https://github.com/GordianXI/GordianXI/issues/174)). The turn starts 4 ticks later (2 for the player) and plays `@tl0` / `@tr0` beyond 45 degrees ([vm.md](vm.md), [#969](https://github.com/GordianXI/GordianXI/issues/969)). **Beyond XiEvents.** |
 | 0x1F | `CodeMOVE` | by sub | runs | 25,020 | Stores a walk goal (sub 0), then walks the entity there on the ground one frame at a time (sub 1). |
 | 0x20 | | 2 | runs | 15,139 | Locks or releases the player's control of the character. |
 | 0x21 | | 1 | runs | 31,959 | Ends the whole event on every entity. |
@@ -77,7 +77,7 @@ When a change makes an opcode run, update its row and detail section in the same
 | 0x36 | | 7 | runs | 883 | Places the event's entity at x, y, height. |
 | 0x37 | | 9 | runs | 12,635 | Places the event's entity and sets its heading. |
 | 0x38 | | 3 | partial | 5,425 | Sets the low word of the event mode mask (`CliEventModeLocal`); its NO_PCS / NO_NPCS bits hide the entities outside the event ([#704](https://github.com/GordianXI/GordianXI/issues/704)), the other bits are not read. |
-| 0x39 | | 3 | runs | 1,065 | Sets the event's entity heading (4096 steps per turn). |
+| 0x39 | | 3 | runs | 1,065 | Sets the event's entity heading (4096 steps per turn), as a turn: it starts 4 ticks later (2 for the player) and plays `@tl0` / `@tr0` beyond 45 degrees ([vm.md](vm.md), [#969](https://github.com/GordianXI/GordianXI/issues/969); *inferred* from 0x1E's). |
 | 0x3A | | 7 | runs | 588 | Reads an actor's heading into a work value. [#197](https://github.com/GordianXI/GordianXI/issues/197). |
 | 0x3B | | 11 | runs | 783 | Reads an actor's position into three work values. [#197](https://github.com/GordianXI/GordianXI/issues/197). |
 | 0x3C | | 7 | runs | 3,082 | Sets bit n of a run of work values, when n is inside the run. |
@@ -94,8 +94,8 @@ When a change makes an opcode run, update its row and detail section in the same
 | 0x47 | | by sub | runs | 1,931 | Sends a position update (C2S 0x05C) for the player or waits for the answer. |
 | 0x48 | | 3 | runs | 12,944 | Prints a dialog message with no speaker (narration). |
 | 0x49 | | 7 | runs | 52 | Prints a dialog message with no speaker prefix, an actor's name bound for the text. |
-| 0x4A | `CodeDTURA` | 9 | partial | 8,753 | Turns one actor toward another and has it look at it. |
-| 0x4B | | 7 | partial | 2,253 | Sets an actor's heading. |
+| 0x4A | `CodeDTURA` | 9 | partial | 8,753 | Turns one actor toward another and has it look at it. The turn starts 4 ticks later (2 for the player) and plays `@tl0` / `@tr0` beyond 45 degrees ([vm.md](vm.md), [#969](https://github.com/GordianXI/GordianXI/issues/969)). **Beyond XiEvents.** |
+| 0x4B | | 7 | partial | 2,253 | Sets an actor's heading, as a turn like 0x39 ([#969](https://github.com/GordianXI/GordianXI/issues/969)). |
 | 0x4C | | 1 | runs | 884 | Opens the event's entity as a door (event status 8, `WorldEntity.EventStatus`, [#200](https://github.com/GordianXI/GordianXI/issues/200)); the door opens through `DoorAnimator` ([#15](https://github.com/GordianXI/GordianXI/issues/15)). |
 | 0x4D | | 1 | runs | 777 | Closes the event's entity as a door (event status 9, [#200](https://github.com/GordianXI/GordianXI/issues/200)). |
 | 0x4E | | 6 | runs | 4,334 | Sets or clears the event hide flag of a named actor. |

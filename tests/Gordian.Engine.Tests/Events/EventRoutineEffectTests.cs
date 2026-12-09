@@ -139,6 +139,30 @@ namespace Gordian.Engine.Tests.Events
             Assert.Equal((Crystal, 0u), (effect.ActorServerId, effect.TargetServerId));
         }
 
+        /// <summary>
+        /// #969: an event turn's routine plays on a model that has it, as a body motion with none of a scheduler routine's
+        /// effects; a model without it gets nothing queued, so the action it plays is not ended.
+        /// </summary>
+        [Fact]
+        public void TurnRoutine_PlaysOnlyWhereTheModelHasIt_AndPostsNoEffects()
+        {
+            var (controller, parser, crystal) = Attached("bind");
+            var model = new EntityModel { Name = "Walker" };
+            model.Animations["wlk"] = new AnimationClip { Name = "wlk", KeyFrameDuration = 1f / 15f, NumFrames = 20 };
+            model.RawMotionRoutines["@tl0"] = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(255, MotionRoutineBuilder.PlayClip("wlk?", 15, 48, 30, 0, 0x1001)), "@tl0")!;
+            model.RebuildMotionRoutines();
+            crystal.Animation.Advance(0f, AnimationCategory.Idle, 0, model);
+
+            Assert.Equal(0, ((IEventVmHost)controller).PlayEntityMotion(Crystal, EventMotionSource.Turn, 0, "@tr0", 0));
+            crystal.Animation.Advance(1f / 60f, AnimationCategory.Idle, 0, model);
+            Assert.Null(crystal.Animation.ActiveRequest);
+
+            Assert.True(((IEventVmHost)controller).PlayEntityMotion(Crystal, EventMotionSource.Turn, 0, "@tl0", 0) > 0);
+            crystal.Animation.Advance(1f / 60f, AnimationCategory.Idle, 0, model);
+            Assert.Equal("@tl0", crystal.Animation.ActiveRequest?.Routine);
+            Assert.Empty(Taken(parser.World));
+        }
+
         /// <summary>A gesture from an event motion bank (0x5B) plays the bank's routine and posts none of the model's effects.</summary>
         [Fact]
         public void HostMotion_FromAMotionBank_PostsNoEffects()
