@@ -298,7 +298,7 @@ namespace Gordian.App.Graphics
                         }
                         continue;
                     }
-                    int stateImage = row.Marked ? StateOnImage : StateOffImage;
+                    int stateImage = StateImage(row);
                     if (states != null && stateImage < states.Images.Count) renderer.DrawImage(states.Images[stateImage], areaX, ry, s);
                     renderer.DrawText(font, row.Text, areaX + ListRowTextInset * s, textY, s,
                         i == selectedEntry ? SelectedGlyphTint : null);
@@ -443,13 +443,39 @@ namespace Gordian.App.Graphics
                 // A greyed option (the Mog House exit's "Change floors.", image-23 of round 1, 2026-10-24) in the action
                 // lists' lavender grey.
                 bool greyed = i < menu.QueryOptions.Count && menu.QueryOptions[i].Greyed;
-                renderer.DrawText(font, menu.Rows[i].Text, areaX + QueryOptionTextInset * s, ry + (firstRow.Height * s - font.LineHeight * s) * 0.5f, s,
+                float textX = areaX + QueryOptionTextInset * s, textY = ry + (firstRow.Height * s - font.LineHeight * s) * 0.5f;
+                if (i != selectedEntry && !greyed && i < menu.QueryOptions.Count && menu.QueryOptions[i].Runs is { Count: > 0 } runs
+                    && menu.QueryOptions[i].Text == menu.Rows[i].Text)
+                {
+                    DrawRunText(renderer, font, menu.Rows[i].Text, runs, textX, textY, s);
+                    continue;
+                }
+                renderer.DrawText(font, menu.Rows[i].Text, textX, textY, s,
                     i == selectedEntry ? SelectedGlyphTint : greyed ? ActionGreyedTint : null);
             }
             renderer.ClearClip();
             if (menu.CanScroll) DrawScrollbar(renderer, placement, definition.Frame, first, menu.Rows.Count, menu.VisibleRows);
         }
 
+
+        /// <summary>
+        /// A line in the stock font with its styled runs (a query option's key item names, #814): each run in its colour,
+        /// the rest white. The selected option keeps the whole-row tint (PROVISIONAL: retail's selected row with a key item
+        /// is not captured).
+        /// </summary>
+        internal static float DrawRunText(StockUiRenderer renderer, UiFont font, string text, IReadOnlyList<ChatLogRun> runs, float x, float y, float s)
+        {
+            int at = 0;
+            foreach (var run in runs)
+            {
+                if (run.Start < at || run.End > text.Length) continue;
+                if (run.Start > at) x = renderer.DrawText(font, text.AsSpan(at, run.Start - at), x, y, s);
+                x = renderer.DrawText(font, text.AsSpan(run.Start, run.Length), x, y, s, run.Color);
+                at = run.End;
+            }
+            if (at < text.Length) x = renderer.DrawText(font, text.AsSpan(at), x, y, s);
+            return x;
+        }
 
         /// <summary>
         /// The spell and ability lists' row layout, measured on the maintainer's retail captures (2026-10-11, 2560 x 1440,
@@ -875,7 +901,15 @@ namespace Gordian.App.Graphics
 
         /// <summary>The Chat Filters state balls live in the frames group ("frames" resolves to "framesus").</summary>
         private const string StateGroup = "frames";
-        private const int StateOnImage = 88, StateOffImage = 89;
+        private const int StateOnImage = 88, StateOffImage = 89, StateHoldImage = 83, StateOffNoteImage = 136, StateHoldNoteImage = 137;
+
+        /// <summary>
+        /// A list row's ball: ON / OFF by <see cref="StockUiListRow.Marked"/>, or a Chat Filters row's Hold, and its music note
+        /// drawn into the ball's image (<c>framesus</c> #136 "OFF" and #137 "Hold" with the note; retail, #24, 2026-12-09).
+        /// </summary>
+        internal static int StateImage(StockUiListRow row) => row.Marked ? StateOnImage
+            : row.FilterState == StockUiChatFilterState.Hold ? (row.FilterNote ? StateHoldNoteImage : StateHoldImage)
+            : row.FilterNote ? StateOffNoteImage : StateOffImage;
         private const float ListRowTextInset = 34;
 
         /// <summary>The gamepad key-assignment list: the function's text from the row's origin, its buttons ending this far from the window's right edge.</summary>

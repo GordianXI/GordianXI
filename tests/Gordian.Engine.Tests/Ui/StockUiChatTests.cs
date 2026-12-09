@@ -362,12 +362,14 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
-        public void Chat_AppliesTheClientChatFilters()
+        public void Chat_ShowsPartyAndTells_WhateverTheirFilterRows()
         {
-            var chat = new StockUiChat { ClientChatFilters = () => StockUiConfigPages.ClientChatFilterParty };
-            chat.OnChatMessage(new ChatMessage(ChatMessageType.Party, "Cybin", "hidden", 0, false, 0, 0, DateTime.UtcNow, false));
+            // Retail's Party and Tell rows cycle OFF / Hold, never ON (#24): nothing on the client hides them.
+            var chat = new StockUiChat();
+            chat.OnChatMessage(new ChatMessage(ChatMessageType.Party, "Cybin", "party", 0, false, 0, 0, DateTime.UtcNow, false));
             chat.OnChatMessage(new ChatMessage(ChatMessageType.Tell, "Cybin", "shown", 0, false, 0, 0, DateTime.UtcNow, false));
-            Assert.Equal(new[] { "Cybin>> shown" }, Texts(chat.Log, 1));
+            Assert.Equal(2, Texts(chat.Log, 1).Count());
+            Assert.Equal("Cybin>> shown", Texts(chat.Log, 1).Last());
             // A tell makes its sender the Tell mode's recipient.
             Assert.Equal("Cybin", chat.Input.TellTarget);
         }

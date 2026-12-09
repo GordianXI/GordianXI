@@ -17,7 +17,8 @@ namespace Gordian.Engine.Ui
     /// (a filter that is ON, drawn with the "ON" ball instead of "OFF").
     /// </summary>
     /// <param name="Value">Client text drawn at the row's right (the gamepad key-assignment list's buttons); null for none.</param>
-    public readonly record struct StockUiListRow(int ButtonId, string Text, bool Marked, UiColor? Color = null, string? Value = null, UiColor? ValueColor = null, string? Note = null, bool Header = false);
+    public readonly record struct StockUiListRow(int ButtonId, string Text, bool Marked, UiColor? Color = null, string? Value = null, UiColor? ValueColor = null, string? Note = null, bool Header = false,
+        StockUiChatFilterState FilterState = StockUiChatFilterState.Off, bool FilterNote = false);
 
     /// <summary>
     /// The client-drawn list pages: rows over the DAT's invisible row buttons. The Chat Filters, Log and Effects lists draw
@@ -55,7 +56,7 @@ namespace Gordian.Engine.Ui
     /// One option of an event query: its number in the message's choice list (1-based, hidden ones counted) and its text.
     /// A greyed option is drawn in grey and Confirm on it does nothing (the Mog House exit menu's "Change floors.", #354).
     /// </summary>
-    public readonly record struct StockUiQueryOption(int Number, string Text, bool Greyed = false);
+    public readonly record struct StockUiQueryOption(int Number, string Text, bool Greyed = false, IReadOnlyList<ChatLogRun>? Runs = null);
 
     /// <summary>Client text drawn beside a button's label, starting at layout <paramref name="X"/> from the frame's left edge.</summary>
     public readonly record struct StockUiSideText(string Text, float X, float Y = 0);
@@ -1187,12 +1188,14 @@ namespace Gordian.Engine.Ui
             {
                 var entries = StockUiConfigPages.ChatFilters;
                 uint filter1 = _settings.MessageFilter1, filter2 = _settings.MessageFilter2;
-                uint clientFilters = (uint)_settings.GetValue(StockUiSettingKey.ClientChatFilters);
+                uint clientMask = (uint)_settings.GetValue(StockUiSettingKey.ClientChatFilters);
                 int systemLevel = _settings.GetValue(StockUiSettingKey.SystemMessageFilterLevel);
                 var rows = new List<StockUiListRow>(entries.Count);
                 for (int i = 0; i < entries.Count; i++)
                 {
-                    rows.Add(new StockUiListRow(i + 1, entries[i].Label, entries[i].IsFiltered(filter1, filter2, clientFilters, systemLevel)));
+                    var state = entries[i].StateOf(filter1, filter2, clientMask, systemLevel);
+                    rows.Add(new StockUiListRow(i + 1, entries[i].Label, state == StockUiChatFilterState.On,
+                        FilterState: state, FilterNote: entries[i].ShowsNote(clientMask)));
                 }
                 menu.Rows = rows;
                 menu.SetMarks(null);
@@ -1865,14 +1868,7 @@ namespace Gordian.Engine.Ui
             var entries = StockUiConfigPages.ChatFilters;
             if (index < 0 || index >= entries.Count) return;
             var entry = entries[index];
-            if (entry.IsServerBit)
-            {
-                uint filter1 = _settings.MessageFilter1, filter2 = _settings.MessageFilter2;
-                if (entry.Word == 1) filter1 ^= entry.Bit;
-                else filter2 ^= entry.Bit;
-                _settings.SetChatFilters(filter1, filter2);
-            }
-            else if (entry.IsSystemLevel)
+            if (entry.IsSystemLevel)
             {
                 // The levels stack: turning Lv. N on raises the level to N, turning it off drops it to N - 1.
                 int level = _settings.GetValue(StockUiSettingKey.SystemMessageFilterLevel), n = (int)entry.Bit;
@@ -1880,7 +1876,11 @@ namespace Gordian.Engine.Ui
             }
             else
             {
-                _settings.SetValue(StockUiSettingKey.ClientChatFilters, (int)((uint)_settings.GetValue(StockUiSettingKey.ClientChatFilters) ^ entry.Bit));
+                uint filter1 = _settings.MessageFilter1, filter2 = _settings.MessageFilter2;
+                uint clientMask = (uint)_settings.GetValue(StockUiSettingKey.ClientChatFilters);
+                var (next1, next2, nextMask) = StockUiConfigPages.NextState(entry, filter1, filter2, clientMask);
+                if (nextMask != clientMask) _settings.SetValue(StockUiSettingKey.ClientChatFilters, (int)nextMask);
+                if (next1 != filter1 || next2 != filter2) _settings.SetChatFilters(next1, next2);
             }
             lock (_sync) Refresh(list);
             Changed?.Invoke();

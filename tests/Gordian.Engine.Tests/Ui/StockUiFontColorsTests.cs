@@ -343,6 +343,10 @@ namespace Gordian.Engine.Tests.Ui
             var help = StockUiCombatLog.LineFor("Me calls for help!", 19, 0, me, DateTime.Now);
             Assert.Equal(StockUiFontColorId.CallForHelp, help.FontColor);
             Assert.Equal(ChatLogType.CallsForHelp, help.Type);
+            // Experience and level lines take Basic system messages: retail's default pale yellow, not white (#814).
+            var experience = StockUiCombatLog.LineFor("Me gains 500 experience points.", 8, me, me, DateTime.Now);
+            Assert.Equal(StockUiFontColorId.BasicSystem, experience.FontColor);
+            Assert.Equal(ChatLogType.BasicSystem, experience.Type);
             // A Trust speaking to its party (message 711) is drawn in the party colour, as retail does (#815).
             var trust = StockUiCombatLog.LineFor("(Kupipi) You can entrust e～verything to the meticulous Kupipi!", 711, me, me, DateTime.Now);
             Assert.Equal(ChatLogChannel.Party, trust.Channel);

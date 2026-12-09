@@ -282,10 +282,14 @@ namespace Gordian.App.Graphics
                     }
                     continue;
                 }
-                x = logFont.Draw(renderer, span, x, y, s, piece.Run?.Color ?? lineColor);
+                x = logFont.Draw(renderer, span, x, y, s, piece.Run is { } run ? RunColor(run, settings) ?? lineColor : lineColor);
             }
             return x;
         }
+
+        /// <summary>A run's colour: its Font Colors row as the player has set it (a <c>1F c</c> code, #814), else its own, else null.</summary>
+        public static UiColor? RunColor(ChatLogRun run, StockUiSettings? settings) =>
+            run.FontColor is { } id && settings != null ? settings.GetFontColor(id).ToUiColor() : run.Color;
 
         /// <summary>The full-screen log's window (16,48, 366 x 384 authored, no title; its button 1 at (3,3) 64 x 16 is the selected tab's place).</summary>
         public const string FullLogMenu = "fulllog";

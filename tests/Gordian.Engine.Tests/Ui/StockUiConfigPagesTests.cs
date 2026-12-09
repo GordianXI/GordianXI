@@ -99,7 +99,7 @@ namespace Gordian.Engine.Tests.Ui
                     }
                 }
             }
-            Assert.Equal(StockUiConfigPages.ChatFilters.Count, StockUiConfigPages.ChatFilters.Select(f => (f.Word, f.Bit)).Distinct().Count());
+            Assert.Equal(StockUiConfigPages.ChatFilters.Count, StockUiConfigPages.ChatFilters.Select(f => (f.Word, f.Bit, f.HoldBit)).Distinct().Count());
             Assert.Equal(55, StockUiConfigPages.ChatFilters.Count); // retail's list, four captured screens
         }
 
@@ -176,18 +176,46 @@ namespace Gordian.Engine.Tests.Ui
             menus.Activate();                          // filter Say
             Assert.Equal((uint)ChatFilter1.Say, menus.Settings.MessageFilter1);
             Assert.True(list.Rows[0].Marked);
+            Assert.Equal(StockUiChatFilterState.On, list.Rows[0].FilterState);
             Assert.Equal(((uint)ChatFilter1.Say, 0u), Assert.Single(sent));
+            // Retail's Say goes on to Hold (the server bit cleared and sent), then back to OFF (#24, 2026-12-09).
+            menus.Activate();
+            Assert.Equal(StockUiChatFilterState.Hold, list.Rows[0].FilterState);
+            Assert.False(list.Rows[0].Marked);
+            Assert.Equal(0u, menus.Settings.MessageFilter1);
+            Assert.Equal(2, sent.Count);
+            menus.Activate();
+            Assert.Equal(StockUiChatFilterState.Off, list.Rows[0].FilterState);
+            Assert.Equal(0, menus.Settings.GetValue(StockUiSettingKey.ClientChatFilters));
+            Assert.Equal(2, sent.Count);
+            sent.Clear();
+            menus.Activate();                          // ON again for the rest of the test
+            Assert.Single(sent);
 
-            // Tell has no server bit: it toggles the client-only mask (persisted) and sends nothing.
+            // Tell has no server bit: OFF + note, Hold + note, OFF, Hold, OFF + note; persisted, nothing sent.
             menus.Move(InputAction.MenuDown);
             Assert.Equal("Tell", list.Rows[1].Text);
-            menus.Activate();
-            Assert.True(list.Rows[1].Marked);
-            Assert.Equal((int)StockUiConfigPages.ClientChatFilterTell, menus.Settings.GetValue(StockUiSettingKey.ClientChatFilters));
-            Assert.Single(sent);
-            menus.Activate();
-            Assert.False(list.Rows[1].Marked);
+            Assert.Equal((StockUiChatFilterState.Off, true), (list.Rows[1].FilterState, list.Rows[1].FilterNote));
+            var cycle = new List<(StockUiChatFilterState, bool)>();
+            for (int i = 0; i < 4; i++)
+            {
+                menus.Activate();
+                cycle.Add((list.Rows[1].FilterState, list.Rows[1].FilterNote));
+                Assert.False(list.Rows[1].Marked);
+            }
+            Assert.Equal(new[] { (StockUiChatFilterState.Hold, true), (StockUiChatFilterState.Off, false), (StockUiChatFilterState.Hold, false),
+                (StockUiChatFilterState.Off, true) }, cycle);
             Assert.Equal(0, menus.Settings.GetValue(StockUiSettingKey.ClientChatFilters));
+            Assert.Single(sent);
+
+            // Party: OFF, Hold.
+            menus.Move(InputAction.MenuDown);
+            menus.Activate();
+            Assert.Equal((StockUiChatFilterState.Hold, false), (list.Rows[2].FilterState, list.Rows[2].FilterNote));
+            Assert.Equal((int)StockUiConfigPages.ClientChatHoldParty, menus.Settings.GetValue(StockUiSettingKey.ClientChatFilters));
+            menus.Activate();
+            Assert.Equal(StockUiChatFilterState.Off, list.Rows[2].FilterState);
+            menus.Move(InputAction.MenuUp);
             menus.Move(InputAction.MenuUp);
 
             for (int i = 0; i < 13; i++) menus.Move(InputAction.MenuDown);

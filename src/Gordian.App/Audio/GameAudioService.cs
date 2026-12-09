@@ -1080,7 +1080,8 @@ namespace Gordian.App.Audio
 
         /// <summary>
         /// An incoming tell plays the tell sound (<see cref="StockUiSoundCue.TellArrival"/>) on the Notification bus: the heard character's always, another
-        /// character's only when the sound controls let it through (#265).
+        /// character's only when the sound controls let it through (#265), and none while the receiver's Chat Filters Tell row has
+        /// no music note (#24).
         /// </summary>
         private void OnChatMessage(CharacterSession receiver, Gordian.Core.Network.Packets.ChatMessage message)
         {
@@ -1090,6 +1091,8 @@ namespace Gordian.App.Audio
                 return;
             }
 
+            // The Chat Filters' Tell row without its music note silences the tell (#24, PROVISIONAL reading of the note).
+            if (!StockUiConfigPages.PlaysTellSound((uint)receiver.ActionService.UiSettings.GetValue(StockUiSettingKey.ClientChatFilters))) return;
             if (SoundControls.PlaysTellCue(SoundControls.Current, ReferenceEquals(receiver, Session)))
             {
                 PlayEffect((int)StockUiSoundCue.TellArrival, AudioCategory.Notification);

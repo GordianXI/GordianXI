@@ -47,9 +47,6 @@ namespace Gordian.Engine.Ui
         /// <summary>Your character's server id: combat lines about it take the Font Colors "For Self" rows.</summary>
         public Func<uint> LocalPlayerId { get; set; } = () => 0;
 
-        /// <summary>The config menu's client-only chat filter mask (Tell, Party, Linkshell, Linkshell 2, Unity).</summary>
-        public Func<uint> ClientChatFilters { get; set; } = () => 0;
-
         /// <summary>Lines a log window shows (1 or 2), which is how far a page scroll moves.</summary>
         public Func<int, int> PageSize { get; set; } = _ => 8;
 
@@ -471,7 +468,6 @@ namespace Gordian.Engine.Ui
         public void OnChatMessage(ChatMessage msg)
         {
             var channel = ChannelOf(msg.Type);
-            if (IsClientFiltered(channel, ClientChatFilters())) return;
             if (channel == ChatLogChannel.Tell && !string.IsNullOrEmpty(msg.Sender))
                 Input.TellTarget = _lastReceivedTell = msg.Sender;
 
@@ -861,15 +857,5 @@ namespace Gordian.Engine.Ui
             _ => $"{name} : {message}",
         };
 
-        /// <summary>True when the client-only chat filter mask drops a channel.</summary>
-        public static bool IsClientFiltered(ChatLogChannel channel, uint mask) => channel switch
-        {
-            ChatLogChannel.Tell => (mask & StockUiConfigPages.ClientChatFilterTell) != 0,
-            ChatLogChannel.Party => (mask & StockUiConfigPages.ClientChatFilterParty) != 0,
-            ChatLogChannel.Linkshell => (mask & StockUiConfigPages.ClientChatFilterLinkshell) != 0,
-            ChatLogChannel.Linkshell2 => (mask & StockUiConfigPages.ClientChatFilterLinkshell2) != 0,
-            ChatLogChannel.Unity => (mask & StockUiConfigPages.ClientChatFilterUnity) != 0,
-            _ => false,
-        };
     }
 }

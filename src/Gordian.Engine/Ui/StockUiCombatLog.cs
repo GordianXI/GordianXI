@@ -19,7 +19,12 @@ namespace Gordian.Engine.Ui
         CallForHelp,
         /// <summary>Skill-ups (the Basic system messages row: its sample is a skill-up).</summary>
         SkillUp,
-        /// <summary>Experience, limit points and levels: white in retail's log (capture 2026-10-04).</summary>
+        /// <summary>
+        /// Experience, limit points and levels: the Basic system messages row. Retail on local LSB with the default colours
+        /// (2026-12-09, #814, <c>814-1F-79-attains-level-beside-mode-121.png</c>) draws "gains 500 experience points." and
+        /// "attains level 2!" in that row's pale yellow, beside a white Say line, where a capture of 2026-10-04 had read
+        /// them white.
+        /// </summary>
         Experience,
     }
 
@@ -84,7 +89,7 @@ namespace Gordian.Engine.Ui
             return effect;
         }
 
-        /// <summary>The Font Colors row for an effect on yourself or on someone else; null for experience lines (white).</summary>
+        /// <summary>The Font Colors row for an effect on yourself or on someone else.</summary>
         public static StockUiFontColorId? FontColorOf(CombatLogEffect effect, bool self) => effect switch
         {
             CombatLogEffect.Recover => self ? StockUiFontColorId.SelfRecover : StockUiFontColorId.OthersRecover,
@@ -94,8 +99,7 @@ namespace Gordian.Engine.Ui
             CombatLogEffect.Resist => self ? StockUiFontColorId.SelfNoEffect : StockUiFontColorId.OthersNoEffect,
             CombatLogEffect.Evade => self ? StockUiFontColorId.SelfMiss : StockUiFontColorId.OthersMiss,
             CombatLogEffect.CallForHelp => StockUiFontColorId.CallForHelp,
-            CombatLogEffect.SkillUp => StockUiFontColorId.BasicSystem,
-            CombatLogEffect.Experience => null,
+            CombatLogEffect.SkillUp or CombatLogEffect.Experience => StockUiFontColorId.BasicSystem,
             // Casting starts and every other battle message: the Standard battle messages row (its sample is a cast).
             _ => StockUiFontColorId.StandardBattle,
         };

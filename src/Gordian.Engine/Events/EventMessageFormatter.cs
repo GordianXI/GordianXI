@@ -193,9 +193,14 @@ namespace Gordian.Engine.Events
         /// <c>1E n</c> highlight covers, and every substitution tagged with what it is (an item, a key item, a spell, an
         /// ability, a name, a number; <see cref="ChatLogRunCategory"/>), each with its colour from
         /// <see cref="StockUiTextColors"/>. A colour code holds until the next one, across the message's line breaks; a
-        /// highlight until <c>1E 01</c>.
+        /// highlight until <c>1E 01</c>. With <paramref name="quoteKeyItems"/> (the event query window) a key item's name
+        /// is put in quote marks, which take its colour: retail's elite training list (West Ronfaure Field Manual, zone
+        /// message 11485, 2026-12-09, #814) draws "Elite Training: Introduction"(100) so, its key item tags (<c>01 05 33</c>)
+        /// lavender between quote glyphs, where the log writes the same tag ("Obtained key item: ...") without quotes.
+        /// The glyphs are drawn as <c>"</c> (PROVISIONAL, as for the client's 87 B2 / 87 B3 quotes).
         /// </summary>
-        public static (List<ChatLogText> Comments, List<ChatLogText> Choices) FormatRichQuery(EventMessage message, IEventMessageContext context)
+        public static (List<ChatLogText> Comments, List<ChatLogText> Choices) FormatRichQuery(EventMessage message, IEventMessageContext context,
+            bool quoteKeyItems = false)
         {
             var comments = new List<ChatLogText>();
             var choices = new List<ChatLogText>();
@@ -225,7 +230,8 @@ namespace Gordian.Engine.Events
                     : colourCode is { } c ? (ChatLogRunCategory.Code, c)
                     : (category, (byte)0);
                 if (runCategory == ChatLogRunCategory.None) return;
-                var run = new ChatLogRun(start, text.Length, Color: StockUiTextColors.Resolve(runCategory, code), Category: runCategory, Code: code);
+                var run = new ChatLogRun(start, text.Length, Color: StockUiTextColors.Resolve(runCategory, code), Category: runCategory, Code: code,
+                    FontColor: runCategory == ChatLogRunCategory.Code ? StockUiTextColors.FontColorForCode(code) : null);
                 if (runs.Count > 0 && runs[^1] is var last && last.End == start && last with { Length = run.Length, Start = run.Start } == run)
                 {
                     runs[^1] = last with { Length = last.Length + run.Length };
@@ -241,6 +247,7 @@ namespace Gordian.Engine.Events
             {
                 if (caseMode == 1 && text.Length > 0) text = char.ToUpperInvariant(text[0]) + text.Substring(1);
                 caseMode = 0;
+                if (quoteKeyItems && category == ChatLogRunCategory.KeyItem && text.Length > 0) text = $"\"{text}\"";
                 Append(text, category);
             }
 

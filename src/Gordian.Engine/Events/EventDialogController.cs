@@ -1333,14 +1333,15 @@ namespace Gordian.Engine.Events
                 _queryResult = 255;
                 return;
             }
-            var (comments, choices) = EventMessageFormatter.FormatQuery(decoded, EventContext(string.Empty));
+            var (richComments, choices) = EventMessageFormatter.FormatRichQuery(decoded, EventContext(string.Empty), quoteKeyItems: true);
+            var comments = richComments.ConvertAll(c => c.Text);
             var options = new List<StockUiQueryOption>();
             int cursor = 0;
             for (int i = 0; i < choices.Count; i++)
             {
                 if (((hiddenMask >> i) & 1) != 0) continue;
                 if (i == defaultIndex) cursor = options.Count;
-                options.Add(new StockUiQueryOption(i + 1, choices[i]));
+                options.Add(new StockUiQueryOption(i + 1, choices[i].Text, Runs: choices[i].Runs.Count > 0 ? choices[i].Runs : null));
             }
             if (options.Count == 0)
             {
