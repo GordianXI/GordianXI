@@ -1,6 +1,6 @@
 # Assembly Layers
 
-How the client's code is split into assemblies, what belongs in each, and how the split is enforced. Issue [#433](https://github.com/jimmy58663/GordianXI/issues/433) made the split; this page is the rule for new code.
+How the client's code is split into assemblies, what belongs in each, and how the split is enforced. Issue [#433](https://github.com/GordianXI/GordianXI/issues/433) made the split; this page is the rule for new code.
 
 ```text
 Gordian.App ──► Gordian.Engine ──► Gordian.Core

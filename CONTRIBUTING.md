@@ -6,7 +6,7 @@ under [docs/](docs/README.md).
 
 ## Reporting bugs and asking for features
 
-- Open a [GitHub issue](https://github.com/jimmy58663/GordianXI/issues). Include the GordianXI version or commit, your OS,
+- Open a [GitHub issue](https://github.com/GordianXI/GordianXI/issues). Include the GordianXI version or commit, your OS,
   the server (retail or a LandSandBoat build), what you did, what you expected, and what happened.
 - Attach the log for the session: `logs/system/gordian_<date>.log` in GordianXI's data folder: next to the app, or, when it
   is installed (Program Files, `/Applications`, `/opt`), `%APPDATA%\GordianXI`, `~/Library/Application Support/GordianXI`
@@ -15,7 +15,7 @@ under [docs/](docs/README.md).
 
 ## Sending a change
 
-1. **Start from an issue.** Open work is in [Issues](https://github.com/jimmy58663/GordianXI/issues), grouped by milestone and
+1. **Start from an issue.** Open work is in [Issues](https://github.com/GordianXI/GordianXI/issues), grouped by milestone and
    `area:*` label; `next-up` marks what comes next. For anything not already an issue, open one first, so the approach
    can be agreed before you write the code. Current status is in [ROADMAP.md](ROADMAP.md). When you start on an issue,
    assign it to yourself so others can see it is taken; if you cannot assign issues yet, comment on the issue to claim

@@ -7,7 +7,7 @@
 [![Target Framework](https://img.shields.io/badge/.NET-10.0-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
 [![Platform](https://img.shields.io/badge/platform-Avalonia-8A2BE2)](https://avaloniatechnologies.com/)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
-[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/jimmy58663/GordianXI/badge)](https://scorecard.dev/viewer/?uri=github.com/jimmy58663/GordianXI)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/GordianXI/GordianXI/badge)](https://scorecard.dev/viewer/?uri=github.com/GordianXI/GordianXI)
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/15890/badge)](https://www.bestpractices.dev/projects/15890)
 
 **GordianXI** is a next-generation, open-source custom client architecture for Final Fantasy XI built from scratch in modern **C# (.NET 10)**. 
@@ -106,7 +106,7 @@ GordianXI/
 
 ## 🗺️ Roadmap & Phase Strategy
 
-Development follows a minimum viable product (MVP) lifecycle. Live status is in **[ROADMAP.md](ROADMAP.md)**, and open work is in [GitHub Issues](https://github.com/jimmy58663/GordianXI/issues), grouped by milestone.
+Development follows a minimum viable product (MVP) lifecycle. Live status is in **[ROADMAP.md](ROADMAP.md)**, and open work is in [GitHub Issues](https://github.com/GordianXI/GordianXI/issues), grouped by milestone.
 
 *   **Phases 1-4 (done):** the foundation and desktop shell, direct LandSandBoat login, the full packet engine with zone transitions, and world state with the DAT resource pipeline and VFS.
 *   **Phase 5 (current focus, MVP):** the 3D viewport (zone terrain, sky and weather, entity models, skeletal and combat animation), collision, the character lobby, audio, and the retail stock UI, the last of which is still being finished.
@@ -128,7 +128,7 @@ To open, compile, and run this solution locally, you require:
 Clone the repository, then build, test and run it with the .NET CLI:
 
 ```bash
-git clone https://github.com/jimmy58663/GordianXI.git
+git clone https://github.com/GordianXI/GordianXI.git
 cd GordianXI
 dotnet build
 dotnet test
@@ -142,9 +142,9 @@ Some tests read the local game data and are skipped when no Final Fantasy XI ins
 ### Verifying a Release Download
 Every release archive comes with signed build provenance and a CycloneDX SBOM (`*.cdx.json`, every package and native library inside). Both are attested by the release workflow, so you can check that a download was built from this repository:
 ```bash
-gh attestation verify GordianXI-<version>-win-x64.zip -R jimmy58663/GordianXI
+gh attestation verify GordianXI-<version>-win-x64.zip -R GordianXI/GordianXI
 ```
-Add `--predicate-type https://cyclonedx.org/bom` to verify the SBOM attestation instead.
+Add `--predicate-type https://cyclonedx.org/bom` to verify the SBOM attestation instead. Releases made before the repository moved to the GordianXI organization were signed under its old name: verify those with `-R jimmy58663/GordianXI`.
 
 ## 📊 Performance & Telemetry Reference
 

@@ -31,8 +31,8 @@ template: |
   ## Verify your download
   Each archive has build provenance and a CycloneDX SBOM (`*.cdx.json`), signed by this repository's release workflow. With the [GitHub CLI](https://cli.github.com/):
   ```
-  gh attestation verify <archive> -R jimmy58663/GordianXI
-  gh attestation verify <archive> -R jimmy58663/GordianXI --predicate-type https://cyclonedx.org/bom
+  gh attestation verify <archive> -R GordianXI/GordianXI
+  gh attestation verify <archive> -R GordianXI/GordianXI --predicate-type https://cyclonedx.org/bom
   ```
   The `.sha256` files give plain checksums. These are not code signatures: Windows SmartScreen still warns until the binaries are code-signed (#279).
 

@@ -46,7 +46,7 @@ namespace Gordian.Engine.Ui
     /// "buttonto" capsule pair per row, every variant's frame image has the same make-up) at the height the rows
     /// need, its bottom at layout y 296 where every variant's frame ends (2 px above the eight-line log window).
     /// Only the self list is from a retail capture; the others are the DAT's authored lists with Magic before
-    /// Abilities as the self list has, and want retail captures ([#50](https://github.com/jimmy58663/GordianXI/issues/50)).
+    /// Abilities as the self list has, and want retail captures ([#50](https://github.com/GordianXI/GordianXI/issues/50)).
     /// </summary>
     public static class StockUiCommandMenu
     {

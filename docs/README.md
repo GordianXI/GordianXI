@@ -1,6 +1,6 @@
 # GordianXI Technical Documentation
 
-How each subsystem works, what the retail data looks like, and how our behaviour was calibrated against the legacy client (Windower captures). Project status lives in [ROADMAP.md](../ROADMAP.md); open tasks live in [GitHub Issues](https://github.com/jimmy58663/GordianXI/issues).
+How each subsystem works, what the retail data looks like, and how our behaviour was calibrated against the legacy client (Windower captures). Project status lives in [ROADMAP.md](../ROADMAP.md); open tasks live in [GitHub Issues](https://github.com/GordianXI/GordianXI/issues).
 
 All formats described here were researched clean-room from public sources (LandSandBoat, XiPackets, xi-tools, xi-model-viewer) and retail data; see `AGENTS.md` for the attribution rules.
 

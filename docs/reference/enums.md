@@ -4,7 +4,7 @@
 
 ## Emotes (C2S 0x05D `Number`, event opcode 0x6E)
 
-GordianXI type: `EmoteId` (`Network/Packets/CombatPackets.cs`), written by `CombatPacketBuilder.BuildEmoteRequest` (payload 6 `Number`, 7 `Mode`, 8 `Param`). Ids from XiPackets `world/client/0x005D` and LandSandBoat `src/map/enums/emote.h` (the two agree on every id below). Before [#178](https://github.com/jimmy58663/GordianXI/issues/178) the client numbered them from its own list.
+GordianXI type: `EmoteId` (`Network/Packets/CombatPackets.cs`), written by `CombatPacketBuilder.BuildEmoteRequest` (payload 6 `Number`, 7 `Mode`, 8 `Param`). Ids from XiPackets `world/client/0x005D` and LandSandBoat `src/map/enums/emote.h` (the two agree on every id below). Before [#178](https://github.com/GordianXI/GordianXI/issues/178) the client numbered them from its own list.
 
 `Mode`: 0 text and motion, 1 text only, 2 motion only (LandSandBoat `EmoteMode`; GordianXI `EmoteMode`, which the S2C 0x05A echo also carries). There is no "none" id. The echo's log line is the emote table's message `2 * id` (with a target) or `2 * id + 1` (file id 7025, [dat-files.md](../world/dat-files.md#client-message-tables)).
 
@@ -59,7 +59,7 @@ The motion slot is where the race's emote motion DATs keep the emote (`EmoteMoti
 | 74 | Job | none | `/jobemote`, `Param` = job id + 30; not routed |
 | 96 | Aim | none | `Param` 53; not routed |
 
-Slots in parentheses are what `EmoteMotion.Slot` computes (id + 2 for ids 3-45); the slot survey lists clips only up to slot 40, so these are not checked against the DATs. `/sit` is not an emote (C2S 0x0EA, [#111](https://github.com/jimmy58663/GordianXI/issues/111)); the S2C 0x05A echo ([#110](https://github.com/jimmy58663/GordianXI/issues/110)) plays the same slots on the caster and prints the emote table's line.
+Slots in parentheses are what `EmoteMotion.Slot` computes (id + 2 for ids 3-45); the slot survey lists clips only up to slot 40, so these are not checked against the DATs. `/sit` is not an emote (C2S 0x0EA, [#111](https://github.com/GordianXI/GordianXI/issues/111)); the S2C 0x05A echo ([#110](https://github.com/GordianXI/GordianXI/issues/110)) plays the same slots on the caster and prints the emote table's line.
 
 ## Action kinds (C2S 0x01A `ActionID`)
 
@@ -68,20 +68,20 @@ GordianXI type: `CliActionId`; every request goes through `CombatPacketBuilder.B
 | Value | Name | GordianXI caller |
 |---|---|---|
 | 0x00 | Talk | Confirm on an NPC (`PlayerActionService.TalkToTargetAsync`); `/refa` releases Trusts with it |
-| 0x02 | Attack | `/attack`, command menu Attack; not on a player, NPC, door, Trust or your own pet, and the engagement starts with the server's 0x037 ([#739](https://github.com/jimmy58663/GordianXI/issues/739)) |
+| 0x02 | Attack | `/attack`, command menu Attack; not on a player, NPC, door, Trust or your own pet, and the engagement starts with the server's 0x037 ([#739](https://github.com/GordianXI/GordianXI/issues/739)) |
 | 0x03 | CastMagic | `/magic` (adds the ground-target offset) |
-| 0x04 | AttackOff | `/attackoff`; the let-go of an engaged target, or a selected monster, that turns untargetable, naming the character itself (`PlayerActionService.LetGoOfUntargetableTarget`, [#710](https://github.com/jimmy58663/GordianXI/issues/710)) |
+| 0x04 | AttackOff | `/attackoff`; the let-go of an engaged target, or a selected monster, that turns untargetable, naming the character itself (`PlayerActionService.LetGoOfUntargetableTarget`, [#710](https://github.com/GordianXI/GordianXI/issues/710)) |
 | 0x05 | Help | `/callforhelp` (`/cfh`) |
 | 0x07 | Weaponskill | `/ws` |
 | 0x09 | JobAbility | `/ja` |
-| 0x0B | HomepointMenu | the dead window's Back to Home Point, `/homepoint`; `ActionBuf[0]` = `HomepointMenuChoice` 0 home point, 1 / 2 Monstrosity Cancel / Retry ([#103](https://github.com/jimmy58663/GordianXI/issues/103)) |
+| 0x0B | HomepointMenu | the dead window's Back to Home Point, `/homepoint`; `ActionBuf[0]` = `HomepointMenuChoice` 0 home point, 1 / 2 Monstrosity Cancel / Retry ([#103](https://github.com/GordianXI/GordianXI/issues/103)) |
 | 0x0C | Assist | `/assist` |
 | 0x0D | RaiseMenu | the Raise prompt, `/acceptraise [decline]`; `ActionBuf[0]` = `ReviveMenuAnswer` 0 accept, 1 decline (#103) |
 | 0x0E | Fish | `/fish` |
 | 0x0F | ChangeTarget | `/attack` on another target while engaged, and the engaged command menu's Switch Target (#770; also on the monster already fought, as retail sends it); the server's 0x058 moves the engagement (#739) |
 | 0x10 | Shoot | `/shoot` |
 | 0x11 | ChocoboDig | `/dig` (then S2C 0x02F and C2S 0x063) |
-| 0x12 | Dismount | the mounted command menu's Dismount (after "Dismount?"), `/dismount` ([#87](https://github.com/jimmy58663/GordianXI/issues/87)) |
+| 0x12 | Dismount | the mounted command menu's Dismount (after "Dismount?"), `/dismount` ([#87](https://github.com/GordianXI/GordianXI/issues/87)) |
 | 0x13 | TractorMenu | the Tractor prompt, `/accepttractor [decline]`; `ActionBuf[0]` = `ReviveMenuAnswer` 0 accept, 1 decline (#103) |
 | 0x14 | SendResRdy | no named caller |
 | 0x15 | Quarry | no named caller |
@@ -117,7 +117,7 @@ The `Mode` of S2C 0x032 / 0x033 / 0x034 and the zone-in `EventMode` of S2C 0x00A
 | Value | LandSandBoat name | Meaning | In `CutsceneFlags` | Read by GordianXI |
 |---|---|---|---|---|
 | 0x0001 | RESET_CAMERA | at the end, the player back at the server's position and the camera behind | `ResetCamera` | no |
-| 0x0002 | NO_PCS | other players not in the event are not drawn | `NoPcs` | yes: `EventDialogController` hides them, late arrivals too; from the server's flags and from 0x38's mask ([#704](https://github.com/jimmy58663/GordianXI/issues/704)) |
+| 0x0002 | NO_PCS | other players not in the event are not drawn | `NoPcs` | yes: `EventDialogController` hides them, late arrivals too; from the server's flags and from 0x38's mask ([#704](https://github.com/GordianXI/GordianXI/issues/704)) |
 | 0x0004 | SEND_POSITION | keep sending the player's position while the event moves it | `SendPosition` | no |
 | 0x0008 | UNKNOWN_0008 | often set, unused by the client | absent | |
 | 0x0010 | NO_NPCS | NPCs and monsters not in the event are not drawn | `NoNpcs` | yes, as NO_PCS (both sources) |
@@ -134,7 +134,7 @@ The `Mode` of S2C 0x032 / 0x033 / 0x034 and the zone-in `EventMode` of S2C 0x00A
 | 0x8000 | GROUND_SNAP_ON_END | put actors back on the terrain when the event ends | absent | |
 | 0x10000 | HIDE_TARGET_WINDOW | no target window during the event | `HideTargetWindow` | no |
 
-**Differs from LandSandBoat:** `CutsceneFlags` declares 10 of LandSandBoat's 17 bits. The new-character intros use RESET_CAMERA | NO_PCS | OPENING_MODE, the Windurst Waters and Woods intros add NO_NPCS (`CutsceneFlags` doc comment). The event's own mode mask set by opcode 0x38 (`EventScene.EventModeLocal`, retail `CliEventModeLocal`) is a separate word ([ui/stock-ui.md](../ui/stock-ui.md#dialog-text-chunk-6)). GordianXI reads its NO_PCS (0x02) and NO_NPCS (0x10) bits at these positions, OR'ed with the server's flags ([#704](https://github.com/jimmy58663/GordianXI/issues/704), [events/opcodes.md](../events/opcodes.md#0x38)); its other bits are not read.
+**Differs from LandSandBoat:** `CutsceneFlags` declares 10 of LandSandBoat's 17 bits. The new-character intros use RESET_CAMERA | NO_PCS | OPENING_MODE, the Windurst Waters and Woods intros add NO_NPCS (`CutsceneFlags` doc comment). The event's own mode mask set by opcode 0x38 (`EventScene.EventModeLocal`, retail `CliEventModeLocal`) is a separate word ([ui/stock-ui.md](../ui/stock-ui.md#dialog-text-chunk-6)). GordianXI reads its NO_PCS (0x02) and NO_NPCS (0x10) bits at these positions, OR'ed with the server's flags ([#704](https://github.com/GordianXI/GordianXI/issues/704), [events/opcodes.md](../events/opcodes.md#0x38)); its other bits are not read.
 
 ## Party kinds (C2S 0x06E, S2C 0x0DC)
 
@@ -143,7 +143,7 @@ GordianXI type: `PartyKind` (`Network/Packets/PartyPackets.cs`), from LandSandBo
 | Value | Name | Notes |
 |---|---|---|
 | 0 | Party | |
-| 5 | Alliance | not 1: the server rejects any other value ([#98](https://github.com/jimmy58663/GordianXI/issues/98)) |
+| 5 | Alliance | not 1: the server rejects any other value ([#98](https://github.com/GordianXI/GordianXI/issues/98)) |
 
 ## Weather
 
@@ -176,9 +176,9 @@ Ids above 19 fall back to `fine`. The fallback is used only when a zone authors 
 
 Rain (6) and squall (7) wet the ground: the footstep sounds and foot effects use the zone's rain sets `fser` / `fser/fefr` (`ZoneSoundTable.IsWetWeather`, #342, [audio.md](../design/audio.md#footsteps-40)). Thunder (14) and thunderstorms (15) are read as dry (provisional).
 
-The client's English weather name table (`ROM/165/79`, `DMsgCategory.WeatherNames`, read for the forecast lines, [#125](https://github.com/jimmy58663/GordianXI/issues/125)) lists the same ids in order, each row a noun and an adjective: 0 "fine patches" / "fine", 1 "sunshine" / "sunny", 2 "clouds" / "cloudy", 3 "fog" / "foggy", 4 "hot spells" / "hot", 6 "rain" / "rainy", 10 "winds" / "windy" ... 19 "darkness" / "dark" (some adjectives repeat the noun: "sand storms", "gales", "thunderstorms", "auroras", "stellar glare"). **Differs from LandSandBoat / xi-tools:** they call id 0 none; the client's table names it fine weather, which fits GordianXI's `fine` directory for 0 (the Japanese table `ROM/165/65` has 40 rows, the 20 names followed by rows starting `fine`, `suny`). The weather forecast files ([events/vm.md](../events/vm.md#weather-forecast-0x72)) use ids 1-19 and 0xFF for an empty slot.
+The client's English weather name table (`ROM/165/79`, `DMsgCategory.WeatherNames`, read for the forecast lines, [#125](https://github.com/GordianXI/GordianXI/issues/125)) lists the same ids in order, each row a noun and an adjective: 0 "fine patches" / "fine", 1 "sunshine" / "sunny", 2 "clouds" / "cloudy", 3 "fog" / "foggy", 4 "hot spells" / "hot", 6 "rain" / "rainy", 10 "winds" / "windy" ... 19 "darkness" / "dark" (some adjectives repeat the noun: "sand storms", "gales", "thunderstorms", "auroras", "stellar glare"). **Differs from LandSandBoat / xi-tools:** they call id 0 none; the client's table names it fine weather, which fits GordianXI's `fine` directory for 0 (the Japanese table `ROM/165/65` has 40 rows, the 20 names followed by rows starting `fine`, `suny`). The weather forecast files ([events/vm.md](../events/vm.md#weather-forecast-0x72)) use ids 1-19 and 0xFF for an empty slot.
 
-The compass above the log shows the elemental weathers' element as icons at its top left, one for 4, 6, 8, ... 18 and two for the double weathers 5, 7, ... 19; 0-3 show none (`StockUiCompass.WeatherIcons`, [#604](https://github.com/jimmy58663/GordianXI/issues/604); retail on local LSB 2026-11-20 for 1, 4, 5 and 18, the other pairs by the same element order).
+The compass above the log shows the elemental weathers' element as icons at its top left, one for 4, 6, 8, ... 18 and two for the double weathers 5, 7, ... 19; 0-3 show none (`StockUiCompass.WeatherIcons`, [#604](https://github.com/GordianXI/GordianXI/issues/604); retail on local LSB 2026-11-20 for 1, 4, 5 and 18, the other pairs by the same element order).
 
 ## Server animation status
 
@@ -190,18 +190,18 @@ Two LandSandBoat enumerations are both called "status"; they travel in different
 |---|---|---|
 | 0 | none | |
 | 1 | attack (engaged) | `PlayerActionService.StatusEngaged`: entering it starts the local engagement (#739), leaving it ends it (#67); `EntityRenderer` / `WorldEntity` treat 1 as engaged for the battle stance |
-| 2 | despawn | `PlayerActionService.StatusDespawning`: the engaged target is dropped. **Differs from LandSandBoat:** retail sends the player's own character 2 for a death out of battle (Windower `res/statuses.lua`: 2 "Dead", 3 "Engaged dead"; a dead login's S2C 0x00A, [#578](https://github.com/jimmy58663/GordianXI/issues/578) round 4), so with 0% HP it is dead like 3 (`LocalPlayerState.StatusDeadUnengaged`, `IsDeathStatus`): home point window, death music, no movement |
+| 2 | despawn | `PlayerActionService.StatusDespawning`: the engaged target is dropped. **Differs from LandSandBoat:** retail sends the player's own character 2 for a death out of battle (Windower `res/statuses.lua`: 2 "Dead", 3 "Engaged dead"; a dead login's S2C 0x00A, [#578](https://github.com/GordianXI/GordianXI/issues/578) round 4), so with 0% HP it is dead like 3 (`LocalPlayerState.StatusDeadUnengaged`, `IsDeathStatus`): home point window, death music, no movement |
 | 3 | death | `PlayerActionService.StatusDead`; `LocalPlayerState.StatusDead` (with 0% HP: dead, `IsDead`; the player cannot move or turn); `AnimationStateClassifier` plays death; a monster, pet or Trust at 3 is dead (`WorldEntity.IsDeadBattleEntity`): grey name, untargetable, dropped as the target ([entity-flags.md](entity-flags.md#dead-monsters-327), #327) |
 | 4 | event | |
-| 5 | chocobo | `MountAppearance.StatusChocobo`: riding a chocobo (rental, personal or the Noble Chocobo), drawn on the chocobo race model ([#87](https://github.com/jimmy58663/GordianXI/issues/87)) |
+| 5 | chocobo | `MountAppearance.StatusChocobo`: riding a chocobo (rental, personal or the Noble Chocobo), drawn on the chocobo race model ([#87](https://github.com/GordianXI/GordianXI/issues/87)) |
 | 6 | fishing | |
 | 8 / 9 | open_door / close_door | `ZoneDoors.StatusOpen` / `StatusClosed`: `DoorAnimator` plays the door's routines and `ZoneDoors` blocks the doorway while not 8 (#15); events set them as `WorldEntity.EventStatus` (0x4C / 0x4D, #200) |
 | 10 / 11 | elevator_up / elevator_down | `MovingPlatforms.AnimationUp` / `AnimationDown` pick the leg direction |
 | 33 | healing | `RestPosture.StatusHealing`: `AnimationStateClassifier` plays the resting posture (`res0` / `res1` / `res2`, #343); the player's own comes from 0x037 onto its entity; moving sends /heal off (`PlayerLocomotionController.UpdateHealCancel`) |
-| 44 | synth | `RestPosture.StatusSynthesis`: drawn with the Healing posture (`res0` / `res2`), as a retail video shows the crafter sit and stand up (Tarutaru `rx2`'s roll onto the back); also S2C 0x030's `Status`, put on the crafter by `SynthesisAnimationController` ([#315](https://github.com/jimmy58663/GordianXI/issues/315)) |
+| 44 | synth | `RestPosture.StatusSynthesis`: drawn with the Healing posture (`res0` / `res2`), as a retail video shows the crafter sit and stand up (Tarutaru `rx2`'s roll onto the back); also S2C 0x030's `Status`, put on the crafter by `SynthesisAnimationController` ([#315](https://github.com/GordianXI/GordianXI/issues/315)) |
 | 47 | sit | `RestPosture.StatusSitting`: the sitting posture (`sit0` / `sit1` / `sit2`, #343) |
 | 48 | ranged | |
-| 63-73 | sitchair_0-10 | `RestPosture.ChairFor`: chair 0-10, category `ChairSitting`: the race's chair pack (`chi0` / `chi1` / `chi2`) seats the character on chair model 100507 + n drawn under it (`ChairTransitions`, `EntityRenderer.PrepareChair`); moving sends /sitchair off ([#379](https://github.com/jimmy58663/GordianXI/issues/379)) |
+| 63-73 | sitchair_0-10 | `RestPosture.ChairFor`: chair 0-10, category `ChairSitting`: the race's chair pack (`chi0` / `chi1` / `chi2`) seats the character on chair model 100507 + n drawn under it (`ChairTransitions`, `EntityRenderer.PrepareChair`); moving sends /sitchair off ([#379](https://github.com/GordianXI/GordianXI/issues/379)) |
 | 85 | mount | `MountAppearance.StatusMount`: riding mount (wire number - 1), drawn on its own model (#87) |
 | 90 | trust (spawn-in) | |
 
@@ -222,8 +222,8 @@ Values not listed (the fishing family 38-62, numbered unknowns) are not read.
 | Hpemde (`hebi`, or `2dl0` / `2tl0` with `sp20` / `sp30`) | 0 or 6 surfaced → 0, 3 open mouth → 1, 5 diving → 2 | `mixins/families/hpemde.lua` |
 | Omega (`omeg`, or `1dl0` / `1lk0` / `1un0`) | 0 quadruped → 0, 1 biped → 1 | LandSandBoat Apollyon / Proto-Omega skill lists |
 | Any model with mode-1 / mode-2 clips | 1 → 1, 2 → 2 | GordianXI convention, not from a reference |
-| State-driven models (the routine `ids0`: treasure caskets 965 / 966, the furnaces, gates, crates) | low two bits: 1 → `1dl`, 2 → `2dl`, else `idl`; bit 2 (4-7), the spawn bit, sets the state without its transition only when the entity is first seen; a change on an entity in view plays the `sp??` routine `mse<state>` links first, with or without the bit. Casket on the wire: 4 at spawn, 5 opened, 6 after the event (retail and local LandSandBoat, [#582](https://github.com/jimmy58663/GordianXI/issues/582), [#707](https://github.com/jimmy58663/GordianXI/issues/707); see [entities-and-animation.md](../world/entities-and-animation.md)) | LandSandBoat `caskets.lua`, `nyzul/armoury_crate.lua`, `entity_update.cpp`; *inference* |
-| Any fixed model with the routine `@scd` | 3 (7 in LandSandBoat's spawn packet, which sets bit 2 under any non-zero value) while idle → loops `@scd`, the NPC at work ([#455](https://github.com/jimmy58663/GordianXI/issues/455)); the stance is unchanged | LandSandBoat `npcs.yaml` (85 of its 86 sub-animation-3 fixed-model NPCs); *inference* |
+| State-driven models (the routine `ids0`: treasure caskets 965 / 966, the furnaces, gates, crates) | low two bits: 1 → `1dl`, 2 → `2dl`, else `idl`; bit 2 (4-7), the spawn bit, sets the state without its transition only when the entity is first seen; a change on an entity in view plays the `sp??` routine `mse<state>` links first, with or without the bit. Casket on the wire: 4 at spawn, 5 opened, 6 after the event (retail and local LandSandBoat, [#582](https://github.com/GordianXI/GordianXI/issues/582), [#707](https://github.com/GordianXI/GordianXI/issues/707); see [entities-and-animation.md](../world/entities-and-animation.md)) | LandSandBoat `caskets.lua`, `nyzul/armoury_crate.lua`, `entity_update.cpp`; *inference* |
+| Any fixed model with the routine `@scd` | 3 (7 in LandSandBoat's spawn packet, which sets bit 2 under any non-zero value) while idle → loops `@scd`, the NPC at work ([#455](https://github.com/GordianXI/GordianXI/issues/455)); the stance is unchanged | LandSandBoat `npcs.yaml` (85 of its 86 sub-animation-3 fixed-model NPCs); *inference* |
 
 ## Entity kinds and looks
 
@@ -237,14 +237,14 @@ Values not listed (the fishing family 38-62, numbered unknowns) are not read.
 | 3 | Elevator | Elevator | FourCC, leg start, travel time (`TryGetTransport`) |
 | 4 | Ship | Ship | FourCC, leg start |
 | 5 | Unknown5 | as 0 | simple model id |
-| 6 | Automaton | as 0 | simple model id; also Mamool Ja, Lamia and Troll monsters, so it says nothing about being a pet: a player's pet, the automaton included, becomes Pet from CharmFlag or its owner's pet index ([#906](https://github.com/jimmy58663/GordianXI/issues/906), [entity-flags.md](entity-flags.md#players-pets-906)). Their DATs are part models that `EntityModelLoader.LoadMonsterModel` builds on the base their `init` names (routine op 0x98, [#608](https://github.com/jimmy58663/GordianXI/issues/608), [entities-and-animation.md](../world/entities-and-animation.md#part-models-subkind-6-608)) |
-| 7 | Chocobo | as 0 | full look, read only with the Model send flag; `GrapIDTbl[0]` is the race, 32 + the chocobo's colour (32 yellow, 33 black, 34 blue, 35 red, 36 green), and the slots its parts: body, head, feet, hands (tail), legs (armour) ([#716](https://github.com/jimmy58663/GordianXI/issues/716), **Beyond XiPackets**) |
+| 6 | Automaton | as 0 | simple model id; also Mamool Ja, Lamia and Troll monsters, so it says nothing about being a pet: a player's pet, the automaton included, becomes Pet from CharmFlag or its owner's pet index ([#906](https://github.com/GordianXI/GordianXI/issues/906), [entity-flags.md](entity-flags.md#players-pets-906)). Their DATs are part models that `EntityModelLoader.LoadMonsterModel` builds on the base their `init` names (routine op 0x98, [#608](https://github.com/GordianXI/GordianXI/issues/608), [entities-and-animation.md](../world/entities-and-animation.md#part-models-subkind-6-608)) |
+| 7 | Chocobo | as 0 | full look, read only with the Model send flag; `GrapIDTbl[0]` is the race, 32 + the chocobo's colour (32 yellow, 33 black, 34 blue, 35 red, 36 green), and the slots its parts: body, head, feet, hands (tail), legs (armour) ([#716](https://github.com/GordianXI/GordianXI/issues/716), **Beyond XiPackets**) |
 
 `EntityType` itself (Player 0, Npc 1, Monster 2, Pet 3, Trust 4, Elevator 5, Ship 6, Door 7) is internal, not a wire value. Pet is any player's pet, yours or another's ([entity-flags.md](entity-flags.md#players-pets-906)).
 
 ## Position modes (S2C 0x05B / 0x065 WPOS)
 
-`PosMode` (`Network/Packets/LifecyclePackets.cs`), behaviour from XiPackets `world/server/0x005B`, `0x0065` ([world/collision-and-physics.md](../world/collision-and-physics.md), [#101](https://github.com/jimmy58663/GordianXI/issues/101)):
+`PosMode` (`Network/Packets/LifecyclePackets.cs`), behaviour from XiPackets `world/server/0x005B`, `0x0065` ([world/collision-and-physics.md](../world/collision-and-physics.md), [#101](https://github.com/GordianXI/GordianXI/issues/101)):
 
 | Value | Name | GordianXI |
 |---|---|---|
@@ -265,7 +265,7 @@ Values not listed (the fishing family 38-62, numbered unknowns) are not read.
 
 ## Mog House exit (C2S 0x05E `MyRoomExitBit` / `MyRoomExitMode`, S2C 0x00A `MyRoomExitBit`)
 
-GordianXI types: `MogHouseExitBit`, `MogHouseExitMode` (`Network/Packets/LifecyclePackets.cs`), sent with `zmrq` by `RequestMogHouseExitAsync`. Values from LandSandBoat `packets/c2s/0x05e_maprect.h` / `.cpp` and `s2c/0x00a_login.cpp` ([#354](https://github.com/jimmy58663/GordianXI/issues/354)).
+GordianXI types: `MogHouseExitBit`, `MogHouseExitMode` (`Network/Packets/LifecyclePackets.cs`), sent with `zmrq` by `RequestMogHouseExitAsync`. Values from LandSandBoat `packets/c2s/0x05e_maprect.h` / `.cpp` and `s2c/0x00a_login.cpp` ([#354](https://github.com/GordianXI/GordianXI/issues/354)).
 
 | Exit bit | City | Areas for modes 1-4 (`MogHouseRooms.ExitAreas`) |
 |---|---|---|
@@ -282,7 +282,7 @@ Modes: 0 the area entered from, 1-4 the city area above (offered by `MogHouseExi
 
 ## Races, look slots and jobs
 
-`CharacterRace` (the look's race byte; `Resources/Tables/CharacterEquipmentResolver.cs`): 1 Hume male, 2 Hume female, 3 Elvaan male, 4 Elvaan female, 5 Tarutaru male, 6 Tarutaru female, 7 Mithra, 8 Galka; NPC-only children 29 Mithra kitten, 30 girl, 31 boy; 32-36 a chocobo, 32 + its colour (`MountModels.ChocoboRaceFirst`, not a `CharacterRace` member: S2C 0x00E SubKind 7 and 0xB6 0x0D / 0x0E, [#716](https://github.com/jimmy58663/GordianXI/issues/716)). Female races (2, 4, 6, 7) choose the `[his/her]` words of event text.
+`CharacterRace` (the look's race byte; `Resources/Tables/CharacterEquipmentResolver.cs`): 1 Hume male, 2 Hume female, 3 Elvaan male, 4 Elvaan female, 5 Tarutaru male, 6 Tarutaru female, 7 Mithra, 8 Galka; NPC-only children 29 Mithra kitten, 30 girl, 31 boy; 32-36 a chocobo, 32 + its colour (`MountModels.ChocoboRaceFirst`, not a `CharacterRace` member: S2C 0x00E SubKind 7 and 0xB6 0x0D / 0x0E, [#716](https://github.com/GordianXI/GordianXI/issues/716)). Female races (2, 4, 6, 7) choose the `[his/her]` words of event text.
 
 `CharacterSlot` (grap table index, 0x00D / 0x051 / 0x00A): 0 race and face, 1 head, 2 body, 3 hands, 4 legs, 5 feet, 6 main, 7 sub, 8 ranged.
 
@@ -290,17 +290,17 @@ Modes: 0 the area entered from, 1-4 the city area above (offered by `MogHouseExi
 
 ## Item containers, equipment slots and item targets
 
-`ContainerId` (`InventoryPackets.cs`; the `Category` of C2S 0x028 / 0x029 / 0x037 / 0x03A / 0x050 and S2C 0x01C-0x020 / 0x050, LandSandBoat `CONTAINER_ID`): 0 Inventory, 1 Mog Safe, 2 Storage, 3 Temporary Items, 4 Mog Locker, 5 Mog Satchel, 6 Mog Sack, 7 Mog Case, 8 Mog Wardrobe, 9 Mog Safe 2, 10-16 Mog Wardrobe 2-8, 17 Recycle Bin. Items are used from 0, 3, 8, 10-16 and worn from 0, 8, 10-16 (LandSandBoat `0x037_item_use.cpp`, `0x050_equip_set.cpp`; `StockUiItems.UsableContainers` / `EquippableContainers`, #351 / #352). S2C 0x01C gives each size as 1 + its slots. The Temporary Items (3, 50 slots on LSB, `charutils` `AddBuff(50)`) are listed first in the stock Items lists, names pale peach, and their own fraction on the help bar ([#596](https://github.com/jimmy58663/GordianXI/issues/596)).
+`ContainerId` (`InventoryPackets.cs`; the `Category` of C2S 0x028 / 0x029 / 0x037 / 0x03A / 0x050 and S2C 0x01C-0x020 / 0x050, LandSandBoat `CONTAINER_ID`): 0 Inventory, 1 Mog Safe, 2 Storage, 3 Temporary Items, 4 Mog Locker, 5 Mog Satchel, 6 Mog Sack, 7 Mog Case, 8 Mog Wardrobe, 9 Mog Safe 2, 10-16 Mog Wardrobe 2-8, 17 Recycle Bin. Items are used from 0, 3, 8, 10-16 and worn from 0, 8, 10-16 (LandSandBoat `0x037_item_use.cpp`, `0x050_equip_set.cpp`; `StockUiItems.UsableContainers` / `EquippableContainers`, #351 / #352). S2C 0x01C gives each size as 1 + its slots. The Temporary Items (3, 50 slots on LSB, `charutils` `AddBuff(50)`) are listed first in the stock Items lists, names pale peach, and their own fraction on the help bar ([#596](https://github.com/GordianXI/GordianXI/issues/596)).
 
 `EquipSlotId` (S2C 0x050 / C2S 0x050 `EquipKind`, LandSandBoat `SLOTTYPE`): 0 Main, 1 Sub, 2 Ranged, 3 Ammo, 4 Head, 5 Body, 6 Hands, 7 Legs, 8 Feet, 9 Neck, 10 Waist, 11 Ear1, 12 Ear2, 13 Ring1, 14 Ring2, 15 Back, 16-17 linkshells. A DAT item's `EquipSlotsMask` bit n is slot n (`StockUiItems.FitsSlot`); its `JobsMask` bit n is `JobId` n.
 
 Item valid targets (the DAT item record's `ValidTargets`, LandSandBoat `TARGETTYPE` in `battle_entity.h`; `StockUiItems.Target*`): 0x001 self, 0x002 party, 0x004 enemy, 0x008 alliance, 0x010 player, 0x020 dead player, 0x040 NPC, 0x080 party (Pianissimo), 0x100 pet. 0 means the item cannot be used (the Items window greys Use).
 
-DAT item types (the item record's type field, read from the English item DATs 2026-10-12; `StockUiItems.ItemType*`, and `ItemTableDecoder.WeaponType` / `ArmorType` for 4 and 5, the only types whose records carry the weapon fields or the equipment Use, [#799](https://github.com/jimmy58663/GordianXI/issues/799)): 1 general (materials, key-like items, also some usable boxes and food flagged CanUse), 4 weapon (weapons, ammo, instruments, lures), 5 armour (armour and shields), 6 linkshell / pearl, 7 usable (medicine, food, boxes), 8 crystal, 10 furnishing, 12 flowerpot (Brass Flowerpot 217), 14 mannequin (256-263; types 12 and 14 checked against the retail item DAT 2026-11-02, `MogHouseFurniture.*ItemType`, #93). Only types 4 and 5 are equipment: a Linkshell's equip-slot field reads 0x01. The Items window's Type 1 sort is built on these (`StockUiItems.SortCategory`, [stock-ui.md](../ui/stock-ui.md#items-and-equipment-windows-351-352)).
+DAT item types (the item record's type field, read from the English item DATs 2026-10-12; `StockUiItems.ItemType*`, and `ItemTableDecoder.WeaponType` / `ArmorType` for 4 and 5, the only types whose records carry the weapon fields or the equipment Use, [#799](https://github.com/GordianXI/GordianXI/issues/799)): 1 general (materials, key-like items, also some usable boxes and food flagged CanUse), 4 weapon (weapons, ammo, instruments, lures), 5 armour (armour and shields), 6 linkshell / pearl, 7 usable (medicine, food, boxes), 8 crystal, 10 furnishing, 12 flowerpot (Brass Flowerpot 217), 14 mannequin (256-263; types 12 and 14 checked against the retail item DAT 2026-11-02, `MogHouseFurniture.*ItemType`, #93). Only types 4 and 5 are equipment: a Linkshell's equip-slot field reads 0x01. The Items window's Type 1 sort is built on these (`StockUiItems.SortCategory`, [stock-ui.md](../ui/stock-ui.md#items-and-equipment-windows-351-352)).
 
 ## Spell and command target bits
 
-`ActionTargetFlags` (`Actions/ActionCatalog.cs`), the target word of the client's spell (`mgc_` +0x06) and command (`comm` +0x0A) records ([dat-files.md](../world/dat-files.md#spell-and-command-tables)): what the Magic and Abilities menus' sub-target cursor offers. Read in retail on local LandSandBoat, WHM 99 and DRG 99 / WHM 49 casters, 2026-12-06 and -07 ([#811](https://github.com/jimmy58663/GordianXI/issues/811)); which actions carry which bits read from the retail table the same day.
+`ActionTargetFlags` (`Actions/ActionCatalog.cs`), the target word of the client's spell (`mgc_` +0x06) and command (`comm` +0x0A) records ([dat-files.md](../world/dat-files.md#spell-and-command-tables)): what the Magic and Abilities menus' sub-target cursor offers. Read in retail on local LandSandBoat, WHM 99 and DRG 99 / WHM 49 casters, 2026-12-06 and -07 ([#811](https://github.com/GordianXI/GordianXI/issues/811)); which actions carry which bits read from the retail table the same day.
 
 | Bit | GordianXI name | Offers | Carried by |
 |---|---|---|---|

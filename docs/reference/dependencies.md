@@ -1,6 +1,6 @@
 # Dependencies
 
-> Scope: every third-party package GordianXI references or has chosen for later, with its version, the latest stable release, licence, maintenance state and the decision taken. Stable releases only, no previews. Checked against NuGet and GitHub on 2026-10-05 for [#263](https://github.com/jimmy58663/GordianXI/issues/263). Licence notices live in [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md).
+> Scope: every third-party package GordianXI references or has chosen for later, with its version, the latest stable release, licence, maintenance state and the decision taken. Stable releases only, no previews. Checked against NuGet and GitHub on 2026-10-05 for [#263](https://github.com/GordianXI/GordianXI/issues/263). Licence notices live in [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md).
 
 ## Referenced packages
 
@@ -8,20 +8,20 @@
 
 | Package | Before | Now | Latest stable (date) | Licence | Maintenance | Decision |
 |---|---|---|---|---|---|---|
-| Avalonia, Avalonia.Desktop, Avalonia.Themes.Fluent, Avalonia.Fonts.Inter | 12.1.2 | 12.1.3 | 12.1.3 | MIT | Active | **Updated** ([PR #273](https://github.com/jimmy58663/GordianXI/pull/273)) |
-| Avalonia.Wayland (+ NWayland 0.11.0) | not referenced | 12.2.0 | 12.2.0 | MIT | Active; the backend is new in Avalonia 12 | **Added** (App only) for the opt-in native Wayland shell and viewport, `GORDIAN_WAYLAND=1` ([#687](https://github.com/jimmy58663/GordianXI/issues/687)). The viewport and the window icon reach the window's `wl_surface` and `xdg_toplevel` through its internals, and use NWayland's public bindings (NWayland is not referenced directly, so it follows Avalonia.Wayland), so a bump needs `AvaloniaWaylandHandlesTests` and a run on Wayland that checks the viewport and the window icon ([viewport-and-terrain.md](../rendering/viewport-and-terrain.md#linux-wayland-viewport-687)) |
+| Avalonia, Avalonia.Desktop, Avalonia.Themes.Fluent, Avalonia.Fonts.Inter | 12.1.2 | 12.1.3 | 12.1.3 | MIT | Active | **Updated** ([PR #273](https://github.com/GordianXI/GordianXI/pull/273)) |
+| Avalonia.Wayland (+ NWayland 0.11.0) | not referenced | 12.2.0 | 12.2.0 | MIT | Active; the backend is new in Avalonia 12 | **Added** (App only) for the opt-in native Wayland shell and viewport, `GORDIAN_WAYLAND=1` ([#687](https://github.com/GordianXI/GordianXI/issues/687)). The viewport and the window icon reach the window's `wl_surface` and `xdg_toplevel` through its internals, and use NWayland's public bindings (NWayland is not referenced directly, so it follows Avalonia.Wayland), so a bump needs `AvaloniaWaylandHandlesTests` and a run on Wayland that checks the viewport and the window icon ([viewport-and-terrain.md](../rendering/viewport-and-terrain.md#linux-wayland-viewport-687)) |
 | AvaloniaUI.DiagnosticsSupport | 2.2.3 | 2.2.3 | 2.2.3 (2026-06-21) | Not stated in the package; Debug builds only (excluded from Release output) | Active | Keep |
-| Veldrid, Veldrid.SPIRV | 4.9.0 / 1.0.15 | NeoVeldrid, NeoVeldrid.SPIRV 1.2.1 | 1.2.1 (2026-08-09) | MIT | Veldrid unmaintained since 2023-02; NeoVeldrid active | **Replaced** with the maintained fork, same API; no Metal backend, so macOS uses Vulkan through MoltenVK ([#262](https://github.com/jimmy58663/GordianXI/issues/262), [PR #274](https://github.com/jimmy58663/GordianXI/pull/274)) |
-| Veldrid.ImGui | 5.72.0 | removed | 5.72.0 | MIT | Tied to Veldrid | **Removed**: unused (the Tier 3 pass is a stub). See [ImGui](#hud-and-addon-ui-imgui-and-stock-ui-sprites) ([PR #274](https://github.com/jimmy58663/GordianXI/pull/274)) |
-| Silk.NET.SDL | 2.23.0 | ppy.SDL3-CS 2026.1002.1 | 2026.1002.1 (2026-10-02) | MIT (SDL3: zlib) | SDL2 maintenance-only; ppy.SDL3-CS actively released (used by osu!framework) | **Replaced**: gamepad driver on SDL3 ([#261](https://github.com/jimmy58663/GordianXI/issues/261)) |
+| Veldrid, Veldrid.SPIRV | 4.9.0 / 1.0.15 | NeoVeldrid, NeoVeldrid.SPIRV 1.2.1 | 1.2.1 (2026-08-09) | MIT | Veldrid unmaintained since 2023-02; NeoVeldrid active | **Replaced** with the maintained fork, same API; no Metal backend, so macOS uses Vulkan through MoltenVK ([#262](https://github.com/GordianXI/GordianXI/issues/262), [PR #274](https://github.com/GordianXI/GordianXI/pull/274)) |
+| Veldrid.ImGui | 5.72.0 | removed | 5.72.0 | MIT | Tied to Veldrid | **Removed**: unused (the Tier 3 pass is a stub). See [ImGui](#hud-and-addon-ui-imgui-and-stock-ui-sprites) ([PR #274](https://github.com/GordianXI/GordianXI/pull/274)) |
+| Silk.NET.SDL | 2.23.0 | ppy.SDL3-CS 2026.1002.1 | 2026.1002.1 (2026-10-02) | MIT (SDL3: zlib) | SDL2 maintenance-only; ppy.SDL3-CS actively released (used by osu!framework) | **Replaced**: gamepad driver on SDL3 ([#261](https://github.com/GordianXI/GordianXI/issues/261)) |
 | Silk.NET.OpenAL | 2.23.0 | 2.23.0 | 2.23.0 (2026-01-23) | MIT | Active | Keep |
 | Silk.NET.OpenAL.Soft.Native | 1.23.1 | 1.23.1 | 1.23.1 (2024-04-23) | LGPL-2.0-or-later (OpenAL Soft, loaded dynamically) | Packaging updated rarely | Keep |
-| xunit | 2.9.3 | xunit.v3.mtp-off 4.0.1 | xunit.v3 4.0.1 (2026-09-12) | Apache-2.0 | v2 superseded by v3 | **Replaced** ([PR #275](https://github.com/jimmy58663/GordianXI/pull/275)). The `mtp-off` variant keeps `dotnet test` on VSTest, so CI and coverlet.collector are unchanged; plain `xunit.v3` needs `dotnet test` in Microsoft Testing Platform mode on the .NET 10 SDK |
-| xunit.runner.visualstudio | 3.1.4 | 4.0.0 | 4.0.0 (2026-08-15) | Apache-2.0 | Active | **Updated** with the v3 move ([PR #275](https://github.com/jimmy58663/GordianXI/pull/275)) |
-| Microsoft.NET.Test.Sdk | 17.14.1 | 18.10.1 | 18.10.1 | MIT | Active | **Updated** ([PR #275](https://github.com/jimmy58663/GordianXI/pull/275)) |
-| Hexa.NET.ImGui (+ HexaGen.Runtime 1.1.21) | not referenced | 2.2.9 | 2.2.9 (2025-10-10), wraps Dear ImGui 1.92.2b | MIT (native `cimgui`: Dear ImGui and cimgui, MIT) | Active, essentially one maintainer | **Added** for the Tier 3 overlays ([#30](https://github.com/jimmy58663/GordianXI/issues/30)), as chosen below. 2.2.9 was still the latest stable on 2026-10-12 (a 2.2.10 prerelease exists); it covers everything the overlay needs, so the `dear_bindings` fallback was not taken. Bump when a newer stable lands |
-| QRCoder | not referenced | 1.6.0 | 1.6.0 (2024-06-30) | MIT | Active | **Added** (App only) to draw the two-factor setup QR code in the LSB Accounts tab ([#652](https://github.com/jimmy58663/GordianXI/issues/652)); pure managed, `PngByteQRCode` needs no System.Drawing, so it runs on every platform |
-| coverlet.collector | 6.0.4 | 10.1.0 | 10.1.0 (2026-09-27) | MIT | Active | **Updated** and kept for coverage (`dotnet test --collect:"XPlat Code Coverage"`; not used by CI yet) ([PR #275](https://github.com/jimmy58663/GordianXI/pull/275)) |
+| xunit | 2.9.3 | xunit.v3.mtp-off 4.0.1 | xunit.v3 4.0.1 (2026-09-12) | Apache-2.0 | v2 superseded by v3 | **Replaced** ([PR #275](https://github.com/GordianXI/GordianXI/pull/275)). The `mtp-off` variant keeps `dotnet test` on VSTest, so CI and coverlet.collector are unchanged; plain `xunit.v3` needs `dotnet test` in Microsoft Testing Platform mode on the .NET 10 SDK |
+| xunit.runner.visualstudio | 3.1.4 | 4.0.0 | 4.0.0 (2026-08-15) | Apache-2.0 | Active | **Updated** with the v3 move ([PR #275](https://github.com/GordianXI/GordianXI/pull/275)) |
+| Microsoft.NET.Test.Sdk | 17.14.1 | 18.10.1 | 18.10.1 | MIT | Active | **Updated** ([PR #275](https://github.com/GordianXI/GordianXI/pull/275)) |
+| Hexa.NET.ImGui (+ HexaGen.Runtime 1.1.21) | not referenced | 2.2.9 | 2.2.9 (2025-10-10), wraps Dear ImGui 1.92.2b | MIT (native `cimgui`: Dear ImGui and cimgui, MIT) | Active, essentially one maintainer | **Added** for the Tier 3 overlays ([#30](https://github.com/GordianXI/GordianXI/issues/30)), as chosen below. 2.2.9 was still the latest stable on 2026-10-12 (a 2.2.10 prerelease exists); it covers everything the overlay needs, so the `dear_bindings` fallback was not taken. Bump when a newer stable lands |
+| QRCoder | not referenced | 1.6.0 | 1.6.0 (2024-06-30) | MIT | Active | **Added** (App only) to draw the two-factor setup QR code in the LSB Accounts tab ([#652](https://github.com/GordianXI/GordianXI/issues/652)); pure managed, `PngByteQRCode` needs no System.Drawing, so it runs on every platform |
+| coverlet.collector | 6.0.4 | 10.1.0 | 10.1.0 (2026-09-27) | MIT | Active | **Updated** and kept for coverage (`dotnet test --collect:"XPlat Code Coverage"`; not used by CI yet) ([PR #275](https://github.com/GordianXI/GordianXI/pull/275)) |
 
 NeoVeldrid pulls in further Silk.NET 2.23.0 packages, including the native MoltenVK (macOS), shaderc and SPIRV-Cross libraries (Apache-2.0); see THIRD_PARTY_NOTICES.md.
 
@@ -29,14 +29,14 @@ NeoVeldrid pulls in further Silk.NET 2.23.0 packages, including the native Molte
 
 | Algorithm | Source | Licence | Used in | Notes |
 |---|---|---|---|---|
-| AMD FidelityFX CAS (Contrast Adaptive Sharpening) | [GPUOpen-Effects/FidelityFX-CAS](https://github.com/GPUOpen-Effects/FidelityFX-CAS) (`ffx_cas.h`) | MIT | `SceneScaler`'s resample shader, the Sharpness setting ([#742](https://github.com/jimmy58663/GordianXI/issues/742)) | GLSL written from CAS's math, not translated from its source; GordianXI's changes are in the class comment and [viewport-and-terrain.md](../rendering/viewport-and-terrain.md#sharpness-742). No package or native library; notice in THIRD_PARTY_NOTICES.md. FSR's RCAS (#411) would reuse the setting |
+| AMD FidelityFX CAS (Contrast Adaptive Sharpening) | [GPUOpen-Effects/FidelityFX-CAS](https://github.com/GPUOpen-Effects/FidelityFX-CAS) (`ffx_cas.h`) | MIT | `SceneScaler`'s resample shader, the Sharpness setting ([#742](https://github.com/GordianXI/GordianXI/issues/742)) | GLSL written from CAS's math, not translated from its source; GordianXI's changes are in the class comment and [viewport-and-terrain.md](../rendering/viewport-and-terrain.md#sharpness-742). No package or native library; notice in THIRD_PARTY_NOTICES.md. FSR's RCAS (#411) would reuse the setting |
 
 ## Chosen for later
 
 | Package | Latest stable (date) | Licence | For | Decision |
 |---|---|---|---|---|
 | KeraLua | 1.4.10 (2026-09-12) | MIT | Phase 6 Lua 5.4 runtime | Actively released; keep as planned. Who builds and signs the native Lua binaries per OS is still open ([post-mvp.md](../design/post-mvp.md)) |
-| ATRAC3 | n/a | n/a | Retail music and sound | Own clean-room decoder ([#38](https://github.com/jimmy58663/GordianXI/issues/38)); no FFmpeg |
+| ATRAC3 | n/a | n/a | Retail music and sound | Own clean-room decoder ([#38](https://github.com/GordianXI/GordianXI/issues/38)); no FFmpeg |
 
 ## HUD and addon UI: ImGui and stock UI sprites
 

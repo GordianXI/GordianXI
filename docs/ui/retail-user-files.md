@@ -1,10 +1,10 @@
 # Retail USER files
 
-> What the retail client keeps per character in `FINAL FANTASY XI/USER/<id>/`, as far as GordianXI reads it. GordianXI never writes there (AGENTS.md: no permanent game-folder changes); importing is an explicit action ([#51](https://github.com/jimmy58663/GordianXI/issues/51)). Status and open work: [ROADMAP.md](../../ROADMAP.md) and GitHub Issues.
+> What the retail client keeps per character in `FINAL FANTASY XI/USER/<id>/`, as far as GordianXI reads it. GordianXI never writes there (AGENTS.md: no permanent game-folder changes); importing is an explicit action ([#51](https://github.com/GordianXI/GordianXI/issues/51)). Status and open work: [ROADMAP.md](../../ROADMAP.md) and GitHub Issues.
 
 **Beyond xi-tools / LandSandBoat:** none of the public references documents these files; everything here is our reading of the maintainer's retail install (2026-09 / 10), so each field says how sure it is.
 
-## Import (`/importretail`, [#51](https://github.com/jimmy58663/GordianXI/issues/51))
+## Import (`/importretail`, [#51](https://github.com/GordianXI/GordianXI/issues/51))
 
 - Typed on the stock chat line (2026-10-04, awaiting the in-game test). `/importretail` lists the USER folders, newest first, with each `cnf.dat`'s last-modified time, marking the folder named after this character's id in hex ("<- this character?"; a guess, see below) and those without a `cnf.dat`. `/importretail <folder>` reads that folder's `cnf.dat` and overwrites the character's GordianXI settings with what it understands: every Font Colors row and the Log page's routing (`RetailUserSettings`, `RetailCnf`), then prints what it imported. Nothing is imported automatically and nothing is ever written to the game folder (maintainer's decision, 2026-09-27); file and folder names are looked up in their exact case (`USER`, `cnf.dat`).
 - The guess uses `CharacterSession.CharacterId` (the server's character id), which equals the content id on LSB; the lobby's content id (`LsbCharacterInfo.ContentId`) is not carried into the session yet, nor is whatever the xiloader / pol handoff passes.
@@ -13,7 +13,7 @@
 
 ## Folders
 
-- One folder per character, named like the character's content id in lowercase hex without leading zeros (`167dc34`, `c3cbbf`); the LSB characters 1-6 on the maintainer's install have folders `1`..`6`. To confirm with a known character (see [#51](https://github.com/jimmy58663/GordianXI/issues/51)'s comment); GordianXI's import lists every folder with its last-modified time.
+- One folder per character, named like the character's content id in lowercase hex without leading zeros (`167dc34`, `c3cbbf`); the LSB characters 1-6 on the maintainer's install have folders `1`..`6`. To confirm with a known character (see [#51](https://github.com/GordianXI/GordianXI/issues/51)'s comment); GordianXI's import lists every folder with its last-modified time.
 - `tig.dat` (24 bytes) sits beside the folders; not decoded.
 - Evidence set: 15 `cnf.dat` files, all 744 bytes. `USER/3`, `4`, `5` and `6` are characters created in 2026-09 and never configured: their files are identical (md5 `04b8ae60...`), so they are the retail defaults.
 
@@ -21,7 +21,7 @@
 
 Little-endian. Values below are "fresh" (the four never-configured characters) unless noted.
 
-### Font Colors ([#53](https://github.com/jimmy58663/GordianXI/issues/53))
+### Font Colors ([#53](https://github.com/GordianXI/GordianXI/issues/53))
 
 - **0x50: 23 colour entries of 4 bytes, then five more at 0x22C, 0x26C, 0x278, 0x2D8, 0x2DC.** Each entry is **B, G, R, 0x80** (a Direct3D colour in memory), in the client's 0x80 half scale: the log glyphs (`moji`) are white, so 0x80 draws white and a channel above 0x80 only brightens the glyphs' grey shading (the renderer's `min(texel x colour x 2, 1)`). `StockUiFontColors.ReadCnf` reads them.
 - **Format: settled (2026-10-05).** The maintainer set Say to R 255, G 128 (the default), B 0 in retail and committed `cnf.dat` before and after (integration branch `test/integration-lanes-r2`, commits 9fae025 and 678568d): the only bytes that changed are 0x50 (0x80 → 0x00) and 0x52 (0x80 → 0xFF). So entry 0 at 0x50 is Say, each entry is **B, G, R, then a constant 0x80**, and the editor's sliders are the bytes themselves, 0-255, with 0x80 the default (white). (The first reading of the byte order, from Shout peach / Party cyan / Linkshell green, agrees.)
@@ -59,7 +59,7 @@ Little-endian. Values below are "fresh" (the four never-configured characters) u
 | - | 0x2D8 | ff 50 00 | Assist J | (0, 160, 255) | confirmed by the diff |
 | - | 0x2DC | ff 70 00 | Assist E | (0, 224, 255) | by elimination |
 
-### Log page routing ([#49](https://github.com/jimmy58663/GordianXI/issues/49))
+### Log page routing ([#49](https://github.com/GordianXI/GordianXI/issues/49))
 
 - **0x290-0x29C: four u32.** Fresh `00000000, ffffffff, ffffffff, 00000000`; every configured character `00003fdf, ffffe001, ffffc020, 00001ffe`. The pairs (0x290, 0x298) and (0x294, 0x29C) are bitwise complements in every file, so each bit is in exactly one of two sets: read as **Window 1 = (0x290, 0x294), Window 2 = (0x298, 0x29C)**, one bit per Log page message type, in two words. Fresh: Window 2 has all of word A and Window 1 all of word B, which is the default split (battle in Window 2). The configured characters moved word A bits 0-4 and 6-13 to Window 1 and word B bits 1-12 to Window 2: 14 and 14 used bits, matching 14 battle rows and 13 chat rows plus one system row.
 - **Bit order: provisional** (`RetailCnf.LogWindow2Types`, used by the import): word A bits 0-5 For Self (config rows 48-53), 6-11 For Others (54-59), 12 standard battle messages, 13 calls for help; word B bit 0 basic system messages, 1-12 the chat rows 36-47 (Say ... NPC conversations), 13 Yell (196, added later). To settle by moving one type in retail's Log page and diffing.
@@ -83,9 +83,9 @@ Differences between the fresh files and the configured ones, for the next diffin
 
 The 4240-byte files (`b2`, `bs`, `ca`, `cl`, `is`, `mb`, `sb`, `sk`, `ti`, `wr`, `wr_2`..`wr_8`), `aix` / `eix` / `mix` / `moix` / `acq` / `pec.dat`, `gst`, `timestamp.dat`, `ffxiusr.msg`, `AUCSORT.DAT`, `M*.MRK`.
 
-- `mix.dat` (2204 bytes in every folder of the maintainer's install, 2026-12-07) is the likely spell sort order ([#897](https://github.com/jimmy58663/GordianXI/issues/897); XiPackets `lobby/Notes.md` says the `USER` folder holds the sort orders): it starts with the little-endian word 2 and 16 varied bytes, and is zeros after that in the folders looked at; `aix.dat` (6012 bytes) would then be abilities. Not decoded: a retail Manual move of one spell with the file committed before and after would show its layout ([#24](https://github.com/jimmy58663/GordianXI/issues/24)). GordianXI keeps its own order (`spell_order.json`, [stock-ui.md](stock-ui.md#magic-and-abilities-windows-240-353)).
+- `mix.dat` (2204 bytes in every folder of the maintainer's install, 2026-12-07) is the likely spell sort order ([#897](https://github.com/GordianXI/GordianXI/issues/897); XiPackets `lobby/Notes.md` says the `USER` folder holds the sort orders): it starts with the little-endian word 2 and 16 varied bytes, and is zeros after that in the folders looked at; `aix.dat` (6012 bytes) would then be abilities. Not decoded: a retail Manual move of one spell with the file committed before and after would show its layout ([#24](https://github.com/GordianXI/GordianXI/issues/24)). GordianXI keeps its own order (`spell_order.json`, [stock-ui.md](stock-ui.md#magic-and-abilities-windows-240-353)).
 
-## Equipment set files (`es<n>.dat`, [#92](https://github.com/jimmy58663/GordianXI/issues/92))
+## Equipment set files (`es<n>.dat`, [#92](https://github.com/GordianXI/GordianXI/issues/92))
 
 `RetailEquipSets` reads them for `/importretail <folder>` (the sets the files hold replace the character's; see [stock-ui.md](stock-ui.md#key-items-and-equipment-sets-windows-91-92)). Evidence: seven `es0.dat` files of 1624 bytes in the maintainer's install (2026-10-12); no `es1.dat` or later.
 

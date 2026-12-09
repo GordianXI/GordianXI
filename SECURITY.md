@@ -13,7 +13,7 @@ GordianXI is before 1.0. Only the latest release gets security fixes. A fix ship
 
 Please do not open a public issue, discussion or pull request for a security problem.
 
-Report it privately through GitHub: go to the repository's **Security** tab and choose **Report a vulnerability** ([direct link](https://github.com/jimmy58663/GordianXI/security/advisories/new)). Only the maintainers can see the report.
+Report it privately through GitHub: go to the repository's **Security** tab and choose **Report a vulnerability** ([direct link](https://github.com/GordianXI/GordianXI/security/advisories/new)). Only the maintainers can see the report.
 
 Include what you can:
 - the GordianXI version or commit, and your OS;
