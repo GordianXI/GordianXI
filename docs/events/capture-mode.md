@@ -103,7 +103,7 @@ The spec separates what the script asks for from what the body plays. A **routin
 
 - `routine pending 0xID name`: an event gesture asked for but not started on the body.
 - `routine 0xID name`: a running routine, on the body or a scheduler task, until it ends.
-- `clip 0xID name`: a clip that plays once, until it ends. A looping clip, including an idle that restarted after a gesture, holds until its last completed loop ends at least max(one cycle, 120 ticks) into it.
+- `clip 0xID name`: a clip that plays once, until it ends. A looping clip, including an idle that restarted after a gesture, holds until its last completed loop ends at least max(one cycle, 120 ticks) into it. The stance does not hold when it takes over from a routine step on the same clip (the turn routines `@tl0` / `@tr0` end on an `idl?` step): it carries that idle on, and retail's gate opens 20 ticks after the player's `@tr0` ends into its idle (event 3504, #969).
 - `effect 0xID name`: started during the event and younger than 120 ticks (2 s).
 - `camera`, `moving 0xID`, `fade`.
 

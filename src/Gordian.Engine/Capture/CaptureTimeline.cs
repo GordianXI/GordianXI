@@ -35,7 +35,7 @@ namespace Gordian.Engine.Capture
         public static bool IsEventPacket(bool inbound, ushort id) => inbound ? id is 0x032 or 0x033 or 0x034 : id is 0x05B or 0x05C;
 
         /// <summary>The motion one event actor's body plays, as the trace reported it.</summary>
-        private sealed class ActorMotion
+        internal sealed class ActorMotion
         {
             /// <summary>The routine running on the body, or null.</summary>
             public string? Routine;
@@ -45,6 +45,19 @@ namespace Gordian.Engine.Capture
             public bool Loops;
             public int CycleTicks;
             public int LastLoopEndTicks;
+
+            /// <summary>The routine whose step <see cref="Clip"/> is, or null for the stance.</summary>
+            public string? ClipParent;
+
+            /// <summary>A routine step's clip that ended with nothing started since (the stance may carry it on).</summary>
+            public string? EndedStepClip;
+
+            /// <summary>
+            /// The stance clip carries on the routine step that just ended on the same clip (the turn routines' idl? step, then
+            /// the idle): it holds the gate no more than the step did. Retail's gate opens 20 ticks after the player's @tr0
+            /// ends into its idle (event 3504, #969).
+            /// </summary>
+            public bool CarriesOn;
         }
 
         /// <summary>A scheduler task (a routine) or an actor effect started during the event; for an effect, how long it has run (60 Hz ticks).</summary>
@@ -392,7 +405,7 @@ namespace Gordian.Engine.Capture
         }
 
         /// <summary>What an actor's body plays after <paramref name="trace"/> (a start of the snapshot included).</summary>
-        private static void Apply(ActorMotion motion, MotionTrace trace)
+        internal static void Apply(ActorMotion motion, MotionTrace trace)
         {
             if (trace.Part == MotionTracePart.Routine)
             {
@@ -403,12 +416,16 @@ namespace Gordian.Engine.Capture
             switch (trace.Kind)
             {
                 case MotionTraceKind.Started:
+                    motion.CarriesOn = trace.Parent == null && motion.EndedStepClip == trace.Name;
+                    motion.EndedStepClip = null;
                     motion.Clip = trace.Name;
+                    motion.ClipParent = trace.Parent;
                     motion.Loops = trace.Loops;
                     motion.CycleTicks = trace.LengthTicks;
                     motion.LastLoopEndTicks = trace.LoopEndTicks;
                     break;
                 case MotionTraceKind.Ended when motion.Clip == trace.Name:
+                    motion.EndedStepClip = motion.ClipParent != null ? trace.Name : null;
                     motion.Clip = null;
                     break;
                 case MotionTraceKind.Looped:
@@ -485,7 +502,7 @@ namespace Gordian.Engine.Capture
             foreach (var task in _tasks.Values) holds.Add($"routine {CaptureRow.Hex(task.Entity)} {task.Routine}");
             foreach (var (id, motion) in _motions)
             {
-                if (motion.Clip == null) continue;
+                if (motion.Clip == null || motion.CarriesOn) continue;
                 if (!motion.Loops || !CaptureGate.IsLoopSettled(motion.CycleTicks, motion.LastLoopEndTicks))
                     holds.Add($"clip {CaptureRow.Hex(id)} {motion.Clip}");
             }

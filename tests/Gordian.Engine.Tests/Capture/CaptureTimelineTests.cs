@@ -454,6 +454,29 @@ namespace Gordian.Engine.Tests.Capture
             Assert.DoesNotContain(hold, rig.Rows[5].Gate!.Value.HeldBy);
         }
 
+        /// <summary>
+        /// #969: the stance that takes over from a routine step on the same clip (the turn routine's idl? step, then the idle)
+        /// carries that idle on and holds nothing; an idle after a gesture's own clip still restarts under the loop rule.
+        /// </summary>
+        [Fact]
+        public void StanceCarryingOnARoutinesIdleStep_DoesNotRestartTheIdle()
+        {
+            static MotionTrace Clip(MotionTraceKind kind, string name, string? parent) =>
+                new(kind, MotionTracePart.Clip, name, parent, Loops: parent == null, LengthTicks: 128, LoopEndTicks: 0, Count: 0, MotionEndReason.Replaced);
+
+            var turned = new CaptureTimeline.ActorMotion();
+            CaptureTimeline.Apply(turned, Clip(MotionTraceKind.Started, "idl0", "@tr0"));
+            CaptureTimeline.Apply(turned, Clip(MotionTraceKind.Ended, "idl0", "@tr0"));
+            CaptureTimeline.Apply(turned, Clip(MotionTraceKind.Started, "idl0", null));
+            Assert.True(turned.CarriesOn);
+
+            var gestured = new CaptureTimeline.ActorMotion();
+            CaptureTimeline.Apply(gestured, Clip(MotionTraceKind.Started, "or20", "oro1"));
+            CaptureTimeline.Apply(gestured, Clip(MotionTraceKind.Ended, "or20", "oro1"));
+            CaptureTimeline.Apply(gestured, Clip(MotionTraceKind.Started, "idl0", null));
+            Assert.False(gestured.CarriesOn);
+        }
+
         /// <summary>A line that closes by itself (0x7F 0x34 n, then the prompt code) shows as <c>showing</c>, not a prompt.</summary>
         [Fact]
         public void TimedLine_IsShowing()
