@@ -37,6 +37,31 @@ namespace Gordian.Core.Tests.Resources
             Assert.Equal(40, raw.Commands[2].StartTick);
         }
 
+        /// <summary>
+        /// #969: the race bases' turn routines (<c>@tl0</c> in <c>ROM/37/31</c>: <c>01 02</c>, then <c>05 0a</c> with delay
+        /// 15, duration 48, <c>wlk?</c>, blend-in 30, and <c>01 10</c> at +0x1E) step <c>wlk?</c> once for 15 ticks: +0x1F is
+        /// the turn flag (0x10 left, 0x20 right), not the loop count's high byte.
+        /// </summary>
+        [Theory]
+        [InlineData(0x1001)]
+        [InlineData(0x2001)]
+        public void Decode_TurnStepLastsItsDelayAndLoopsOnce(int loopsField)
+        {
+            var payload = MotionRoutineBuilder.Routine(255,
+                MotionRoutineBuilder.Command(0x01, 2, 0, 0),
+                MotionRoutineBuilder.PlayClip("wlk?", 15, 48, 30, 0, loopsField));
+
+            var raw = MotionRoutineDecoder.Decode(payload, "@tl0")!;
+            var clip = raw.Commands[0];
+
+            Assert.Equal(255, raw.TotalTicks);
+            Assert.Equal("wlk?", clip.Reference);
+            Assert.Equal(0, clip.StartTick);
+            Assert.Equal(15, clip.Duration);
+            Assert.Equal(30, clip.BlendInTicks);
+            Assert.Equal(1, clip.Loops);
+        }
+
         [Fact]
         public void Build_StripsWildcardAndFindsHitTick()
         {

@@ -178,7 +178,23 @@ namespace Gordian.Engine.Events
 
         private readonly List<SchedulerTask> _tasks = new();
         private readonly Dictionary<uint, EntityAction> _entityActions = new();
-        private readonly Dictionary<uint, float> _turns = new();
+        /// <summary>
+        /// An entity's event turn: it waits <see cref="StartTicks"/> before it starts (the drawn heading and the turn routine),
+        /// then is turning for <see cref="DoneTicks"/> more (what 0x70 / 0x76 wait for).
+        /// </summary>
+        private struct EventTurn
+        {
+            public float Elapsed;
+            public float StartTicks;
+            public float DoneTicks;
+            public bool Started;
+            public Action? OnStart;
+            public Action? OnDone;
+        }
+
+        private readonly Dictionary<uint, EventTurn> _turns = new();
+
+        private const float TurnTickTolerance = 1e-3f;
         private int _nextTaskId;
 
         private void AdvanceTasks(float frames)
@@ -204,22 +220,45 @@ namespace Gordian.Engine.Events
             {
                 foreach (uint id in new List<uint>(_turns.Keys))
                 {
-                    float left = _turns[id] - frames;
-                    if (left <= 0) _turns.Remove(id);
-                    else _turns[id] = left;
+                    var turn = _turns[id];
+                    turn.Elapsed += frames;
+                    // The tolerance absorbs the rounding of the frame delay (1/60 s read back as 0.99999 of a frame).
+                    if (!turn.Started && turn.Elapsed >= turn.StartTicks - TurnTickTolerance)
+                    {
+                        turn.Started = true;
+                        turn.OnStart?.Invoke();
+                    }
+                    if (turn.Started && turn.Elapsed >= turn.StartTicks + turn.DoneTicks - TurnTickTolerance)
+                    {
+                        _turns.Remove(id);
+                        turn.OnDone?.Invoke();
+                    }
+                    else
+                    {
+                        _turns[id] = turn;
+                    }
                 }
             }
         }
 
-        /// <summary>An entity starts turning toward a new event heading; it arrives after <paramref name="frames"/> (60 Hz).</summary>
-        internal void StartTurn(uint serverId, float frames)
+        /// <summary>
+        /// An entity turns toward a new event heading: it starts <paramref name="startTicks"/> (60 Hz) later, running
+        /// <paramref name="onStart"/> then, and is turning for <paramref name="doneTicks"/> after that, running
+        /// <paramref name="onDone"/> when it is done. A turn that replaces one still running ends that one first (its
+        /// <paramref name="onDone"/> runs if it had started); <paramref name="doneTicks"/> of 0 or less only ends it.
+        /// </summary>
+        internal void StartTurn(uint serverId, float startTicks, float doneTicks, Action? onStart = null, Action? onDone = null)
         {
-            if (frames > 0) _turns[serverId] = frames;
-            else _turns.Remove(serverId);
+            if (_turns.Remove(serverId, out var previous) && previous.Started) previous.OnDone?.Invoke();
+            if (doneTicks <= 0) return;
+            _turns[serverId] = new EventTurn { StartTicks = startTicks, DoneTicks = doneTicks, OnStart = onStart, OnDone = onDone };
         }
 
-        /// <summary>Whether an entity is still turning (0x76 / 0x70 wait on it).</summary>
+        /// <summary>Whether an entity is still turning (0x76 / 0x70 wait on it), its start delay included.</summary>
         internal bool IsTurning(uint serverId) => _turns.ContainsKey(serverId);
+
+        /// <summary>Whether an entity's turn has been asked for but not started yet: it is still drawn at its old heading.</summary>
+        internal bool IsTurnPending(uint serverId) => _turns.TryGetValue(serverId, out var turn) && !turn.Started;
 
         private int FindTask(int fileId, uint tag, uint caster, uint target) =>
             _tasks.FindIndex(t => t.FileId == fileId && t.Tag == tag && t.Caster == caster && t.Target == target);

@@ -432,5 +432,11 @@ namespace Gordian.Engine.Events
 
         /// <summary>A motion package of a player-model entity (0x66, XiEvents' ReadTpcEventMotionRes).</summary>
         Package,
+
+        /// <summary>
+        /// The entity's own turn routine (<c>@tl0</c> / <c>@tr0</c>) an event turn plays (#969): a body motion only, with
+        /// none of a scheduler routine's effects.
+        /// </summary>
+        Turn,
     }
 }

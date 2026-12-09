@@ -9,13 +9,26 @@ namespace Gordian.App.Tests.Graphics
 {
     public class EventPoseSmootherTests
     {
-        /// <summary>Without a turn speed a turn eases: the first 60 Hz frame closes 8/60 of the angle.</summary>
+        /// <summary>Without a turn speed a turn eases at 8 per second: a 60 Hz frame closes 1 - e^(-8/60) of the angle.</summary>
         [Fact]
         public void Turn_EasesByDefault()
         {
             var smoother = new EventPoseSmoother(Vector3.Zero, 0f);
             smoother.Advance(new EventPose(Vector3.Zero, MathF.PI / 2, 0f), 1f / 60f);
-            Assert.Equal(MathF.PI / 2 * 8f / 60f, smoother.Heading, 4);
+            Assert.Equal(MathF.PI / 2 * (1f - MathF.Exp(-8f / 60f)), smoother.Heading, 4);
+        }
+
+        /// <summary>#969: the ease is the same at any frame rate: two 60 Hz frames land where one 30 Hz frame does.</summary>
+        [Fact]
+        public void Turn_EaseDoesNotDependOnTheFrameRate()
+        {
+            var pose = new EventPose(Vector3.Zero, MathF.PI / 2, 0f);
+            var twice = new EventPoseSmoother(Vector3.Zero, 0f);
+            twice.Advance(pose, 1f / 60f);
+            twice.Advance(pose, 1f / 60f);
+            var once = new EventPoseSmoother(Vector3.Zero, 0f);
+            once.Advance(pose, 1f / 30f);
+            Assert.Equal(once.Heading, twice.Heading, 5);
         }
 
         /// <summary>
@@ -30,7 +43,7 @@ namespace Gordian.App.Tests.Graphics
             Assert.Equal(0f, smoother.Heading);
             Assert.Equal(at + new Vector3(0.2f, 0f, 0f), smoother.Position);
             smoother.Advance(new EventPose(smoother.Position, MathF.PI / 2, 0f), 1f / 60f);
-            Assert.Equal(MathF.PI / 2 * 8f / 60f, smoother.Heading, 4);
+            Assert.Equal(MathF.PI / 2 * (1f - MathF.Exp(-8f / 60f)), smoother.Heading, 4);
         }
 
         /// <summary>A first pose that places the entity elsewhere takes its heading at once, as its position.</summary>

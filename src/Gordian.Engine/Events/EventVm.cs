@@ -140,6 +140,7 @@ namespace Gordian.Engine.Events
             if (host.TryGetEntityPose(entityServerId, out var position, out float heading, out float speed))
             {
                 (_eventX, _eventY, _eventZ, _eventDir) = (position.X, position.Y, position.Z, heading);
+                _shownDir = heading;
                 _positionKnown = true;
                 if (speed > 0) _mainSpeed = speed;
             }
@@ -161,11 +162,32 @@ namespace Gordian.Engine.Events
         }
 
         /// <summary>
-        /// A turn rate model: the drawn heading eases toward the event heading (exponential, 8 per second: the viewport's
-        /// <c>EventPoseSmoother</c>), so a turn is over once the remaining angle is under <see cref="TurnDoneRadians"/>.
-        /// Retail's own turn speed is not measured.
+        /// The event turn, as retail plays it (Southern San d'Oria event 3504, Gondebaud turning 7 to 133 degrees and the
+        /// player turning to him, retail on LandSandBoat, captures of 2026-12-09, #969):
+        /// <list type="bullet">
+        /// <item>it starts <see cref="TurnStartTicks"/> after the opcode (<see cref="PlayerTurnStartTicks"/> for the local
+        /// player): the drawn heading and the turn routine;</item>
+        /// <item>the drawn heading eases toward the new one (exponential, <see cref="TurnEaseRate"/> per second: the viewport's
+        /// <c>EventPoseSmoother</c>);</item>
+        /// <item>a turn of more than <see cref="TurnRoutineRadians"/> also plays the turner's <c>@tl0</c> (heading
+        /// decreasing) or <c>@tr0</c> (increasing), the race base's turn step: 45.0 degrees played none, 47.5 played it;</item>
+        /// <item>the entity is turning (Render.Flags3 bit 1, what 0x70 / 0x76 wait for) until the eased remaining angle is
+        /// under <see cref="TurnDoneRadians"/>, and at least <see cref="TurnMinTicks"/>. The turn routine (a 15-tick walk
+        /// step, then the idle) ends then on an NPC; the player's runs its 255 ticks.</item>
+        /// </list>
+        /// The rate, threshold and minimum are fitted to the turn's end in nine retail runs (7 to 133 degrees); eight land on
+        /// the retail frame and the 50-degree run one frame early. The minimum rests on the 7-degree run alone.
         /// </summary>
-        private const float TurnEaseRate = 8f, TurnDoneRadians = 0.05f;
+        private const float TurnEaseRate = 8f, TurnDoneRadians = 0.025f, TurnMinTicks = 16f;
+
+        /// <summary>Ticks from a turn opcode to the turn's start: an NPC's (<see cref="TurnStartTicks"/>), the player's.</summary>
+        private const float TurnStartTicks = 4f, PlayerTurnStartTicks = 2f;
+
+        /// <summary>The ticks one drawn frame of the turn covers at 30 fps: the ease has moved once on the start frame.</summary>
+        private const float TurnFirstFrameTicks = 2f;
+
+        /// <summary>The smallest turn that plays the turn routine <c>@tl0</c> / <c>@tr0</c> (45 degrees).</summary>
+        private const float TurnRoutineRadians = MathF.PI / 4f;
 
         /// <summary>
         /// The body turn speed 0x59 sub 0 / 1 set for this entity (retail <c>TurnSpeed</c>), or 0 for the turn ease. Read as
@@ -174,20 +196,33 @@ namespace Gordian.Engine.Events
         /// </summary>
         private int _turnSpeed;
 
+        /// <summary>The heading last handed to the host (drawn until a pending turn starts).</summary>
+        private float _shownDir;
+
+        /// <summary>The heading of the turn asked for last (<see cref="SetEventHeading"/>).</summary>
+        private float _turnDir;
+
         /// <summary>
-        /// Turns the entity's event heading. An explicit turn (<paramref name="turn"/>, not a placement) keeps the entity
-        /// turning for the time the ease (or the turn speed 0x59 set) takes, which 0x76 / 0x70 wait for (retail's
-        /// <c>Render.Flags3</c> bit 1, TurnCancel).
+        /// Turns the entity's event heading. An explicit turn (<paramref name="turn"/>, not a placement) starts after the
+        /// turn delay and keeps the entity turning for the time the ease (or the turn speed 0x59 set) takes, which 0x76 /
+        /// 0x70 wait for (retail's <c>Render.Flags3</c> bit 1, TurnCancel); see <see cref="TurnEaseRate"/>.
         /// </summary>
         private void SetEventHeading(float heading, bool turn = true)
         {
             if (turn && _positionKnown)
             {
-                float delta = MathF.Abs(MathF.IEEERemainder(heading - _eventDir, 2f * MathF.PI));
-                float frames = _turnSpeed > 0
-                    ? delta / (_turnSpeed * (2f * MathF.PI / 4096f))
-                    : (delta > TurnDoneRadians ? MathF.Log(delta / TurnDoneRadians) / TurnEaseRate : 0f) * 60f;
-                Scene.StartTurn(EntityServerId, frames);
+                float delta = MathF.IEEERemainder(heading - _eventDir, 2f * MathF.PI);
+                float size = MathF.Abs(delta);
+                float ticks = _turnSpeed > 0
+                    ? size / (_turnSpeed * (2f * MathF.PI / 4096f))
+                    : size > TurnDoneRadians ? MathF.Max(TurnMinTicks, MathF.Log(size / TurnDoneRadians) / TurnEaseRate * 60f - TurnFirstFrameTicks) : 0f;
+                uint id = EntityServerId;
+                bool player = id == 0 || id == Scene.PlayerServerId;
+                string? routine = ticks > 0 && size > TurnRoutineRadians ? (delta < 0 ? "@tl0" : "@tr0") : null;
+                Scene.StartTurn(id, player ? PlayerTurnStartTicks : TurnStartTicks, ticks,
+                    routine == null ? null : () => _host.PlayEntityMotion(id, EventMotionSource.Turn, 0, routine, 0),
+                    routine == null || player ? null : () => _host.StopEntityMotion(id, routine));
+                _turnDir = heading;
             }
             _eventDir = heading;
             _poseDirty = true;
@@ -457,10 +492,13 @@ namespace Gordian.Engine.Events
             float speed = _walkedThisRun ? _mainSpeed : 0f;
             _walkedThisRun = false;
             if (!_poseDirty && (!_posed || speed == _publishedSpeed)) return;
-            _poseDirty = false;
+            // A turn not started yet keeps the old heading drawn, and the pose is handed over again once it starts.
+            bool pending = _eventDir == _turnDir && Scene.IsTurnPending(EntityServerId);
+            _poseDirty = pending;
             _posed = true;
             _publishedSpeed = speed;
-            _host.SetEntityPose(EntityServerId, new Vector3(_eventX, _eventY, _eventZ), _eventDir, speed);
+            if (!pending) _shownDir = _eventDir;
+            _host.SetEntityPose(EntityServerId, new Vector3(_eventX, _eventY, _eventZ), _shownDir, speed);
         }
 
         /// <summary>The event this VM takes part in.</summary>

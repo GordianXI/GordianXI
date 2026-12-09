@@ -172,7 +172,8 @@ namespace Gordian.Core.Resources.Graphics
                 if (op == OpEnd) break;
 
                 int start = clock;
-                clock += BinaryPrimitives.ReadUInt16LittleEndian(payload.Slice(p + 4));
+                int delay = BinaryPrimitives.ReadUInt16LittleEndian(payload.Slice(p + 4));
+                clock += delay;
                 int duration = BinaryPrimitives.ReadUInt16LittleEndian(payload.Slice(p + 6));
                 var command = payload.Slice(p, Math.Min(sizeBytes, payload.Length - p));
                 int targetStep = targetSteps?[index] ?? 0;
@@ -189,15 +190,23 @@ namespace Gordian.Core.Resources.Graphics
                 switch (op)
                 {
                     case OpPlayClip when command.Length >= 0x20:
+                    {
+                        // The turn steps: +0x1F is 0x10 (@tl0) or 0x20 (@tr0) on the race bases' turn routines (wlk? for 15
+                        // ticks, then idl? for 240) and 0 on every other clip command (Hume and Elvaan male bases and battle
+                        // pack, 2026-12-09, #969), so the loop count is its low byte there. Each step plays for the command's
+                        // delay, not its duration (wlk? 48): retail reports wlk0 under @tl0 / @tr0 ending 16 ticks after the
+                        // routine starts, then idl0 for 240. Beyond xi-tools, which reads +0x1E as one 16-bit loop count.
+                        bool turnStep = command[0x1F] is 0x10 or 0x20;
                         commands.Add(new MotionRoutineCommand(
-                            op, start, duration, ReadId(command.Slice(8, 4)),
+                            op, start, turnStep ? delay : duration, ReadId(command.Slice(8, 4)),
                             BlendInTicks: BinaryPrimitives.ReadUInt16LittleEndian(command.Slice(0x18)),
                             BlendOutTicks: BinaryPrimitives.ReadUInt16LittleEndian(command.Slice(0x1C)),
-                            Loops: (int)BinaryPrimitives.ReadUInt16LittleEndian(command.Slice(0x1E)),
+                            Loops: turnStep ? command[0x1E] : BinaryPrimitives.ReadUInt16LittleEndian(command.Slice(0x1E)),
                             Speed: ReadPositiveFloat(command.Slice(0x10), 1.0f),
                             PoseIndex: -1,
                             ReactionTicks: 0));
                         break;
+                    }
 
                     case OpLink or OpLinkWait or OpLinkActor or OpLinkActorWait when command.Length >= 12:
                         commands.Add(new MotionRoutineCommand(op, start, duration, ReadId(command.Slice(8, 4)), 0, 0, 1, 1.0f, -1, 0,

@@ -322,7 +322,8 @@ namespace Gordian.Engine.Tests.Events
         public void Opcode4A_TurnsTheFirstActorToFaceTheSecond()
         {
             // The director turns the actor toward the player, who stands due North (+Z) of it.
-            var director = Block(Director, Array.Empty<uint>(), Code(0x4A, Id(Actor), Id(0x7FFFFFF0), 0x00));
+            // 4A actor player ; 76 actor (keeps the event running while the actor turns) ; 00
+            var director = Block(Director, Array.Empty<uint>(), Code(0x4A, Id(Actor), Id(0x7FFFFFF0), 0x76, Id(Actor), 0x00));
             var actor = Block(Actor, Array.Empty<uint>(), Code(0x00));
             var host = new RecordingHost();
             host.Entities[Actor] = (new System.Numerics.Vector3(5, 0, 5), 0f, 0f);
@@ -331,10 +332,82 @@ namespace Gordian.Engine.Tests.Events
             _ = new EventVm(director, EventId, scene, host, Director, 1);
             _ = new EventVm(actor, EventId, scene, host, Actor, 2);
             scene.Tick(Frame);
+            // The turn starts 4 ticks after the opcode (#969): until then the actor is drawn at its old heading.
             var pose = Assert.Single(host.Poses);
             Assert.Equal(Actor, pose.Id);
-            Assert.Equal(3 * MathF.PI / 2, pose.Heading, 3); // North is wire 192 = 3π/2
+            Assert.Equal(0f, pose.Heading, 3);
             AssertNear(new System.Numerics.Vector3(5, 0, 5), pose.Position);
+            for (int i = 0; i < 3; i++) scene.Tick(Frame);
+            Assert.Equal(0f, host.Poses[^1].Heading, 3);
+            scene.Tick(Frame);
+            Assert.Equal(3 * MathF.PI / 2, host.Poses[^1].Heading, 3); // North is wire 192 = 3π/2
+        }
+
+        /// <summary>
+        /// #969: a turn of more than 45 degrees plays the turn routine from its start (an NPC's 4 ticks after the opcode)
+        /// and ends it when the turn is done, the tick the turn's wait (0x76) lets go. A quarter turn to the left (heading decreasing) is
+        /// @tl0, done ln((π/2) / 0.025) / 8 s less one drawn frame after its start: 29.1 ticks.
+        /// </summary>
+        [Fact]
+        public void LargeTurn_PlaysTheTurnRoutineAndWaitsUntilTheTurnIsDone()
+        {
+            // 39 heading=ref0 (three quarters of a turn from 0: a quarter turn left) ; 76 actor ; 48 msg ; 00
+            var block = Block(Director, new uint[] { 3072, 900 }, Code(0x39, Ref(0), 0x76, Id(Director), 0x48, Ref(1), 0x00));
+            var host = new RecordingHost();
+            host.Entities[Director] = (System.Numerics.Vector3.Zero, 0f, 0f);
+            var scene = new EventScene(new EventWorkZone());
+            _ = new EventVm(block, EventId, scene, host, Director, 1);
+
+            scene.Tick(Frame);
+            for (int i = 0; i < 3; i++) scene.Tick(Frame);
+            Assert.Empty(host.Motions);
+            scene.Tick(Frame); // tick 4
+            Assert.Equal((Director, EventMotionSource.Turn, 0, "@tl0"), Assert.Single(host.Motions));
+            int ticks = 4;
+            while (host.Printed.Count == 0 && ticks < 200) { scene.Tick(Frame); ticks++; }
+            Assert.Equal(4 + 30, ticks);
+            Assert.Equal((Director, "@tl0"), Assert.Single(host.StoppedMotions));
+        }
+
+        /// <summary>#969: a small turn plays no routine and still holds the wait 16 ticks from its start.</summary>
+        [Fact]
+        public void SmallTurn_PlaysNoRoutineAndLastsAtLeast16Ticks()
+        {
+            // 39 heading=ref0 (about 7 degrees right) ; 76 actor ; 48 msg ; 00
+            var block = Block(Director, new uint[] { 80, 900 }, Code(0x39, Ref(0), 0x76, Id(Director), 0x48, Ref(1), 0x00));
+            var host = new RecordingHost();
+            host.Entities[Director] = (System.Numerics.Vector3.Zero, 0f, 0f);
+            var scene = new EventScene(new EventWorkZone());
+            _ = new EventVm(block, EventId, scene, host, Director, 1);
+
+            int ticks = 0;
+            scene.Tick(Frame);
+            while (host.Printed.Count == 0 && ticks < 200) { scene.Tick(Frame); ticks++; }
+            Assert.Equal(4 + 16, ticks);
+            Assert.Empty(host.Motions);
+        }
+
+        /// <summary>#969: the player's turn starts 2 ticks after the opcode, and its turn routine runs its own length.</summary>
+        [Fact]
+        public void PlayerTurn_StartsAfterTwoTicksAndKeepsItsRoutine()
+        {
+            // The director turns the player toward the actor, who stands due South (-Z) of it: a quarter turn right.
+            // 4A player actor ; 6F (sleeps 16 ticks) ; 00
+            var director = Block(Director, Array.Empty<uint>(), Code(0x4A, Id(0x7FFFFFF0), Id(Actor), 0x6F, 0x00));
+            var player = Block(0x7FFFFFF0, Array.Empty<uint>(), Code(0x00));
+            var host = new RecordingHost();
+            host.Entities[Actor] = (new System.Numerics.Vector3(5, 0, 0), 0f, 0f);
+            host.Entities[0x00012345] = (new System.Numerics.Vector3(5, 0, 10), 0f, 0f);
+            var scene = new EventScene(new EventWorkZone()) { PlayerServerId = 0x00012345 };
+            _ = new EventVm(director, EventId, scene, host, Director, 1);
+            _ = new EventVm(player, EventId, scene, host, 0x00012345, 2);
+            scene.Tick(Frame);
+            scene.Tick(Frame);
+            Assert.Empty(host.Motions);
+            scene.Tick(Frame); // tick 2
+            Assert.Equal((0x00012345u, EventMotionSource.Turn, 0, "@tr0"), Assert.Single(host.Motions));
+            for (int i = 0; i < 60; i++) scene.Tick(Frame);
+            Assert.Empty(host.StoppedMotions);
         }
 
         [Fact]
@@ -349,13 +422,13 @@ namespace Gordian.Engine.Tests.Events
 
             int frames = 0;
             while (host.Printed.Count == 0 && frames++ < 200) scene.Tick(Frame);
-            // ln(π / 0.05) / 8 = 0.52 s of turning.
-            Assert.InRange(frames, 30, 34);
+            // 4 ticks to the start, then ln(π / 0.025) / 8 s less one drawn frame: 34.3 ticks (#969).
+            Assert.InRange(frames, 39, 41);
         }
 
         /// <summary>
-        /// 0x59 sub 0 (#197): with a body turn speed of 512 steps a frame the half turn takes 4 frames, not the ease's 31,
-        /// and the speed reaches the host for the drawing.
+        /// 0x59 sub 0 (#197): with a body turn speed of 512 steps a frame the half turn takes 4 frames after its start (4
+        /// ticks after the opcode, #969), not the ease's 34, and the speed reaches the host for the drawing.
         /// </summary>
         [Fact]
         public void Opcode59Sub0_TurnsAtTheSetSpeed()
@@ -368,7 +441,7 @@ namespace Gordian.Engine.Tests.Events
 
             int frames = 0;
             while (host.Printed.Count == 0 && frames++ < 200) scene.Tick(Frame);
-            Assert.InRange(frames, 4, 6);
+            Assert.InRange(frames, 8, 10);
             Assert.Equal((Director, 512), Assert.Single(host.TurnSpeeds));
         }
 
