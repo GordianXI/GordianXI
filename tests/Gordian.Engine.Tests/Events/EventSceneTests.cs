@@ -369,6 +369,47 @@ namespace Gordian.Engine.Tests.Events
             Assert.Equal((Director, "@tl0"), Assert.Single(host.StoppedMotions));
         }
 
+        /// <summary>
+        /// #969: a second turn replacing a started one stops the first one's routine once and plays its own; one replacing a
+        /// turn not started yet sends no stop.
+        /// </summary>
+        [Fact]
+        public void ReplacedTurn_StopsTheStartedRoutineOnly()
+        {
+            var scene = new EventScene(new EventWorkZone());
+            var played = new List<string>();
+            var stopped = new List<string>();
+            void Turn(string name) => scene.StartTurn(Director, 4, 30, () => played.Add(name), () => stopped.Add(name));
+
+            Turn("first");
+            Turn("pending");
+            Assert.Empty(stopped);
+            for (int i = 0; i < 4; i++) scene.Tick(Frame);
+            Assert.Equal(new[] { "pending" }, played);
+            Turn("second");
+            Assert.Equal(new[] { "pending" }, stopped);
+            for (int i = 0; i < 4; i++) scene.Tick(Frame);
+            Assert.Equal(new[] { "pending", "second" }, played);
+            Assert.Single(stopped);
+        }
+
+        /// <summary>#969: a turn of an entity playing an event gesture keeps the gesture: no turn routine.</summary>
+        [Fact]
+        public void LargeTurn_DuringAGesture_PlaysNoTurnRoutine()
+        {
+            // 39 heading=ref0 (a quarter turn left) ; 76 actor ; 48 msg ; 00
+            var block = Block(Director, new uint[] { 3072, 900 }, Code(0x39, Ref(0), 0x76, Id(Director), 0x48, Ref(1), 0x00));
+            var host = new RecordingHost();
+            host.Entities[Director] = (System.Numerics.Vector3.Zero, 0f, 0f);
+            var scene = new EventScene(new EventWorkZone());
+            scene.SetEntityAction(Director, 0x30306B6C, 200);
+            _ = new EventVm(block, EventId, scene, host, Director, 1);
+
+            for (int i = 0; i < 40 && host.Printed.Count == 0; i++) scene.Tick(Frame);
+            Assert.Single(host.Printed);
+            Assert.Empty(host.Motions);
+        }
+
         /// <summary>#969: a small turn plays no routine and still holds the wait 16 ticks from its start.</summary>
         [Fact]
         public void SmallTurn_PlaysNoRoutineAndLastsAtLeast16Ticks()

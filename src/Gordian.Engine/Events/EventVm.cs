@@ -219,8 +219,13 @@ namespace Gordian.Engine.Events
                 uint id = EntityServerId;
                 bool player = id == 0 || id == Scene.PlayerServerId;
                 string? routine = ticks > 0 && size > TurnRoutineRadians ? (delta < 0 ? "@tl0" : "@tr0") : null;
+                // An entity playing an event gesture keeps it: the turn routine would replace it (an event motion kills the last
+                // action). *Inferred*: the captures turned an idle Gondebaud only.
                 Scene.StartTurn(id, player ? PlayerTurnStartTicks : TurnStartTicks, ticks,
-                    routine == null ? null : () => _host.PlayEntityMotion(id, EventMotionSource.Turn, 0, routine, 0),
+                    routine == null ? null : () =>
+                    {
+                        if (!Scene.IsEntityActing(id)) _host.PlayEntityMotion(id, EventMotionSource.Turn, 0, routine, 0);
+                    },
                     routine == null || player ? null : () => _host.StopEntityMotion(id, routine));
                 _turnDir = heading;
             }
