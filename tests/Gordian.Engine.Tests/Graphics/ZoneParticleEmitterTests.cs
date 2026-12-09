@@ -231,6 +231,69 @@ namespace Gordian.Engine.Tests.Graphics
         }
 
         [Fact]
+        public void AlphaCurve_HoldsFromTheFrameAParticleIsBorn()
+        {
+            // Northern San d'Oria's waterfall sheets (zone 231 tpB1): 0x16 alpha 0.5, 0x1B tk01 (0, then 0 at 1e-7, 0.37 by
+            // mid-life). The newborn drew at 0.5 for one frame every 11 (#819).
+            var def = Surf(life: 60, framesPerEmission: 10000);
+            def.Initializers.RemoveAll(o => o.OpCode == 0x16);
+            def.Initializers.Add(new ParticleOpcode(0x16, 0, new[] { 0x80808080u }));
+            var tk01 = new KeyFrameCurve("tk01", new[]
+            {
+                new KeyFrameEntry(0f, 0f), new KeyFrameEntry(1e-7f, 0f), new KeyFrameEntry(0.492f, 0.37f), new KeyFrameEntry(1f, 0f)
+            });
+            var emitter = new ZoneParticleEmitter(new ZoneEmitterTemplate(def, new Dictionary<ushort, KeyFrameCurve> { [2] = tk01 }));
+
+            emitter.Update(1f, Frame); // emitted; not updated yet
+
+            Assert.Equal(0f, Assert.Single(emitter.Particles).Color.W);
+        }
+
+        [Fact]
+        public void DaylightColour_TintsAParticleFromTheFrameItIsBorn()
+        {
+            var def = Surf(life: 1000, framesPerEmission: 10000);
+            def.Initializers.Add(new ParticleOpcode(0x91, 0, Array.Empty<uint>()));
+            def.Updaters.Add(new ParticleOpcode(0x69, 0, Array.Empty<uint>()));
+            var emitter = new ZoneParticleEmitter(Template(def));
+
+            emitter.Update(1f, new ZoneParticleFrame(Vector3.Zero, 0.5f, new Vector3(0.25f, 0.5f, 1f)));
+
+            Assert.Equal(new Vector4(0.25f, 0.5f, 1f, 1f), Assert.Single(emitter.Particles).ColorMultiplier);
+        }
+
+        [Fact]
+        public void DayOfWeekTint_IsTheDaysFromTheFrameAParticleIsBorn()
+        {
+            // 0x4E: a reserved dword, then eight RGBA quads; day 3's is pure red.
+            var days = new uint[9];
+            days[1 + 3] = 0xFF0000FFu;
+            var def = Surf(life: 1000, framesPerEmission: 10000);
+            def.Updaters.Add(new ParticleOpcode(0x4E, 0, days));
+            var emitter = new ZoneParticleEmitter(Template(def));
+
+            emitter.Update(1f, new ZoneParticleFrame(Vector3.Zero, 0.5f, Vector3.One, DayOfWeek: 3));
+
+            Assert.Equal(new Vector4(1f, 0f, 0f, 1f), Assert.Single(emitter.Particles).DayOfWeekTint);
+        }
+
+        [Fact]
+        public void ChildStream_FirstEmitsOnTheFrameAfterItsParentIsBorn()
+        {
+            // The birth pass leaves the child-stream updaters to Step, so no child comes out on the parent's birth frame.
+            var parentDef = Surf(life: 1000, framesPerEmission: 10000);
+            parentDef.Initializers.Add(new ParticleOpcode(0x44, 4, new[] { 0u, IdArg("kid1") }));
+            parentDef.Updaters.Add(new ParticleOpcode(0x25, 4, Array.Empty<uint>()));
+            var (parent, child) = ParentAndChild(parentDef, ChildDef(), "kid1");
+
+            parent.Update(1f, Frame);
+            Assert.Empty(child.Particles);
+
+            parent.Update(1f, Frame);
+            Assert.Single(child.Particles);
+        }
+
+        [Fact]
         public void Op5A_SizesAParticleBornAtScaleZero_AndLeavesASizedOneAlone()
         {
             // The Waypoint's orb (52715 grw1): scale 0 at birth, 0x5A (0.4, 0.4, 0.4, 0) in its updaters.

@@ -385,9 +385,20 @@ namespace Gordian.App.Graphics
         private static readonly UiColor ScrollThumbTint = new(0x93, 0x6E, 0x73, 0x80);
 
         /// <summary>
+        /// A chosen auto-translate phrase on the input line: pale blue, no braces (retail client on local LSB, 2026-12-08,
+        /// #844: peak about #9EBEFF on the line's backdrop; half scale).
+        /// </summary>
+        public static readonly UiColor InputPhraseColor = new(0x4F, 0x5F, 0x7F, 0x7F);
+
+        /// <summary>The auto-translate menu's highlighted row, previewed on the line in bright green (retail peak #1CFF3F, #844).</summary>
+        public static readonly UiColor InputPreviewColor = new(0x0E, 0x7F, 0x1F, 0x7F);
+
+        /// <summary>
         /// Draws the chat input line: the <c>inline</c> strip opaque (as menus are) and stretched to
         /// <paramref name="frameWidth"/>, the chat mode's tab on its top edge (while the line is not a slash
-        /// command), the text in the log font (scrolled left so the caret stays in view) and a blinking caret.
+        /// command), the text in the log font (scrolled left so the caret stays in view) and a blinking caret; chosen
+        /// auto-translate phrases in pale blue and the menu's highlighted row in green where the word it completes was
+        /// typed, then the menu above the line (<see cref="DrawCompletion"/>).
         /// </summary>
         public static void DrawInput(StockUiRenderer renderer, UiResourceLibrary library, StockUiLogFont logFont, UiMenuDefinition inline,
             StockUiPlacement placement, float frameWidth, StockUiChatInput input, long timestamp)
@@ -395,21 +406,14 @@ namespace Gordian.App.Graphics
             float s = placement.Scale;
             renderer.DrawMenu(inline, placement, includeButtons: false, frameWidth, opaqueBody: true);
 
-            var rich = input.RichText;
-            string text = rich.Display;
+            var view = input.View;
+            string text = view.Text;
             if (!text.StartsWith('/') && library.TryGetGroup("fep", out var fep) && (int)input.Mode < fep.Images.Count)
             {
                 renderer.DrawImage(fep.Images[(int)input.Mode], placement.X + TabLeft * s, placement.Y + TabTop * s, s);
             }
 
-            int plainCaret = input.Caret;
-            int caret = plainCaret;
-            foreach (var phrase in rich.Phrases)
-            {
-                if (phrase.Start <= plainCaret) caret++;
-                if (phrase.Start + phrase.Length <= plainCaret) caret++;
-            }
-            caret = Math.Clamp(caret, 0, text.Length);
+            int caret = Math.Clamp(view.Caret, 0, text.Length);
             float available = frameWidth - TextLeft - TextRight;
             int start = VisibleStart(logFont, text, caret, available);
             int end = start;
@@ -418,33 +422,32 @@ namespace Gordian.App.Graphics
 
             float textX = placement.X + TextLeft * s;
             float rowY = placement.Y + (inline.Frame.Height - StockUiLogFont.CellHeight) * 0.5f * s;
-            logFont.Draw(renderer, text.AsSpan(start, end - start), textX, rowY, s, StockUiFontColors.FixedColor(ChatLogChannel.Say));
-
-            int markers = 0;
-            foreach (var phrase in rich.Phrases)
+            UiColor plain = StockUiFontColors.FixedColor(ChatLogChannel.Say);
+            float x = textX;
+            for (int i = start; i < end;)
             {
-                int from = Math.Max(start, phrase.Start + markers);
-                int to = Math.Min(end, phrase.Start + markers + phrase.Length + 2);
-                if (to > from) logFont.Draw(renderer, text.AsSpan(from, to - from),
-                    textX + logFont.MeasureWidth(text.AsSpan(start, from - start)) * s, rowY, s, new UiColor(100, 255, 150, 255));
-                markers += 2;
-            }
-            var lines = CompletionLines(input.Completion);
-            if (lines.Count > 0)
-            {
-                float height = (lines.Count * StockUiLogFont.CellHeight + 12);
-                float top = Math.Max(0, placement.Y - height * s);
-                renderer.DrawMenu(inline, new StockUiPlacement(placement.X, top, s, false), includeButtons: false,
-                    frameWidth: frameWidth, frameHeight: height, opaqueBody: true);
-                for (int i = 0; i < lines.Count; i++)
+                UiColor color = plain;
+                int next = end;
+                if (view.PreviewLength > 0 && i >= view.PreviewStart && i < view.PreviewStart + view.PreviewLength)
+                    (color, next) = (InputPreviewColor, view.PreviewStart + view.PreviewLength);
+                else
                 {
-                    string label = lines[i];
-                    int count = 0; float lineWidth = 0;
-                    while (count < label.Length && lineWidth + logFont.GetAdvance(label[count]) <= available)
-                        lineWidth += logFont.GetAdvance(label[count++]);
-                    logFont.Draw(renderer, label.AsSpan(0, count), textX, top + (6 + i * StockUiLogFont.CellHeight) * s,
-                        s, StockUiFontColors.FixedColor(ChatLogChannel.Say));
+                    if (view.PreviewLength > 0 && view.PreviewStart > i) next = Math.Min(next, view.PreviewStart);
+                    foreach (var phrase in view.Phrases)
+                    {
+                        if (i >= phrase.Start && i < phrase.Start + phrase.Length) { (color, next) = (InputPhraseColor, phrase.Start + phrase.Length); break; }
+                        if (phrase.Start > i) next = Math.Min(next, phrase.Start);
+                    }
                 }
+                next = Math.Min(next, end);
+                x = logFont.Draw(renderer, text.AsSpan(i, next - i), x, rowY, s, color);
+                i = next;
+            }
+
+            if (view.Completion.IsOpen)
+            {
+                float anchorX = textX + logFont.MeasureWidth(text.AsSpan(start, Math.Clamp(view.PreviewStart, start, end) - start)) * s;
+                DrawCompletion(renderer, library, logFont, view.Completion, anchorX, placement.Y, placement.X + frameWidth * s, s);
             }
 
             // Blink at 0.5 s on, 0.5 s off.
@@ -456,17 +459,103 @@ namespace Gordian.App.Graphics
             }
         }
 
-        /// <summary>Bounded menu rows; Tab/Shift+Tab and Up/Down cycle, Enter selects, Escape dismisses.</summary>
-        public static IReadOnlyList<string> CompletionLines(StockUiChatInput.CompletionView view)
+        /// <summary>
+        /// The auto-translate menu (#845): the menu DAT's <c>fep</c> window (ROM/119/51, 96 x 134: a header row and seven
+        /// 16-px rows from y 4), measured against the retail client on local LSB (2026-12-08, UI 1:1, 1920 x 1080):
+        /// its bottom <see cref="CompletionLineGap"/> px above the input line's top and its left <see cref="CompletionTextLeft"/> px
+        /// before the completed word,
+        /// as wide as the list's widest row plus <see cref="CompletionPadding"/> up to <see cref="CompletionMaxWidth"/>
+        /// (a row longer than that menu's text room is cut with "..."), and as tall for a short list. The header holds the log font's "▲" and an
+        /// <c>n/N</c> counter in grey <c>fontshp</c>; the highlighted row sits on the group's cursor bar (<c>fep</c> image 2)
+        /// from x 3 to the right edge, its text peach.
+        /// </summary>
+        public const string CompletionMenu = "fep";
+
+        /// <summary>The menu's layout (layout pixels, from its top left).</summary>
+        public const float CompletionRowTop = 4, CompletionTextLeft = 4, CompletionBarLeft = 3, CompletionPadding = 14,
+            CompletionMaxWidth = 200, CompletionTextRight = 3, CompletionTriangleLeft = 12, CompletionCounterLeft = 42, CompletionLineGap = 1;
+
+        /// <summary>The <c>fep</c> image the highlighted row sits on (the menu's cursor shape).</summary>
+        public const int CompletionBarImage = 2;
+
+        /// <summary>Highlighted row text (retail peak (218, 182, 163) over the bar) and the counter's grey (about (174, 171, 181)), half scale.</summary>
+        public static readonly UiColor CompletionSelectedColor = new(0x6D, 0x5B, 0x51, 0x7F), CompletionCounterColor = new(0x57, 0x55, 0x5A, 0x7F);
+
+        /// <summary>What the menu shows: its width, the rows of the selected row's page (cut to fit), the highlighted row on it and the counter.</summary>
+        public sealed record CompletionLayout(float Width, IReadOnlyList<string> Rows, int Highlight, string Counter);
+
+        /// <summary>
+        /// Lays out the menu for <paramref name="view"/>: pages of <see cref="StockUiChatInput.CompletionPage"/> rows (the
+        /// selected row's page), the counter <c>n/N</c>, or the notice as the only row when there is nothing to choose.
+        /// </summary>
+        public static CompletionLayout LayoutCompletion(StockUiChatInput.CompletionView view, Func<char, float> advance)
         {
-            if (!view.IsOpen) return Array.Empty<string>();
-            var lines = new List<string> { "Auto-translate (EN fixed phrases) - Enter select / Esc close" };
-            if (view.Rows.Count == 0) { lines.Add(view.Notice ?? "No matching phrases"); return lines; }
-            if (view.Notice != null) lines[0] = view.Notice;
-            int first = view.Selected / 8 * 8;
-            for (int i = first; i < Math.Min(first + 8, view.Rows.Count); i++)
-                lines.Add((i == view.Selected ? "> " : "  ") + (view.Rows[i].Key == 0 ? "[" + view.Rows[i].Label + "]" : view.Rows[i].Label));
-            return lines;
+            float Measure(string text) { float w = 0; foreach (char c in text) w += advance(c); return w; }
+            // A row is cut when it would run past 3 px before the widest menu's edge (retail: "Can I add you to my f...",
+            // "What's the battle plan?" whole, in a 200-px menu).
+            float maxText = CompletionMaxWidth - CompletionTextLeft - CompletionTextRight;
+            if (view.Rows.Count == 0)
+            {
+                string notice = Fit(view.Notice ?? string.Empty);
+                return new(Math.Min(CompletionMaxWidth, Measure(notice) + CompletionPadding), [notice], -1, "0/0");
+            }
+            float widest = 0;
+            foreach (var row in view.Rows) widest = Math.Max(widest, Measure(row.Label));
+            int first = view.Selected / StockUiChatInput.CompletionPage * StockUiChatInput.CompletionPage;
+            var rows = new List<string>(StockUiChatInput.CompletionPage);
+            for (int i = first; i < Math.Min(first + StockUiChatInput.CompletionPage, view.Rows.Count); i++) rows.Add(Fit(view.Rows[i].Label));
+            return new(Math.Min(CompletionMaxWidth, widest + CompletionPadding), rows, view.Selected - first, $"{view.Selected + 1}/{view.Rows.Count}");
+
+            string Fit(string label)
+            {
+                float width = Measure(label);
+                if (width <= maxText) return label;
+                float room = maxText - Measure("...");
+                int count = label.Length;
+                while (count > 0 && width > room) width -= advance(label[--count]);
+                return label[..count].TrimEnd() + "...";
+            }
+        }
+
+        /// <summary>
+        /// Draws the auto-translate menu (<see cref="CompletionMenu"/>) with its text <paramref name="anchorX"/> (screen px,
+        /// where the completed word starts) and its bottom just above <paramref name="lineTop"/>, kept left of <paramref name="rightLimit"/>.
+        /// </summary>
+        public static void DrawCompletion(StockUiRenderer renderer, UiResourceLibrary library, StockUiLogFont logFont,
+            StockUiChatInput.CompletionView view, float anchorX, float lineTop, float rightLimit, float s)
+        {
+            if (!library.TryGetMenu(CompletionMenu, out var menu)) return;
+            var layout = LayoutCompletion(view, logFont.GetAdvance);
+            float height = menu.Frame.Height;
+            float x = Math.Max(0, Math.Min(anchorX - CompletionTextLeft * s, rightLimit - layout.Width * s));
+            float y = Math.Max(0, lineTop - (height + CompletionLineGap) * s);
+            renderer.DrawMenu(menu, new StockUiPlacement(x, y, s, false), includeButtons: false, frameWidth: layout.Width,
+                frameHeight: height, opaqueBody: true);
+
+            float headerY = y + CompletionRowTop * s;
+            logFont.Draw(renderer, "▲", x + CompletionTriangleLeft * s, headerY, s, StockUiFontColors.FixedColor(ChatLogChannel.Say));
+            if (renderer.HintFont is { } counterFont)
+                renderer.DrawText(counterFont, layout.Counter, x + CompletionCounterLeft * s, headerY, s, CompletionCounterColor);
+
+            for (int i = 0; i < layout.Rows.Count; i++)
+            {
+                float rowY = headerY + (i + 1) * StockUiLogFont.CellHeight * s;
+                bool selected = i == layout.Highlight;
+                // The bar's one part spreads a 16-px cell of "gauge" (an orange ramp, peak EE6118) over its width; it is drawn
+                // the same way at the menu's width (a stretched part would sample on into the texture's neighbouring cells),
+                // added at the part's alpha (32 of 128) as retail adds it: its peak row is the body plus (3D, 1D, 0), a quarter
+                // of the texel, with the body's blue kept.
+                if (selected && library.TryGetGroup(CompletionMenu, out var group) && CompletionBarImage < group.Images.Count
+                    && group.Images[CompletionBarImage].Parts is [var bar, ..])
+                {
+                    var add = new UiColor(0x80, 0x80, 0x80, bar.ColorTopLeft.A);
+                    renderer.DrawTextureRect(bar.TrimmedTextureName, bar.SourceX, bar.SourceY, bar.SourceWidth, bar.SourceHeight,
+                        x + CompletionBarLeft * s, rowY, (layout.Width - CompletionBarLeft) * s, (bar.BottomLeft.Y - bar.TopLeft.Y) * s,
+                        add, add, UiBlendMode.Add);
+                }
+                logFont.Draw(renderer, layout.Rows[i], x + CompletionTextLeft * s, rowY, s,
+                    selected ? CompletionSelectedColor : StockUiFontColors.FixedColor(ChatLogChannel.Say));
+            }
         }
 
         /// <summary>First character drawn so the caret fits in <paramref name="available"/> layout pixels.</summary>

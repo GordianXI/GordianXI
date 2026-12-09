@@ -82,6 +82,29 @@ namespace Gordian.App.Audio
             }
         }
 
+        /// <summary>
+        /// Forgets every handle <paramref name="isPlaying"/> says has ended, and the keys left with none: the sounds kept
+        /// for a stop that never comes (#876: a generator's sound whose action was cut short before its kill).
+        /// </summary>
+        public void ForgetEnded(Func<int, bool> isPlaying)
+        {
+            ArgumentNullException.ThrowIfNull(isPlaying);
+            lock (_lock)
+            {
+                List<TKey>? empty = null;
+                foreach (var (key, handles) in _handles)
+                {
+                    handles.RemoveAll(h => !isPlaying(h));
+                    if (handles.Count == 0) (empty ??= new List<TKey>()).Add(key);
+                }
+
+                if (empty != null)
+                {
+                    foreach (TKey key in empty) _handles.Remove(key);
+                }
+            }
+        }
+
         /// <summary>Stops every key (a new scene, a zone change, a session switch): returns every handle to stop.</summary>
         public IReadOnlyList<int> StopAll()
         {

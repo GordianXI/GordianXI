@@ -99,6 +99,9 @@ namespace Gordian.Core.Network
                 if (trusts > 0) GordianLog.Info(LogCategories.Party, $"Zone-in: dismissed {trusts} Trust(s) from the party.");
                 // The S2C 0x00A login position (set just before) is settled onto this zone's floor once its collision loads (#350).
                 _localPlayer.RequestGroundSettle();
+                // The server resends every container after the zone-in; a visit swaps the Mog Safes for the host's furniture (#509).
+                int safeSlots = _inventory.ClearMogSafesForZoneIn();
+                if (safeSlots > 0) GordianLog.Debug(LogCategories.Moghouse, $"Zone-in: emptied {safeSlots} Mog Safe slot(s) for the server to resend.");
                 // Into or out of the Mog House within the same city changes what is drawn and walked, not the zone (#354).
                 _world.RefreshMapZone();
                 _world.NotifyZoneEntered(zoneId);

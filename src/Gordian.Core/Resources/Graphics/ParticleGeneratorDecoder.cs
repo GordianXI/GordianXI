@@ -191,12 +191,12 @@ namespace Gordian.Core.Resources.Graphics
         public ParticleActorScale ScaleSizeActor { get; set; }
 
         /// <summary>
-        /// The f32 at +0x10, xim's growth amount for <see cref="ScalePositionActor"/>. Not applied: retail's scale does not
-        /// follow it (<c>ActorEffectScale</c>, #889).
+        /// The f32 at +0x10: how much of the actor's size step <see cref="ScalePositionActor"/> applies, 0 counting as all of it
+        /// (<c>ActorEffectScale</c>, #827). xim names it the growth amount.
         /// </summary>
         public float ScalePositionAmount { get; set; }
 
-        /// <summary>The f32 at +0x14, xim's growth amount for <see cref="ScaleSizeActor"/>; not applied, as <see cref="ScalePositionAmount"/>.</summary>
+        /// <summary>The f32 at +0x14, the amount for <see cref="ScaleSizeActor"/>, as <see cref="ScalePositionAmount"/>.</summary>
         public float ScaleSizeAmount { get; set; }
 
         // Environment & unknown identifiers (+0x50)

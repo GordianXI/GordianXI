@@ -49,16 +49,17 @@ namespace Gordian.Core.Tests.Audio
             RoutineSoundCollector.ResolveSoundIds(routine, pointers.ToDictionary(p => p.Name, p => p.Id));
 
         /// <summary>
-        /// The target-sound variants 0x0B / 0x4A / 0x53 of one pointer at one tick play once (Cure's <c>main</c>, D8); a
-        /// source sound 0x0A of the same pointer, or a variant at another tick, still plays (a command's delay comes after it).
+        /// The target-sound variants 0x0B / 0x4A / 0x53 of one pointer at one tick each play (#875): retail plays Cure's
+        /// <c>main</c> (0x53 and 0x0B on <c>0303</c> at tick 2) twice over, 6.7 dB above a single voice of the release beside
+        /// it (2026-12-08). A command's delay comes after it.
         /// </summary>
         [Fact]
-        public void TargetSoundVariants_AtOneTick_PlayOnce()
+        public void TargetSoundVariants_AtOneTick_EachPlay()
         {
             var main = Resolve(Routine("main", Cmd(0x01, 2, delay: 2), Cmd(0x53, 8, reference: "0303"), Cmd(0x0B, 8, reference: "0303"),
                 Cmd(0x0A, 8, delay: 5, reference: "0303"), Cmd(0x0B, 8, reference: "0303")), ("0303", 3037));
             var cues = RoutineSoundCollector.Collect(new Dictionary<string, RawMotionRoutine> { ["main"] = main }, "main");
-            Assert.Equal(new[] { (2, (byte)0x53), (2, (byte)0x0A), (7, (byte)0x0B) }, cues.Select(c => (c.Tick, c.Op)).ToArray());
+            Assert.Equal(new[] { (2, (byte)0x53), (2, (byte)0x0B), (2, (byte)0x0A), (7, (byte)0x0B) }, cues.Select(c => (c.Tick, c.Op)).ToArray());
         }
 
         /// <summary>

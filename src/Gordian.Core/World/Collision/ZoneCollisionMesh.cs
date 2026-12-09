@@ -398,9 +398,11 @@ namespace Gordian.Core.World.Collision
         /// Casts the segment <paramref name="start"/> -> <paramref name="end"/> (internal space) against the soup and
         /// returns the fraction along it of the first triangle hit (either face). With
         /// <paramref name="skipCameraTransparent"/>, triangles the camera passes through (the collision block's camera
-        /// transparency bit) are ignored. Only the grid cells under the segment's XZ bounds are searched.
+        /// transparency bit) are ignored. Only the grid cells under the segment's XZ bounds are searched. Triangles whose
+        /// plane passes within <paramref name="startClearance"/> of <paramref name="start"/> are ignored too: a surface the
+        /// segment starts on is not in its way (the camera's look-at point on a wall's line, #927).
         /// </summary>
-        public bool TryRaycast(Vector3 start, Vector3 end, bool skipCameraTransparent, out float fraction)
+        public bool TryRaycast(Vector3 start, Vector3 end, bool skipCameraTransparent, out float fraction, float startClearance = 0.0f)
         {
             fraction = 1.0f;
             if (_triangles.Length == 0) return false;
@@ -422,6 +424,7 @@ namespace Gordian.Core.World.Collision
                     {
                         ref readonly var t = ref _triangles[_cellTriangles[k]];
                         if (skipCameraTransparent && t.CameraTransparent) continue;
+                        if (startClearance > 0.0f && StartsOnPlane(t, start, startClearance)) continue;
                         if (IntersectSegment(t, start, dir, out float f) && f < fraction)
                         {
                             fraction = f;
@@ -431,6 +434,13 @@ namespace Gordian.Core.World.Collision
                 }
             }
             return found;
+        }
+
+        private static bool StartsOnPlane(in CollisionTriangle t, Vector3 point, float clearance)
+        {
+            var normal = Vector3.Cross(t.B - t.A, t.C - t.A);
+            float length = normal.Length();
+            return length > 1e-12f && MathF.Abs(Vector3.Dot(point - t.A, normal)) <= clearance * length;
         }
 
         // Moller-Trumbore, double-sided, t in [0, 1].

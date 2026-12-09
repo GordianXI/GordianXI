@@ -165,6 +165,7 @@ namespace Gordian.Core.Network.Packets
                 IsLevelSynced = list.IsLevelSynced,
                 MasterJobLevel = list.MasterJobLevel,
                 MasterJobFlags = list.MasterJobFlags,
+                IsMogHouseOpen = list.MoghouseFlg != 0,
                 PartyNumber = list.PartyNumber,
                 MemberNumber = list.MemberNumber
             };
@@ -353,6 +354,7 @@ namespace Gordian.Core.Network.Packets
                 IsLevelSynced = list2.IsLevelSynced,
                 MasterJobLevel = list2.MasterJobLevel,
                 MasterJobFlags = list2.MasterJobFlags,
+                IsMogHouseOpen = list2.MoghouseFlg != 0,
                 PartyNumber = list2.PartyNumber,
                 MemberNumber = list2.MemberNumber
             };

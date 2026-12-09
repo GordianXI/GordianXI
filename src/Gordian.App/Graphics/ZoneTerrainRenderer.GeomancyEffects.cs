@@ -57,8 +57,7 @@ namespace Gordian.App.Graphics
                         UploadActorEffectMeshes(effects);
                     }
                     // LandSandBoat widens it at once under Widened Compass (char_update.cpp), so the size is read every frame.
-                    // PROVISIONAL: the size class read from the aura's size is not checked against a Widened Compass aura in retail
-                    // (the particles' size, held at ActorEffectScale.Limit, does not change with it).
+                    // PROVISIONAL: the size class read from the aura's size is not checked against a Widened Compass aura in retail.
                     attached.Scale = effects.SizeScaleFor(aura.Size);
                     UpdateIndiAura(attached, anchor.Ground, camera, frames, dayFraction, daylight, dayOfWeek, moonPhase);
                 }

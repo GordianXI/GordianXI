@@ -1,5 +1,3 @@
-using System.Buffers.Binary;
-using System.Text;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -119,17 +117,5 @@ public class AutoTranslateKeyRoutingTests
     private static void Up(ViewportWindow window, Key key) =>
         window.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = key });
 
-    private static AutoTranslateCatalog Catalog()
-    {
-        var bytes = new byte[101];
-        bytes[0] = bytes[1] = bytes[76] = bytes[77] = 2;
-        bytes[2] = bytes[78] = 1;
-        bytes[79] = 5;
-        bytes[80] = 20;
-        Encoding.ASCII.GetBytes("Fixture").CopyTo(bytes, 4);
-        Encoding.ASCII.GetBytes("Synthetic greeting!").CopyTo(bytes, 81);
-        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(68), 1);
-        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(72), 25);
-        return AutoTranslateCatalog.Parse(bytes);
-    }
+    private static AutoTranslateCatalog Catalog() => AutoTranslateDatBuilder.Fixture();
 }

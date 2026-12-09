@@ -179,9 +179,9 @@ namespace Gordian.Core.Tests.Audio
             Assert.Contains(flutist.GetRoutineSounds("ls01"), c => c.IsKill && c.Generator == "sefl" && c.Tick == 25);
         }
 
-        /// <summary>A shared routine's viewer variants of one target sound (0x0B, 0x4A, 0x53 at one tick) play once.</summary>
+        /// <summary>A shared routine's viewer variants of one target sound (0x0B, 0x4A, 0x53 at one tick) each play (#875).</summary>
         [Fact]
-        public void TargetSoundVariants_PlayOnce()
+        public void TargetSoundVariants_EachPlay()
         {
             var file = SharedFile();
             file.AddRoutine(new SceneRoutine
@@ -190,7 +190,7 @@ namespace Gordian.Core.Tests.Audio
                 TotalFrames = 40,
                 Commands = new[] { Command(SceneCommandKind.Sound, 0x53, 2, "5051"), Command(SceneCommandKind.Sound, 0x0B, 2, "5051") },
             });
-            Assert.Single(new SharedRoutineSounds(file).Of("hitv"));
+            Assert.Equal(2, new SharedRoutineSounds(file).Of("hitv").Count);
         }
 
         [Fact]

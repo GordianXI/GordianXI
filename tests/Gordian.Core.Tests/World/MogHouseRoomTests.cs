@@ -28,7 +28,7 @@ namespace Gordian.Core.Tests.World
         [InlineData(745, false)]   // the Ronfaure front
         [InlineData(0, false)]
         public void OwnFurniture_ShowsOnlyInTheHomeNationsRooms(int room, bool shown) =>
-            Assert.Equal(shown, MogHouseRooms.ShowsOwnFurniture(room)); // #591
+            Assert.Equal(shown, MogHouseRooms.ShowsFurniture(room)); // #591
 
         [Fact]
         public void RoomNumbers_MapToTheirDats_UnderKeysApartFromZones()
@@ -37,7 +37,6 @@ namespace Gordian.Core.Tests.World
             Assert.Equal(389, file);
             Assert.True(MogHouseRooms.TryGetRoomFileId(214, out file));
             Assert.Equal(314, file);
-            Assert.False(MogHouseRooms.TryGetRoomFileId(0x267, out _)); // second floor: not mapped yet
             Assert.False(MogHouseRooms.TryGetRoomFileId(0x1FF, out _)); // "not in the Mog House"
 
             ushort key = MogHouseRooms.ZoneKey(0x121);
@@ -47,6 +46,41 @@ namespace Gordian.Core.Tests.World
             Assert.False(MogHouseRooms.TryGetRoomOfKey(230, out _));
             Assert.Equal(389, Gordian.Core.Resources.ZoneDataLoader.GetZoneModelFileId(key));
             Assert.Equal(330, Gordian.Core.Resources.ZoneDataLoader.GetZoneModelFileId(230));
+        }
+
+        /// <summary>The second floors and the Ronfaure front are file 83191 + the number (#509, read from the retail install).</summary>
+        [Theory]
+        [InlineData(0x267, 83806)] // San d'Oria 2F
+        [InlineData(0x268, 83807)] // Bastok 2F
+        [InlineData(0x269, 83808)] // Windurst 2F
+        [InlineData(0x26A, 83809)] // the patio
+        [InlineData(745, 83936)]   // the Ronfaure front
+        public void HighRooms_MapToTheirDats(int room, int expected)
+        {
+            Assert.True(MogHouseRooms.IsKnownRoom(room));
+            Assert.True(MogHouseRooms.TryGetRoomFileId(room, out int file));
+            Assert.Equal(expected, file);
+            Assert.Equal(expected, ZoneDataLoader.GetZoneModelFileId(MogHouseRooms.ZoneKey(room)));
+            Assert.Equal(MogHouseRooms.IsSecondFloor(room), room != 745);
+        }
+
+        /// <summary>Each of those files is a room: it loads, is walkable and has the door the exit is talked to through.</summary>
+        [Theory]
+        [InlineData(0x267)]
+        [InlineData(0x268)]
+        [InlineData(0x269)]
+        [InlineData(0x26A)]
+        [InlineData(745)]
+        public void HighRooms_LoadWithTheirDoor(int number)
+        {
+            RetailData.SkipIfMissing();
+            var rm = new ResourceManager(GameDirectory);
+            rm.InitializeFileTable();
+            Assert.True(rm.TryLoadZone(MogHouseRooms.ZoneKey(number), out var room, out _));
+            Assert.True(room!.MeshGroups.Count > 0);
+            Assert.NotNull(room.Collision);
+            Assert.True(room.Collision!.TriangleCount > 0);
+            Assert.Contains(room.Collision.Doors, d => d.Id == "_720");
         }
 
         [Fact]
@@ -90,7 +124,7 @@ namespace Gordian.Core.Tests.World
             Assert.Equal(new ushort[] { 230, MogHouseRooms.ZoneKey(0x121), 231 }, raised);
 
             // A room number this client cannot draw keeps the city.
-            world.UpdateZoneLoginInfo(Login(true, 0x267));
+            world.UpdateZoneLoginInfo(Login(true, 0x125));
             world.RefreshMapZone();
             Assert.Equal(231, world.MapZoneId);
         }

@@ -169,7 +169,7 @@ namespace Gordian.Engine.Ui
             {
                 bool isCrystal = row.Container == ContainerId.Inventory && row.Slot == crystal.InventorySlot && row.ItemId == crystal.ItemId;
                 bool placed = PlacedCount(slots, row.ItemId) > 0;
-                var r = row with { Picked = placed };
+                var r = row with { PlacedIn = placed ? StockUiRowPlacedIn.SynthesisGrid : StockUiRowPlacedIn.None };
                 if (isCrystal) r = r with { Greyed = true, GreyedReason = $"{row.Name} is the crystal being used." };
                 else if (row.Equipped) r = r with { Greyed = true, GreyedReason = $"{row.Name} is equipped." };
                 rows.Add(r);

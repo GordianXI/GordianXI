@@ -11,30 +11,14 @@ using Gordian.Core.World;
 namespace Gordian.App.Graphics
 {
     /// <summary>
-    /// How the target window colours a target's name.
-    /// </summary>
-    public enum TargetNameKind
-    {
-        /// <summary>Players, NPCs and objects.</summary>
-        Neutral,
-
-        /// <summary>A monster nobody has claimed.</summary>
-        UnclaimedMonster,
-
-        /// <summary>A monster claimed by you or your party.</summary>
-        ClaimedByParty,
-
-        /// <summary>A monster claimed by someone else.</summary>
-        ClaimedByOther,
-    }
-
-    /// <summary>
     /// Draws the target window ("targetwi", 112 x 44 above the party window) and the status-icon row.
     /// <para>
     /// The DAT authors only the target window's frame and title; the client adds the target's name and HP gauge.
     /// Measured from Windower captures (2026-09-25): the name at (3, 13) in fontshp at 7/8 size, and the HP gauge (the
-    /// party window's, <see cref="StockUiPartyWindow.DrawGauge"/>) with no number, at (28, 29) (#734). Name colours: unclaimed monsters pale yellow, monsters claimed by
-    /// you or your party/alliance red (both sampled); monsters claimed by others magenta-purple (255, 128, 255, sampled from a retail capture).
+    /// party window's, <see cref="StockUiPartyWindow.DrawGauge"/>) with no number, at (28, 29) (#734). The name takes its
+    /// name plate's colour (<see cref="NameColor"/>), a player's pet adds its owner on the next line
+    /// (<see cref="TargetLines"/>), and the plate's icon sits above the frame's top-right corner (<see cref="DrawIcon"/>):
+    /// retail on local LandSandBoat, West Ronfaure, 2026-12-07 (#902, #907).
     /// </para>
     /// <para>
     /// Status icons use the "buff" menu grid (frame (142, 48), top-left; 36 slots of 24 x 24 at a 26-pixel pitch,
@@ -43,8 +27,9 @@ namespace Gordian.App.Graphics
     /// </summary>
     public static class StockUiTargetWindow
     {
-        public static readonly UiColor NeutralNameColor = new(0x7F, 0x7F, 0x7F, 0x7F);
+        /// <summary>Pale yellow, sampled from a Windower capture of an unclaimed monster (2026-09-25).</summary>
         public static readonly UiColor UnclaimedNameColor = new(0x7F, 0x7F, 0x6F, 0x7F);
+        /// <summary>Red, sampled from a Windower capture of a monster claimed by you or your party (2026-09-25).</summary>
         public static readonly UiColor ClaimedNameColor = new(0x7F, 0x48, 0x48, 0x7F);
         /// <summary>
         /// Magenta-purple (255, 128, 255; half scale 7F 40 7F), the <c>ncol</c> #7 colour the name plates use. Sampled from
@@ -54,29 +39,18 @@ namespace Gordian.App.Graphics
 
         private static readonly UiColor Neutral = new(0x80, 0x80, 0x80, 0x80);
 
-        public static UiColor NameColor(TargetNameKind kind) => kind switch
-        {
-            TargetNameKind.UnclaimedMonster => UnclaimedNameColor,
-            TargetNameKind.ClaimedByParty => ClaimedNameColor,
-            TargetNameKind.ClaimedByOther => OtherClaimNameColor,
-            _ => NeutralNameColor,
-        };
-
         /// <summary>
-        /// Classifies a target: monsters by who holds the claim, everything else neutral.
+        /// The colour of a target's name: its name plate's (<see cref="NamePlateStyle.Color"/>, the <c>ncol</c> group), with
+        /// the monster colours sampled from the target window itself. Retail on local LandSandBoat (West Ronfaure,
+        /// 2026-12-07): an NPC pale green, an anonymous player dark blue, every player's pet pale cyan (#902), players white.
         /// </summary>
-        public static TargetNameKind Classify(WorldEntity target, uint localServerId, IReadOnlyCollection<uint> partyServerIds)
+        public static UiColor NameColor(UiResourceLibrary library, NamePlateColor color) => color switch
         {
-            if (target.Type != EntityType.Monster) return TargetNameKind.Neutral;
-            uint claim = target.ClaimServerId;
-            if (claim == 0) return TargetNameKind.UnclaimedMonster;
-            if (claim == localServerId) return TargetNameKind.ClaimedByParty;
-            foreach (uint id in partyServerIds)
-            {
-                if (id == claim) return TargetNameKind.ClaimedByParty;
-            }
-            return TargetNameKind.ClaimedByOther;
-        }
+            NamePlateColor.UnclaimedMonster => UnclaimedNameColor,
+            NamePlateColor.ClaimedByParty => ClaimedNameColor,
+            NamePlateColor.ClaimedByOther => OtherClaimNameColor,
+            _ => StockUiNamePlates.ColorOf(library, color),
+        };
 
         /// <summary>Left edge of the name's first line (layout pixels from the window's left edge).</summary>
         public const float NameX = 3;
@@ -118,12 +92,13 @@ namespace Gordian.App.Graphics
         public const int MaxLinesWithoutGauge = 3;
 
         /// <summary>
-        /// Draws the target's name and, when <paramref name="showGauge"/> is set, its HP gauge. Retail draws no gauge
-        /// for an NPC without a name plate (<see cref="Gordian.Engine.Ui.NamePlateStyle.ShowsTargetHealthBar"/>, #259); a
-        /// long name wraps onto up to two lines with the gauge or three without it (<see cref="WrapName(UiFont, string, bool)"/>, #258).
+        /// Draws the target's name in <paramref name="color"/> and, when <paramref name="showGauge"/> is set, its HP gauge.
+        /// Retail draws no gauge for an NPC without a name plate (<see cref="Gordian.Engine.Ui.NamePlateStyle.ShowsTargetHealthBar"/>,
+        /// #259); a long name wraps onto up to two lines with the gauge or three without it (#258), and a pet's
+        /// <paramref name="owner"/> takes the last line (<see cref="TargetLines"/>, #902).
         /// </summary>
         public static void Draw(StockUiRenderer renderer, UiFont font, UiMenuDefinition menu, StockUiPlacement placement,
-            string name, int hpPercent, TargetNameKind kind, bool showGauge = true)
+            string name, int hpPercent, UiColor color, bool showGauge = true, string? owner = null)
         {
             float s = placement.Scale;
             if (showGauge)
@@ -131,22 +106,74 @@ namespace Gordian.App.Graphics
                 StockUiPartyWindow.DrawGauge(renderer, placement.X + GaugeX * s, placement.Y + GaugeY * s, StockUiPartyWindow.HpGaugeColor, hpPercent, s);
             }
 
-            var lines = WrapName(font, name, showGauge);
+            var lines = TargetLines(font, name, owner, showGauge);
             float top = lines.Count > 1 ? WrappedNameY : NameY;
             for (int i = 0; i < lines.Count; i++)
             {
                 renderer.DrawText(font, lines[i], placement.X + (NameX + i * LineIndent) * s, placement.Y + (top + i * LinePitch) * s,
-                    s * StockUiPartyWindow.TextScale, NameColor(kind));
+                    s * StockUiPartyWindow.TextScale, color);
             }
         }
 
         /// <summary>
-        /// The lines the target window prints a name on: up to <see cref="MaxLinesWithGauge"/> with the HP gauge,
-        /// <see cref="MaxLinesWithoutGauge"/> without it.
+        /// The lines the target window prints: the name wrapped as <see cref="WrapName(TextMeasure, string, float, float, int)"/>
+        /// does, and for a player's pet whose owner is known, the owner in brackets on one more line, laid out as a wrapped
+        /// name's next line (retail on local LandSandBoat, West Ronfaure, 2026-12-07, #902: "Luopan" / "(Inclinometer)",
+        /// "Carbuncle" / "(Zenith)", "Azure" / "(Tally)", the owner in the name's colour). The owner's line comes out of the
+        /// name's allowance, so a name that would wrap keeps one line fewer; an owner too long for its line is cut with "..".
         /// </summary>
-        public static IReadOnlyList<string> WrapName(UiFont font, string name, bool showGauge) =>
-            WrapName(text => font.MeasureWidth(text) * StockUiPartyWindow.TextScale, name, NameWidth, LineIndent,
-                showGauge ? MaxLinesWithGauge : MaxLinesWithoutGauge);
+        public static IReadOnlyList<string> TargetLines(TextMeasure measure, string name, string? owner, bool showGauge)
+        {
+            int maxLines = showGauge ? MaxLinesWithGauge : MaxLinesWithoutGauge;
+            if (string.IsNullOrWhiteSpace(owner)) return WrapName(measure, name, NameWidth, LineIndent, maxLines);
+            var lines = new List<string>(WrapName(measure, name, NameWidth, LineIndent, maxLines - 1));
+            string ownerLine = $"({owner.Trim()})";
+            float limit = NameWidth - lines.Count * LineIndent;
+            lines.Add(measure(ownerLine) <= limit ? ownerLine : Truncate(measure, ownerLine, limit));
+            return lines;
+        }
+
+        /// <summary>
+        /// Where the target window draws its icon (<see cref="DrawIcon"/>): the top-left of the 16 x 16 <c>fontshp</c> cell
+        /// in window pixels, above the frame's top-right corner, where the "?" sits in retail (local LandSandBoat, West
+        /// Ronfaure, 2026-12-07, #907).
+        /// </summary>
+        public const float IconX = 88, IconY = -8;
+
+        /// <summary>
+        /// Draws the name plate's icon (<see cref="NamePlateStyle.Icon"/>: the new adventurer "?", away, mentor, the
+        /// linkshell pearl...) at <see cref="IconX"/>, <see cref="IconY"/>, at full size. Retail shows the same single icon
+        /// there as on the plate: the "?" for a new adventurer, the away face for a player who is away (#907).
+        /// </summary>
+        public static void DrawIcon(StockUiRenderer renderer, UiFont font, StockUiPlacement placement, NamePlateIcon icon, UiColor? tint = null)
+        {
+            if (icon == NamePlateIcon.None || (int)icon >= font.Group.Images.Count) return;
+            var image = font.Group.Images[(int)icon];
+            if (image.Parts.Length == 0) return;
+            var at = IconPosition(placement);
+            renderer.DrawImage(image, at.X, at.Y, placement.Scale, tint);
+        }
+
+        /// <summary>The screen point <see cref="DrawIcon"/> puts the icon's cell's top-left at: (<see cref="IconX"/>, <see cref="IconY"/>) scaled from the window's corner.</summary>
+        public static Vector2 IconPosition(StockUiPlacement placement) =>
+            new(placement.X + IconX * placement.Scale, placement.Y + IconY * placement.Scale);
+
+        /// <summary>
+        /// The lines the target window prints in <paramref name="font"/> (<see cref="TargetLines(TextMeasure, string, string?, bool)"/>):
+        /// the name on up to <see cref="MaxLinesWithGauge"/> lines with the HP gauge, <see cref="MaxLinesWithoutGauge"/>
+        /// without it, and a pet's owner on the last.
+        /// </summary>
+        public static IReadOnlyList<string> TargetLines(UiFont font, string name, string? owner, bool showGauge) =>
+            TargetLines(text => font.MeasureWidth(text) * StockUiPartyWindow.TextScale, name, owner, showGauge);
+
+        /// <summary>
+        /// The owner the target window names under a player's pet (#902): the entity at its <see cref="WorldEntity.OwnerTargetIndex"/>
+        /// when it is in the world with a name; null for anything else, or a pet whose owner is unknown or out of view.
+        /// </summary>
+        public static string? OwnerOf(WorldState world, WorldEntity target) =>
+            target.Type == EntityType.Pet && target.OwnerTargetIndex != 0
+            && world.TryGetByTargetIndex(target.OwnerTargetIndex, out var owner) && owner is { Name.Length: > 0 }
+                ? owner.Name : null;
 
         /// <summary>Measures text in layout pixels.</summary>
         public delegate float TextMeasure(ReadOnlySpan<char> text);
@@ -227,8 +254,7 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// The longest prefix that fits with ".." after it (the dots may overhang, as in the party rows'
-        /// <see cref="StockUiPartyWindow.FitName(UiFont, string, float)"/>).
+        /// The longest prefix that fits with ".." after it (the dots may overhang).
         /// </summary>
         private static string Truncate(TextMeasure measure, string text, float limit)
         {

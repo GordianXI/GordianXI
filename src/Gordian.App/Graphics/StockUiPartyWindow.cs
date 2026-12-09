@@ -36,7 +36,7 @@ namespace Gordian.App.Graphics
     /// from the "gauge" texture and the "fontshp" font. Text placement was measured from a Windower capture at 1:1 scale
     /// (2026-09-25, 2560 x 1440): the name sits at the row origin; the HP number is right-aligned at row x + 87 on the
     /// name line and the MP number at row x + 96, 10 pixels lower; text is fontshp at 7/8 size ("Tarudra" 49.5 px vs 57
-    /// authored) (glyphs carry their own dark outline), names cut to fit with "..". The gauges are drawn by
+    /// authored) (glyphs carry their own dark outline), names over eight characters cut (<see cref="FitName"/>). The gauges are drawn by
     /// <see cref="DrawGauge"/> (#734, retail capture of 2026-12-06): the HP gauge at row (25, 6), the MP gauge at 3/4 size
     /// at row (48, 16).
     /// </para>
@@ -75,12 +75,6 @@ namespace Gordian.App.Graphics
 
         /// <summary>The "(SSandOria)" row text for a zone's compact name (ROM/165/85).</summary>
         public static string ZoneRowText(string compactName) => string.Concat("(", compactName, ")");
-
-        /// <summary>
-        /// A name on a row that shows a zone instead of vitals has no HP number beside it, so it may use the row's whole
-        /// width (up to the HP number's right edge at row x + 87).
-        /// </summary>
-        public static string FitZoneRowName(UiFont font, string name) => FitName(font, name, 87);
 
         private const string GaugeTexture = "gauge";
 
@@ -166,11 +160,13 @@ namespace Gordian.App.Graphics
         public static readonly UiColor PetNameColor = new(0x61, 0x80, 0x80, 0x80);
 
         /// <summary>
-        /// Where the pet row sits against your own party row: 113 px to its left and 5 px lower (retail image-45 / -48:
-        /// "Garuda" / "WarlikePatrick" beside "Cybin"; no window frame), its HP gauge placed against the name's top as a party
-        /// row's (<see cref="HpGaugeX"/>, <see cref="HpGaugeY"/>).
+        /// Where the pet row sits against the party window's bottom row, whoever's row that is: 108 px to its left and 1 px
+        /// higher (#904: retail under Ashita on LSB, West Ronfaure, 2026-12-08, 1920 x 1080 at UI scale 1, Zenith with Carbuncle
+        /// solo, with two Trusts and with five, the log closed; the pet row matched against GordianXI's side by side, and the
+        /// issue's solo capture of 2026-12-07: the pet's name 108 px left of your own and its first ink row 1 px higher). Its HP
+        /// gauge sits against the name's top as a party row's (<see cref="HpGaugeX"/>, <see cref="HpGaugeY"/>).
         /// </summary>
-        public const float PetRowOffsetX = -113, PetRowOffsetY = 5, PetGaugeDx = HpGaugeX, PetGaugeDy = HpGaugeY;
+        public const float PetRowOffsetX = -108, PetRowOffsetY = -1, PetGaugeDx = HpGaugeX, PetGaugeDy = HpGaugeY;
 
         /// <summary>
         /// The pet row (retail image-45 / -48): the pet's name in <c>fontshp</c> at 7/8 in pale cyan and its HP gauge, no
@@ -196,14 +192,14 @@ namespace Gordian.App.Graphics
         private const float PetRowWidth = PetGaugeDx + BarWidth + 2 * BallHalf;
 
         /// <summary>
-        /// The pet row's place beside your own row of the party window (row <paramref name="ownRow"/>): its name's top-left,
-        /// or null when the window has no such row.
+        /// The pet row's place beside the bottom row of a party window showing <paramref name="rowCount"/> rows (#904): its
+        /// name's top-left, or null when the window has no such row.
         /// </summary>
-        public static (float X, float Y)? PetRowPlace(UiMenuDefinition menu, StockUiPlacement placement, int ownRow)
+        public static (float X, float Y)? PetRowPlace(UiMenuDefinition menu, StockUiPlacement placement, int rowCount)
         {
-            if (ownRow < 0 || ownRow >= menu.Buttons.Count) return null;
+            if (rowCount < 1 || rowCount > menu.Buttons.Count) return null;
             float s = placement.Scale;
-            var button = menu.Buttons[ownRow];
+            var button = menu.Buttons[rowCount - 1];
             return (placement.X + (button.X + PetRowOffsetX) * s, placement.Y + (button.Y + PetRowOffsetY) * s);
         }
 
@@ -253,7 +249,7 @@ namespace Gordian.App.Graphics
                     // A member in another zone has no vitals: retail shows the name and "(zone)" on the second row.
                     DrawLeaderBalls(renderer, row, placement.X, ry, s);
                     DrawMarkBall(renderer, row, placement.X + menu.Frame.Width * s, ry, s);
-                    renderer.DrawText(font, FitZoneRowName(font, row.Name), rx, ry, textScale);
+                    renderer.DrawText(font, FitName(row.Name), rx, ry, textScale);
                     DrawRightAligned(renderer, font, row.ZoneName, rx + ZoneTextRight * s, ry + 10 * s, textScale, null);
                     continue;
                 }
@@ -265,7 +261,7 @@ namespace Gordian.App.Graphics
                 DrawLeaderBalls(renderer, row, placement.X, ry, s);
                 DrawMarkBall(renderer, row, placement.X + menu.Frame.Width * s, ry, s);
 
-                renderer.DrawText(font, FitName(font, row.Name), rx, ry, textScale);
+                renderer.DrawText(font, FitName(row.Name), rx, ry, textScale);
                 DrawRightAligned(renderer, font, row.Hp.ToString(CultureInfo.InvariantCulture), rx + 87 * s, ry, textScale, HpNumberColor(row.HpPercent));
                 DrawRightAligned(renderer, font, row.Mp.ToString(CultureInfo.InvariantCulture), rx + 96 * s, ry + 10 * s, textScale, null);
 
@@ -296,14 +292,14 @@ namespace Gordian.App.Graphics
                 {
                     // The 16-pixel row has no second line: the zone takes the gauge's place.
                     DrawLeaderBalls(renderer, row, placement.X, ry, s);
-                    renderer.DrawText(font, FitZoneRowName(font, row.Name), rx, ry, textScale);
+                    renderer.DrawText(font, FitName(row.Name), rx, ry, textScale);
                     DrawRightAligned(renderer, font, row.ZoneName, rx + 87 * s, ry + 4 * s, textScale, null);
                     continue;
                 }
 
                 DrawGauge(renderer, rx + HpGaugeX * s, ry + HpGaugeY * s, HpGaugeColor, row.HpPercent, s);
                 DrawLeaderBalls(renderer, row, placement.X, ry, s);
-                renderer.DrawText(font, FitName(font, row.Name), rx, ry, textScale);
+                renderer.DrawText(font, FitName(row.Name), rx, ry, textScale);
                 DrawRightAligned(renderer, font, row.Hp.ToString(CultureInfo.InvariantCulture), rx + 87 * s, ry, textScale, HpNumberColor(row.HpPercent));
             }
         }
@@ -381,28 +377,19 @@ namespace Gordian.App.Graphics
         /// <summary>How far up and left the quartermaster's ball moves when the same member is the Level Sync target (image-77).</summary>
         private const float BothBallsShift = 4;
 
-        /// <summary>
-        /// Width (layout pixels at <see cref="TextScale"/>) a name may take: up to the left edge of a four-digit HP
-        /// number right-aligned at row x + 87.
-        /// </summary>
-        public static float NameLimit(UiFont font) => 87 - font.MeasureWidth("9999") * TextScale - 1;
+        /// <summary>The most characters a party or alliance row shows of a name whole, and how many a longer name keeps (#926).</summary>
+        public const int NameMaxLength = 8, NameCutLength = 7;
 
         /// <summary>
-        /// Retail keeps the longest prefix of a too-wide name that fits the limit and appends ".." after it (the dots
-        /// may run into the HP number): "Tarudrake" shows as "Tarudra.." beside 9999 HP.
+        /// A party or alliance row's name as retail shows it (#926): cut by its length, not its width. A name of up to
+        /// <see cref="NameMaxLength"/> characters shows whole, even where it runs into the HP number ("Abquhbah", "Amchuchu",
+        /// 63 px); a longer one shows its first <see cref="NameCutLength"/> characters and "..." ("Shantotto", 62 px, as
+        /// "Shantot...", "Inclinometer" as "Inclino..."), the dots running into the HP number where they meet it, and the same on
+        /// a row that shows a zone instead of vitals. Retail under Ashita on LSB, West Ronfaure, 2026-12-08, Zenith with Trusts of
+        /// seven to fourteen characters and Inclinometer in another zone.
         /// </summary>
-        public static string FitName(UiFont font, string name) => FitName(font, name, NameLimit(font));
-
-        /// <summary>Fits a name into <paramref name="limit"/> layout pixels at <see cref="TextScale"/>.</summary>
-        public static string FitName(UiFont font, string name, float limit)
-        {
-            if (font.MeasureWidth(name) * TextScale <= limit) return name;
-            for (int length = name.Length - 1; length > 0; length--)
-            {
-                if (font.MeasureWidth(name.AsSpan(0, length)) * TextScale <= limit) return string.Concat(name.AsSpan(0, length), "..");
-            }
-            return "..";
-        }
+        public static string FitName(string name) =>
+            name.Length <= NameMaxLength ? name : string.Concat(name.AsSpan(0, NameCutLength), "...");
 
         private static void DrawRightAligned(StockUiRenderer renderer, UiFont font, string text, float right, float y, float scale, UiColor? color)
         {

@@ -84,6 +84,13 @@ namespace Gordian.Core.World
         /// <summary>The member is under level sync (LevelSyncFlg, GAttr bit 8 of S2C 0x0DD / 0x0E2).</summary>
         public bool IsLevelSynced { get; set; }
 
+        /// <summary>
+        /// The member's Mog House is open to visitors (S2C 0x0DD / 0x0E2 <c>MoghouseFlg</c>, #509; LandSandBoat sets it from the
+        /// member's <c>PARTY_MOGHOUSE</c> flag). Event opcode 0xC2 lists such members at the visit NPCs.
+        /// Field referenced from XiPackets (https://github.com/atom0s/XiPackets/tree/main/world/server/0x00DD).
+        /// </summary>
+        public bool IsMogHouseOpen { get; set; }
+
         /// <summary>The member's master level (S2C 0x0DD / 0x0E2); 0 when not a master.</summary>
         public byte MasterJobLevel { get; set; }
 
@@ -121,6 +128,7 @@ namespace Gordian.Core.World
                 IsLevelSynced = IsLevelSynced,
                 MasterJobLevel = MasterJobLevel,
                 MasterJobFlags = MasterJobFlags,
+                IsMogHouseOpen = IsMogHouseOpen,
                 StatusEffectIds = StatusEffectIds
             };
         }
@@ -327,6 +335,7 @@ namespace Gordian.Core.World
                         existing.IsLevelSynced = member.IsLevelSynced;
                         existing.MasterJobLevel = member.MasterJobLevel;
                         existing.MasterJobFlags = member.MasterJobFlags;
+                        existing.IsMogHouseOpen = member.IsMogHouseOpen;
                     }
                     notifyMember = existing.Clone();
                 }

@@ -32,6 +32,12 @@ namespace Gordian.Core.Network.Packets
         /// </summary>
         private readonly Dictionary<uint, WorldEntity> _despawnedNpcs = new();
 
+        /// <summary>
+        /// Other players' pets, by the pet's target index: the owner's target index, from each player's S2C 0x00D pet index
+        /// (#906). Kept apart from the entities so a pet that spawns after its owner's update still finds its owner.
+        /// </summary>
+        private readonly Dictionary<ushort, ushort> _petOwners = new();
+
         public bool LogOutboundOnRoute { get; set; } = true;
 
         public WorldState World => _world;
@@ -61,8 +67,19 @@ namespace Gordian.Core.Network.Packets
 
             _world.EntitySpawned += (e) => EntitySpawned?.Invoke(e);
             _world.EntityUpdated += (e) => EntityUpdated?.Invoke(e);
-            _world.EntityDespawned += (e) => EntityDespawned?.Invoke(e);
-            _world.WorldCleared += () => _despawnedNpcs.Clear();
+            _world.EntityDespawned += (e) =>
+            {
+                // A player who leaves view, by S2C 0x00D or 0x05B, no longer names their pet (#906): their entry must not
+                // type a monster that later takes the same index. A pet still in view keeps its CharmFlag, so it stays a
+                // pet without an owner, and the owner's next 0x00D, as a new entity, names it again.
+                if (e is PlayerEntity { PetActorIndex: not 0 } owner) LinkPlayerPet(owner.TargetIndex, owner.PetActorIndex, 0, ownerLeft: true);
+                EntityDespawned?.Invoke(e);
+            };
+            _world.WorldCleared += () =>
+            {
+                _despawnedNpcs.Clear();
+                _petOwners.Clear();
+            };
         }
 
         public void Register(IPacketDispatcher dispatcher)
@@ -315,6 +332,7 @@ namespace Gordian.Core.Network.Packets
             if (pc.HasPosition && pc.UniqueNo == _localPlayer.ServerId) _localPlayer.ApplyPositionModes(pc);
             if (pc.HasPosition) player.IgnoresWorldCollision = pc.IgnoresWorldCollision;
 
+            if (player.PetActorIndex != pc.PetActorIndex) LinkPlayerPet(pc.ActorIndex, player.PetActorIndex, pc.PetActorIndex);
             player.PetActorIndex = pc.PetActorIndex;
             player.Appearance.CostumeId = pc.CostumeId;
             // A costume draws the player as the NPC / monster model with that id (setCostume / !costume; the id is
@@ -366,12 +384,12 @@ namespace Gordian.Core.Network.Packets
                 return;
             }
 
+            // SubKind 6 (automaton) is a look, not a kind: Mamool Ja, Lamia and Troll monsters arrive with it too (#906).
             EntityType type = npcPacket.SubKind switch
             {
                 EntitySubKind.Elevator => EntityType.Elevator,
                 EntitySubKind.Ship => EntityType.Ship,
                 EntitySubKind.Door => EntityType.Door,
-                EntitySubKind.Automaton => EntityType.Pet,
                 _ => (npcPacket.ActorIndex < 1024) ? EntityType.Npc : EntityType.Monster
             };
 
@@ -407,12 +425,26 @@ namespace Gordian.Core.Network.Packets
             if (type == EntityType.Npc)
             {
                 if (npcPacket.IsMonster) type = EntityType.Monster;
-                else if (!isNew && entity.Type == EntityType.Monster) type = EntityType.Monster;
+                else if (!isNew && entity.Type is EntityType.Monster or EntityType.Pet) type = EntityType.Monster;
             }
             // Trusts spawn in the 1792+ range, which would otherwise read as a monster.
             else if (type == EntityType.Monster && (npcPacket.IsTrust || (!isNew && entity.Type == EntityType.Trust)))
             {
                 type = EntityType.Trust;
+            }
+
+            // A player's pet arrives as a monster (#906): it is a pet while its CharmFlag is set (General updates carry it) or
+            // while a player names it as their pet, in either order of arrival.
+            if (isNew || npcPacket.HasGeneral) entity.HasPlayerMaster = npcPacket.HasPlayerMaster;
+            if (type == EntityType.Monster)
+            {
+                ushort owner = PetOwnerOf(npcPacket.ActorIndex, npcPacket.UniqueNo);
+                if (owner != 0) entity.OwnerTargetIndex = owner;
+                if (owner != 0 || entity.HasPlayerMaster) type = EntityType.Pet;
+            }
+            if (!isNew && entity.Type != type && (type == EntityType.Pet || entity.Type == EntityType.Pet))
+            {
+                GordianLog.Debug(LogCategories.Entity, $"Pet index={npcPacket.ActorIndex} '{entity.Name}': {entity.Type} -> {type} charm={entity.HasPlayerMaster} (0x00E).");
             }
 
             bool wasInView = !isNew && entity.IsSpawned;
@@ -606,13 +638,66 @@ namespace Gordian.Core.Network.Packets
                     $"pos=({entity.Position.X:F1},{entity.Position.Y:F1},{entity.Position.Z:F1})");
             }
 
-            // The pet's 0x068 can arrive before its 0x00E: link it once it spawns.
-            if (Pet.Current is { } pet && pet.TargetIndex == npcPacket.ActorIndex)
-            {
-                entity.OwnerTargetIndex = pet.OwnerIndex;
-            }
-
             _world.UpsertEntity(entity);
+        }
+
+        /// <summary>
+        /// The target index of the player whose pet is at <paramref name="petIndex"/>: yours from the pet sync (its 0x068 can
+        /// arrive before the pet's 0x00E), another player's from their S2C 0x00D pet index; 0 when no player names it. Your
+        /// pet must also have the entity's server id when the sync gave one: the pet sync outlives a zone change, and the
+        /// next zone can hold another entity at the old pet's index.
+        /// </summary>
+        private ushort PetOwnerOf(ushort petIndex, uint serverId)
+        {
+            if (Pet.Current is { } pet && pet.TargetIndex == petIndex && (pet.ServerId == 0 || pet.ServerId == serverId)) return pet.OwnerIndex;
+            return _petOwners.TryGetValue(petIndex, out ushort owner) ? owner : (ushort)0;
+        }
+
+        /// <summary>
+        /// A player's S2C 0x00D named a new pet index (#906): the pet they had is no longer theirs and the new one is, whichever
+        /// of the pet's 0x00E and this update came first. Retail shows another player's Carbuncle or luopan as theirs once it
+        /// knows the owner (local LandSandBoat, West Ronfaure, 2026-12-07). <paramref name="ownerLeft"/>: the owner left view
+        /// rather than letting the pet go, so the pet keeps its CharmFlag (<see cref="ReleasePet"/>).
+        /// </summary>
+        private void LinkPlayerPet(ushort ownerIndex, ushort oldPetIndex, ushort newPetIndex, bool ownerLeft = false)
+        {
+            if (oldPetIndex != 0 && _petOwners.TryGetValue(oldPetIndex, out ushort oldOwner) && oldOwner == ownerIndex)
+            {
+                _petOwners.Remove(oldPetIndex);
+                if (_world.TryGetByTargetIndex(oldPetIndex, out var released) && released != null && released.Type == EntityType.Pet
+                    && released.OwnerTargetIndex == ownerIndex)
+                {
+                    ReleasePet(released, ownerLeft);
+                }
+            }
+            if (newPetIndex == 0) return;
+            _petOwners[newPetIndex] = ownerIndex;
+            if (_world.TryGetByTargetIndex(newPetIndex, out var pet) && pet != null && pet.Type is EntityType.Monster or EntityType.Pet)
+            {
+                GordianLog.Debug(LogCategories.Entity, $"Pet index={newPetIndex} '{pet.Name}' owner={ownerIndex}: {pet.Type} -> Pet (0x00D).");
+                pet.OwnerTargetIndex = ownerIndex;
+                pet.Type = EntityType.Pet;
+                _world.UpsertEntity(pet);
+            }
+        }
+
+        /// <summary>
+        /// A pet its owner no longer names: it keeps no owner and turns back into a monster. An owner who lets a charmed
+        /// monster go (Leave) changes only its status on LandSandBoat, so no General update clears its CharmFlag
+        /// (<c>petutils.cpp</c> <c>DetachPet</c> sets <c>UPDATE_STATUS</c>; CharmFlag is written only with <c>UPDATE_HP</c>): the
+        /// flag is cleared here, and a pet that is still a player's gets it back with its next General update. A pet whose
+        /// owner only left view (<paramref name="ownerLeft"/>) keeps its flag, and so stays a pet without an owner.
+        /// Referenced from LandSandBoat (https://github.com/LandSandBoat/server) src/map/utils/petutils.cpp,
+        /// src/map/packets/entity_update.cpp.
+        /// </summary>
+        private void ReleasePet(WorldEntity pet, bool ownerLeft = false)
+        {
+            EntityType was = pet.Type;
+            if (!ownerLeft) pet.HasPlayerMaster = false;
+            pet.OwnerTargetIndex = 0;
+            if (pet.Type == EntityType.Pet && !pet.HasPlayerMaster) pet.Type = EntityType.Monster;
+            GordianLog.Debug(LogCategories.Entity, $"Pet index={pet.TargetIndex} '{pet.Name}' released: {was} -> {pet.Type} charm={pet.HasPlayerMaster}.");
+            _world.UpsertEntity(pet);
         }
 
         private void HandleEntityUpdate1(PacketHeader header, ReadOnlySpan<byte> payload)
@@ -708,6 +793,15 @@ namespace Gordian.Core.Network.Packets
                 selfPlayer.PetActorIndex = petIndex;
             }
 
+            // Only the entity that was your pet: the old index may hold another entity by now (a reused index, or the next zone's).
+            if (Pet.Current is { } previous && previous.TargetIndex != petIndex
+                && _world.TryGetByTargetIndex(previous.TargetIndex, out var released) && released != null
+                && released.Type == EntityType.Pet && released.OwnerTargetIndex == previous.OwnerIndex
+                && (previous.ServerId == 0 || released.ServerId == previous.ServerId))
+            {
+                ReleasePet(released);
+            }
+
             if (petIndex == 0)
             {
                 GordianLog.Debug(LogCategories.Entity, $"0x{packetId:X3} pet sync: pet gone.");
@@ -721,6 +815,11 @@ namespace Gordian.Core.Network.Packets
             {
                 petId = petEntity.ServerId;
                 petEntity.OwnerTargetIndex = ownerIndex;
+                if (petEntity.Type == EntityType.Monster)
+                {
+                    GordianLog.Debug(LogCategories.Entity, $"Pet index={petIndex} '{petEntity.Name}': Monster -> Pet (own pet sync 0x{packetId:X3}).");
+                    petEntity.Type = EntityType.Pet;
+                }
                 petEntity.Hpp = sync.Hpp;
                 if (string.IsNullOrEmpty(petEntity.Name) && name.Length > 0) petEntity.Name = name;
                 if (name.Length == 0) name = petEntity.Name;

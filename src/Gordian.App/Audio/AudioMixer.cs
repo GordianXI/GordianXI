@@ -45,6 +45,7 @@ namespace Gordian.App.Audio
         private float _masterGain = 1f;
         private Vector3 _listenerPosition;
         private Vector3 _listenerRight = Vector3.UnitX;
+        private Vector3 _listenerForward = Vector3.UnitZ;
         private int _nextHandle;
         private int _activeVoices;
 
@@ -142,6 +143,26 @@ namespace Gordian.App.Audio
             });
 
         /// <summary>
+        /// Lets a voice die away, its level falling <paramref name="decibelsPerSecond"/> every second from where it is,
+        /// until it is <see cref="DecayFloorDecibels"/> down and stops (#876: a killed sound generator's sound).
+        /// </summary>
+        public void Decay(int handle, float decibelsPerSecond) =>
+            _commands.Enqueue(() =>
+            {
+                if (Find(handle) is not Voice v || decibelsPerSecond <= 0f)
+                {
+                    return;
+                }
+
+                v.DecayFactor = MathF.Pow(10f, -decibelsPerSecond / (20f * OutputRate));
+            });
+
+        /// <summary>How far down a decaying voice stops (<see cref="Decay"/>).</summary>
+        public const float DecayFloorDecibels = 60f;
+
+        private static readonly float DecayFloorGain = MathF.Pow(10f, -DecayFloorDecibels / 20f);
+
+        /// <summary>
         /// Eases a voice's own fade gain to <paramref name="target"/> (0-1) over <paramref name="seconds"/> without stopping
         /// it: a voice faded to 0 keeps playing silently, its position advancing (a multi-box character's music not heard).
         /// </summary>
@@ -211,13 +232,15 @@ namespace Gordian.App.Audio
                 }
             });
 
-        /// <summary>Sets where the listener is and which way is its right (internal axes, Y up).</summary>
-        public void SetListener(Vector3 position, Vector3 right) =>
+        /// <summary>Sets where the listener is and which ways are its right and its forward (internal axes, Y up).</summary>
+        public void SetListener(Vector3 position, Vector3 right, Vector3 forward) =>
             _commands.Enqueue(() =>
             {
                 _listenerPosition = position;
                 float len = right.Length();
                 _listenerRight = len > 1e-5f ? right / len : Vector3.UnitX;
+                len = forward.Length();
+                _listenerForward = len > 1e-5f ? forward / len : Vector3.UnitZ;
             });
 
         /// <summary>Sets the master gain (0-1).</summary>
@@ -358,12 +381,8 @@ namespace Gordian.App.Audio
             if (v.Emitter is AudioEmitter e)
             {
                 Vector3 offset = e.Position - _listenerPosition;
-                float distance = offset.Length();
-                float attenuation = Attenuation(distance, e.Near, e.Far);
-                float pan = distance > 1e-3f ? Math.Clamp(Vector3.Dot(offset / distance, _listenerRight), -1f, 1f) : 0f;
-                // Keep some of the far ear so sounds never vanish from one side (provisional).
-                pan *= 0.8f;
-                (left, right) = PanGains(pan);
+                float attenuation = Attenuation(offset.Length(), e.Near, e.Far);
+                (left, right) = PositionalPan.Gains(offset, _listenerRight, _listenerForward);
                 left *= attenuation;
                 right *= attenuation;
             }
@@ -392,6 +411,15 @@ namespace Gordian.App.Audio
                 float t = (float)v.Frac;
                 float a = v.Prev0 + (v.Cur0 - v.Prev0) * t;
                 float b = channels == 2 ? v.Prev1 + (v.Cur1 - v.Prev1) * t : a;
+
+                if (v.DecayFactor < 1f)
+                {
+                    v.Fade *= v.DecayFactor;
+                    if (v.Fade <= DecayFloorGain)
+                    {
+                        return false;
+                    }
+                }
 
                 if (v.FadeStep > 0)
                 {
@@ -480,6 +508,9 @@ namespace Gordian.App.Audio
             public float FadeTarget { get; set; } = 1f;
             public float FadeStep { get; set; }
             public bool StopWhenFaded { get; set; }
+
+            /// <summary>What <see cref="Fade"/> is multiplied by every output frame while the voice decays (1: it does not).</summary>
+            public float DecayFactor { get; set; } = 1f;
             public float LastGain { get; set; } = 1f;
             public double Frac;
             public float Prev0, Prev1, Cur0, Cur1;

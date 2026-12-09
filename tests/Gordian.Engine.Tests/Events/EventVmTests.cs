@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using Gordian.Engine.Events;
+using Gordian.Engine.Ui;
 using Gordian.Core.Resources.Events;
 using Gordian.Core.World;
 using Xunit;
@@ -24,6 +25,27 @@ namespace Gordian.Engine.Tests.Events
         public int QueryResult { get; set; }
         public bool ReceivePending { get; set; }
         public int GameTime { get; set; } = 1234;
+
+        /// <summary>The party by event VM slot (1-17), and whether each member's Mog House is open (opcode 0xC2).</summary>
+        public Dictionary<int, (uint Id, bool MogHouseOpen)> Party { get; } = new();
+
+        public bool TryGetPartyMember(int party, int slot, out uint serverId, out ushort index)
+        {
+            index = 0;
+            bool found = Party.TryGetValue(party * 6 + slot, out var member);
+            serverId = found ? member.Id : 0;
+            return found;
+        }
+
+        public bool IsPartyMemberMogHouseOpen(uint serverId)
+        {
+            foreach (var member in Party.Values)
+            {
+                if (member.Id == serverId) return member.MogHouseOpen;
+            }
+            return false;
+        }
+
         public int Closed { get; private set; }
 
         /// <summary>The digit counts the VM opened the number input window with (opcode 0x71).</summary>
@@ -407,6 +429,73 @@ namespace Gordian.Engine.Tests.Events
             vm.Tick(Frame);
             Assert.Equal(8, zone.EndParameter);
             Assert.True(vm.IsFinished);
+        }
+
+        /// <summary>The party for the 0xC2 tests: slot 1 open (character 6), slot 2 closed, slot 7 (the alliance) open.</summary>
+        private static RecordingHost PartyHost()
+        {
+            var host = new RecordingHost();
+            host.Party[1] = (0x06, true);
+            host.Party[2] = (0x12, false);
+            host.Party[7] = (0x20, true);
+            return host;
+        }
+
+        /// <summary>0xC2 sub 1 (#509): a mask with bit n set for each party slot whose member's Mog House is open.</summary>
+        [Fact]
+        public void PartyMogHouses_Sub1_MasksTheOpenHouses()
+        {
+            // C2 01 zone[1] ; 00
+            var host = PartyHost();
+            var zone = new EventWorkZone();
+            Make(new byte[] { 0xC2, 0x01, 0x01, 0x10, 0x00 }, host, zone).Tick(Frame);
+            Assert.Equal((1 << 1) | (1 << 7), zone.EndParameter);
+            Assert.Empty(host.Skipped);
+        }
+
+        /// <summary>
+        /// 0xC2 sub 2 (#509): the chosen slot's character id when that house is open, else 0; the visit NPCs end the event with
+        /// it for LandSandBoat.
+        /// </summary>
+        [Theory]
+        [InlineData(1, 0x06)] // open
+        [InlineData(2, 0)]    // closed
+        [InlineData(3, 0)]    // empty slot
+        [InlineData(7, 0x20)] // the alliance's
+        public void PartyMogHouses_Sub2_NamesTheHost(int slot, int expected)
+        {
+            // C2 02 slot zone[1] ; 00
+            var zone = new EventWorkZone();
+            Make(new byte[] { 0xC2, 0x02, 0x00, 0x80, 0x01, 0x10, 0x00 }, PartyHost(), zone, new[] { (uint)slot }).Tick(Frame);
+            Assert.Equal(expected, zone.EndParameter);
+        }
+
+        /// <summary>The session's host answers 0xC2 from the party state's <c>MoghouseFlg</c> (#509).</summary>
+        [Fact]
+        public void PartyMogHouses_TheDialogController_ReadsThePartysFlags()
+        {
+            var parser = new Gordian.Core.Network.PacketParser(new Gordian.Core.Config.SessionProfile(), (_, _) => System.Threading.Tasks.Task.CompletedTask);
+            parser.Party.UpsertMember(new PartyMember { ServerId = 6, Name = "Caliper", IsMogHouseOpen = true });
+            parser.Party.UpsertMember(new PartyMember { ServerId = 18, Name = "Metronome" });
+            var controller = new EventDialogController();
+            controller.Attach(parser.Progression, parser.ProgressionModule, parser.World, parser.LocalPlayer, new StockUiChat(),
+                new StockUiMenuController(), () => "Divider", parser.Party);
+            IEventVmHost host = controller;
+            Assert.True(host.IsPartyMemberMogHouseOpen(6));
+            Assert.False(host.IsPartyMemberMogHouseOpen(18));
+            Assert.False(host.IsPartyMemberMogHouseOpen(99));
+        }
+
+        /// <summary>0xC2 with another sub is reported as skipped and steps 2 (XiEvents OpCodes/0x00C2).</summary>
+        [Fact]
+        public void PartyMogHouses_OtherSub_StepsTwo()
+        {
+            // C2 05 ; 05 zone[1] = 1 ; 00
+            var host = PartyHost();
+            var zone = new EventWorkZone();
+            Make(new byte[] { 0xC2, 0x05, 0x05, 0x01, 0x10, 0x00 }, host, zone).Tick(Frame);
+            Assert.Equal(1, zone.EndParameter);
+            Assert.Equal((byte)0xC2, Assert.Single(host.Skipped));
         }
 
         [Fact]

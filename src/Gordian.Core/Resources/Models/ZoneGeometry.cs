@@ -32,6 +32,12 @@ namespace Gordian.Core.Resources.Models
         public bool IsWater { get; set; }
         public Vector2 UVScroll { get; set; } = Vector2.Zero;
 
+        /// <summary>Whether the renderer alpha-tests the group (the cutout pass): foliage, or a mesh named <c>_...</c>.</summary>
+        public bool IsAlphaTested => IsFoliage || Name.StartsWith('_');
+
+        /// <summary>Whether the group is drawn in the opaque pass, whose shader ignores the texture's alpha (#758).</summary>
+        public bool DrawsOpaque => !IsBlend && !IsAlphaTested;
+
         /// <summary>
         /// Per-vertex wind offsets (#606), parallel to <see cref="Vertices"/>; null for a submesh that does not sway. A
         /// Section 0x2E mesh whose config word has bit 1 set (the 48-byte "vertex-blend" layout) stores a second vector per

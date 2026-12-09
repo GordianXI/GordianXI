@@ -655,6 +655,84 @@ namespace Gordian.Engine.Tests.Input
             Assert.Equal(15.0f, controller.CameraPitch);
         }
 
+        /// <summary>
+        /// #746: first person starts 2.9 degrees below level, as retail's settles; going back to third person brings the
+        /// orbit pitch back.
+        /// </summary>
+        [Fact]
+        public void FirstPerson_StartsBelowLevel_AndThirdPersonGetsItsPitchBack()
+        {
+            var (controller, _, _, _, _) = CreateTestHarness();
+            controller.CameraPitch = 30f;
+
+            controller.ToggleCameraMode();
+            Assert.Equal(CameraMode.FirstPerson, controller.CameraMode);
+            Assert.Equal(PlayerLocomotionController.FirstPersonPitch, controller.CameraPitch);
+
+            controller.CameraPitch = 20f; // a look up
+            controller.CameraMode = CameraMode.ThirdPersonOrbital;
+            Assert.Equal(30f, controller.CameraPitch);
+
+            controller.RestoreZoom(new Gordian.Core.Profiles.CameraZoom { Distance = 0.5f, FirstPerson = true });
+            Assert.Equal(PlayerLocomotionController.FirstPersonPitch, controller.CameraPitch);
+        }
+
+        /// <summary>#746: Reset Camera in first person looks 2.9 degrees down along the heading (it looked 15 degrees up).</summary>
+        [Fact]
+        public void ResetCamera_InFirstPerson_LooksAlongTheHeadingBelowLevel()
+        {
+            var (controller, input, _, _, localEnt) = CreateTestHarness();
+            localEnt.Direction = 64;
+            controller.CameraMode = CameraMode.FirstPerson;
+            controller.CameraYaw = 270f;
+            controller.CameraPitch = 40f;
+
+            input.SetKeyDown(GordianKey.End); // ResetCamera
+            controller.Update(TimeSpan.FromMilliseconds(16));
+
+            Assert.InRange(controller.CameraYaw, 89.0f, 91.0f);
+            Assert.Equal(PlayerLocomotionController.FirstPersonPitch, controller.CameraPitch);
+        }
+
+        /// <summary>
+        /// #746: in first person a heading the server sets (<c>setPos</c> with a rotation) turns the view at once, as
+        /// retail's does; in third person the camera keeps its angle.
+        /// </summary>
+        [Theory]
+        [InlineData(CameraMode.FirstPerson, 270f)]
+        [InlineData(CameraMode.ThirdPersonOrbital, 10f)]
+        public void ServerHeading_TurnsTheFirstPersonView(CameraMode mode, float expectedYaw)
+        {
+            var (controller, _, _, _, localEnt) = CreateTestHarness();
+            controller.CameraMode = mode;
+            controller.CameraYaw = 10f;
+            controller.Update(TimeSpan.FromMilliseconds(16));
+
+            localEnt.Direction = 192; // north, from outside the controller
+            controller.Update(TimeSpan.FromMilliseconds(16));
+
+            Assert.Equal(expectedYaw, controller.CameraYaw, 1);
+        }
+
+        /// <summary>
+        /// #746: a heading that arrives as a correction (an S2C rotate-only move, an event's placement, a charm) turns the
+        /// first-person view too, not only one written straight onto the entity.
+        /// </summary>
+        [Fact]
+        public void HeadingCorrection_TurnsTheFirstPersonView()
+        {
+            var (controller, _, _, player, _) = CreateTestHarness();
+            controller.CameraMode = CameraMode.FirstPerson;
+            controller.CameraYaw = 10f;
+            controller.Update(TimeSpan.FromMilliseconds(16));
+
+            player.RequestPositionCorrection(null, 192); // north
+            controller.Update(TimeSpan.FromMilliseconds(16));
+            controller.Update(TimeSpan.FromMilliseconds(16));
+
+            Assert.Equal(270f, controller.CameraYaw, 1);
+        }
+
         [Fact]
         public void ToggleCameraMode_CyclesModesCorrectly()
         {

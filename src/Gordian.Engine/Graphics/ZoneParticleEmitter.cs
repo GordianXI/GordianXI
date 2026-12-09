@@ -241,11 +241,9 @@ namespace Gordian.Engine.Graphics
     {
         private const float MaxStepFrames = 4.0f;
         private readonly Random _random;
-        private Vector3 _cameraRawPosition;
-        private float _emitDistanceScale = 1.0f;
-        private Vector3 _cameraRawForward;
-        private Vector3 _daylightColor = Vector3.One;
-        private float _dayFraction;
+        /// <summary>The frame of the last <see cref="Step"/>: what a particle born outside it (a child) and a newborn's
+        /// updaters see.</summary>
+        private ZoneParticleFrame _frame = new(Vector3.Zero, 0f, Vector3.One);
         private float _framesUntilNextParticle;
         private int _totalEmitted;
         private float _routineClock = -1.0f;
@@ -307,11 +305,7 @@ namespace Gordian.Engine.Graphics
 
         private void Step(float frames, in ZoneParticleFrame frame)
         {
-            _cameraRawPosition = frame.CameraRawPosition;
-            _emitDistanceScale = frame.EmitDistanceScale;
-            _cameraRawForward = frame.CameraRawForward;
-            _daylightColor = frame.DaylightColor;
-            _dayFraction = frame.DayFraction;
+            _frame = frame;
             for (int i = 0; i < Particles.Count; i++)
             {
                 UpdateParticle(Particles[i], frames, frame);
@@ -577,7 +571,7 @@ namespace Gordian.Engine.Graphics
             {
                 // Weather effects sit at the camera plus their base: camera-anchored ones (0x0400) where the camera was
                 // at birth, camera-following ones tracking it for as long as they follow their generator.
-                p.Origin = _cameraRawPosition + Template.RawBasePosition;
+                p.Origin = _frame.CameraRawPosition + Template.RawBasePosition;
                 p.FollowsCamera = !config.CameraAttachedBasePosition && config.FollowGenerator;
             }
             if (Def.Batched)
@@ -748,7 +742,7 @@ namespace Gordian.Engine.Graphics
                         break;
 
                     case 0x90: // DaylightBasedColorAdjuster: the birth color takes the strongest model light's tint
-                        p.Color = new Vector4(p.Color.X * _daylightColor.X, p.Color.Y * _daylightColor.Y, p.Color.Z * _daylightColor.Z, p.Color.W);
+                        p.Color = new Vector4(p.Color.X * _frame.DaylightColor.X, p.Color.Y * _frame.DaylightColor.Y, p.Color.Z * _frame.DaylightColor.Z, p.Color.W);
                         break;
                     case 0x91: p.DaylightColored = true; break; // DaylightBasedColorSetup
 
@@ -794,13 +788,15 @@ namespace Gordian.Engine.Graphics
                 if (op.OpCode == 0x3C) ResolveChild(op.Id(1))?.EmitChildren(p, ChildFollow.None);
             }
 
-            // A particle is drawn the frame it is born, before its updaters run. It takes its birth mesh weights now, or 324's
-            // blink would open the eye for a frame before closing it, and the gates on its alpha (time of day, distance), or a
-            // West Ronfaure brazier that is off by day would flash on each emission (TESTING-2026-11-03 captures).
-            var birthFrame = new ZoneParticleFrame(_cameraRawPosition, _dayFraction, _daylightColor, EmitDistanceScale: _emitDistanceScale);
+            // A particle is drawn the frame it is born, before Step updates it, so it takes its updaters' state at age 0 now.
+            // Otherwise 324's blink opens the eye for a frame, a West Ronfaure brazier that is off by day flashes on each
+            // emission (TESTING-2026-11-03 captures), and Northern San d'Oria's waterfall sheets show their raw 0x16 alpha
+            // for a frame every 11 (#819). At zero frames the stepping updaters change nothing; left out are the child
+            // streams, which would move a child's first emission onto the birth frame, and 0x61-0x63, which turn the
+            // particle once per update whatever its length.
             foreach (var op in Def.Updaters)
             {
-                if (op.OpCode is >= 0x1E and <= 0x22 or 0x6E or 0x2E or 0x3F or 0x48) ApplyUpdater(p, op, 0f, birthFrame);
+                if (op.OpCode is not (0x25 or 0x33 or 0x46 or >= 0x61 and <= 0x63)) ApplyUpdater(p, op, 0f, _frame);
             }
             return p;
         }
@@ -833,7 +829,7 @@ namespace Gordian.Engine.Graphics
 
             if (billboard)
             {
-                oriented *= AxisBillboardMatrix(_cameraRawForward);
+                oriented *= AxisBillboardMatrix(_frame.CameraRawForward);
             }
             else if (setup != null)
             {
@@ -841,7 +837,7 @@ namespace Gordian.Engine.Graphics
                 {
                     ParticleBillBoardType.Movement when parent.SubOffsets == null => parent.LastMovement,
                     ParticleBillBoardType.MovementHorizontal when parent.SubOffsets == null => parent.LastMovement with { Y = 0f },
-                    ParticleBillBoardType.Camera => _cameraRawPosition - parent.WorldPosition,
+                    ParticleBillBoardType.Camera => _frame.CameraRawPosition - parent.WorldPosition,
                     _ => null
                 };
                 if (direction is { } towards) oriented *= CreateDirectionOrientation(towards);
@@ -956,7 +952,7 @@ namespace Gordian.Engine.Graphics
                         1 + (op.Args.Length > 10 ? (int)op.Args[10] : 0));
                     bool cameraOriented = op.Args.Length > 9 && op.Args[9] == 1;
                     return cameraOriented && Def.Setup?.LocalPositionInCameraSpace != true
-                        ? AxisBillboard(offset, _cameraRawForward)
+                        ? AxisBillboard(offset, _frame.CameraRawForward)
                         : offset;
                 }
             }

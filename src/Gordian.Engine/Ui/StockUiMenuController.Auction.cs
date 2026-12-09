@@ -598,8 +598,8 @@ namespace Gordian.Engine.Ui
             else if (input.WasActionTriggered(InputAction.Cancel)) ClosePriceSet(menu);
             else if (key is { } k)
             {
-                uint cap = menu.PriceFor is StockUiAuctionPriceFor.Bid or StockUiAuctionPriceFor.TradeGil ? Math.Min(Gil, StockUiAuction.MaxPrice) : StockUiAuction.MaxPrice;
-                var (price, digit) = StockUiAuction.StepPrice(StockUiAuction.ParsePrice(MacroField.Text), menu.AuctionPriceDigit, k, cap);
+                var (price, digit) = StockUiAuction.StepPrice(StockUiAuction.ParsePrice(MacroField.Text), menu.AuctionPriceDigit, k,
+                    StockUiAuction.PriceCap(menu.PriceFor, Gil));
                 menu.AuctionPriceDigit = digit;
                 MacroField.Cancel();
                 OpenPriceField(menu, price);

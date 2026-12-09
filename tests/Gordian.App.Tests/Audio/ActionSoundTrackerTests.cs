@@ -267,12 +267,20 @@ namespace Gordian.App.Tests.Audio
             Assert.Empty(Step(tracker, Actor(1, Monster, dead: true)));
         }
 
+        /// <summary>
+        /// #875: action sounds fade from the listener on (no full-volume zone) and are silent from 28.2 yalms, inside the
+        /// tracker's hearing range; retail's per-ear level at 10 yalms, -7.0 dB, comes out within 0.3 dB.
+        /// </summary>
         [Fact]
-        public void Range_IsSilentAt30Yalms()
+        public void Range_FadesFromTheListener_AndIsSilentPast28Yalms()
         {
+            var (near, far) = GameAudioService.ActionSoundRange;
             Assert.Equal(30f, ActionSoundTracker.HearingRange);
-            Assert.Equal(0f, AudioMixer.Attenuation(30f, GameAudioService.ActionSoundRange.Near, GameAudioService.ActionSoundRange.Far));
-            Assert.InRange(AudioMixer.Attenuation(15f, GameAudioService.ActionSoundRange.Near, GameAudioService.ActionSoundRange.Far), 0.1f, 0.9f);
+            Assert.True(far <= ActionSoundTracker.HearingRange);
+            Assert.Equal(0f, AudioMixer.Attenuation(28.2f, near, far));
+            Assert.True(AudioMixer.Attenuation(1f, near, far) < 1f);
+            float at10 = 20f * MathF.Log10(GameAudioService.ActionSoundGain * AudioMixer.Attenuation(10.19f, near, far));
+            Assert.InRange(at10, -7.3f, -6.7f);
         }
 
         /// <summary>
@@ -569,6 +577,8 @@ namespace Gordian.App.Tests.Audio
             {
                 "caso" => new[] { new RoutineSoundCue(60, new[] { 21005 }, 0x02, Generator: "vsng") },
                 "atg0" => new[] { new RoutineSoundCue(0, new[] { 7007 }, 0x02, Generator: "gs00") },
+                // Yonin's cst0 (#876): the first tone's generator 2018 is spawned at tick 10 and killed two ticks later.
+                "yoni" => new[] { new RoutineSoundCue(10, new[] { 42018 }, 0x02, Generator: "2018"), new RoutineSoundCue(12, System.Array.Empty<int>(), 0x1E, Generator: "2018") },
                 _ => System.Array.Empty<RoutineSoundCue>(),
             });
 
@@ -667,6 +677,43 @@ namespace Gordian.App.Tests.Audio
             StepEvents(tracker, Actor(1, Fighter));
             Assert.Equal(new[] { new ActionSoundEvent(7007, new Vector3(1, 0, 0)) }, StepEvents(tracker, Actor(1, Fighter, "atg0", 1, 1)));
             Assert.Empty(StepEvents(tracker, Actor(1, Fighter, serial: 1)));
+        }
+
+        /// <summary>
+        /// #876: a generator sound its action kills later is tagged with the actor, and the kill comes as a stop for that
+        /// actor and generator (the sound dies away rather than playing out its file, as in retail's Yonin).
+        /// </summary>
+        [Fact]
+        public void GeneratorSound_KilledByItsAction_IsTaggedAndStopped()
+        {
+            var tracker = NewSingerTracker();
+            var pos = new Vector3(1, 0, 0);
+            StepEvents(tracker, Actor(1, Fighter));
+            Assert.Equal(new[] { new ActionSoundEvent(42018, pos, Generator: "2018", Actor: 1) }, StepEvents(tracker, Actor(1, Fighter, "yoni", 1, 11)));
+            Assert.Equal(new[] { new ActionSoundEvent(0, pos, Stop: true, Generator: "2018", Actor: 1) }, StepEvents(tracker, Actor(1, Fighter, "yoni", 1, 13)));
+        }
+
+        /// <summary>
+        /// #875: a presentation's sounds that ride its target (a target-side generator, the 0x0B commands) play where each
+        /// pass's target stands, as retail plays Fire IV's spell sound at its target; the rest at the caster.
+        /// </summary>
+        [Fact]
+        public void PresentationSound_ThatRidesTheTarget_PlaysAtEachPassesTarget()
+        {
+            var tracker = new ActionSoundTracker(_ => 0, (_, _, _) => System.Array.Empty<RoutineSoundCue>());
+            var request = new ActionRequest { Hits = new[] { new ActionHit(7, default), new ActionHit(8, default) } };
+            var cues = new[]
+            {
+                new RoutineSoundCue(1, new[] { 5009 }, 0x02, Generator: "eis3"),
+                new RoutineSoundCue(2, new[] { 3035 }, 0x02, Generator: "gs00", TargetSide: true),
+                new RoutineSoundCue(3, new[] { 3035 }, 0x02, Generator: "gs00", TargetSide: true, Pass: 1),
+            };
+            var caster = Actor(1, Fighter) with { Request = request };
+            var targets = new[] { Actor(7, Monster), Actor(8, Monster) };
+            var into = new List<ActionSoundEvent>();
+            tracker.Step(caster, _ => null, into);
+            tracker.Step(caster with { Cues = cues, ActionSerial = 1, ActionTicks = 4 }, id => targets.Where(t => t.Id == id).Select(t => (ActorSoundState?)t).FirstOrDefault(), into);
+            Assert.Equal(new[] { new Vector3(1, 0, 0), new Vector3(7, 0, 0), new Vector3(8, 0, 0) }, into.Select(e => e.Position));
         }
 
         private static ActionSoundTracker NewTrustTracker(Func<double>? clock = null) =>
