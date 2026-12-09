@@ -42,7 +42,7 @@ namespace Gordian.App.Graphics
                     DrawKeyTitles(renderer, font, menu.Menu, placement, macros.GetSet(menu.MacroBook, menu.MacroSet));
                     break;
                 case StockUiMacroView.Editor:
-                    DrawEditor(renderer, font, logFont, menu, macros, placement, timestamp);
+                    DrawEditor(renderer, library, font, logFont, menu, macros, placement, timestamp);
                     break;
             }
         }
@@ -99,8 +99,8 @@ namespace Gordian.App.Graphics
             }
         }
 
-        private static void DrawEditor(StockUiRenderer renderer, UiFont font, StockUiLogFont? logFont, StockUiOpenMenu menu, MacroLibrary macros,
-            StockUiPlacement placement, long timestamp)
+        private static void DrawEditor(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont, StockUiOpenMenu menu,
+            MacroLibrary macros, StockUiPlacement placement, long timestamp)
         {
             float s = placement.Scale;
             var slot = menu.MacroSlot;
@@ -121,15 +121,65 @@ namespace Gordian.App.Graphics
             if (editing(StockUiMacroMenus.EditorTitle)) DrawField(renderer, font, logFont, field!, titleX, titleY, s, timestamp);
             else DrawLine(renderer, font, logFont, macro.Title, titleX, titleY, s);
 
+            Action? completion = null;
             for (int line = 0; line < MacroLibrary.LinesPerMacro; line++)
             {
                 var box = StockUiMacroMenus.LineBox(line);
                 float x = placement.X + (box.X + FieldTextX) * s;
                 float y = placement.Y + (box.Y + (box.Height - StockUiLogFont.CellHeight) * 0.5f) * s;
                 renderer.SetClip(placement.X + box.X * s, placement.Y + box.Y * s, box.Width * s, box.Height * s);
-                if (editing(StockUiMacroMenus.EditorFirstLine + line)) DrawField(renderer, font, logFont, field!, x, y, s, timestamp, box.Width - 2 * FieldTextX);
-                else DrawLine(renderer, font, logFont, macro.Lines[line], x, y, s);
+                if (editing(StockUiMacroMenus.EditorFirstLine + line))
+                {
+                    float room = box.Width - 2 * FieldTextX;
+                    DrawField(renderer, font, logFont, field!, x, y, s, timestamp, room);
+                    // The auto-translate menu (#388) over the window, drawn once the line's clip is gone.
+                    if (logFont != null && field!.View.Completion.IsOpen)
+                    {
+                        var lineBox = box;
+                        float anchor = StockUiTextFieldView.PreviewX(logFont, field, x, s, room);
+                        completion = () => StockUiChatWindow.DrawCompletion(renderer, library, logFont, field.View.Completion, anchor,
+                            placement.Y + lineBox.Y * s, placement.X + (lineBox.X + lineBox.Width) * s, s, placement.Y + (lineBox.Y + lineBox.Height) * s);
+                    }
+                }
+                else DrawPhraseLine(renderer, library, font, logFont, macro.RichLines[line], x, y, s);
                 renderer.ClearClip();
+            }
+            completion?.Invoke();
+        }
+
+        /// <summary>
+        /// A macro line not being typed (#388): each auto-translate phrase between the green and red markers, its label in the
+        /// line's own colour, as retail's macro editor shows it (the maintainer's retail capture
+        /// <c>388-macro-phrase-not-editing.png</c>, 2026-12-09: "/ma {Stone} &lt;t&gt;"); the markers are the chat log's
+        /// (<see cref="StockUiChatWindow.GaijiGroup"/>, coloured braces without it).
+        /// </summary>
+        private static void DrawPhraseLine(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont,
+            Gordian.Core.Network.ChatText line, float x, float y, float s)
+        {
+            if (line.Phrases.Count == 0 || logFont == null)
+            {
+                DrawLine(renderer, font, logFont, line.Phrases.Count == 0 ? line.Text : line.Display, x, y, s);
+                return;
+            }
+            int pos = 0;
+            foreach (var phrase in line.Phrases)
+            {
+                x = logFont.Draw(renderer, line.Text.AsSpan(pos, phrase.Start - pos), x, y, s, White);
+                x = DrawMarker(StockUiChatWindow.AutoTranslateOpenImage, "{", StockUiChatWindow.FallbackOpenColor, x);
+                x = logFont.Draw(renderer, line.Text.AsSpan(phrase.Start, phrase.Length), x, y, s, White);
+                x = DrawMarker(StockUiChatWindow.AutoTranslateCloseImage, "}", StockUiChatWindow.FallbackCloseColor, x);
+                pos = phrase.Start + phrase.Length;
+            }
+            logFont.Draw(renderer, line.Text.AsSpan(pos), x, y, s, White);
+
+            float DrawMarker(int image, string brace, UiColor fallback, float at)
+            {
+                if (library.TryGetGroup(StockUiChatWindow.GaijiGroup, out var gaiji) && image < gaiji.Images.Count)
+                {
+                    renderer.DrawImage(gaiji.Images[image], at, y, s);
+                    return at + StockUiChatLog.MarkerAdvance * s;
+                }
+                return logFont.Draw(renderer, brace, at, y, s, fallback);
             }
         }
 

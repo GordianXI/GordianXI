@@ -24,7 +24,14 @@ namespace Gordian.Engine.Macros
         /// and trimmed (for <c>&lt;recast="Provoke"&gt;</c>: <c>recast="provoke"</c> with the original case kept after the
         /// '='), and returns the text to put in its place, or null to leave it as typed.
         /// </summary>
-        public static string Expand(string text, Func<string, string?> resolve)
+        public static string Expand(string text, Func<string, string?> resolve) => Expand(text, resolve, tidy: true);
+
+        /// <summary>
+        /// As <see cref="Expand(string, Func{string, string?})"/>; with <paramref name="tidy"/> false, the double or trailing space
+        /// a removed <c>&lt;wait n&gt;</c> leaves stays (for a piece of a line between auto-translate phrases, #388, whose
+        /// caller tidies the whole line).
+        /// </summary>
+        public static string Expand(string text, Func<string, string?> resolve, bool tidy)
         {
             ArgumentNullException.ThrowIfNull(resolve);
             if (string.IsNullOrEmpty(text) || text.IndexOf('<') < 0) return text;
@@ -57,7 +64,7 @@ namespace Gordian.Engine.Macros
             }
             // Removing a <wait n> can leave a double or trailing space.
             string result = sb.ToString();
-            return removedWait ? result.Replace("  ", " ").TrimEnd() : result;
+            return removedWait && tidy ? result.Replace("  ", " ").TrimEnd() : result;
         }
 
         /// <summary>The placeholder's word: lower case and trimmed, the name after <c>recast=</c> kept as typed (quotes removed).</summary>

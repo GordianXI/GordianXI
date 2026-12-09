@@ -140,6 +140,22 @@ namespace Gordian.Engine.Tests.Macros
             var result = RetailMacroFiles.Import(root, library);
             Assert.Equal(checkedFiles, result.Sets);
             Assert.True(result.CurrentSet);
+
+            // With the installed dictionary every phrase is kept (#388: all of the maintainer's are English fixed phrases),
+            // each named, and the import's library writes the same codes back.
+            var rm = new Gordian.Core.Resources.ResourceManager(RetailData.GameDirectory!);
+            rm.InitializeFileTable();
+            var withPhrases = RetailMacroFiles.Import(root, new MacroLibrary(), rm.AutoTranslate);
+            Assert.Equal(0, withPhrases.DroppedPhrases);
+            Assert.Equal(result.DroppedPhrases, withPhrases.KeptPhrases);
+            foreach (string path in Directory.EnumerateFiles(root, "mcr*.dat"))
+            {
+                byte[] bytes = File.ReadAllBytes(path);
+                var decoded = RetailMacroFiles.DecodeSet(bytes, rm.AutoTranslate, out _)!;
+                foreach (var line in decoded.SelectMany(m => m.RichLines).Where(l => l.Phrases.Count > 0))
+                    Assert.DoesNotContain(RetailMacroFiles.UnknownPhraseLabel, line.Text);
+                Assert.Equal(decoded, RetailMacroFiles.DecodeSet(RetailMacroFiles.EncodeSet(decoded), rm.AutoTranslate, out _));
+            }
         }
     }
 }

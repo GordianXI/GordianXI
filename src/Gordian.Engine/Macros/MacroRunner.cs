@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 using Gordian.Core.Diagnostics;
+using Gordian.Core.Network;
 
 namespace Gordian.Engine.Macros
 {
@@ -33,8 +34,14 @@ namespace Gordian.Engine.Macros
         private CancellationTokenSource? _running;
         private Task _task = Task.CompletedTask;
 
-        /// <summary>Sends one line as typed (the chat's submit, with the default chat mode). Required to run anything.</summary>
+        /// <summary>Sends one plain line as typed (the chat's submit, with the default chat mode); used when <see cref="SubmitRichLine"/> is not set.</summary>
         public Func<string, Task>? SubmitLine { get; set; }
+
+        /// <summary>
+        /// Sends one line with its auto-translate phrases as typed (the chat's rich submit, so a phrase goes out as its 6-byte
+        /// code; #388). Takes every line when set.
+        /// </summary>
+        public Func<ChatText, Task>? SubmitRichLine { get; set; }
 
         /// <summary>True while the sub-target cursor waits for a target (a line using <c>&lt;st&gt;</c> holds the macro).</summary>
         public Func<bool>? IsSubTargeting { get; set; }
@@ -94,20 +101,21 @@ namespace Gordian.Engine.Macros
             {
                 // Run on the thread pool, so a caller on the input tick never waits for a send.
                 await Task.Yield();
-                foreach (string raw in macro.Lines)
+                foreach (var raw in macro.RichLines)
                 {
                     if (token.IsCancellationRequested) return;
-                    string line = raw.Trim();
-                    if (line.Length == 0) continue;
-                    if (TryParseWaitCommand(line, out double pause))
+                    if (raw.Text.Trim().Length == 0) continue;
+                    if (raw.Phrases.Count == 0 && TryParseWaitCommand(raw.Text, out double pause))
                     {
                         await WaitAsync(pause, token).ConfigureAwait(false);
                         continue;
                     }
-                    string text = ExtractWait(line, out double after);
-                    if (text.Length > 0 && SubmitLine is { } submit)
+                    var line = ExtractWait(raw, out double after);
+                    if (line.Text.Length > 0)
                     {
-                        await submit(text).ConfigureAwait(false);
+                        if (SubmitRichLine is { } rich) await rich(line).ConfigureAwait(false);
+                        else if (SubmitLine is { } submit) await submit(line.Text).ConfigureAwait(false);
+                        else continue;
                         await HoldWhileSubTargetingAsync(token).ConfigureAwait(false);
                     }
                     if (after > 0) await WaitAsync(after, token).ConfigureAwait(false);
@@ -169,6 +177,55 @@ namespace Gordian.Engine.Macros
                 return true;
             }
             return double.TryParse(rest, NumberStyles.Float, CultureInfo.InvariantCulture, out seconds) && seconds >= 0;
+        }
+
+        /// <summary>
+        /// Removes the <c>&lt;wait n&gt;</c> pauses from a line with phrases and returns the rest, trimmed; only the text between
+        /// phrases is read, so a phrase's label is never taken for a pause and every phrase keeps its code (#388).
+        /// <paramref name="seconds"/> is the pauses' sum.
+        /// </summary>
+        public static ChatText ExtractWait(ChatText line, out double seconds)
+        {
+            ArgumentNullException.ThrowIfNull(line);
+            if (line.Phrases.Count == 0) return new ChatText(ExtractWait(line.Text, out seconds));
+            double total = 0;
+            bool removed = false;
+            var text = line.TransformPlain(plain =>
+            {
+                string rest = RemoveWaits(plain, out double s, out bool any);
+                total += s;
+                removed |= any;
+                return rest;
+            });
+            // As the plain path does: a removed pause can leave a double space (never across a phrase, whose label is kept).
+            if (removed) text = text.TransformPlain(plain => plain.Replace("  ", " "));
+            seconds = total;
+            string full = text.Text;
+            int start = full.Length - full.TrimStart().Length;
+            return text.Slice(start, full.Trim().Length);
+        }
+
+        // The <wait n> pauses of plain text, removed with nothing else changed.
+        private static string RemoveWaits(string text, out double seconds, out bool any)
+        {
+            double total = 0;
+            bool found = false;
+            string rest = ChatTextTokens.Expand(text, _ => null, tidy: false);
+            int i = 0;
+            while ((i = text.IndexOf('<', i)) >= 0)
+            {
+                int close = text.IndexOf('>', i + 1);
+                if (close < 0) break;
+                if (ChatTextTokens.IsWait(ChatTextTokens.NormalizeWord(text.Substring(i + 1, close - i - 1)), out double s))
+                {
+                    total += s;
+                    found = true;
+                }
+                i = close + 1;
+            }
+            seconds = total;
+            any = found;
+            return rest;
         }
 
         /// <summary>

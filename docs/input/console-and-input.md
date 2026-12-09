@@ -74,9 +74,17 @@ Use `/say ` explicitly to send a leading command phrase as conversation. Unknown
 mismatched identities do not gain execution authority.
 
 Placeholder expansion transforms only plain rich-body segments, not phrase labels,
-and cannot reparse an expanded rich body as a command. Other commands with remaining
-rich arguments are refused explicitly, rather than silently flattened or executed
-with altered syntax. This does **not** implement `/ma` or `/ja` phrase arguments.
+and cannot reparse an expanded rich body as a command. A command that names a spell,
+ability, weapon skill, item or mount (`/ma`, `/ja`, `/ws`, `/pet`, `/item`, `/equip`,
+`/mount`, `/recast`; `StockUiChat.NamesAnAction`) takes a phrase in its arguments as
+that name, as retail's macros write `/ma {Stone} <t>` ([#388](https://github.com/GordianXI/GordianXI/issues/388),
+the maintainer's retail capture 2026-12-09): `StockUiChat.NamePhrases` puts in the
+dictionary's name for the phrase's code, quoted when it has a space, and the line goes
+through the ordinary command path. It is refused when the label is not the dictionary's
+name for the code, or the name holds command syntax (quotes, angle brackets, a leading
+`/` or `!`), so a phrase cannot change a command's verb or target. Other commands with
+remaining rich arguments are refused explicitly, rather than silently flattened or
+executed with altered syntax.
 The official guide documents selected phrases and macro
 usage, but does not specify every command-position rule; this narrow routing policy
 is a Gordian choice, not a claim of complete retail parity.
@@ -84,8 +92,10 @@ is a Gordian choice, not a claim of complete retail parity.
 ### Scope and verification
 
 This implements the installed English fixed dictionary, not all of #388: dynamic
-item/key-item catalogs, macro editing/import, rich `/ma` and `/ja` arguments,
-non-English UI/IME and mouse/controller completion remain unsupported. The ASCII
+item/key-item catalogs, non-English UI/IME and mouse/controller completion remain
+unsupported. Macros hold phrases as chat does (editing, storage, `/importretail`,
+running: [macros.md](../ui/macros.md)); the chat input line and the macro editor share
+the editing and completion (`StockUiPhraseLine`). The ASCII
 editor/font limit remains. The catalog is a resource snapshot attached when a
 viewport session is added, not a live dictionary reload feature.
 

@@ -99,6 +99,15 @@ namespace Gordian.Engine.Ui
             var parsed = command || defaultTell ? ChatCommandRouter.Parse(rich.Text, SendKindOf(mode))
                 : new ChatCommandResult { Kind = ChatCommandResultKind.SendChat, SpeechKind = SendKindOf(mode), Message = rich.Text };
             if (Refuse?.Invoke(parsed) is { } refused) { Log.Add(ChatLogChannel.Error, refused.Message); return; }
+            // A spell, ability, item or mount named by a phrase (/ma {Stone} <t>, #388): the command takes the phrase's name.
+            if (command && NamesAnAction(parsed.Kind))
+            {
+                string? flat = NamePhrases(rich, out string? error);
+                if (flat == null || ChatCommandRouter.Parse(flat, SendKindOf(mode)).Kind != parsed.Kind)
+                { Log.Add(ChatLogChannel.Error, error ?? "Auto-translate phrases are supported in chat message bodies only."); return; }
+                await SubmitAsync(flat, mode).ConfigureAwait(false);
+                return;
+            }
             // A server !command keeps the phrases in its arguments: LSB's !zone reads a zone name phrase's marker bytes (#779).
             bool serverCommand = parsed.Kind == ChatCommandResultKind.ServerCommand;
             if (parsed.Kind is not (ChatCommandResultKind.SendChat or ChatCommandResultKind.SendTell or ChatCommandResultKind.LocalEcho)
@@ -127,6 +136,47 @@ namespace Gordian.Engine.Ui
             { Log.Add(ChatLogChannel.Error, "Chat cannot be encoded within the 127-byte content limit."); }
             catch (Exception ex)
             { GordianLog.Error(LogCategories.ChatUi, "Auto-translate send failed.", ex); Log.Add(ChatLogChannel.Error, "Could not send chat."); }
+        }
+
+        /// <summary>
+        /// The commands whose arguments name a spell, ability, weapon skill, item or mount, which an auto-translate phrase can
+        /// stand for (#388): retail's macros write <c>/ma {Stone} &lt;t&gt;</c> (the maintainer's retail capture, 2026-12-09).
+        /// </summary>
+        public static bool NamesAnAction(ChatCommandResultKind kind) => kind is ChatCommandResultKind.CombatCast
+            or ChatCommandResultKind.CombatWeaponskill or ChatCommandResultKind.CombatJobAbility or ChatCommandResultKind.ItemUse
+            or ChatCommandResultKind.Equip or ChatCommandResultKind.Mount or ChatCommandResultKind.Recast;
+
+        /// <summary>
+        /// A command line with each phrase replaced by the name the dictionary gives its code, in quotes when the name has a
+        /// space and the phrase is not already quoted (<c>/ma {Cure II} &lt;t&gt;</c> is <c>/ma "Cure II" &lt;t&gt;</c>). Null, with
+        /// <paramref name="error"/>, when a phrase's label is not the dictionary's name for its code (an identity the
+        /// dictionary does not vouch for gains no command authority) or a name holds command syntax (quotes, angle brackets, or
+        /// a leading <c>/</c> or <c>!</c>: a command phrase is never a spell's name).
+        /// </summary>
+        public string? NamePhrases(ChatText line, out string? error)
+        {
+            ArgumentNullException.ThrowIfNull(line);
+            error = null;
+            var text = new System.Text.StringBuilder(line.Text.Length + 2 * line.Phrases.Count);
+            int pos = 0;
+            foreach (var phrase in line.Phrases)
+            {
+                string? name = Input.Catalog.Resolve(phrase.Key);
+                if (name == null || !line.Text.AsSpan(phrase.Start, phrase.Length).SequenceEqual(name)
+                    || name.IndexOfAny(['"', '<', '>']) >= 0 || name.StartsWith('/') || name.StartsWith('!'))
+                {
+                    error = "This auto-translate phrase cannot name a command's target.";
+                    return null;
+                }
+                text.Append(line.Text, pos, phrase.Start - pos);
+                bool quoted = phrase.Start > 0 && line.Text[phrase.Start - 1] == '"';
+                bool quote = !quoted && System.Linq.Enumerable.Any(name, char.IsWhiteSpace);
+                if (quote) text.Append('"').Append(name).Append('"');
+                else text.Append(name);
+                pos = phrase.Start + phrase.Length;
+            }
+            text.Append(line.Text, pos, line.Text.Length - pos);
+            return text.ToString();
         }
 
         /// <summary>
@@ -755,7 +805,7 @@ namespace Gordian.Engine.Ui
                 Log.Add(ChatLogChannel.Error, $"Import retail macros: USER/{folder.Name} has no macro files.");
                 return;
             }
-            var imported = Gordian.Engine.Macros.RetailMacroFiles.Import(folder.Path, library);
+            var imported = Gordian.Engine.Macros.RetailMacroFiles.Import(folder.Path, library, Input.Catalog);
             string dropped = imported.DroppedPhrases > 0 ? $" ({imported.DroppedPhrases} auto-translate phrases left out)" : string.Empty;
             Log.Add(ChatLogChannel.Notice, $"Imported {imported.Macros} macros in {imported.Sets} sets and {imported.BookTitles} book titles from USER/{folder.Name}{dropped}.");
         }

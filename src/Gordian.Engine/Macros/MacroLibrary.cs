@@ -2,6 +2,9 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
+using System.Text;
+using Gordian.Core.Network;
 
 namespace Gordian.Engine.Macros
 {
@@ -16,21 +19,35 @@ namespace Gordian.Engine.Macros
     /// <summary>
     /// One macro: a title (up to <see cref="MacroLibrary.MaxTitleLength"/> characters, shown on the palette button) and up
     /// to <see cref="MacroLibrary.LinesPerMacro"/> lines, each a chat line or command as typed in the input line
-    /// (retail: <c>mcr*.dat</c>, docs/ui/macros.md). Immutable; the library swaps whole macros.
+    /// (retail: <c>mcr*.dat</c>, docs/ui/macros.md). A line keeps its auto-translate phrases as the chat input does
+    /// (<see cref="ChatText"/>: the phrase's label in the text and its 4-byte key in a span; #388), so running it sends the
+    /// real 6-byte code. Immutable; the library swaps whole macros.
     /// </summary>
     public sealed record Macro
     {
         private static readonly string[] NoLines = Array.Empty<string>();
+        private static readonly ChatText EmptyLine = new(string.Empty);
 
+        private readonly ChatText[] _lines;
+        private readonly string[] _texts;
+
+        /// <summary>A macro of plain lines (no phrases).</summary>
         public Macro(string? title, IReadOnlyList<string>? lines)
+            : this(title, Plain(lines))
+        {
+        }
+
+        /// <summary>A macro whose lines may hold auto-translate phrases; each line is clipped as <see cref="MacroLibrary.ClipLine"/> says.</summary>
+        public Macro(string? title, IReadOnlyList<ChatText?>? lines)
         {
             Title = MacroLibrary.Clip(title, MacroLibrary.MaxTitleLength);
-            var kept = new string[MacroLibrary.LinesPerMacro];
-            for (int i = 0; i < kept.Length; i++)
+            _lines = new ChatText[MacroLibrary.LinesPerMacro];
+            _texts = new string[MacroLibrary.LinesPerMacro];
+            for (int i = 0; i < _lines.Length; i++)
             {
-                kept[i] = lines != null && i < lines.Count ? MacroLibrary.Clip(lines[i], MacroLibrary.MaxLineLength) : string.Empty;
+                _lines[i] = lines != null && i < lines.Count && lines[i] is { } line ? MacroLibrary.ClipLine(line) : EmptyLine;
+                _texts[i] = _lines[i].Text;
             }
-            Lines = kept;
         }
 
         /// <summary>An empty macro (no title, six empty lines).</summary>
@@ -38,8 +55,11 @@ namespace Gordian.Engine.Macros
 
         public string Title { get; }
 
-        /// <summary>Always <see cref="MacroLibrary.LinesPerMacro"/> lines; unused lines are empty.</summary>
-        public IReadOnlyList<string> Lines { get; }
+        /// <summary>The lines' text (a phrase as its label); always <see cref="MacroLibrary.LinesPerMacro"/> lines, unused ones empty.</summary>
+        public IReadOnlyList<string> Lines => _texts;
+
+        /// <summary>The lines with their auto-translate phrases (#388); always <see cref="MacroLibrary.LinesPerMacro"/> lines.</summary>
+        public IReadOnlyList<ChatText> RichLines => _lines;
 
         /// <summary>True when the macro has neither a title nor any line.</summary>
         public bool IsEmpty
@@ -47,21 +67,24 @@ namespace Gordian.Engine.Macros
             get
             {
                 if (Title.Length > 0) return false;
-                foreach (string line in Lines) if (line.Length > 0) return false;
+                foreach (string line in _texts) if (line.Length > 0) return false;
                 return true;
             }
         }
 
-        /// <summary>A copy with one line replaced.</summary>
-        public Macro WithLine(int index, string text)
+        /// <summary>A copy with one line replaced by plain text.</summary>
+        public Macro WithLine(int index, string text) => WithLine(index, new ChatText(text ?? string.Empty));
+
+        /// <summary>A copy with one line replaced (phrases kept).</summary>
+        public Macro WithLine(int index, ChatText line)
         {
-            var lines = new string[MacroLibrary.LinesPerMacro];
-            for (int i = 0; i < lines.Length; i++) lines[i] = i == index ? text : Lines[i];
+            var lines = new ChatText?[MacroLibrary.LinesPerMacro];
+            for (int i = 0; i < lines.Length; i++) lines[i] = i == index ? line : _lines[i];
             return new Macro(Title, lines);
         }
 
         /// <summary>A copy with a new title.</summary>
-        public Macro WithTitle(string title) => new(title, Lines);
+        public Macro WithTitle(string title) => new(title, (IReadOnlyList<ChatText?>)_lines);
 
         public bool Equals(Macro? other)
         {
@@ -70,7 +93,7 @@ namespace Gordian.Engine.Macros
             if (!string.Equals(Title, other.Title, StringComparison.Ordinal)) return false;
             for (int i = 0; i < MacroLibrary.LinesPerMacro; i++)
             {
-                if (!string.Equals(Lines[i], other.Lines[i], StringComparison.Ordinal)) return false;
+                if (!MacroLibrary.SameLine(_lines[i], other._lines[i])) return false;
             }
             return true;
         }
@@ -79,8 +102,20 @@ namespace Gordian.Engine.Macros
         {
             var hash = new HashCode();
             hash.Add(Title);
-            foreach (string line in Lines) hash.Add(line);
+            foreach (var line in _lines)
+            {
+                hash.Add(line.Text);
+                foreach (var phrase in line.Phrases) hash.Add(phrase);
+            }
             return hash.ToHashCode();
+        }
+
+        private static ChatText?[]? Plain(IReadOnlyList<string>? lines)
+        {
+            if (lines == null) return null;
+            var plain = new ChatText?[lines.Count];
+            for (int i = 0; i < plain.Length; i++) plain[i] = new ChatText(lines[i] ?? string.Empty);
+            return plain;
         }
     }
 
@@ -108,8 +143,14 @@ namespace Gordian.Engine.Macros
         public const int MacrosPerSet = 2 * KeysPerPalette;
         public const int LinesPerMacro = 6;
 
-        /// <summary>Longest macro line: 60 characters (the retail file keeps 61 bytes per line, the last always NUL).</summary>
+        /// <summary>
+        /// Longest macro line: 60 bytes as the retail file stores it (61 bytes per line, the last always NUL): a character is
+        /// one, an auto-translate phrase <see cref="PhraseLength"/> whatever its label's length.
+        /// </summary>
         public const int MaxLineLength = 60;
+
+        /// <summary>What an auto-translate phrase takes of a line: its 6-byte code (<c>FD</c>, 4 bytes, <c>FD</c>).</summary>
+        public const int PhraseLength = 6;
 
         /// <summary>Longest macro title: 8 characters (the retail file keeps 10 bytes; titles of 8 are common, none longer).</summary>
         public const int MaxTitleLength = 8;
@@ -346,6 +387,61 @@ namespace Gordian.Engine.Macros
             }
             return new string(buffer[..n]);
         }
+
+        /// <summary>A line's length as the retail file counts it: characters, and <see cref="PhraseLength"/> for each phrase.</summary>
+        public static int LineLength(ChatText line)
+        {
+            ArgumentNullException.ThrowIfNull(line);
+            int length = line.Text.Length;
+            foreach (var phrase in line.Phrases) length += PhraseLength - phrase.Length;
+            return length;
+        }
+
+        /// <summary>
+        /// A line as a macro keeps it: control characters dropped from its text, cut at <see cref="MaxLineLength"/> (counted
+        /// as <see cref="LineLength"/>); a phrase that does not fit whole is dropped with everything after it.
+        /// </summary>
+        public static ChatText ClipLine(ChatText line)
+        {
+            ArgumentNullException.ThrowIfNull(line);
+            if (line.Phrases.Count == 0)
+            {
+                string clipped = Clip(line.Text, MaxLineLength);
+                return clipped == line.Text ? line : new ChatText(clipped);
+            }
+            var text = new StringBuilder(line.Text.Length);
+            var phrases = new List<ChatPhraseSpan>(line.Phrases.Count);
+            int length = 0, pos = 0;
+            bool full = false;
+            foreach (var phrase in line.Phrases)
+            {
+                full = !AppendPlain(line.Text.AsSpan(pos, phrase.Start - pos));
+                if (full || length + PhraseLength > MaxLineLength) break;
+                phrases.Add(phrase with { Start = text.Length });
+                text.Append(line.Text, phrase.Start, phrase.Length);
+                length += PhraseLength;
+                pos = phrase.Start + phrase.Length;
+            }
+            if (!full && phrases.Count == line.Phrases.Count) AppendPlain(line.Text.AsSpan(pos));
+            if (text.Length == line.Text.Length && phrases.Count == line.Phrases.Count) return line;
+            return new ChatText(text.ToString(), phrases);
+
+            bool AppendPlain(ReadOnlySpan<char> plain)
+            {
+                foreach (char c in plain)
+                {
+                    if (c < 0x20 || c == 0x7F) continue;
+                    if (length >= MaxLineLength) return false;
+                    text.Append(c);
+                    length++;
+                }
+                return true;
+            }
+        }
+
+        /// <summary>Whether two lines hold the same text and the same phrases.</summary>
+        public static bool SameLine(ChatText a, ChatText b) =>
+            string.Equals(a.Text, b.Text, StringComparison.Ordinal) && a.Phrases.SequenceEqual(b.Phrases);
 
         private Macro[] SetOf(int book, int set) =>
             _sets[Math.Clamp(book, 0, BookCount - 1) * SetsPerBook + Math.Clamp(set, 0, SetsPerBook - 1)];

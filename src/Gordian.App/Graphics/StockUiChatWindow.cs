@@ -520,15 +520,18 @@ namespace Gordian.App.Graphics
         /// <summary>
         /// Draws the auto-translate menu (<see cref="CompletionMenu"/>) with its text <paramref name="anchorX"/> (screen px,
         /// where the completed word starts) and its bottom just above <paramref name="lineTop"/>, kept left of <paramref name="rightLimit"/>.
+        /// With <paramref name="lineBottom"/> (the macro editor, #388), a menu with no room above the line goes just below it
+        /// instead (PROVISIONAL: retail's macro editor menu is not captured).
         /// </summary>
         public static void DrawCompletion(StockUiRenderer renderer, UiResourceLibrary library, StockUiLogFont logFont,
-            StockUiChatInput.CompletionView view, float anchorX, float lineTop, float rightLimit, float s)
+            StockUiChatInput.CompletionView view, float anchorX, float lineTop, float rightLimit, float s, float? lineBottom = null)
         {
             if (!library.TryGetMenu(CompletionMenu, out var menu)) return;
             var layout = LayoutCompletion(view, logFont.GetAdvance);
             float height = menu.Frame.Height;
             float x = Math.Max(0, Math.Min(anchorX - CompletionTextLeft * s, rightLimit - layout.Width * s));
-            float y = Math.Max(0, lineTop - (height + CompletionLineGap) * s);
+            float y = lineTop - (height + CompletionLineGap) * s;
+            y = y < 0 && lineBottom is float below ? below + CompletionLineGap * s : Math.Max(0, y);
             renderer.DrawMenu(menu, new StockUiPlacement(x, y, s, false), includeButtons: false, frameWidth: layout.Width,
                 frameHeight: height, opaqueBody: true);
 
