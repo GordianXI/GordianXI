@@ -1,19 +1,46 @@
 // tests/Gordian.App.Tests/Graphics/StockUiPetRowTests.cs
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Gordian.App.Graphics;
+using Gordian.Core.Resources.Ui;
+using Gordian.Engine.Ui;
 using Xunit;
 
 namespace Gordian.App.Tests.Graphics
 {
     /// <summary>
-    /// The pet row clears the log (#867): retail lifts it above a log window that covers its place beside the party row and
-    /// moves it with the window's top edge.
+    /// The pet row sits beside the party window's bottom row (#904) and clears the log (#867): retail lifts it above a log
+    /// window that covers its place and moves it with the window's top edge.
     /// </summary>
     public class StockUiPetRowTests
     {
         private static readonly IReadOnlyList<(float X, float Y, float Width, float Height)> NoLog =
             Array.Empty<(float X, float Y, float Width, float Height)>();
+
+        [Theory]
+        [InlineData(1)]
+        [InlineData(3)]
+        [InlineData(6)]
+        public void SitsBesideTheWindowsBottomRow(int rows)
+        {
+            // Retail beside the bottom row solo, with two Trusts and with five (#904, 2026-12-08), whoever's row it is.
+            var menu = new UiMenuDefinition
+            {
+                Buttons = Enumerable.Range(0, 6).Select(i => new UiMenuButton { X = 6, Y = (short)(10 + 20 * i) }).ToList(),
+            };
+            var place = StockUiPartyWindow.PetRowPlace(menu, new StockUiPlacement(1790, 900, 2, false), rows);
+            Assert.Equal((1790 + (6 + StockUiPartyWindow.PetRowOffsetX) * 2, 900 + (10 + 20 * (rows - 1) + StockUiPartyWindow.PetRowOffsetY) * 2), place);
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(7)]
+        public void HasNoPlaceForARowTheWindowLacks(int rows)
+        {
+            var menu = new UiMenuDefinition { Buttons = Enumerable.Range(0, 6).Select(_ => new UiMenuButton()).ToList() };
+            Assert.Null(StockUiPartyWindow.PetRowPlace(menu, new StockUiPlacement(0, 0, 1, false), rows));
+        }
 
         [Fact]
         public void StaysBesideThePartyRowWithTheLogClosed()

@@ -164,7 +164,7 @@ namespace Gordian.Core.Resources.Graphics
             }
 
             cues.Sort((a, b) => a.Tick.CompareTo(b.Tick));
-            return DropTargetSoundVariants(cues);
+            return cues;
 
             RawMotionRoutine? Resolve(string link) => ResolveLink(routines, link, offHand);
 
@@ -280,8 +280,7 @@ namespace Gordian.Core.Resources.Graphics
             Walk(root, 0, 0, 0);
             if (cues.Count == 0) return Array.Empty<RoutineSoundCue>();
             cues.Sort((a, b) => a.Tick.CompareTo(b.Tick));
-            // The viewer variants of a target sound play once, as in the motion routines.
-            return DropTargetSoundVariants(cues);
+            return cues;
 
             // targetStep: the per-target step of the block the start reaching this routine was in (an outer block's wins), or 0.
             void Walk(SceneRoutine routine, int start, int depth, int targetStep)
@@ -298,7 +297,8 @@ namespace Gordian.Core.Resources.Graphics
                             shift += Math.Max(0, actorWait(command.Reference));
                             break;
                         case SceneCommandKind.SpawnGenerator when resource.TryGetGeneratorSound(command.Reference, out var spawned):
-                            cues.Add(new RoutineSoundCue(at, new[] { spawned.SoundId }, OpSpawnGenerator, Held: held, Generator: command.Reference, TargetStepTicks: step));
+                            cues.Add(new RoutineSoundCue(at, new[] { spawned.SoundId }, OpSpawnGenerator, Held: held, Generator: command.Reference, TargetStepTicks: step,
+                                TargetSide: spawned.RidesTarget));
                             break;
                         case SceneCommandKind.ReplaceGenerator:
                             // The outgoing generator is killed, as in a cutscene (EventPresentation.AddSounds).
@@ -309,7 +309,8 @@ namespace Gordian.Core.Resources.Graphics
 
                             if (resource.TryGetGeneratorSound(command.Reference2, out var replacement))
                             {
-                                cues.Add(new RoutineSoundCue(at, new[] { replacement.SoundId }, OpSpawnGenerator, Held: held, Generator: command.Reference2, TargetStepTicks: step));
+                                cues.Add(new RoutineSoundCue(at, new[] { replacement.SoundId }, OpSpawnGenerator, Held: held, Generator: command.Reference2, TargetStepTicks: step,
+                                    TargetSide: replacement.RidesTarget));
                             }
 
                             break;
@@ -412,42 +413,6 @@ namespace Gordian.Core.Resources.Graphics
             }
 
             return all == null ? sounds : System.Linq.Enumerable.ToArray(System.Linq.Enumerable.OrderBy(all, c => c.Tick));
-        }
-
-        /// <summary>
-        /// Keeps one of the target sound commands that play the same sound at the same tick: 0x0B at the target, 0x4A
-        /// (PS2 <c>IdlePlayerTargetSound</c>) and 0x53 (<c>IdleNearTargetSound</c>) are variants of it for different viewers
-        /// (op names from xi-tools docs/reference/ps2_beta_2001.md). Which one retail picks for which viewer is not known, so
-        /// one plays. Cure's <c>main</c> carries 0x53 and 0x0B on its pointer <c>0303</c> at tick 2, which round 1 played twice
-        /// (#328, in-game test D8).
-        /// </summary>
-        internal static List<RoutineSoundCue> DropTargetSoundVariants(List<RoutineSoundCue> cues)
-        {
-            for (int i = cues.Count - 1; i > 0; i--)
-            {
-                var cue = cues[i];
-                if (!IsTargetSoundOp(cue.Op)) continue;
-                for (int j = i - 1; j >= 0 && cues[j].Tick == cue.Tick; j--)
-                {
-                    if (IsTargetSoundOp(cues[j].Op) && SameChoices(cues[j].Choices, cue.Choices))
-                    {
-                        cues.RemoveAt(i);
-                        break;
-                    }
-                }
-            }
-            return cues;
-
-            static bool IsTargetSoundOp(byte op) => op is 0x0B or 0x4A or 0x53;
-            static bool SameChoices(IReadOnlyList<int> a, IReadOnlyList<int> b)
-            {
-                if (a.Count != b.Count) return false;
-                for (int k = 0; k < a.Count; k++)
-                {
-                    if (a[k] != b[k]) return false;
-                }
-                return true;
-            }
         }
 
         /// <summary>

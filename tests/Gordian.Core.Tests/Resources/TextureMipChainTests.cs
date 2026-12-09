@@ -51,6 +51,60 @@ namespace Gordian.Core.Tests.Resources
             Assert.Equal(64, levels[0][3]);
         }
 
+        /// <summary>
+        /// A texture only opaque surfaces draw averages its colour plainly: the Selbina ship's sea (em_umi01) has alpha 0 on
+        /// most texels, and weighting by it pulled the small levels toward the few others (#758).
+        /// </summary>
+        [Fact]
+        public void OpaqueOnlyTexture_AveragesItsColourPlainly()
+        {
+            byte[] px = { 0, 200, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+            var levels = TextureMipChain.Build(px, 2, 2, alphaIsCoverage: false);
+            Assert.Equal(50, levels[0][1]);
+            Assert.Equal(64, levels[0][3]);
+        }
+
+        [Fact]
+        public void ZoneLoader_AveragesPlainlyOnlyTheTexturesNoAlphaUserDraws()
+        {
+            // 2x2: one bright texel with alpha, three dark clear ones, as em_umi01 is mostly.
+            byte[] Pixels() => new byte[] { 200, 200, 200, 128, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+            var sea = new DecodedTexture("model   sea", 2, 2, Pixels());
+            var shared = new DecodedTexture("model   shared", 2, 2, Pixels());
+            var unused = new DecodedTexture("model   unused", 2, 2, Pixels());
+            var submeshes = new System.Collections.Generic.List<Gordian.Core.Resources.Models.MeshGroup>
+            {
+                new() { Name = "sea1_h", TextureName = "model   sea" },
+                new() { Name = "wall", TextureName = "model   shared" },
+                new() { Name = "_grate", TextureName = "model   shared" } // alpha-tested
+            };
+            var zone = new Gordian.Core.Resources.Models.ZoneGeometry();
+            // A grate placed under a _ name is alpha-tested though its template is not.
+            var grate = new DecodedTexture("model   grate", 2, 2, Pixels());
+            submeshes.Add(new() { Name = "bars", TextureName = "model   grate" });
+            zone.MeshGroups.Add(new() { Name = "_bars", TextureName = "model   grate" });
+            // A texture a generator layer draws keeps the weighted filter though a zone mesh draws it opaque.
+            var foam = new DecodedTexture("model   foam", 2, 2, Pixels());
+            submeshes.Add(new() { Name = "pier", TextureName = "model   foam" });
+            zone.EffectLayers.Add(new Gordian.Core.Resources.Graphics.WeatherSkyLayer { TextureName = "model   foam" });
+            // A foot effect's layer too (they are kept out of EffectLayers).
+            var puff = new DecodedTexture("model   puff", 2, 2, Pixels());
+            submeshes.Add(new() { Name = "sand", TextureName = "model   puff" });
+            zone.FootEffects = new ZoneFootEffects(
+                new ActorEffectSet(new[] { new WeatherSkyLayer { TextureName = "model   puff" } }, Array.Empty<WeatherRoutineVariant>(),
+                    new System.Collections.Generic.Dictionary<string, DecodedTexture>()),
+                new System.Collections.Generic.Dictionary<int, WeatherSkyLayer>(), new System.Collections.Generic.Dictionary<int, WeatherSkyLayer>());
+
+            Gordian.Core.Resources.ZoneDataLoader.BuildMipChains(new() { sea, shared, unused, grate, foam, puff }, submeshes, zone);
+
+            Assert.Equal(50, sea.MipLevels[0][0]);
+            Assert.Equal(200, shared.MipLevels[0][0]);
+            Assert.Equal(200, unused.MipLevels[0][0]);
+            Assert.Equal(200, grate.MipLevels[0][0]);
+            Assert.Equal(200, foam.MipLevels[0][0]);
+            Assert.Equal(200, puff.MipLevels[0][0]);
+        }
+
         /// <summary>Coverage-preserving alpha (#518): the share of texels passing the alpha test holds down the chain.</summary>
         [Fact]
         public void CoveragePreservingAlpha_KeepsTheTestedShare()

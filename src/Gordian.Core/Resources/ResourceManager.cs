@@ -72,7 +72,13 @@ namespace Gordian.Core.Resources
             {
                 var bytes = LoadDatBytes(Path.Combine("ROM", "168", "25.DAT"));
                 if (bytes == null) return AutoTranslateCatalog.Empty;
-                try { return AutoTranslateCatalog.Parse(bytes, ResolveAutoTranslate); }
+                try
+                {
+                    var catalog = AutoTranslateCatalog.Parse(bytes, ResolveAutoTranslate);
+                    if (catalog.UnresolvedCount > 0)
+                        GordianLog.Warn(LogCategories.Res, $"Auto-translate dictionary: {catalog.UnresolvedCount} phrase references unresolved; left out.");
+                    return catalog;
+                }
                 catch (InvalidDataException) { GordianLog.Warn(LogCategories.Res, "Auto-translate dictionary is invalid."); return AutoTranslateCatalog.Empty; }
             })).Value;
 

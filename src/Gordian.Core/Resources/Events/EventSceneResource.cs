@@ -555,9 +555,15 @@ namespace Gordian.Core.Resources.Events
     /// <summary>
     /// A sound generator of a scene file: its sound and its audible range (init op 0x4C <c>f32 far, f32 near</c>).
     /// Port Jeuno 324's lightning (57129 <c>6041</c>, <c>2088</c>, played on the sky-flash marker) is authored with
-    /// far = 3000 yalms, so it is heard from anywhere; the <c>7124</c> rumble on the player 15.
+    /// far = 3000 yalms, so it is heard from anywhere; the <c>7124</c> rumble on the player 15. <see cref="Attach"/>: whom
+    /// it rides in an action presentation (#875: Fire IV's <c>gs00</c> rides the target).
     /// </summary>
-    public readonly record struct SceneSoundGenerator(int SoundId, float Far, float Near);
+    public readonly record struct SceneSoundGenerator(int SoundId, float Far, float Near,
+        Graphics.ParticleAttachType Attach = Graphics.ParticleAttachType.None)
+    {
+        /// <summary>Whether it rides the action's target (attach types 2, 4 and 6), as the effects with those types do.</summary>
+        public bool RidesTarget => Graphics.ParticleAttachTypes.RidesTarget(Attach);
+    }
 
     public sealed class EventSceneResource
     {
@@ -645,7 +651,7 @@ namespace Gordian.Core.Resources.Events
             var routes = new Dictionary<string, CameraRoute>(StringComparer.Ordinal);
             var routines = new Dictionary<string, SceneRoutine>(StringComparer.Ordinal);
             var sounds = new Dictionary<string, int>(StringComparer.Ordinal);
-            var soundGenerators = new Dictionary<string, (string Pointer, float Far, float Near)>(StringComparer.Ordinal);
+            var soundGenerators = new Dictionary<string, (string Pointer, float Far, float Near, Graphics.ParticleAttachType Attach)>(StringComparer.Ordinal);
             foreach (var header in DatSectionWalker.ReadHeaders(file))
             {
                 if (header.DataOffset + header.DataSizeBytes > file.Length) continue;
@@ -679,7 +685,7 @@ namespace Gordian.Core.Resources.Events
                                 }
                             }
 
-                            soundGenerators.TryAdd(header.DatId, (pointer, float.IsFinite(far) ? far : 0f, float.IsFinite(near) ? near : 0f));
+                            soundGenerators.TryAdd(header.DatId, (pointer, float.IsFinite(far) ? far : 0f, float.IsFinite(near) ? near : 0f, def.AttachType));
                         }
                     }
                     catch (Exception)
@@ -692,7 +698,7 @@ namespace Gordian.Core.Resources.Events
             foreach (var (name, id) in sounds) resource._sounds[name] = id;
             foreach (var (generator, link) in soundGenerators)
             {
-                if (sounds.TryGetValue(link.Pointer, out int id)) resource._generatorSounds[generator] = new SceneSoundGenerator(id, link.Far, link.Near);
+                if (sounds.TryGetValue(link.Pointer, out int id)) resource._generatorSounds[generator] = new SceneSoundGenerator(id, link.Far, link.Near, link.Attach);
             }
             return resource;
         }

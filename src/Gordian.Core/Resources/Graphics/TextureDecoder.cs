@@ -62,12 +62,13 @@ namespace Gordian.Core.Resources.Graphics
         /// <summary>
         /// Builds the mip chain (<see cref="TextureMipChain"/>) unless it is built or the pixels are released. Called by the
         /// loaders on their own threads so the render thread only uploads (#743); safe to call from several threads (one
-        /// result wins).
+        /// result wins). <paramref name="alphaIsCoverage"/> false averages the colour plainly, for a texture only opaque
+        /// surfaces draw (#758).
         /// </summary>
-        public void EnsureMipChain()
+        public void EnsureMipChain(bool alphaIsCoverage = true)
         {
             if (Volatile.Read(ref _mipLevels) != null || PixelsReleased) return;
-            var levels = TextureMipChain.Build(RgbaPixels, Width, Height);
+            var levels = TextureMipChain.Build(RgbaPixels, Width, Height, alphaIsCoverage: alphaIsCoverage);
             Interlocked.CompareExchange(ref _mipLevels, levels, null);
         }
 

@@ -118,6 +118,9 @@ namespace Gordian.Core.Tests.Animation
             Assert.Equal(new[] { 48, 55, 62 }, TicksOf(three, 3037)); // tgt0's sound command: (61 + 5) x 0.72, a 7-tick step
             Assert.Equal(new[] { 48, 55, 62 }, TicksOf(three, 3032)); // tgt0's audio generator
             Assert.Equal(new[] { 54 }, TicksOf(three, 3038)); // after the block: its own clock, once
+            // Each pass knows its target (#875: a sound that rides the target plays at that pass's).
+            Assert.Equal(new[] { 0, 1, 2 }, three.Where(c => c.Choices.Contains(3037)).Select(c => c.Pass));
+            Assert.Equal(0, Assert.Single(three, c => c.Choices.Contains(3038)).Pass);
             Assert.Same(three, spell.GetSoundsOnModel(caster, targets: 3));
         }
 

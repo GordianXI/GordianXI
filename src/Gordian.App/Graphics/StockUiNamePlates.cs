@@ -144,9 +144,7 @@ namespace Gordian.App.Graphics
             ordered.Sort(ByPixelsPerYalm);
 
             uint localId = session.LocalPlayer.ServerId;
-            var claimGroup = t_claimGroup ??= new List<uint>();
-            claimGroup.Clear();
-            foreach (var member in session.Party.Members) claimGroup.Add(member.ServerId);
+            var claimGroup = ClaimGroup(session);
             uint targetId = session.ActionService.CurrentTarget?.ServerId ?? 0;
             uint subTargetId = session.ActionService.SubTargeting?.Current.ServerId ?? 0;
             var magnified = MagnifiedPlates(session);
@@ -159,22 +157,11 @@ namespace Gordian.App.Graphics
                 if (anchor.Depth < NearestDepth) continue;
                 if (!session.World.TryGetByServerId(anchor.ServerId, out var entity) || entity == null) continue;
 
-                bool isLocal = entity.ServerId == localId;
-                var flags = isLocal ? session.LocalPlayer.NamePlate | entity.NamePlate : entity.NamePlate;
-                // The server has stopped answering (#235): the player's own name shows the link-dead red circle.
-                if (isLocal && session.NetworkManager.IsConnectionLost) flags |= NamePlateFlags.LinkDead;
+                var flags = FlagsOf(session, entity);
                 if (!NamePlateStyle.ShowsName(entity, flags, inStageZone)) continue;
-                byte gmLevel = isLocal ? session.LocalPlayer.GmLevel : (entity as PlayerEntity)?.GmLevel ?? 0;
 
                 var color = ColorOf(library, NamePlateStyle.Color(entity, flags, localId, ownPartyIds, claimGroup));
-                var icon = NamePlateStyle.Icon(flags, gmLevel, (entity.SyncNameFlags & LevelSyncNameFlag) != 0);
-                UiColor? iconTint = null;
-                if (icon == NamePlateIcon.Linkshell)
-                {
-                    var (r, g, b) = isLocal ? session.LocalPlayer.LinkshellColor
-                        : entity is PlayerEntity p ? (p.LsColorR, p.LsColorG, p.LsColorB) : ((byte)0x80, (byte)0x80, (byte)0x80);
-                    iconTint = PearlTint(r, g, b);
-                }
+                var (icon, iconTint) = IconOf(session, entity, flags);
 
                 var bounds = DrawPlate(renderer, font, entity.Name, anchor, color, icon, iconTint,
                     (flags & NamePlateFlags.JobMaster) != 0, width, height,
@@ -183,6 +170,45 @@ namespace Gordian.App.Graphics
                 if (bounds is { } drawnSub && subTargetId != 0 && entity.ServerId == subTargetId) subTarget = drawnSub;
             }
             return target;
+        }
+
+        /// <summary>
+        /// Everyone whose claim counts as yours (party and alliance), for <see cref="NamePlateStyle.Color"/>: a list kept
+        /// per thread and refilled on each call (#724).
+        /// </summary>
+        public static IReadOnlyCollection<uint> ClaimGroup(CharacterSession session)
+        {
+            var claimGroup = t_claimGroup ??= new List<uint>();
+            claimGroup.Clear();
+            foreach (var member in session.Party.Members) claimGroup.Add(member.ServerId);
+            return claimGroup;
+        }
+
+        /// <summary>
+        /// The name plate flags of an entity as its plate and the target window read them: the local player's own come from
+        /// S2C 0x037 as well, and show the link-dead circle while the server has stopped answering (#235).
+        /// </summary>
+        public static NamePlateFlags FlagsOf(CharacterSession session, WorldEntity entity)
+        {
+            if (entity.ServerId != session.LocalPlayer.ServerId) return entity.NamePlate;
+            var flags = session.LocalPlayer.NamePlate | entity.NamePlate;
+            if (session.NetworkManager.IsConnectionLost) flags |= NamePlateFlags.LinkDead;
+            return flags;
+        }
+
+        /// <summary>
+        /// The one icon beside an entity's name (<see cref="NamePlateStyle.Icon"/>) and its tint: the linkshell pearl takes
+        /// the linkshell colour (<see cref="PearlTint"/>), every other icon none.
+        /// </summary>
+        public static (NamePlateIcon Icon, UiColor? Tint) IconOf(CharacterSession session, WorldEntity entity, NamePlateFlags flags)
+        {
+            bool isLocal = entity.ServerId == session.LocalPlayer.ServerId;
+            byte gmLevel = isLocal ? session.LocalPlayer.GmLevel : (entity as PlayerEntity)?.GmLevel ?? 0;
+            var icon = NamePlateStyle.Icon(flags, gmLevel, (entity.SyncNameFlags & LevelSyncNameFlag) != 0);
+            if (icon != NamePlateIcon.Linkshell) return (icon, null);
+            var (r, g, b) = isLocal ? session.LocalPlayer.LinkshellColor
+                : entity is PlayerEntity p ? (p.LsColorR, p.LsColorG, p.LsColorB) : ((byte)0x80, (byte)0x80, (byte)0x80);
+            return (icon, PearlTint(r, g, b));
         }
 
         /// <summary>

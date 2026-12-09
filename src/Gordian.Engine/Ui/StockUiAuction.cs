@@ -361,6 +361,14 @@ namespace Gordian.Engine.Ui
         public const int PriceDigits = 9;
 
         /// <summary>
+        /// The most a Price Set entry takes, written under its field ("/12,355 G"): the gil held for a bid and for a trade's
+        /// gil, else <see cref="MaxPrice"/> (retail on local LSB, 2026-12-07, #911: a player trade's and the hand-over's gil
+        /// prompt read the gil held).
+        /// </summary>
+        public static uint PriceCap(StockUiAuctionPriceFor purpose, uint gil) =>
+            purpose is StockUiAuctionPriceFor.Bid or StockUiAuctionPriceFor.TradeGil ? Math.Min(gil, MaxPrice) : MaxPrice;
+
+        /// <summary>
         /// Price Set's arrows, as the maintainer described retail's (round 1, N4): the cursor sits on a digit (0 = ones); Up /
         /// Down add or take that digit's place value; Left moves the cursor one digit up (a zero shows there), and when that
         /// digit would be worth more than <paramref name="cap"/> (the gil in hand for a bid) the price becomes the cap, the

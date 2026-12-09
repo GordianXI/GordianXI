@@ -1,7 +1,6 @@
 using System;
 using System.Buffers.Binary;
 using System.Linq;
-using System.Text;
 using System.Threading.Tasks;
 using Gordian.Core.Network;
 using Gordian.Core.Resources;
@@ -13,23 +12,8 @@ namespace Gordian.Engine.Tests.Ui;
 
 public class PhraseCommandTests
 {
-    internal static AutoTranslateCatalog Catalog(params string[] labels)
-    {
-        var data = new byte[76 + labels.Sum(s => s.Length + 6)];
-        data[0] = data[1] = 2; data[2] = 13;
-        Encoding.ASCII.GetBytes("Fixture commands").CopyTo(data, 4);
-        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(68), (uint)labels.Length);
-        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(72), (uint)(data.Length - 76));
-        int at = 76;
-        for (int i = 0; i < labels.Length; i++)
-        {
-            BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(at), Key(i));
-            data[at + 4] = (byte)(labels[i].Length + 1);
-            Encoding.ASCII.GetBytes(labels[i]).CopyTo(data, at + 5);
-            at += labels[i].Length + 6;
-        }
-        return AutoTranslateCatalog.Parse(data);
-    }
+    internal static AutoTranslateCatalog Catalog(params string[] labels) =>
+        AutoTranslateCatalog.Parse(AutoTranslateDatBuilder.Build([("Fixture commands", labels)], firstGroup: 13));
     internal static uint Key(int i = 0) => (uint)((i + 1) << 24) | 0x000d0202;
 
     [Theory]
@@ -176,7 +160,7 @@ public class PhraseCommandTests
         input.Open(); input.InsertText("/sh"); input.HandleKey(Gordian.Engine.Input.GordianKey.Tab, 0);
         Assert.Equal(2, input.Completion.Rows.Count); Assert.Equal("/sh", input.Text);
         input.HandleKey(Gordian.Engine.Input.GordianKey.Enter, 0);
-        Assert.Equal("/shutdown", input.Text); Assert.Single(input.RichText.Phrases);
+        Assert.Equal("/shout", input.Text); Assert.Single(input.RichText.Phrases); // the list is alphabetical
         Assert.True(input.IsOpen); Assert.Equal(0, sends);
     }
 

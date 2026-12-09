@@ -646,6 +646,60 @@ namespace Gordian.Core.Resources
         }
 
         /// <summary>
+        /// Builds the mip chain of each texture a container decoded, on the loader's thread so the upload only copies it
+        /// (#743). A texture that only opaque zone meshes draw gets a plain colour average, since the opaque pass ignores
+        /// its alpha (#758, the Selbina ship's sea); one any blended, alpha-tested or generator-drawn mesh uses, or none
+        /// does, keeps the alpha-weighted filter.
+        /// </summary>
+        internal static void BuildMipChains(List<DecodedTexture> textures, List<MeshGroup> submeshes, ZoneGeometry zone)
+        {
+            var opaque = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var withAlpha = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            // The placed groups too: a placement named _... makes its group alpha-tested whatever the template's name.
+            foreach (var group in submeshes.Concat(PlacedGroups(zone))) AddTextureKeys(group.DrawsOpaque ? opaque : withAlpha, group.TextureName);
+            var footLayers = zone.FootEffects?.Effects.Layers ?? (IReadOnlyList<Graphics.WeatherSkyLayer>)Array.Empty<Graphics.WeatherSkyLayer>();
+            foreach (var layer in zone.EffectLayers.Concat(zone.WeatherSkyLayers).Concat(footLayers))
+            {
+                AddTextureKeys(withAlpha, layer.TextureName);
+                foreach (var group in layer.MeshGroups) AddTextureKeys(withAlpha, group.TextureName);
+            }
+
+            int plain = 0;
+            foreach (var texture in textures)
+            {
+                bool opaqueOnly = UsesTexture(opaque, texture.Name) && !UsesTexture(withAlpha, texture.Name);
+                if (opaqueOnly) plain++;
+                texture.EnsureMipChain(alphaIsCoverage: !opaqueOnly);
+            }
+            if (plain > 0) GordianLog.Debug(LogCategories.Res, $"Mip chains: {plain} of {textures.Count} textures drawn only opaque, colour averaged plainly.");
+
+            // A name is matched whole and by the part after its 8-character kind prefix ("model   em_umi01"), as the
+            // texture dictionary's aliases are.
+            static void AddTextureKeys(HashSet<string> keys, string? name)
+            {
+                if (string.IsNullOrWhiteSpace(name)) return;
+                keys.Add(name.Trim());
+                if (name.Length > 8) keys.Add(name.Substring(8).Trim());
+            }
+            static bool UsesTexture(HashSet<string> keys, string name) =>
+                keys.Contains(name.Trim()) || name.Length > 8 && keys.Contains(name.Substring(8).Trim());
+        }
+
+        /// <summary>Every placed mesh group of a zone: the scenery's, its lifts', its doors' and its vessel's.</summary>
+        private static IEnumerable<MeshGroup> PlacedGroups(ZoneGeometry zone)
+        {
+            IEnumerable<MeshGroup> groups = zone.MeshGroups
+                .Concat(zone.MovingPlatformGroups.Values.SelectMany(g => g))
+                .Concat(zone.DoorLeaves.Values.SelectMany(leaves => leaves).SelectMany(leaf => leaf.Submeshes));
+            if (zone.Vessel is { } vessel)
+            {
+                groups = groups.Concat(vessel.MeshGroups)
+                    .Concat(vessel.DoorLeaves.Values.SelectMany(leaves => leaves).SelectMany(leaf => leaf.Submeshes));
+            }
+            return groups;
+        }
+
+        /// <summary>
         /// Parses an entire Zone DAT container buffer into structured ZoneGeometry and DecodedTextures.
         /// <paramref name="actorEffects"/> reads a model or scene DAT's generators as an actor's effects (see
         /// <see cref="Gordian.Core.Resources.Graphics.ActorEffectLoader"/>); <paramref name="cameraEffects"/> keeps its
@@ -674,6 +728,7 @@ namespace Gordian.Core.Resources
             var templates = meshTemplates.Templates;
             var realMeshNames = meshTemplates.RealNames;
             var raw0x2ESubmeshes = new List<MeshGroup>();
+            var containerTextures = new List<DecodedTexture>();
             var pendingSkyMeshes = new List<(string Name, string DatId, string? Weather, List<MeshGroup> Submeshes)>();
             var generatorPlacements = new List<(string DatId, string? Weather, string? ParentDir, ParticleGeneratorDefinition Generator)>();
             var spriteSheets = new Dictionary<string, SpriteSheetMesh>(StringComparer.OrdinalIgnoreCase);
@@ -714,8 +769,7 @@ namespace Gordian.Core.Resources
                         if (texture != null)
                         {
                             texture.Source = DecodedTexture.SourceOf(datSource, header.Offset);
-                            // Mips are built here, on the loader's thread, so the upload only copies them (#743).
-                            texture.EnsureMipChain();
+                            containerTextures.Add(texture);
                         }
                         if (texture != null && outTextures != null)
                         {
@@ -1984,6 +2038,8 @@ namespace Gordian.Core.Resources
                     });
                 }
             }
+
+            BuildMipChains(containerTextures, raw0x2ESubmeshes, zone);
 
             GordianLog.Debug(LogCategories.Res, $"ParseZoneContainer(zone={zoneId}): {headers.Count} sections, {texCount} textures, {meshSectionCount} ZoneMesh(0x2E) sections, {zone.Placements.Count} placements → {zone.MeshGroups.Count} submeshes (placed={placedCount}). keysProvided={!table1.IsEmpty && !table2.IsEmpty}");
 

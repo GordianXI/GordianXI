@@ -325,6 +325,21 @@ namespace Gordian.Engine.Tests.Graphics
         }
 
         /// <summary>
+        /// #827: source reference 43 never stands in for a missing target reference. The Indi- and Geo- cast effect's arcs
+        /// (file 3661) sit on the caster's reference 0 in retail.
+        /// </summary>
+        [Theory]
+        [InlineData(ParticleAttachType.TargetActor)]
+        [InlineData(ParticleAttachType.TargetActorSourceFacing)]
+        [InlineData(ParticleAttachType.TargetToSourceBasis)]
+        public void GetJointReference_OfATargetSideGeneratorWithSourceReference43_KeepsReference0(ParticleAttachType attach)
+        {
+            var generator = new ParticleGeneratorDefinition { AttachType = attach, AttachedJoint0 = 43, AttachedJoint1 = 0 };
+
+            Assert.Equal(0, ActorEffectInstance.GetJointReference(generator));
+        }
+
+        /// <summary>
         /// #825: a model's own generator played toward no target keeps its target reference, 0 included (a luopan's orb,
         /// <c>TargetActor</c> with 43 in bits 4-9, sits on reference 0 in retail); source-side ones keep their source reference.
         /// </summary>
@@ -680,7 +695,9 @@ namespace Gordian.Engine.Tests.Graphics
             Assert.Equal(5, orb.Count);
             Assert.All(orb, d =>
             {
-                Assert.Equal(43, ActorEffectInstance.GetJointReference(d));
+                Assert.Equal(43, d.AttachedJoint0);
+                Assert.Equal(0, d.AttachedJoint1);
+                Assert.Equal(0, ActorEffectInstance.GetJointReference(d));
                 Assert.Equal(Vector3.Zero, luopan.OwnJointReference(ActorEffectInstance.GetJointReference(d, towardTarget: false)));
                 Assert.Equal(-1f, d.Setup!.BasePosition.Y, 3);
             });
@@ -692,6 +709,25 @@ namespace Gordian.Engine.Tests.Graphics
             Assert.False(instance.HasParticles);
             for (int i = 0; i < 120; i++) instance.Update(1f, RetailFrame);
             Assert.Contains(instance.Emitters, e => e.Layer.Name == "sen8" && e.Emitter.Particles.Count > 0);
+        }
+
+        /// <summary>
+        /// #827: the Indi- and Geo- cast effect (file 3661, Indi-Regen and Geo-Regen) places every generator on the caster's
+        /// reference 0, the crossing arcs <c>rrg1</c> / <c>rrg3</c> (source reference 43) included, as retail does.
+        /// </summary>
+        [Fact]
+        public void RetailGeomancyCastEffect_SitsOnTheCastersReference0()
+        {
+            RetailData.SkipIfMissing();
+            var rm = new ResourceManager(GameDirectory);
+            rm.InitializeFileTable();
+
+            var generators = rm.GetSceneEffects(3661)!.Layers.Where(l => l.Emitter != null).ToList();
+            var arc = generators.First(l => l.Name == "rrg1").Emitter!.Definition;
+
+            Assert.Equal(43, arc.AttachedJoint0);
+            Assert.Equal(0, arc.AttachedJoint1);
+            Assert.All(generators, l => Assert.Equal(0, ActorEffectInstance.GetJointReference(l.Emitter!.Definition)));
         }
 
         public static TheoryData<byte> IndiElements()

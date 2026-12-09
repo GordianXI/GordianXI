@@ -56,10 +56,47 @@ namespace Gordian.Engine.Ui
         public ChatText RichText { get { lock (_sync) return new(_text.ToString(), _phrases); } }
         public event Action<ChatText, ChatInputMode>? RichSubmitted;
         private CompletionView? _completion;
-        private int _completionStart;
+        // The text the menu's highlighted row stands in for: the word being completed, or an empty range at the caret.
+        private int _completionStart, _completionEnd;
+        // The category whose phrases are listed, when they were opened from the category list (Backspace goes back to it).
+        private string? _completionCategory;
         public CompletionView Completion { get { lock (_sync) return _completion ?? new(false, [], 0); } }
+
+        /// <summary>A menu row: a phrase (its identity in <see cref="Key"/>) or a category (key 0, its title as the label).</summary>
         public sealed record CompletionRow(string Label, uint Key);
         public sealed record CompletionView(bool IsOpen, IReadOnlyList<CompletionRow> Rows, int Selected, string? Notice = null);
+
+        /// <summary>Rows a page of the auto-translate menu shows; PageUp / PageDown move by a page.</summary>
+        public const int CompletionPage = 7;
+
+        /// <summary>
+        /// The line as it is drawn: the text with the menu's highlighted row standing in for the word being completed
+        /// (<see cref="PreviewStart"/>, <see cref="PreviewLength"/>; length 0 with the menu closed), the chosen phrases'
+        /// spans in that text, the caret and the menu. The preview starts where the completed word does (the menu's anchor),
+        /// also while nothing is previewed.
+        /// </summary>
+        public sealed record LineView(string Text, IReadOnlyList<ChatPhraseSpan> Phrases, int Caret, CompletionView Completion,
+            int PreviewStart, int PreviewLength);
+
+        /// <summary>A consistent snapshot of the line for drawing (<see cref="LineView"/>).</summary>
+        public LineView View
+        {
+            get
+            {
+                lock (_sync)
+                {
+                    string text = _text.ToString();
+                    if (_completion is not { } view) return new(text, _phrases.ToArray(), _caret, new(false, [], 0), _caret, 0);
+                    if (view.Rows.Count == 0) return new(text, _phrases.ToArray(), _caret, view, _completionStart, 0);
+                    string label = view.Rows[view.Selected].Label;
+                    int removed = _completionEnd - _completionStart, shift = label.Length - removed;
+                    string shown = string.Concat(text.AsSpan(0, _completionStart), label, text.AsSpan(_completionEnd));
+                    var phrases = _phrases.Select(p => p.Start >= _completionEnd ? p with { Start = p.Start + shift } : p).ToArray();
+                    int caret = _caret >= _completionEnd ? _caret + shift : _caret;
+                    return new(shown, phrases, caret, view, _completionStart, label.Length);
+                }
+            }
+        }
         private int _caret;
         private int _historyIndex;
         private string _swallowText = string.Empty;
@@ -190,6 +227,12 @@ namespace Gordian.Engine.Ui
                     _swallowText = string.Empty;
                     if (swallow) return;
                 }
+                if (_completion != null)
+                {
+                    // Retail takes no typing (or paste) while the menu is open; Space moves to the next row as Tab does.
+                    if (text == " ") MoveCompletion(1);
+                    return;
+                }
                 InsertUnlocked(text);
             }
         }
@@ -255,9 +298,12 @@ namespace Gordian.Engine.Ui
                     }
                     if (_completion != null)
                     {
+                        // Escape puts the typed word back: the line never held the preview.
                         if (key == GordianKey.Escape) { _completion = null; return true; }
                         if (key is GordianKey.Up or GordianKey.Down) { MoveCompletion(key == GordianKey.Up ? -1 : 1); return true; }
+                        if (key is GordianKey.PageUp or GordianKey.PageDown) { PageCompletion(key == GordianKey.PageUp ? -1 : 1); return true; }
                         if (key is GordianKey.Enter or GordianKey.NumPadEnter) { SelectCompletion(); return true; }
+                        if (key == GordianKey.Backspace && _completionCategory != null) { OpenCategories(_completionCategory); return true; }
                         _completion = null;
                     }
                 }
@@ -358,47 +404,104 @@ namespace Gordian.Engine.Ui
                 else if (p.Start >= start + removed) _phrases[i] = p with { Start = p.Start + added - removed };
             }
         }
+        /// <summary>
+        /// Order of a match list and of a category's phrases: alphabetical, ignoring case (retail lists Greetings from
+        /// "All right!" and "you" as "You can have this.", "You're welcome.": a space sorts before an apostrophe).
+        /// </summary>
+        public static int ComparePhrases(string a, string b)
+        {
+            int order = string.Compare(a, b, StringComparison.OrdinalIgnoreCase);
+            return order != 0 ? order : string.CompareOrdinal(a, b);
+        }
+
+        private IEnumerable<AutoTranslatePhrase> UsablePhrases => _catalog.Phrases.Where(p => p.Label.All(c => c >= 32 && c <= 126));
+
+        private static CompletionRow[] Sorted(IEnumerable<AutoTranslatePhrase> phrases)
+        {
+            var rows = phrases.Select(p => new CompletionRow(p.Label, p.Key)).ToArray();
+            Array.Sort(rows, (a, b) => ComparePhrases(a.Label, b.Label));
+            return rows;
+        }
+
         private void OpenCompletion()
         {
             string text = _text.ToString();
-            _completionStart = _caret;
-            var usable = _catalog.Phrases.Where(p => p.Label.All(c => c >= 32 && c <= 126)).ToArray();
-            CompletionRow[] rows = [];
-            // Longest word-boundary suffix with matches, including multi-word prefixes.
+            _completionStart = _completionEnd = _caret;
+            _completionCategory = null;
+            var usable = UsablePhrases.ToArray();
+            // Longest word-boundary suffix with matches, including multi-word prefixes (a GordianXI choice: retail
+            // completes only the last word).
             if (_caret > 0 && !char.IsWhiteSpace(text[_caret - 1]))
             {
                 for (int start = 0; start < _caret; start++)
                 {
-                    if (start > 0 && !char.IsWhiteSpace(text[start - 1]) && text[start - 1] != '"') continue;
+                    if (!IsWordStart(text, start)) continue;
                     if (_phrases.Any(p => start < p.Start + p.Length && _caret > p.Start)) continue;
                     string prefix = text[start.._caret];
-                    rows = usable.Where(p => p.Label.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-                        .Select(p => new CompletionRow(p.Label, p.Key)).ToArray();
-                    if (rows.Length > 0) { _completionStart = start; break; }
+                    var rows = Sorted(usable.Where(p => p.Label.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)));
+                    if (rows.Length == 0) continue;
+                    _completionStart = start;
+                    _completion = new(true, Array.AsReadOnly(rows), 0);
+                    // Only a unique prefix result is immediate; category browsing still needs confirmation.
+                    if (rows.Length == 1) SelectCompletion();
+                    return;
                 }
+                // No match: the category list stands in for the last word (retail), which Escape puts back.
+                _completionStart = LastWordStart(text);
             }
-            else rows = usable.Select(p => p.Category).Distinct().Select(c => new CompletionRow(c, 0)).ToArray();
-            _completion = new(true, Array.AsReadOnly(rows), 0, _catalog.Phrases.Count == 0 ? "Dictionary unavailable (English ROM/168/25)"
-                : _catalog.UnresolvedCount > 0 ? "Some dictionary references unavailable" : null);
-            // Only a unique prefix result is immediate; category browsing still needs confirmation.
-            if (rows.Length == 1 && rows[0].Key != 0) SelectCompletion();
+            OpenCategories(null);
         }
+
+        private static bool IsWordStart(string text, int start) => start == 0 || char.IsWhiteSpace(text[start - 1]) || text[start - 1] == '"';
+
+        // The last word before the caret, not reaching back into a chosen phrase.
+        private int LastWordStart(string text)
+        {
+            int start = _caret;
+            while (start > 0 && !IsWordStart(text, start)) start--;
+            foreach (var p in _phrases)
+                if (p.Start < _caret && p.Start + p.Length > start) start = Math.Min(_caret, p.Start + p.Length);
+            return start;
+        }
+
+        // The category list, in the dictionary's order, with <paramref name="selected"/> highlighted.
+        private void OpenCategories(string? selected)
+        {
+            var titles = UsablePhrases.Select(p => p.Category).Distinct().ToArray();
+            var rows = titles.Select(c => new CompletionRow(c, 0)).ToArray();
+            _completionCategory = null;
+            // An empty list is a missing dictionary; its notice is the menu's only row. Unresolved references are logged
+            // when the dictionary loads (ResourceManager.AutoTranslate).
+            _completion = new(true, Array.AsReadOnly(rows), Math.Max(0, Array.IndexOf(titles, selected)),
+                rows.Length == 0 ? "Dictionary unavailable (English ROM/168/25)" : null);
+        }
+
+        // Tab, Space, Up and Down: one row, wrapping at both ends (retail).
         private void MoveCompletion(int delta)
         {
             if (_completion is not { Rows.Count: > 0 } view) return;
             _completion = view with { Selected = (view.Selected + delta + view.Rows.Count) % view.Rows.Count };
         }
+
+        // PageUp and PageDown: a page of rows, stopping at the ends.
+        private void PageCompletion(int pages)
+        {
+            if (_completion is not { Rows.Count: > 0 } view) return;
+            _completion = view with { Selected = Math.Clamp(view.Selected + pages * CompletionPage, 0, view.Rows.Count - 1) };
+        }
+
         private void SelectCompletion()
         {
             if (_completion is not { Rows.Count: > 0 } view) return;
             var row = view.Rows[view.Selected];
             if (row.Key == 0)
             {
-                var rows = _catalog.Phrases.Where(p => p.Category == row.Label && p.Label.All(c => c >= 32 && c <= 126))
-                    .Select(p => new CompletionRow(p.Label, p.Key)).ToArray();
-                _completion = new(true, Array.AsReadOnly(rows), 0); return;
+                var rows = Sorted(UsablePhrases.Where(p => p.Category == row.Label));
+                _completion = new(true, Array.AsReadOnly(rows), 0);
+                _completionCategory = row.Label;
+                return;
             }
-            int removed = _caret - _completionStart;
+            int removed = _completionEnd - _completionStart;
             if (_text.Length - removed + row.Label.Length > MaxLength) return;
             int at = _completionStart;
             EditSpans(at, removed, row.Label.Length);

@@ -185,6 +185,20 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(NamePlateColor.Npc, NamePlateStyle.Color(npc, NamePlateFlags.None, local, None, None));
         }
 
+        /// <summary>
+        /// #906: every player's pet is pale cyan, yours or another's, claimed or not (retail on local LandSandBoat, West
+        /// Ronfaure, 2026-12-07: your own luopan and wyvern, another player's luopan, wyvern and Carbuncle).
+        /// </summary>
+        [Fact]
+        public void Color_PlayersPetIsPaleCyan()
+        {
+            var pet = new WorldEntity(20, 0x720, EntityType.Pet) { Name = "Azure", ClaimServerId = 9 };
+
+            Assert.Equal(NamePlateColor.Party, NamePlateStyle.Color(pet, NamePlateFlags.None, 1, None, None));
+            pet.AnimationState = 3; // dead
+            Assert.Equal(NamePlateColor.Dead, NamePlateStyle.Color(pet, NamePlateFlags.None, 1, None, None));
+        }
+
         [Fact]
         public void Color_ClassifiesMonstersByClaim()
         {

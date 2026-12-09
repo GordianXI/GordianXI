@@ -16,8 +16,11 @@ namespace Gordian.Core.World
     /// files 356-358 hold <c>m_ju</c>, <c>m_sa</c>, <c>m_ba</c>, 388-391 <c>m_wi</c>, <c>m_sa</c>, <c>m_ba</c>,
     /// <c>m_wi</c>, 392 <c>m_ad</c>, 299 / 314 / 319 <c>m_ba</c> / <c>m_gu</c> / <c>m_wi</c> (zone containers with one
     /// ZoneDef and a door record <c>_720</c>, read from the retail install 2026-10-20). **Beyond XiPackets / LandSandBoat /
-    /// xi-tools**, which do not say which file a model number names. Numbers outside that range (the second floors
-    /// 0x267-0x26A, the Ronfaure front 745) are not mapped yet.
+    /// xi-tools**, which do not say which file a model number names. The second floors 0x267-0x26A and the Ronfaure front
+    /// 745 are file 83191 + the number (<see cref="HighRoomFileBase"/>): 83806-83808 hold <c>m2_0</c> with the textures
+    /// <c>m_00</c> / <c>m_01</c> / <c>m_02</c> (San d'Oria, Bastok, Windurst, in LandSandBoat's 2F style order), 83809 the
+    /// patio's <c>m3_0</c> under a sky, 83936 <c>m_sa</c> beside the Bastok and Windurst fronts' files, each with a door
+    /// record <c>_720</c> (read from the retail install 2026-12-08, #509). **Beyond XiPackets / LandSandBoat / xi-tools.**
     /// <para>
     /// The room is drawn and walked under a map zone key of its own (<see cref="ZoneKey"/>, <see cref="WorldState.MapZoneId"/>),
     /// so the zone cache and the collision keep it apart from the city.
@@ -29,23 +32,38 @@ namespace Gordian.Core.World
 
         /// <summary>Whether a <c>MyroomMapNumber</c> names a room this client can draw.</summary>
         public static bool IsKnownRoom(int myroomMapNumber) =>
-            myroomMapNumber is 199 or 214 or 219 or (>= 0x100 and <= 0x102) or (>= 0x120 and <= 0x124);
+            myroomMapNumber is 199 or 214 or 219 or (>= 0x100 and <= 0x102) or (>= 0x120 and <= 0x124) || IsHighRoom(myroomMapNumber);
+
+        /// <summary>The second floors (0x267-0x26A, LandSandBoat's <c>GetMogHouseModelID</c>: 0x267 + the 2F style).</summary>
+        public const int SecondFloorFirst = 0x267, SecondFloorLast = 0x26A;
+
+        /// <summary>The Ronfaure front's room (LandSandBoat <c>GetMogHouseModelID</c>).</summary>
+        public const int RonfaureFrontRoom = 745;
+
+        /// <summary>The rooms above 0x200 are file this + the number, not 100 + it (#509, read from the retail install).</summary>
+        public const int HighRoomFileBase = 83191;
+
+        /// <summary>Whether a room number is a second floor.</summary>
+        public static bool IsSecondFloor(int myroomMapNumber) => myroomMapNumber is >= SecondFloorFirst and <= SecondFloorLast;
+
+        private static bool IsHighRoom(int myroomMapNumber) => IsSecondFloor(myroomMapNumber) || myroomMapNumber == RonfaureFrontRoom;
 
         /// <summary>
-        /// Whether the character's own furniture is drawn (and can be laid out) in a room: only the home nation's rooms
-        /// (0x121 San d'Oria, 0x122 Bastok, 0x123 Windurst, which LandSandBoat gives only to a character of that nation) and
-        /// the second floor reached from them (0x267-0x26A). Another nation's room (0x101 / 0x102 / 0x120), Jeuno (0x100),
-        /// Adoulin (0x124), Aht Urhgan (214) and the past fronts (199 / 219 / 745) show none (#591: retail shows and places
-        /// your furniture only in your home nation's Mog House). The room number alone says so, so a visit to a friend's
-        /// house is told apart separately (S2C 0x067's <c>UniqueNoMog</c>, <c>LocalCharSync.MogHouseOwnerId</c>).
+        /// Whether a room shows the furniture in the Mog Safes: only the home nation's rooms (0x121 San d'Oria, 0x122 Bastok,
+        /// 0x123 Windurst, which LandSandBoat gives only to a character of that nation) and the second floor reached from them
+        /// (0x267-0x26A). Another nation's room (0x101 / 0x102 / 0x120), Jeuno (0x100), Adoulin (0x124), Aht Urhgan (214) and
+        /// the past fronts (199 / 219 / 745) show none (#591: retail shows and places your furniture only in your home nation's
+        /// Mog House). On a visit the room is the host's (LandSandBoat's S2C 0x00A numbers it from the host) and the Mog Safes
+        /// hold the host's placed furniture (#509), so the same rule shows the host's; a visit is told apart separately, for
+        /// the Layout (S2C 0x067's <c>UniqueNoMog</c>, <c>LocalCharSync.MogHouseOwnerId</c>).
         /// </summary>
-        public static bool ShowsOwnFurniture(int myroomMapNumber) =>
-            myroomMapNumber is (>= 0x121 and <= 0x123) or (>= 0x267 and <= 0x26A);
+        public static bool ShowsFurniture(int myroomMapNumber) =>
+            myroomMapNumber is (>= 0x121 and <= 0x123) || IsSecondFloor(myroomMapNumber);
 
-        /// <summary>The room's DAT file id (100 + the number); false for a number not mapped.</summary>
+        /// <summary>The room's DAT file id (100 + the number, or <see cref="HighRoomFileBase"/> + it); false for a number not mapped.</summary>
         public static bool TryGetRoomFileId(int myroomMapNumber, out int fileId)
         {
-            fileId = IsKnownRoom(myroomMapNumber) ? 100 + myroomMapNumber : 0;
+            fileId = !IsKnownRoom(myroomMapNumber) ? 0 : IsHighRoom(myroomMapNumber) ? HighRoomFileBase + myroomMapNumber : 100 + myroomMapNumber;
             return fileId != 0;
         }
 
@@ -159,7 +177,7 @@ namespace Gordian.Core.World
         /// on either mode (packets/c2s/0x05e_maprect.cpp).
         /// </summary>
         public static MogHouseExitMode FloorChangeMode(int myroomMapNumber) =>
-            myroomMapNumber is >= 0x267 and <= 0x26A ? MogHouseExitMode.Mog1F : MogHouseExitMode.Mog2F;
+            IsSecondFloor(myroomMapNumber) ? MogHouseExitMode.Mog1F : MogHouseExitMode.Mog2F;
 
         /// <summary>The room number of a map zone key; false for a real zone id.</summary>
         public static bool TryGetRoomOfKey(int zoneKey, out int myroomMapNumber)

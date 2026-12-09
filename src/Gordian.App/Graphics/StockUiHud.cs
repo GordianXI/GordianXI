@@ -283,10 +283,12 @@ namespace Gordian.App.Graphics
             // Zoning (#350): retail closes the interface and the name plates the moment the player crosses, before the scene
             // fades, and opens them again as the next zone starts to fade in (the 2026-10-11 retail recording).
             bool zoning = InterfaceHidden;
+            // Your own party's ids, for the plates' and the target window's party cyan; reused each frame (#724).
+            var ownParty = _ownPartyIds;
+            ownParty.Clear();
+            foreach (var member in groups.Own) ownParty.Add(member.ServerId);
             if (namePlates != null && _font is { } plateFont && !zoning && (_hiddenElements & StockUiElement.NamePlates) == 0)
             {
-                var ownParty = new List<uint>();
-                foreach (var member in groups.Own) ownParty.Add(member.ServerId);
                 // The plates belong to the scene: they fade to black with it (the fdo? / fdi? fades) and come back with it.
                 var scene = presentation.SceneColor;
                 renderer.Opacity = presentation.InterfaceOpacity * Math.Clamp((scene.X + scene.Y + scene.Z) / 3f, 0f, 1f);
@@ -327,7 +329,7 @@ namespace Gordian.App.Graphics
                 DrawAllianceWindows(renderer, library, session, groups, width, height);
                 DrawLogWindows(renderer, library, session, party, width, height);
                 if (party?.Pet is { } petRow) DrawPetRow(renderer, session, petRow);
-                DrawTargetWindow(renderer, library, session, party?.Placement, width, height);
+                DrawTargetWindow(renderer, library, session, party?.Placement, ownParty, width, height);
                 DrawStatusIcons(renderer, library, session, width, height);
             }
             else
@@ -1152,6 +1154,8 @@ namespace Gordian.App.Graphics
             return new PartyGroups(true, own, others);
         }
 
+        /// <summary>Your own party's server ids this frame (<see cref="Render"/>), for the name colours.</summary>
+        private readonly List<uint> _ownPartyIds = new();
 
         /// <summary>
         /// The target window shows while something is targeted. By default it sits on top of the party window with a
@@ -1159,7 +1163,7 @@ namespace Gordian.App.Graphics
         /// keeps its own placement.
         /// </summary>
         private void DrawTargetWindow(StockUiRenderer renderer, UiResourceLibrary library, CharacterSession session,
-            StockUiPlacement? party, uint width, uint height)
+            StockUiPlacement? party, IReadOnlyCollection<uint> ownParty, uint width, uint height)
         {
             // The target window follows the sub-target cursor while it is up (retail note C3 and image-26, 2026-10-12).
             var picking = session.ActionService.SubTargeting;
@@ -1197,12 +1201,18 @@ namespace Gordian.App.Graphics
             renderer.DrawMenu(menu, placement, includeButtons: false, opaqueBody: true);
             Drag.Register(StockUiWindowIds.Target, menu.Frame, placement);
 
-            var partyIds = new List<uint>();
-            foreach (var member in session.Party.Members) partyIds.Add(member.ServerId);
-            var kind = StockUiTargetWindow.Classify(target, session.LocalPlayer.ServerId, partyIds);
+            // The name takes its plate's colour (#902): claims count for the whole party and alliance, the party cyan for
+            // your own party only.
+            var flags = StockUiNamePlates.FlagsOf(session, target);
+            var color = StockUiTargetWindow.NameColor(library,
+                NamePlateStyle.Color(target, flags, session.LocalPlayer.ServerId, ownParty, StockUiNamePlates.ClaimGroup(session)));
+            string? owner = StockUiTargetWindow.OwnerOf(session.World, target);
             // No HP gauge for an NPC without a name plate (#259); its name then has room for a third line (#258).
             bool showGauge = NamePlateStyle.ShowsTargetHealthBar(target, target.NamePlate);
-            StockUiTargetWindow.Draw(renderer, font, menu, placement, target.Name, target.Hpp, kind, showGauge);
+            StockUiTargetWindow.Draw(renderer, font, menu, placement, target.Name, target.Hpp, color, showGauge, owner);
+            // The plate's icon (the new adventurer "?", away...) sits above the window's top-right corner (#907).
+            var (icon, iconTint) = StockUiNamePlates.IconOf(session, target, flags);
+            StockUiTargetWindow.DrawIcon(renderer, font, placement, icon, iconTint);
 
             if (session.ActionService.IsLockedOn && picking == null) StockUiTargetWindow.DrawLockOverlay(renderer, library, placement);
         }
@@ -1638,7 +1648,7 @@ namespace Gordian.App.Graphics
         /// </summary>
         private readonly record struct PartyWindow(StockUiPlacement Placement, UiMenuFrame Frame, bool Moved, PetRow? Pet = null);
 
-        /// <summary>The pet row: the pet's name and HP, and its place beside your own party row (name's top-left, screen px).</summary>
+        /// <summary>The pet row: the pet's name and HP, and its place beside the party window's bottom row (name's top-left, screen px).</summary>
         private readonly record struct PetRow(string Name, int Hpp, float X, float Y, float Scale);
 
         /// <summary>
@@ -1671,10 +1681,10 @@ namespace Gordian.App.Graphics
             StockUiPartyWindow.Draw(renderer, font, menu, placement, rows, Layout.ShowPartyTp);
             var memberIds = groups.InGroup ? groups.Own.Take(count).Select(m => m.ServerId).ToList() : new List<uint> { session.LocalPlayer.ServerId };
             DrawRowSelector(renderer, library, session, menu, placement, memberIds);
-            // The pet beside your own row (retail image-45 / -48), unless a blood pact list shows it in its info window (image-46).
+            // The pet beside the window's bottom row (#904), unless a blood pact list shows it in its info window (image-46).
             // It is drawn after the log, which it clears (#867).
             if (session.Pet.Current is { } pet && !ShowsPetInInfo(session.ActionService.Menus)
-                && StockUiPartyWindow.PetRowPlace(menu, placement, Math.Max(0, memberIds.IndexOf(session.LocalPlayer.ServerId))) is { } petPlace)
+                && StockUiPartyWindow.PetRowPlace(menu, placement, count) is { } petPlace)
             {
                 string petName = string.IsNullOrEmpty(pet.Name) && session.World.TryGetByServerId(pet.ServerId, out var petEntity) && petEntity != null ? petEntity.Name : pet.Name;
                 result = result with { Pet = new PetRow(petName, pet.Hpp, petPlace.X, petPlace.Y, placement.Scale) };

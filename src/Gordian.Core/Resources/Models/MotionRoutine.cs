@@ -294,11 +294,20 @@ namespace Gordian.Core.Resources.Models
     /// a generator's sound pointer in the shared <c>ROM/0/0</c> rather than the actor's DAT, resolved when the action plays
     /// (<see cref="Gordian.Core.Resources.Graphics.RoutineSoundCollector.ResolveSharedPointers"/>). <see cref="TargetStepTicks"/>:
     /// for a sound from the routine's per-target block (ops 0x31 / 0x32), the ticks between one target's pass and the next's,
-    /// else 0 (<see cref="Animation.TargetPasses"/>, #773). Every pass's sound plays at the actor, as every action sound does.
+    /// else 0 (<see cref="Animation.TargetPasses"/>, #773), and <see cref="Pass"/> which target's pass it is (0 the first).
+    /// <see cref="TargetSide"/>: a sound generator that rides the action's target (attach types 2, 4 and 6, as its effects
+    /// are drawn there); with the target sound commands (<see cref="AtTarget"/>) it plays where that pass's target stands
+    /// (#875: retail plays Fire IV's <c>gs00</c> sound 3035 at its target, the chant and release at the caster).
     /// </summary>
     public sealed record RoutineSoundCue(int Tick, IReadOnlyList<int> Choices, byte Op, string TargetRoutine = "", bool Held = false,
-        string Generator = "", string SharedPointer = "", int TargetStepTicks = 0)
+        string Generator = "", string SharedPointer = "", int TargetStepTicks = 0, bool TargetSide = false, int Pass = 0)
     {
+        /// <summary>
+        /// Whether the sound plays at the action's target: a target-side sound generator, or sound command 0x0B (at the
+        /// target) or its viewer variants 0x4A / 0x53 (xi-tools docs/fx/effect_system.md, docs/reference/ps2_beta_2001.md).
+        /// </summary>
+        public bool AtTarget => TargetSide || Op is 0x0B or 0x4A or 0x53;
+
         /// <summary>Whether this cue runs a routine on the other actor rather than playing a sound.</summary>
         public bool IsTargetLink => TargetRoutine.Length > 0;
 

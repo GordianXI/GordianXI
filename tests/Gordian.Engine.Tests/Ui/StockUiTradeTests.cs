@@ -526,7 +526,7 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(StockUiTrade.Menu, window.Name);
             Assert.Equal("Cybin", window.TradePartner.Name);
             Assert.Equal(1, window.SelectedButtonId);
-            Assert.Equal(new StockUiItemHelpBar("Trade", null, null, -1), window.ItemHelpBar);
+            Assert.Equal(new StockUiItemHelpBar("Items", 5, 30, -1), window.ItemHelpBar); // the inventory's used / total (#912)
             // Worn and Ex items cannot go to a player.
             Assert.True(window.CompanionRows.Single(r => r.ItemId == BronzeCap).Greyed);
             var ex = window.CompanionRows.Single(r => r.ItemId == Signet);
@@ -543,14 +543,14 @@ namespace Gordian.Engine.Tests.Ui
             h.Place(window, 1, Seashell, 5);
             Assert.Equal(new[] { "0x034 5 1193 2 1" }, h.Sent);
             Assert.Same(window, h.Menus.Top);
-            Assert.Equal(2, window.SelectedButtonId);
+            Assert.Equal(1, window.SelectedButtonId); // the cursor stays on the slot (#913)
             Assert.Null(window.TradeSlots[0]); // not until S2C 0x025
             h.Inventory.SetMyTradeItem(1, Seashell, 5, 2);
             Assert.Equal(new StockUiTradeSlot(Seashell, 5, 2), window.TradeSlots[0]);
             window.SelectedButtonId = 1;
             Assert.Equal(Seashell, window.DescribedItem);
             var placed = window.CompanionRows.Single(r => r.ItemId == Seashell);
-            Assert.True(placed.Picked);
+            Assert.Equal(StockUiRowPlacedIn.TradeSlot, placed.PlacedIn);
             Assert.Equal("Already placed in trade slot.", placed.GreyedReason);
 
             // A single item goes in at once.
@@ -561,6 +561,117 @@ namespace Gordian.Engine.Tests.Ui
             window.SelectedButtonId = 1;
             h.Menus.Activate();
             Assert.Equal("0x034 0 1193 2 1", h.Sent.Last());
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void HelpBar_KeepsItsTitleOverThePickerAndItsPrompts_ItemsWithAPlayer_TradeWithAnNpc(bool npc)
+        {
+            // Retail on local LSB, 2026-12-07 (#912): "Items 2/80" over a player trade, its picker, the count prompt and the
+            // gil prompt; "Trade" (no fraction) over the hand-over window and its prompts. Never "No. of Items".
+            var h = new Harness();
+            StockUiOpenMenu window;
+            if (npc)
+            {
+                h.MainMenuTrade(h.Known[NpcId]);
+                window = h.Menus.TradeWindow!;
+            }
+            else
+            {
+                window = h.Open();
+            }
+            var expected = npc ? ("Trade", (int?)null, (int?)null) : ("Items", 5, 30);
+            void AssertBar(StockUiOpenMenu drawn)
+            {
+                var bar = drawn.ItemHelpBar!.Value;
+                Assert.Equal(expected, (bar.Title, bar.Numerator, bar.Denominator));
+            }
+
+            AssertBar(window);
+            window.SelectedButtonId = 1;
+            h.Menus.Activate();
+            var list = h.Menus.Top!;
+            Assert.Null(window.ItemHelpBar); // the picker draws it
+            AssertBar(list);
+            Harness.Select(list, Seashell);
+            h.Menus.Activate();
+            Assert.True(h.Menus.Top!.IsQuantity);
+            AssertBar(list);
+            h.Menus.CloseTop();
+            h.Menus.CloseTop();
+
+            window.SelectedButtonId = StockUiTrade.GilButton;
+            h.Menus.Activate();
+            Assert.Equal(StockUiAuction.PriceMenu, h.Menus.Top!.Name);
+            AssertBar(window);
+        }
+
+        [Fact]
+        public void PlacingInTheHandOver_KeepsTheCursorOnTheSlot_AndMarksTheRowPlaced()
+        {
+            var h = new Harness();
+            h.MainMenuTrade(h.Known[NpcId]);
+            var window = h.Menus.TradeWindow!;
+            h.Place(window, 3, FireCrystal, 1);
+            Assert.Equal(3, window.SelectedButtonId);
+            Assert.Equal(new StockUiTradeSlot(FireCrystal, 1, 1), window.TradeSlots[2]);
+            Assert.Equal(StockUiRowPlacedIn.TradeSlot, window.CompanionRows.Single(r => r.ItemId == FireCrystal).PlacedIn);
+            Assert.Equal(StockUiRowPlacedIn.None, window.CompanionRows.Single(r => r.ItemId == Seashell).PlacedIn);
+        }
+
+        [Fact]
+        public void EachSideKeepsItsSelection_AndOnlyTheSideWithTheCursorIsActive()
+        {
+            // Retail on local LSB, 2026-12-07 (#913 follow-up): our side and the partner's each keep their last selected
+            // slot (slot 1 at first); neither is active while the picker or a prompt has the cursor.
+            var h = new Harness();
+            var window = h.Open();
+            Assert.Equal(StockUiTradeSide.Own, window.TradeActiveSide);
+            Assert.Equal((1, 0), (window.TradeOwnSelection, window.TradePartnerSelection));
+
+            window.SelectedButtonId = 7;
+            window.SelectedButtonId = StockUiTrade.PartnerSlotBase + 2;
+            Assert.Equal(StockUiTradeSide.Partner, window.TradeActiveSide);
+            Assert.Equal((7, 2), (window.TradeOwnSelection, window.TradePartnerSelection));
+
+            window.SelectedButtonId = StockUiTrade.GilButton;
+            Assert.Equal(StockUiTradeSide.Own, window.TradeActiveSide);
+            Assert.Equal((StockUiTrade.GilButton, 2), (window.TradeOwnSelection, window.TradePartnerSelection));
+            h.Menus.Activate(); // the gil prompt
+            Assert.Equal(StockUiTradeSide.None, window.TradeActiveSide);
+            h.Menus.CloseTop();
+            Assert.Equal(StockUiTradeSide.Own, window.TradeActiveSide);
+        }
+
+        [Fact]
+        public void UnderTheCountPrompt_ThePickerAndThePromptHideTheirCursor()
+        {
+            var h = new Harness();
+            var window = h.Open();
+            window.SelectedButtonId = 1;
+            h.Menus.Activate();
+            var list = h.Menus.Top!;
+            Assert.False(list.HidesTradeCursor);
+            Assert.Equal(StockUiTradeSide.None, window.TradeActiveSide);
+            Harness.Select(list, Seashell);
+            h.Menus.Activate();
+            var prompt = h.Menus.Top!;
+            Assert.True(prompt.IsQuantity);
+            Assert.True(prompt.HidesTradeCursor);
+            Assert.True(list.HidesTradeCursor);
+            Assert.False(window.HidesTradeCursor);
+        }
+
+        [Theory]
+        [InlineData(FireCrystal, 1u, true)]   // one from a stack: "1"
+        [InlineData(FireCrystal, 12u, true)]
+        [InlineData(BronzeKnife, 1u, false)]  // an item that does not stack: no count
+        [InlineData(0x7FFF, 1u, false)]       // not in the item tables
+        [InlineData(0x7FFF, 2u, true)]
+        public void ShowsCount_OnItemsThatStack_EvenOne(ushort itemId, uint count, bool shows)
+        {
+            Assert.Equal(shows, StockUiTrade.ShowsCount(new StockUiTradeSlot(itemId, count, 1), id => Records.GetValueOrDefault(id)));
         }
 
         [Fact]

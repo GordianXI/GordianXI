@@ -235,8 +235,7 @@ namespace Gordian.App.Graphics
             }
             renderer.DrawText(font, "G", placement.X + PriceGilX * s, y, s);
             float ts = s * StockUiPartyWindow.TextScale;
-            uint cap = menu.PriceFor == StockUiAuctionPriceFor.Bid && menu.Inventory != null
-                ? Math.Min(StockUiShop.Gil(menu.Inventory), StockUiAuction.MaxPrice) : StockUiAuction.MaxPrice;
+            uint cap = StockUiAuction.PriceCap(menu.PriceFor, StockUiShop.Gil(menu.Inventory));
             renderer.DrawText(font, "/" + StockUiShop.FormatPrice(cap), placement.X + PriceCapX * s, placement.Y + PriceCapY * s, ts);
             if (menu.Inventory != null && library.TryGetMenu(StockUiItems.GilMenu, out var gil))
             {

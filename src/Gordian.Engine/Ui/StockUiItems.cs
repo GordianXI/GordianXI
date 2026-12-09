@@ -45,15 +45,31 @@ namespace Gordian.Engine.Ui
         Picker,
     }
 
+    /// <summary>Where an item list row's stack is already placed, which colours its name in the list beside that window.</summary>
+    public enum StockUiRowPlacedIn
+    {
+        None = 0,
+
+        /// <summary>In the synthesis grid: red (the 2026-10-16 video; PROVISIONAL shade).</summary>
+        SynthesisGrid,
+
+        /// <summary>
+        /// In a trade window's slot: orange, and still refused with "Already placed in trade slot." (retail on local LSB,
+        /// 2026-12-07, #913).
+        /// </summary>
+        TradeSlot,
+    }
+
     /// <summary>
     /// One row of an item list (the Items and Equipment windows share the list, #351 / #352): the item, its count and where
     /// it lives (sent in C2S 0x037 / 0x028 / 0x029 / 0x050). <see cref="Greyed"/> rows show why on Confirm
     /// (<see cref="GreyedReason"/>); <see cref="Equipped"/> marks an item worn in some slot; <see cref="IsStorageOptions"/> is
-    /// the Equipment list's first row, "Storage Options ▶", which opens the storage choice.
+    /// the Equipment list's first row, "Storage Options ▶", which opens the storage choice; <see cref="PlacedIn"/> marks a
+    /// stack already in the synthesis grid or a trade slot.
     /// </summary>
     public readonly record struct StockUiItemRow(ushort ItemId, string Name, uint Count, ContainerId Container, byte Slot,
         int StackSize = 1, bool Equipped = false, bool Greyed = false, string? GreyedReason = null, bool IsStorageOptions = false,
-        StockUiSetRowAction SetAction = StockUiSetRowAction.None, bool Picked = false)
+        StockUiSetRowAction SetAction = StockUiSetRowAction.None, StockUiRowPlacedIn PlacedIn = StockUiRowPlacedIn.None)
     {
         /// <summary>A linkshell item's colour (<see cref="StockUiItems.LinkshellColorOf"/>): its icon is drawn in it; 0 for other items.</summary>
         public ushort LinkshellColor { get; init; }

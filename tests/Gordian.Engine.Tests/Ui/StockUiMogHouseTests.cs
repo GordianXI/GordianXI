@@ -110,7 +110,9 @@ namespace Gordian.Engine.Tests.Ui
         {
             public readonly List<string> Sent = new();
             public bool OnSecondFloor { get; set; }
+            public bool ShowsFurniture { get; set; } = true;
             public bool ShowsOwnFurniture { get; set; } = true;
+            public bool Visiting { get; set; }
 
             private Task Record(string packet)
             {
@@ -196,13 +198,6 @@ namespace Gordian.Engine.Tests.Ui
                 list.SelectedButtonId = list.ItemRows.ToList().FindIndex(r => r.ItemId == itemId) + 1;
                 Menus.Activate();
             }
-
-            public async Task AnswerYesNoAsync(bool yes)
-            {
-                for (int i = 0; i < 200 && Menus.Top?.Name != StockUiMenuEntries.MessageYesNoMenu; i++) await Task.Delay(5);
-                Choose(yes ? 1 : 2);
-                for (int i = 0; i < 200 && House.Sent.Count == 0 && yes; i++) await Task.Delay(5);
-            }
         }
 
         private static byte[] Ext(bool installed, byte x, byte z, byte rotation)
@@ -235,10 +230,29 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
+        public void OnAVisit_TheHostsFurnitureShows_AndLayoutIsGreyed()
+        {
+            // #509: a visitor's Mog Safes hold the host's placed pieces (LandSandBoat SendInventory): they are drawn, not laid out.
+            var h = new Harness();
+            h.House.ShowsOwnFurniture = false;
+            int read = 0;
+            h.Menus.MogHouseFurnitureRead += () => read++;
+            h.Menus.OnMogHouseFurnitureChanged();
+            Assert.Equal(1, read);
+            Assert.NotEmpty(h.Menus.MogHouseLayout.Pieces);
+            Assert.True(h.Menus.OpenMoogleMenu());
+            Assert.True(h.Menus.Top!.IsGreyed(StockUiMogHouse.LayoutButton));
+            h.Choose(StockUiMogHouse.LayoutButton);
+            Assert.False(h.Menus.MogHouseLayout.Active);
+            Assert.Empty(h.House.Sent);
+        }
+
+        [Fact]
         public void AwayFromTheHomeNationsHouse_NoFurnitureShows_AndLayoutIsGreyed()
         {
-            // #591 / #509: another city's house, or a visit, shows none of your furniture, and Layout cannot start.
+            // #591 / #509: another city's house shows no furniture, and Layout cannot start.
             var h = new Harness();
+            h.House.ShowsFurniture = false;
             h.House.ShowsOwnFurniture = false;
             h.Menus.OnMogHouseFurnitureChanged();
             Assert.Empty(h.Menus.MogHouseLayout.Pieces);
@@ -250,6 +264,7 @@ namespace Gordian.Engine.Tests.Ui
 
             // Back home the pieces come back and Layout works.
             h.Menus.CloseAll();
+            h.House.ShowsFurniture = true;
             h.House.ShowsOwnFurniture = true;
             h.Menus.OnMogHouseFurnitureChanged();
             Assert.NotEmpty(h.Menus.MogHouseLayout.Pieces);
@@ -473,6 +488,49 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Empty(h.Menus.Top!.LabelImages);
         }
 
+        /// <summary>
+        /// On a visit the main menu's Mog House row is greyed with help 42, "You cannot open the Mog House menu while in another
+        /// person's Mog House.", and Confirm opens nothing (retail visitor on LSB, 2026-12-08, #509).
+        /// </summary>
+        [Fact]
+        public void MainMenu_OnAVisit_GreysMogHouse()
+        {
+            var h = new Harness();
+            h.House.Visiting = true;
+            Assert.True(h.Menus.OpenMainMenu());
+            var main = h.Menus.Top!;
+            Assert.True(main.IsGreyed(StockUiMogHouse.MainMenuButton));
+            Assert.Equal(StockUiMogHouse.VisitingMogHouseHelp, main.HelpTextIdOf(main.Menu.FindButton(StockUiMogHouse.MainMenuButton)!));
+            main.SelectedButtonId = StockUiMogHouse.MainMenuButton;
+            Assert.Equal(("t9", "h42"), StockUiMenuHelpBar.Of(main, id => $"t{id}", id => $"h{id}"));
+            h.Menus.Activate();
+            Assert.Same(main, h.Menus.Top);
+        }
+
+        /// <summary>
+        /// The help bar reads the Mog House's own lines (#509): "Mog House" / "Open the Mog House menu." over the main menu's
+        /// Mog House row, which the DAT gives Map's, and "Close Mog House" / "Close your Mog House to visitors." over Close Mog
+        /// (retail on local LSB, 2026-12-08).
+        /// </summary>
+        [Fact]
+        public void HelpBar_ReadsTheMogHouseRows()
+        {
+            var h = new Harness();
+            Assert.True(h.Menus.OpenMainMenu());
+            var main = h.Menus.Top!;
+            main.SelectedButtonId = StockUiMogHouse.MainMenuButton;
+            Assert.Equal(("t9", "h41"), StockUiMenuHelpBar.Of(main, id => $"t{id}", id => $"h{id}"));
+
+            h.Menus.CloseAll();
+            h.Moogle(StockUiMogHouse.OpenHouseButton);
+            var moogle = h.Menus.Top!;
+            Assert.Equal(StockUiMogHouse.OpenHouseButton, moogle.SelectedButtonId);
+            Assert.Equal(("t148", "h667"), StockUiMenuHelpBar.Of(moogle, id => $"t{id}", id => $"h{id}"));
+            h.Choose(StockUiMogHouse.OpenHouseButton);
+            // Closed again: the override is gone (this test menu's Open Mog button carries no help of its own).
+            Assert.Null(StockUiMenuHelpBar.Of(moogle, id => $"t{id}", id => $"h{id}").Help);
+        }
+
         /// <summary>#657: the mannequin's worn piece is described with the marks of its Storage item (an augmented cap: Aug, Ex).</summary>
         [Fact]
         public void Mannequin_DescribesTheWornPiecesMarks()
@@ -654,13 +712,14 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(new[] { $"0x0FB {SimpleBed} {(byte)ContainerId.MogSafe}:1" }, h.House.Sent);
         }
 
+        /// <summary>Open Mog and Close Mog act at once, asking nothing (retail host on LSB, 2026-12-08, #509).</summary>
         [Fact]
-        public async Task OpenMog_ReadsCloseMog_AndGreysLayoutAndRemodel()
+        public void OpenMog_ReadsCloseMog_AndGreysLayoutAndRemodel()
         {
             var h = new Harness();
             h.Moogle(6);
-            await h.AnswerYesNoAsync(true);
             Assert.Equal(new[] { "0x0CB Open" }, h.House.Sent);
+            Assert.Empty(h.Notices);
             Assert.True(h.Menus.MogHouseOpenToVisitors);
 
             // The menu stays up with the new look.
@@ -674,7 +733,6 @@ namespace Gordian.Engine.Tests.Ui
 
             h.House.Sent.Clear();
             h.Choose(StockUiMogHouse.OpenHouseButton);
-            await h.AnswerYesNoAsync(true);
             Assert.Equal(new[] { "0x0CB Close" }, h.House.Sent);
             Assert.False(h.Menus.MogHouseOpenToVisitors);
             Assert.Empty(h.Menus.Top!.LabelImages);

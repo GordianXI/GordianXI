@@ -72,12 +72,14 @@ namespace Gordian.App.Graphics
         /// of the Trusts' lines (U+FF5E, CP932 0x8160, cell 128: retail prints Kupipi's "You can entrust e～verything to the
         /// meticulous Kupipi!" with it, local LSB 2026-12-06, #815), and the male and female signs of the item info window's race
         /// shorthand (U+2642 ♂ CP932 0x8189, cell 168; U+2640 ♀ 0x818A, cell 169; "All ♂", "H♀", #893: checked on a dump of the
-        /// English menu DAT's sheet, 2026-12-07).
+        /// English menu DAT's sheet, 2026-12-07), and the lenticular brackets of the auto-translate categories' titles (U+3010 【
+        /// CP932 0x8179, cell 153; U+3011 】 0x817A, cell 154: the dictionary's "【Greetings】", which retail's auto-translate menu
+        /// draws with them; #845, checked on a dump of the sheet, 2026-12-08).
         /// </summary>
         private static readonly (char Char, int Cell)[] Symbols =
         {
             ('→', 199), ('♪', 238), ('※', 197), ('☆', 184), ('★', 185), ('○', 186), ('●', 187), ('◎', 188), ('◇', 189), ('◆', 190),
-            ('□', 191), ('■', 192), ('△', 193), ('▲', 194), ('▽', 195), ('▼', 196), ('～', 128), ('♂', 168), ('♀', 169),
+            ('□', 191), ('■', 192), ('△', 193), ('▲', 194), ('▽', 195), ('▼', 196), ('～', 128), ('♂', 168), ('♀', 169), ('【', 153), ('】', 154),
         };
 
         private readonly float[] _advances = new float[AsciiCount + Symbols.Length];

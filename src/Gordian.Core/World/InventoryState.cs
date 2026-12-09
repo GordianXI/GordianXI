@@ -385,11 +385,38 @@ namespace Gordian.Core.World
         {
             int idx = (int)container;
             if (idx < 0 || idx >= _containers.Length) return;
+            ClearItems(idx, null);
+        }
 
+        /// <summary>Empties a container under the lock, adding the slots it held to <paramref name="removed"/> when given.</summary>
+        private void ClearItems(int idx, List<(ContainerId Container, byte Slot)>? removed)
+        {
             lock (_lock)
             {
-                _containers[idx]._items.Clear();
+                var items = _containers[idx]._items;
+                if (removed != null)
+                {
+                    foreach (byte slot in items.Keys) removed.Add(((ContainerId)idx, slot));
+                }
+                items.Clear();
             }
+        }
+
+        /// <summary>
+        /// Empties the Mog Safes at a zone-in (#509): the server sends every container again after it (LandSandBoat
+        /// <c>charutils::SendInventory</c> from C2S 0x00C), and a visit swaps what the Mog Safes hold, so slots it does not
+        /// resend must not keep the last zone's pieces. A visitor's safes hold the host's placed furniture at slots 1-N instead
+        /// of their own; their own come back at the zone-in after the visit. The slots removed are raised through
+        /// <see cref="ItemChanged"/>. The mannequins' looks stay: S2C 0x026 may come before or after S2C 0x00A, and the server
+        /// sends one for every mannequin in the room, so a look is only read for a mannequin it has just described.
+        /// </summary>
+        /// <returns>How many slots were emptied.</returns>
+        internal int ClearMogSafesForZoneIn()
+        {
+            var removed = new List<(ContainerId Container, byte Slot)>();
+            foreach (var container in MogHouseFurniture.Containers) ClearItems((int)container, removed);
+            foreach (var (container, slot) in removed) ItemChanged?.Invoke(container, slot, null);
+            return removed.Count;
         }
 
         #endregion

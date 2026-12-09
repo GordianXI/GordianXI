@@ -62,7 +62,8 @@ namespace Gordian.App.Graphics
             // into their frame: it is retail's marker for the lowest Maximum lines value, 4 of 20 (retail capture 2026-10-18,
             // image-2). It stays drawn, under the fill, as in retail.
             renderer.DrawMenu(definition, placement, includeButtons: false,
-                opaqueBody: true, frameImage: menu.FrameImage,
+                // A trade side without the cursor is see-through, as the unselected log (#913 follow-up).
+                opaqueBody: !menu.IsTradeWindow || menu.TradeActiveSide == StockUiTradeSide.Own, frameImage: menu.FrameImage,
                 // A client-sized frame stretches its images from their authored height to its own: a Status page fitted
                 // to its rows, or an event query with more or fewer rows than the DAT's three, so the background meets
                 // the bottom border (round 2, O7).
@@ -80,7 +81,8 @@ namespace Gordian.App.Graphics
                 // a deeper one; the darkening glyph shadows keep their colour. A button's alternate (kind 4) image is
                 // the greyed look where the controller says so (Invite you cannot send, chat modes without a
                 // linkshell or Unity); elsewhere (Synthesis, Party, Gamepad) its meaning is still unknown, so it is not drawn.
-                bool isSelected = button.ButtonId == menu.SelectedButtonId;
+                // A trade window tints each side's last selection, the cursor's or not (#913 follow-up).
+                bool isSelected = button.ButtonId == (menu.IsTradeWindow ? menu.TradeOwnSelection : menu.SelectedButtonId);
                 float bx = placement.X + button.X * s, by = placement.Y + button.Y * s;
                 // A label the controller swaps in (the Party lists' "Play Solo" while seeking, #489) stands for the button's own.
                 if ((menu.LabelImages.TryGetValue(button.ButtonId, out var swapped) && library.TryGetImage(swapped, out var label))
@@ -384,7 +386,10 @@ namespace Gordian.App.Graphics
             // So does the trade window's gil field (round 1 of the 2026-10-31 test, image-25).
             string? cursorGroup = ((menu.IsCheck || menu.IsMannequinWindow) && selected?.ButtonId == StockUiCheck.ViewWaresButton) || (menu.IsTradeWindow && selected?.ButtonId == StockUiTrade.GilButton)
                 ? DefaultCursorGroup : null;
-            if (selected != null) DrawMenuCursor(renderer, library, frame, selected, placement, timestamp, cursorGroup);
+            // A trade window's cursor only while it has the cursor: under the picker or a prompt, only the tint marks the
+            // selection; the picker and its count prompt hide theirs under the prompt (#913 follow-up).
+            bool hidden = (menu.IsTradeWindow && menu.TradeActiveSide == StockUiTradeSide.None) || menu.HidesTradeCursor;
+            if (selected != null && !hidden) DrawMenuCursor(renderer, library, frame, selected, placement, timestamp, cursorGroup);
         }
 
         /// <summary>

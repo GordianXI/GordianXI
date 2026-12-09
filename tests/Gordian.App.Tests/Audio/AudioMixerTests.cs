@@ -93,7 +93,7 @@ namespace Gordian.App.Tests.Audio
         public void PositionalVoice_FadesWithDistanceAndPans()
         {
             var mixer = new AudioMixer();
-            mixer.SetListener(Vector3.Zero, Vector3.UnitX);
+            mixer.SetListener(Vector3.Zero, Vector3.UnitX, Vector3.UnitZ);
             int far = mixer.Play(Constant(10000, 48000, loop: 0).Open(), AudioCategory.Zone,
                 emitter: new AudioEmitter(new Vector3(100, 0, 0), 5, 50));
             short[] output = Mix(mixer, 64);
@@ -102,6 +102,22 @@ namespace Gordian.App.Tests.Audio
             output = Mix(mixer, 64);
             Assert.True(output[41] > output[40], "a source on the listener's right is louder on the right");
             Assert.True(output[41] > 0);
+        }
+
+        /// <summary>#876: a decaying voice falls its rate in dB every second and stops once it is 60 dB down.</summary>
+        [Fact]
+        public void Decay_FallsInDecibelsPerSecond_AndStops()
+        {
+            var mixer = new AudioMixer();
+            int handle = mixer.Play(Constant(10000, 48000, loop: 0).Open(), AudioCategory.Effects);
+            Mix(mixer, 64);
+            mixer.Decay(handle, 20f);
+            short[] output = Mix(mixer, 24000);
+            Assert.InRange(20f * MathF.Log10(output[^2] / 10000f), -10.5f, -9.5f);
+            Mix(mixer, 48000 * 2);
+            Assert.True(mixer.IsPlaying(handle));
+            Mix(mixer, 48000 + 4800);
+            Assert.False(mixer.IsPlaying(handle));
         }
 
         [Fact]

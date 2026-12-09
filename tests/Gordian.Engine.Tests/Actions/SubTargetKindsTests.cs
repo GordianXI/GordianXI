@@ -49,18 +49,18 @@ namespace Gordian.Engine.Tests.Actions
             };
 
             // The caster in a party with a player and her trust, an alliance member, and, outside both, a player with a
-            // pet the server sends as a monster (only his S2C 0x00D names it) and a trust of his. The caster's own wyvern,
-            // the party member's pet, a monster and a gate guard stand by.
+            // pet (the server sends it as a monster; Core types it a pet from his S2C 0x00D, #906) and a trust of his. The
+            // caster's own wyvern, the party member's pet, a monster and a gate guard stand by.
             Player(SelfId, SelfIndex, "Bevel", 0, partyNumber: 0);
             Player(FriendId, 0x11, "Quadrant", 0x722, partyNumber: 0);
             Add(new WorldEntity(OwnTrustId, 0x700, EntityType.Trust) { Name = "Excenmille", OwnerTargetIndex = SelfIndex }, 3);
             _party.UpsertMember(new PartyMember { ServerId = OwnTrustId, TargetIndex = 0x700, Name = "Excenmille", MemberNumber = 2 });
             Player(AllyId, 0x12, "Tally", 0, partyNumber: 1);
             Player(StrangerId, StrangerIndex, "Vernier", 0x720, partyNumber: null);
-            Add(new WorldEntity(StrangerPetId, 0x720, EntityType.Monster) { Name = "Azure" }, 6);
+            Add(new WorldEntity(StrangerPetId, 0x720, EntityType.Pet) { Name = "Azure", OwnerTargetIndex = StrangerIndex }, 6);
             Add(new WorldEntity(StrangerTrustId, 0x701, EntityType.Trust) { Name = "Volker", OwnerTargetIndex = StrangerIndex }, 7);
-            Add(new WorldEntity(OwnPetId, OwnPetIndex, EntityType.Monster) { Name = "Wyvern" }, 8);
-            Add(new WorldEntity(FriendPetId, 0x722, EntityType.Monster) { Name = "BlackbeardRandy" }, 9);
+            Add(new WorldEntity(OwnPetId, OwnPetIndex, EntityType.Pet) { Name = "Wyvern", OwnerTargetIndex = SelfIndex }, 8);
+            Add(new WorldEntity(FriendPetId, 0x722, EntityType.Pet) { Name = "BlackbeardRandy", OwnerTargetIndex = 0x11 }, 9);
             Add(new WorldEntity(HareId, 0x30, EntityType.Monster) { Name = "Forest Hare" }, 10);
             Add(new WorldEntity(GuardId, 0x31, EntityType.Npc) { Name = "Colmaie" }, 11);
         }

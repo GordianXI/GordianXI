@@ -13,9 +13,9 @@ namespace Gordian.App.Graphics
     /// <summary>
     /// The furniture of the character's own Mog House (#93), rebuilt every frame from the Mog Safes' placements: the retail client
     /// draws the pieces itself, the zone DAT has none of them. The piece in hand is drawn where it is held. A piece without a mesh
-    /// (mannequins, the statues) is left out. Only the home nation's house (and its second floor) shows the character's own
-    /// furniture: in another city's house or on a visit the layout holds no pieces (#591,
-    /// <c>StockUiMenuController.RefreshFurniture</c>), so nothing is drawn.
+    /// (mannequins, the statues) is left out. Only a home nation's house (and its second floor) shows furniture: the
+    /// character's own, or on a visit the host's, which the server puts in the visitor's Mog Safes (#509). In another city's
+    /// house the layout holds no pieces (#591, <c>StockUiMenuController.RefreshFurniture</c>), so nothing is drawn.
     /// </summary>
     public static class MogHouseFurnitureScene
     {

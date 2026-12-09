@@ -431,6 +431,16 @@ namespace Gordian.Engine.Tests.Ui
             return price;
         }
 
+        [Theory]
+        [InlineData(StockUiAuctionPriceFor.Bid, 12_355u, 12_355u)]
+        [InlineData(StockUiAuctionPriceFor.TradeGil, 12_355u, 12_355u)] // the gil prompt reads "/12,355 G" (#911)
+        [InlineData(StockUiAuctionPriceFor.TradeGil, 0u, 0u)]
+        [InlineData(StockUiAuctionPriceFor.Sell, 12_355u, StockUiAuction.MaxPrice)]
+        public void PriceCap_IsTheGilHeld_ForABidAndATradesGil(StockUiAuctionPriceFor purpose, uint gil, uint cap)
+        {
+            Assert.Equal(cap, StockUiAuction.PriceCap(purpose, gil));
+        }
+
         [Fact]
         public void StepPrice_FollowsRetailsDigitCursor()
         {

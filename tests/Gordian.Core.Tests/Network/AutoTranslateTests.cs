@@ -1,5 +1,4 @@
 using System;
-using System.Buffers.Binary;
 using System.Text;
 using Gordian.Core.Network;
 using Gordian.Core.Network.Packets;
@@ -9,18 +8,8 @@ using Xunit;
 namespace Gordian.Core.Tests.Network;
 public class AutoTranslateTests
 {
-    public static byte[] Dictionary(string label = "Synthetic greeting")
-    {
-        var text = Encoding.ASCII.GetBytes(label);
-        var data = new byte[76 + 6 + text.Length];
-        data[0] = data[1] = 2; data[2] = 1;
-        Encoding.ASCII.GetBytes("Test category").CopyTo(data, 4);
-        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(68), 1);
-        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(72), (uint)(6 + text.Length));
-        data[76] = data[77] = 2; data[78] = 1; data[79] = 5;
-        data[80] = (byte)(text.Length + 1); text.CopyTo(data, 81);
-        return data;
-    }
+    public static byte[] Dictionary(string label = "Synthetic greeting") =>
+        AutoTranslateDatBuilder.Build([("Test category", [label])], firstEntry: 5);
     [Fact]
     public void LiteralDictionaryIdentitySurvivesWireAndIncomingDisplay()
     {

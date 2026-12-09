@@ -189,6 +189,7 @@ namespace Gordian.Engine.Ui
             {
                 if (_selectedButtonId != value) ResetDescriptionPage(); // the item description starts on its first page
                 _selectedButtonId = value;
+                if (IsTradeWindow) NoteTradeSelection(value);
             }
         }
 

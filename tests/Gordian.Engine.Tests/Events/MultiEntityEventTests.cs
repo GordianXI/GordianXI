@@ -493,6 +493,9 @@ namespace Gordian.Engine.Tests.Events
             Assert.Equal(288, room);
             Assert.Equal(388, Gordian.Core.Resources.ZoneDataLoader.GetZoneModelFileId(key));
             Assert.Equal(540, EventDialogController.EventZoneKey(540));
+            // The rooms from 0x200 are also stage zone ids and stay zones for events (#509).
+            Assert.Equal(615, EventDialogController.EventZoneKey(615));
+            Assert.Equal(745, EventDialogController.EventZoneKey(745));
             Assert.Equal(192, EventDialogController.EventZoneKey(192));
         }
 

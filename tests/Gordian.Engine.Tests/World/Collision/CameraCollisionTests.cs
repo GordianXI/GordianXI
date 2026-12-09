@@ -2,7 +2,9 @@
 using System.Numerics;
 using Gordian.Engine.Graphics;
 using Gordian.Core.Resources.Graphics;
+using Gordian.Core.Resources;
 using Gordian.Core.World.Collision;
+using Gordian.Tests.Shared;
 using Xunit;
 
 namespace Gordian.Engine.Tests.World.Collision
@@ -32,6 +34,12 @@ namespace Gordian.Engine.Tests.World.Collision
             Assert.Equal(0.5f, f, 3);
             Assert.False(wall.TryRaycast(new Vector3(0, 0, 0), new Vector3(-4, 0, 0), true, out _));
             Assert.False(WallAtX5(cameraTransparent: true).TryRaycast(new Vector3(0, 0, 0), new Vector3(-10, 0, 0), true, out _));
+
+            // A segment starting on the wall touches it at once, unless the start clearance lets it go (#927).
+            Assert.True(wall.TryRaycast(new Vector3(-5, 0, 0), new Vector3(0, 0, 0), true, out f));
+            Assert.Equal(0f, f, 3);
+            Assert.False(wall.TryRaycast(new Vector3(-5, 0, 0), new Vector3(0, 0, 0), true, out _, startClearance: 0.01f));
+            Assert.True(wall.TryRaycast(new Vector3(0, 0, 0), new Vector3(-10, 0, 0), true, out _, startClearance: 0.01f));
         }
 
         [Fact]
@@ -58,6 +66,67 @@ namespace Gordian.Engine.Tests.World.Collision
             camera.Update(Vector3.Zero, 0f, 0f, 10f, 1f, 0.1f);
             float eased = Vector3.Distance(camera.Position, camera.Target);
             Assert.InRange(eased, 5.5f, 6.0f); // 4.7 + 10 * 0.1
+        }
+
+        /// <summary>
+        /// #927: a wall through the look-at point itself (a character placed exactly on a wall's line) is not between it
+        /// and the camera, so the camera keeps its distance on either side, as retail's does.
+        /// </summary>
+        [Theory]
+        [InlineData(0f)]   // toward display +X, across the wall
+        [InlineData(180f)] // toward display -X
+        [InlineData(90f)]  // along the wall
+        public void WallThroughTheLookAtPoint_DoesNotPullTheCameraIn(float yaw)
+        {
+            var camera = new ViewportCamera { EyeOffset = Vector3.Zero, Collision = WallAtX5() };
+            camera.Update(new Vector3(5f, 0f, 0f), 0f, yaw, 6f, 1f, 0.016f);
+            Assert.Equal(6f, Vector3.Distance(camera.Position, camera.Target), 3);
+        }
+
+        /// <summary>
+        /// #927: a wall closer to the look-at point than the margin pulls the camera in no closer than
+        /// <see cref="ViewportCamera.MinCollisionDistance"/>; with the eye on the look-at point the view matrix was NaN and
+        /// the whole frame drew as the fog colour.
+        /// </summary>
+        [Fact]
+        public void WallRightBehindTheLookAtPoint_LeavesTheViewDefined()
+        {
+            var camera = new ViewportCamera { EyeOffset = Vector3.Zero, Collision = WallAtX5() };
+            camera.Update(new Vector3(4.9f, 0f, 0f), 0f, 0f, 6f, 1f, 0.016f);
+            Assert.Equal(ViewportCamera.MinCollisionDistance, Vector3.Distance(camera.Position, camera.Target), 3);
+            AssertFinite(camera.ViewProjectionMatrix);
+        }
+
+        /// <summary>
+        /// #927 on the retail data: West Ronfaure's gate corner at server (-150, -60, 262), where a <c>!pos</c> puts the
+        /// character on a 45-degree wall's line. Every orbit angle draws a defined view, and the camera behind a character
+        /// facing north (yaw 270) stays out at its distance, as retail's does there.
+        /// </summary>
+        [Fact]
+        public void WestRonfaureGateCorner_KeepsTheCameraOutOfTheWall()
+        {
+            RetailData.SkipIfMissing();
+            var rm = new ResourceManager(RetailData.GameDirectory!);
+            rm.InitializeFileTable();
+            var collision = rm.TryLoadZoneCollision(100);
+            Assert.NotNull(collision);
+            var feet = ViewportCamera.ServerToDisplay(new Vector3(-150f, -60f, 262f));
+            for (int yaw = 0; yaw < 360; yaw += 15)
+            {
+                var camera = new ViewportCamera { Collision = collision };
+                camera.Update(feet, 15f, yaw, 8f, 16f / 9f, 0f);
+                AssertFinite(camera.ViewProjectionMatrix);
+                Assert.True(Vector3.Distance(camera.Position, camera.Target) >= ViewportCamera.MinCollisionDistance - 1e-4f, $"yaw {yaw}");
+            }
+            var behind = new ViewportCamera { Collision = collision };
+            behind.Update(feet, 15f, 270f, 8f, 16f / 9f, 0f);
+            Assert.Equal(8f, Vector3.Distance(behind.Position, behind.Target), 2);
+        }
+
+        private static void AssertFinite(Matrix4x4 m)
+        {
+            foreach (float v in new[] { m.M11, m.M12, m.M13, m.M14, m.M21, m.M22, m.M23, m.M24, m.M31, m.M32, m.M33, m.M34, m.M41, m.M42, m.M43, m.M44 })
+                Assert.True(float.IsFinite(v));
         }
 
         [Fact]

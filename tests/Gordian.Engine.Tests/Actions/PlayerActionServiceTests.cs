@@ -281,16 +281,13 @@ namespace Gordian.Engine.Tests.Actions
             Assert.False(_combatState.IsEngaged);
         }
 
-        /// <summary>
-        /// #739 review: a pet entity (S2C 0x00E SubKind 6) goes to the server, since Mamool Ja, Lamia and Troll monsters arrive
-        /// that way as well as automatons.
-        /// </summary>
+        /// <summary>#739 review, #906: another player's pet goes to the server, which refuses it.</summary>
         [Fact]
         public async Task ExecuteCommand_Attack_OnAPetEntityThatIsNotYours_SendsAttack()
         {
-            _world.UpsertEntity(new WorldEntity(0x01A00700, 1792, EntityType.Pet) { Name = "Mamool_Ja_Hunter", Hpp = 100 });
+            _world.UpsertEntity(new WorldEntity(0x01A00700, 1792, EntityType.Pet) { Name = "Carbuncle", Hpp = 100, OwnerTargetIndex = 0x44 });
 
-            var res = await _actionService.ExecuteCommandAsync("/attack Mamool_Ja_Hunter");
+            var res = await _actionService.ExecuteCommandAsync("/attack Carbuncle");
 
             Assert.True(res.Success);
             Assert.Equal((ushort)CliActionId.Attack, ActionIdOf(Assert.Single(_sentChunks)));

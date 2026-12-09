@@ -995,13 +995,16 @@ namespace Gordian.Engine.Tests.Actions
 
         /// <summary>
         /// #770, retail on local LSB (2026-12-03): the cursor passes over another player's pet (Carbuncle, named by that
-        /// player's S2C 0x00D), as it does over the player.
+        /// player's S2C 0x00D, which Core types a pet, #906), as it does over the player.
         /// </summary>
         [Fact]
         public async Task SwitchTarget_PassesOverAnotherPlayersPet()
         {
             await OpenSwitchTargetAsync();
-            _world.UpsertEntity(new PlayerEntity(0x01040404, 12) { Name = "Ledger", Position = new Vector3(13, 5, 21), PetActorIndex = RabbitIndex });
+            _world.UpsertEntity(new PlayerEntity(0x01040404, 12) { Name = "Ledger", Position = new Vector3(13, 5, 21) });
+            Assert.True(_world.TryGetByServerId(RabbitId, out var rabbit));
+            rabbit!.Type = EntityType.Pet;
+            rabbit.OwnerTargetIndex = 12;
 
             Assert.False(_service.MoveSubTarget(RabbitId));
         }
@@ -1027,25 +1030,27 @@ namespace Gordian.Engine.Tests.Actions
         {
             _service.PetSnapshot = () => new LocalPet(RabbitId, RabbitIndex, 10, 100, 100, 0, 0, "Wild_Rabbit");
             await OpenSwitchTargetAsync();
+            // Core types your own pet a pet from the pet sync (#906).
+            Assert.True(_world.TryGetByServerId(RabbitId, out var rabbit));
+            rabbit!.Type = EntityType.Pet;
 
             Assert.False(_service.MoveSubTarget(RabbitId));
         }
 
         /// <summary>
-        /// #770: Mamool Ja, Lamia and Troll monsters arrive as pet entities (S2C 0x00E SubKind 6); the cursor takes them, as
-        /// <c>/attack</c> does.
+        /// #906, retail on local LandSandBoat (2026-12-07): Confirm on another player's pet opens the pet list (Magic,
+        /// Abilities, Trust, Items), not a monster's Attack and Check.
         /// </summary>
         [Fact]
-        public async Task SwitchTarget_TakesAMonsterThatArrivesAsAPetEntity()
+        public void CommandMenu_OnAnotherPlayersPet_IsThePetList()
         {
-            const uint MamoolId = 0x01A00700;
-            await OpenSwitchTargetAsync();
-            _world.UpsertEntity(new WorldEntity(MamoolId, 1792, EntityType.Pet) { Name = "Mamool_Ja_Hunter", Position = new Vector3(13, 5, 21), Hpp = 100 });
+            LoadMenus();
+            _world.UpsertEntity(new WorldEntity(0x01064847, 1863, EntityType.Pet) { Name = "Luopan", Position = new Vector3(11, 5, 20), Hpp = 100, OwnerTargetIndex = 12 });
+            _service.SetTargetByName("Luopan");
 
-            Assert.True(_service.MoveSubTarget(MamoolId));
-            await _service.ConfirmSubTargetAsync();
+            Assert.True(_service.OpenTargetCommandMenu());
 
-            Assert.Equal((MamoolId, CliActionId.ChangeTarget), (LastAction().Target, LastAction().Action));
+            Assert.Equal(StockUiTargetKind.Pet, _service.Menus.CommandMenuTarget!.Value.Kind);
         }
 
         /// <summary>#739: an engagement the server starts without an Attack of ours (S2C 0x058, then 0x037) opens no menu.</summary>

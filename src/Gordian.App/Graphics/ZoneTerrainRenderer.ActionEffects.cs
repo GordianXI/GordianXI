@@ -429,14 +429,14 @@ namespace Gordian.App.Graphics
             ActorAnchor? target, in Matrix4x4 placement)
         {
             float drawn = AnchorScale(placement);
-            float Of(ParticleActorScale actor)
+            float Of(ParticleActorScale actor, float amount)
             {
                 var named = actor == ParticleActorScale.Source ? source : actor == ParticleActorScale.Target ? target : null;
                 return named is { } anchor
-                    ? ActorEffectScale.Of(actor, AnchorScale(anchor.ModelToWorld), anchor.Skeleton)
-                    : ActorEffectScale.Of(actor, drawn, null);
+                    ? ActorEffectScale.Of(actor, amount, AnchorScale(anchor.ModelToWorld), anchor.Skeleton)
+                    : ActorEffectScale.Of(actor, amount, drawn, null);
             }
-            return (spans ? drawn : Of(own.ScalePositionActor), Of(own.ScaleSizeActor));
+            return (spans ? drawn : Of(own.ScalePositionActor, own.ScalePositionAmount), Of(own.ScaleSizeActor, own.ScaleSizeAmount));
         }
 
         private void AddActionEffectDraws(ViewportCamera camera, ActionEffectSlot slot, Matrix4x4 cameraToWorld)

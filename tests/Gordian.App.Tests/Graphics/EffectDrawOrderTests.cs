@@ -62,6 +62,22 @@ namespace Gordian.App.Tests.Graphics
         }
 
         /// <summary>
+        /// #826: a model's own generators all sit at its anchor, so their z offsets order them. A geomancy bubble's dark glow
+        /// <c>gl05</c> (-0.2) draws before the additive burst (<c>gl02</c> -1, <c>fla1</c> -1.3), which then covers it.
+        /// </summary>
+        [Fact]
+        public void AModelsGenerators_SortByTheirZOffset()
+        {
+            static ZoneTerrainRenderer.EffectDraw OnModel(string name, float bias) =>
+                Draw(name, ZoneTerrainRenderer.ModelEffectSortDistance(6f, new ParticleGeneratorDefinition { ProjectionBias = bias }));
+            var draws = new List<ZoneTerrainRenderer.EffectDraw> { OnModel("fla1", -1.3f), OnModel("gl05", -0.2f), OnModel("gl02", -1f) };
+
+            draws.Sort(ZoneTerrainRenderer.EffectDrawOrder);
+
+            Assert.Equal(new[] { "gl05", "gl02", "fla1" }, draws.ConvertAll(d => d.Mesh.Name));
+        }
+
+        /// <summary>
         /// The opaque snap (#731): a zone's alpha-blended particle mesh at half alpha or more draws opaque, an action
         /// effect's keeps its alpha (Spirits Within's ground swirl drew as a solid dark ring), and so does a scene file's
         /// shifted copy (#882).
@@ -116,6 +132,20 @@ namespace Gordian.App.Tests.Graphics
             var entrance = new WeatherSkyLayer { IsWorldEffect = true, IsEntranceOverlay = true, DepthOffset = -2.0f };
             Assert.Equal(0.0f, ZoneTerrainRenderer.StaticOverlayPull(entrance, staticSurface: true));
             Assert.True(ZoneTerrainRenderer.TakesDecalBias(entrance));
+        }
+
+        [Fact]
+        public void VesselLayers_PushOnlyTheAlphaBlendedOverlayUnderTheSea()
+        {
+            // The Selbina ship (zone 220): col1's tint goes under the sea, sea1's additive waves stay on it (#430, #758).
+            var col1 = new WeatherSkyLayer { IsWorldEffect = true, OnVessel = true, BlendFunc = ParticleBlendFunc.SrcInvSrcAdd, DepthOffset = 5f };
+            var sea1 = new WeatherSkyLayer { IsWorldEffect = true, OnVessel = true, BlendFunc = ParticleBlendFunc.SrcOneAdd, DepthOffset = 10f };
+            Assert.True(ZoneTerrainRenderer.PushesDepth(col1, pushDepth: false));
+            Assert.False(ZoneTerrainRenderer.PushesDepth(sea1, pushDepth: false));
+            // A model's effect is pushed whatever its blend; sky-scale offsets are painter weights, never pushes.
+            Assert.True(ZoneTerrainRenderer.PushesDepth(new WeatherSkyLayer { BlendFunc = ParticleBlendFunc.SrcOneAdd, DepthOffset = 10f }, pushDepth: true));
+            Assert.False(ZoneTerrainRenderer.PushesDepth(new WeatherSkyLayer { OnVessel = true, BlendFunc = ParticleBlendFunc.SrcInvSrcAdd, DepthOffset = 10000f }, pushDepth: false));
+            Assert.False(ZoneTerrainRenderer.PushesDepth(new WeatherSkyLayer { OnVessel = true, BlendFunc = ParticleBlendFunc.SrcInvSrcAdd, DepthOffset = -1f }, pushDepth: false));
         }
 
         private static WeatherSkyLayer Particles(ParticleBillBoardType billboard) => new()

@@ -274,15 +274,29 @@ namespace Gordian.Engine.Graphics
         /// Played toward no target (a model's own routine, <see cref="TargetOf"/> 0), it keeps its target reference, 0
         /// included (#825): a luopan's orb and rings (<c>mh01</c>-<c>mh0b</c> of models 2850-2865: <c>TargetActor</c>, source
         /// reference 43, target reference 0, based 1 yalm up) sit 1 yalm up in retail, on reference 0; reference 43, 1.8 up the
-        /// luopan's skeleton, put them 2.35 up. Evidence and counts: docs/rendering/particles.md (*A target-side generator with
-        /// no target reference*, *Geomancy bubbles*).
+        /// luopan's skeleton, put them 2.35 up. A source reference of <see cref="NoFallbackSourceReference"/> never stands in
+        /// (#827). Evidence and counts: docs/rendering/particles.md (*A target-side generator with no target reference*,
+        /// *Geomancy bubbles*).
         /// <b>Beyond xi-model-viewer.</b>
         /// </summary>
         public static int GetJointReference(ParticleGeneratorDefinition generator, bool towardTarget = true) => generator.AttachType switch
         {
-            ParticleAttachType.TargetActor or ParticleAttachType.TargetActorSourceFacing or ParticleAttachType.TargetToSourceBasis
-                => generator.AttachedJoint1 != 0 || !towardTarget ? generator.AttachedJoint1 : generator.AttachedJoint0,
+            var attach when attach.RidesTarget()
+                => generator.AttachedJoint1 != 0 || !towardTarget || generator.AttachedJoint0 == NoFallbackSourceReference
+                    ? generator.AttachedJoint1
+                    : generator.AttachedJoint0,
             _ => generator.AttachedJoint0
         };
+
+        /// <summary>
+        /// The source reference a target-side generator with target reference 0 does not take in its place (#827,
+        /// PROVISIONAL). The Indi- and Geo- spells' cast effect (file 3661, Indi-Regen and Geo-Regen: the crossing arcs
+        /// <c>rrg1</c> / <c>rrg3</c> and the glows, 43 in bits 4-9, based 1 yalm up) sits on the caster's reference 0 in
+        /// retail; reference 43 (0.65 up a Tarutaru) drew the arcs 0.65 yalm too high (<c>ffxi rig</c>, a Tarutaru geomancer
+        /// in West Sarutabaruta, 2026-12-06 and 2026-12-08). The luopan's orb and rings (#825) carry the same pair. 319
+        /// generators in 47 of the presentation files 2800-5199 and the weapon skill banks carry it; the fall-back retail
+        /// shows (Protectra, the Home Point) is reference 21, and the other references (10, 42, 6, 25...) are unchecked.
+        /// </summary>
+        public const int NoFallbackSourceReference = 43;
     }
 }
