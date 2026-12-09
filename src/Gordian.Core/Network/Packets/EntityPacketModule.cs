@@ -580,7 +580,7 @@ namespace Gordian.Core.Network.Packets
                 GordianLog.Debug(LogCategories.Elevator, $"[0x00E 0x{npcPacket.UniqueNo:X8}] id={transportId} flags={npcPacket.UpdateFlags} anim={entity.AnimationState} " +
                     $"stamp={legStart} (was {entity.TransportStartSeconds}) travel={travel} arrival={arrival:F3} (arrival-stamp={arrival - legStart:F3}) " +
                     $"observed={entity.TransportObservedSeconds:F3} isNew={isNew} pos=({entity.Position.X:F2},{entity.Position.Y:F2},{entity.Position.Z:F2})");
-                entity.TransportId = transportId;
+                if (transportId.Length > 0) entity.TransportId = transportId;
                 entity.TransportStartSeconds = legStart;
                 entity.TransportTravelSeconds = travel;
             }

@@ -900,7 +900,9 @@ namespace Gordian.Core.Network.Packets
         /// <summary>
         /// For an elevator or ship (look size 3 / 4): the FourCC of the zone object it moves (packet 0x34), the Earth
         /// second since the Vana'diel epoch its current leg started (0x38) and, for an elevator, the leg's travel time in
-        /// seconds (0x3C, the u32 <c>EndTime</c>; LSB fills only its low byte). False when the packet carries no transport data.
+        /// seconds (0x3C, the u32 <c>EndTime</c>; LSB fills only its low byte). A ship's id is its ship number, not a FourCC
+        /// (<see cref="TryGetShipNumber"/>), so for a ship <paramref name="objectId"/> is empty and only the stamp is read.
+        /// False when the packet carries no transport data.
         /// Layout referenced from LandSandBoat (https://github.com/LandSandBoat/server) packets/entity_update.cpp
         /// getTransportNPCName, and XiPackets (https://github.com/atom0s/XiPackets/tree/main/world/server/0x000E) SubKind 3.
         /// </summary>
@@ -910,7 +912,7 @@ namespace Gordian.Core.Network.Packets
             legStartSeconds = 0;
             travelSeconds = 0;
             if (SubKind is not (EntitySubKind.Elevator or EntitySubKind.Ship) || _payload.Length < 0x38) return false;
-            if (!TryReadObjectId(out objectId)) return false;
+            if (SubKind == EntitySubKind.Elevator && !TryReadObjectId(out objectId)) return false;
             legStartSeconds = BinaryPrimitives.ReadUInt32LittleEndian(_payload.Slice(0x34, 4));
             travelSeconds = SubKind == EntitySubKind.Elevator && _payload.Length >= 0x3C
                 ? BinaryPrimitives.ReadUInt32LittleEndian(_payload.Slice(0x38, 4))
@@ -921,13 +923,14 @@ namespace Gordian.Core.Network.Packets
         /// <summary>
         /// For a ship (SubKind 4), its <c>DoorId</c> (payload 0x30) read as a number: retail's ships carry a small ship
         /// number there, not a FourCC (LandSandBoat data/zones: the barge 16 in Carpenters' Landing, the Manaclipper 17 in
-        /// Bibiki Bay, the Port Jeuno airship 6). Packet structure referenced from XiPackets
-        /// (https://github.com/atom0s/XiPackets, world/server/0x000E, SubKind 4). False for other kinds or a zero id.
+        /// Bibiki Bay, the Port Jeuno airship 6; the Port Bastok airship is 0). Packet structure referenced from XiPackets
+        /// (https://github.com/atom0s/XiPackets, world/server/0x000E, SubKind 4). False for other kinds.
         /// </summary>
         public bool TryGetShipNumber(out uint shipNumber)
         {
-            shipNumber = SubKind == EntitySubKind.Ship && _payload.Length >= 0x34 ? BinaryPrimitives.ReadUInt32LittleEndian(_payload.Slice(0x30, 4)) : 0u;
-            return shipNumber != 0;
+            bool ship = SubKind == EntitySubKind.Ship && _payload.Length >= 0x34;
+            shipNumber = ship ? BinaryPrimitives.ReadUInt32LittleEndian(_payload.Slice(0x30, 4)) : 0u;
+            return ship;
         }
 
         /// <summary>

@@ -100,18 +100,34 @@ namespace Gordian.App.Graphics
             if (entities == null || resourceManager == null) return;
             foreach (var entity in entities)
             {
-                if (entity.Type != EntityType.Ship || entity.ShipNumber == 0 || !entity.IsSpawned || entity.IsHidden) continue;
-                if (!ShipModels.TryGetVesselZone(entity.ShipNumber, out int vesselZone)) continue;
+                if (entity.Type != EntityType.Ship || entity.ShipNumber is not { } shipNumber || !entity.IsSpawned || entity.IsHidden) continue;
+                if (!ShipModels.TryGetVesselZone(shipNumber, out int vesselZone)) continue;
                 // A voyage zone draws its own vessel; a ship entity there is the same vessel.
                 if (LoadedZone?.Vessel is { IsVoyage: true } && LoadedZone.ZoneId == vesselZone) continue;
                 var vessel = GetTransportVessel(vesselZone, resourceManager);
                 if (vessel == null) continue;
-                // Where the ship's playback is at this frame's time (#713; the session's tick plays it back).
-                var (shipPosition, shipHeading) = entity.PoseAt(WorldEntity.ClockSeconds);
-                float heading = shipHeading != 0f || entity.Direction != 0 ? shipHeading : entity.HeadingRadians;
+                if (!TryGetShipPathPose(entity, out var shipPosition, out float heading))
+                {
+                    // Where the ship's playback is at this frame's time (#713; the session's tick plays it back).
+                    (shipPosition, float shipHeading) = entity.PoseAt(WorldEntity.ClockSeconds);
+                    heading = shipHeading != 0f || entity.Direction != 0 ? shipHeading : entity.HeadingRadians;
+                }
                 DrawPlacedSubmeshes(vessel.Submeshes, TransportVesselWorld(shipPosition, heading), vessel.Textures, sceneUniform, frustum, deferred, ref draws, ref visible, ref culled);
                 if (!deferred) TransportVesselsDrawn++;
             }
+        }
+
+        /// <summary>Pins the transport clock (Earth seconds since the Vana'diel epoch) for ship paths; null uses the world's clock (offscreen checks).</summary>
+        internal double? ShipClockOverride { get; set; }
+
+        /// <summary>
+        /// A ship sailing into or out of its dock (#587): the pose of its animation's way (<see cref="ShipPaths"/>) on the
+        /// transport clock; false for a ship whose animation has no known way, which is drawn where the server puts it.
+        /// </summary>
+        private bool TryGetShipPathPose(WorldEntity entity, out Vector3 position, out float heading)
+        {
+            double now = ShipClockOverride ?? World?.Clock.GetEarthSecondsSinceEpoch(DateTime.UtcNow) ?? VanaTime.GetEarthSecondsSinceEpoch(DateTime.UtcNow);
+            return ShipPaths.TryGetPose(entity, now, ShipClockOverride == null ? World?.TransportClockSkewSeconds ?? 0.0 : 0.0, out position, out heading);
         }
 
         /// <summary>

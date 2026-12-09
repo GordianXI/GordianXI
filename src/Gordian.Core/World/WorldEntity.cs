@@ -1514,9 +1514,10 @@ namespace Gordian.Core.World
         public string TransportId { get; set; } = string.Empty;
 
         /// <summary>
-        /// For a ship (0x00E SubKind 4): its ship number, which names the vessel model (<see cref="ShipModels"/>); 0 otherwise.
+        /// For a ship (0x00E SubKind 4): its ship number, which names the vessel model and its paths
+        /// (<see cref="ShipModels"/>); null otherwise. The Port Bastok airship is ship 0.
         /// </summary>
-        public uint ShipNumber { get; set; }
+        public uint? ShipNumber { get; set; }
 
         /// <summary>
         /// For an elevator or ship: the Earth second since the Vana'diel epoch its current leg started.
