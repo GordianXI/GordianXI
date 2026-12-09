@@ -29,6 +29,7 @@
     <Compile Include="..\Gordian.Core.Tests\Shared\TestMasterKeyIsolation.cs" Link="Shared\TestMasterKeyIsolation.cs" />
     <Compile Include="..\Gordian.Core.Tests\Shared\TypeDependencyScanner.cs" Link="Shared\TypeDependencyScanner.cs" />
     <Compile Include="..\Gordian.Core.Tests\Shared\SkeletonBuilder.cs" Link="Shared\SkeletonBuilder.cs" />
+    <Compile Include="..\Gordian.Core.Tests\Shared\AutoTranslateDatBuilder.cs" Link="Shared\AutoTranslateDatBuilder.cs" />
   </ItemGroup>
 
   <ItemGroup>

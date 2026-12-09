@@ -759,6 +759,52 @@ namespace Gordian.Engine.Events
             return _host.GetEntityValue(0, key - 0x7F80);
         }
 
+        /// <summary>The event VM's party slots: 0 the player, 1-5 the rest of the party, 6-17 the alliance's other parties.</summary>
+        internal const int PartySlots = 18;
+
+        /// <summary>
+        /// 0xC2, the party's Mog Houses (#509; XiEvents OpCodes/0x00C2, which reads the party state for "valid party members
+        /// that can be visited"). <c>C2 01 dest</c> stores a mask with bit n set for each party slot n (1-17) whose member has
+        /// opened their Mog House (S2C 0x0DD <c>MoghouseFlg</c>); the visit NPCs' scripts XOR it with 0xFFFFFFFE to show
+        /// "Visit the Mog House of a party member." and those members' names under "Whose Mog House will you visit?".
+        /// <c>C2 02 slot dest</c> stores the member's character id when their house is open, else 0: the script ends the event
+        /// with it, and LandSandBoat's <c>visitNpcOnEventFinish</c> takes the option as the host's character id. Any other sub
+        /// steps 2.
+        /// </summary>
+        private void ExecPartyMogHouses()
+        {
+            switch (Code8(1))
+            {
+                case 1:
+                {
+                    int mask = 0;
+                    for (int slot = 1; slot < PartySlots; slot++)
+                    {
+                        if (OpenMogHouseOf(slot) != 0) mask |= 1 << slot;
+                    }
+                    SetWork(2, mask);
+                    _pc += 4;
+                    return;
+                }
+                case 2:
+                    SetWork(4, unchecked((int)OpenMogHouseOf(GetWork(2))));
+                    _pc += 6;
+                    return;
+                default:
+                    _host.OnSkippedOpcode(0xC2, _pc);
+                    _pc += 2;
+                    return;
+            }
+        }
+
+        /// <summary>The character id of the party slot's member when their Mog House is open, else 0.</summary>
+        private uint OpenMogHouseOf(int slot)
+        {
+            if (slot <= 0 || slot >= PartySlots) return 0;
+            if (!_host.TryGetPartyMember(slot / 6, slot % 6, out uint serverId, out _) || serverId == 0) return 0;
+            return _host.IsPartyMemberMogHouseOpen(serverId) ? serverId : 0;
+        }
+
         /// <summary>Writes a work reference read at <paramref name="offset"/> (XiEvents' <c>setworkofs</c>).</summary>
         private void SetWork(int offset, int value, int shift = 0) => StoreKey(Code16(offset) + shift, value);
 
@@ -1641,6 +1687,9 @@ namespace Gordian.Engine.Events
                 }
                 case 0x9D:
                     ExecTable();
+                    return;
+                case 0xC2:
+                    ExecPartyMogHouses();
                     return;
                 case 0xBE:
                     SetWork(1, unchecked((int)_stacks[_runPos].Who)); // who asked for the running request

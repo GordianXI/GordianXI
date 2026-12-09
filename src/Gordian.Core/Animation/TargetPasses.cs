@@ -63,7 +63,7 @@ namespace Gordian.Core.Animation
             foreach (var cue in cues)
             {
                 if (cue.TargetStepTicks <= 0) continue;
-                for (int k = 1; k < targets; k++) all.Add(cue with { Tick = cue.Tick + k * cue.TargetStepTicks });
+                for (int k = 1; k < targets; k++) all.Add(cue with { Tick = cue.Tick + k * cue.TargetStepTicks, Pass = k });
             }
             return all.OrderBy(c => c.Tick).ToArray();
         }

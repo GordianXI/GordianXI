@@ -48,6 +48,19 @@ namespace Gordian.Engine.Graphics
         /// <summary>Gap kept between the camera and a blocking wall, in yalms.</summary>
         public const float CollisionMargin = 0.3f;
 
+        /// <summary>
+        /// Surfaces closer than this to the look-at point (yalms) do not block the camera: a wall the look-at point lies on
+        /// (a character placed exactly on a wall's line, #927) is not between it and the camera. Retail keeps its camera
+        /// out past such a wall (West Ronfaure's gate corner, 2026-12-08).
+        /// </summary>
+        public const float CollisionStartTolerance = 0.01f;
+
+        /// <summary>
+        /// The closest a wall pulls the orbital camera to its look-at point, in yalms. With the eye on the look-at point
+        /// the view has no direction, and the whole frame drew as the fog colour (#927). Not measured on retail.
+        /// </summary>
+        public const float MinCollisionDistance = 0.2f;
+
         /// <summary>How fast a pulled-in camera eases back out once the wall is gone, in yalms per second.</summary>
         public const float CollisionReleaseSpeed = 10.0f;
 
@@ -76,6 +89,24 @@ namespace Gordian.Engine.Graphics
         /// (<see cref="Animation.FirstPersonEye"/> times its size scale, #305), or null to use <see cref="EyeOffset"/>.
         /// </summary>
         public float? FirstPersonEyeHeight { get; set; }
+
+        /// <summary>
+        /// The character's heading (radians, the wire convention of <see cref="Yaw"/>) the first-person eye sits
+        /// <see cref="FirstPersonEyeBack"/> behind, or null to put the eye over the character's position.
+        /// </summary>
+        public float? FirstPersonHeading { get; set; }
+
+        /// <summary>
+        /// How far behind the character's position the first-person eye sits, in yalms: retail's first-person eye
+        /// measured 0.51 behind an Elvaan M and 0.50 behind a Galka on local LSB (#746, 2026-12-07).
+        /// </summary>
+        public const float FirstPersonEyeBack = 0.5f;
+
+        /// <summary>
+        /// The first-person camera's vertical field of view, in degrees: retail's projection read 68.88 for an Elvaan M and
+        /// fitted 68.9 for a Galka (#746, 2026-12-07), against the third-person <see cref="DefaultFieldOfViewDegrees"/>.
+        /// </summary>
+        public const float FirstPersonFieldOfViewDegrees = 68.88f;
 
         public float Pitch
         {
@@ -272,6 +303,9 @@ namespace Gordian.Engine.Graphics
 
                 case CameraMode.FirstPerson:
                     _position = targetPosition + (FirstPersonEyeHeight is { } eye ? new Vector3(0.0f, eye, 0.0f) : _eyeOffset);
+                    // Behind the character: its display forward is (-cos, 0, -sin) of the heading (see forwardDir).
+                    if (FirstPersonHeading is { } heading)
+                        _position += new Vector3(MathF.Cos(heading), 0.0f, MathF.Sin(heading)) * FirstPersonEyeBack;
                     _target = _position + forwardDir;
                     break;
 
@@ -305,7 +339,9 @@ namespace Gordian.Engine.Graphics
             static Vector3 ToInternal(Vector3 v) => new(-v.X, -v.Y, v.Z);
             var direction = offset / full;
             float allowed = full;
-            if (collision.TryRaycast(ToInternal(target), ToInternal(target + direction * (full + CollisionMargin)), skipCameraTransparent: true, out float fraction))
+            // A surface through the look-at point does not stop the camera (#927).
+            if (collision.TryRaycast(ToInternal(target), ToInternal(target + direction * (full + CollisionMargin)), skipCameraTransparent: true, out float fraction,
+                    startClearance: CollisionStartTolerance))
             {
                 allowed = MathF.Max(0.0f, fraction * (full + CollisionMargin) - CollisionMargin);
             }
@@ -313,7 +349,7 @@ namespace Gordian.Engine.Graphics
             if (allowed < _collisionDistance || deltaSeconds <= 0.0f) _collisionDistance = allowed;
             else _collisionDistance = MathF.Min(allowed, _collisionDistance + CollisionReleaseSpeed * deltaSeconds);
 
-            return target + direction * MathF.Min(full, _collisionDistance);
+            return target + direction * MathF.Min(full, MathF.Max(MinCollisionDistance, _collisionDistance));
         }
 
         /// <summary>
@@ -464,8 +500,13 @@ namespace Gordian.Engine.Graphics
                 -pose.RollDegrees * DegreesToRadians, aspectRatio);
         }
 
-        /// <summary>The camera's own vertical field of view, in degrees (the viewport's lens).</summary>
-        public const float DefaultFieldOfViewDegrees = 60.0f;
+        /// <summary>
+        /// The camera's own vertical field of view, in degrees (the viewport's third-person and free-camera lens): retail's
+        /// third-person projection read 57.496 at every window, background and menu resolution tried (16:9 and 4:3, LSB,
+        /// #746, 2026-12-08). Retail also stretches the picture 5.5% wide (fx / fy 1.0547); the maintainer chose square
+        /// pixels (2026-12-08). It was 60.
+        /// </summary>
+        public const float DefaultFieldOfViewDegrees = 57.5f;
 
         /// <summary>
         /// The smallest vertical field of view a set view takes (degrees): narrow enough for a camera far from what it
@@ -490,7 +531,7 @@ namespace Gordian.Engine.Graphics
         /// </summary>
         public float ViewRoll { get; private set; }
 
-        /// <summary>The vertical field of view (radians) the last view was drawn with: <see cref="FieldOfView"/>, or an event's or pose's own.</summary>
+        /// <summary>The vertical field of view (radians) the last view was drawn with: <see cref="LensFieldOfView"/> (first person's own lens in first person), or an event's or pose's own.</summary>
         public float ViewFieldOfView { get; private set; }
 
         /// <summary>
@@ -544,14 +585,21 @@ namespace Gordian.Engine.Graphics
 
         private void UpdateMatrices()
         {
+            float fov = LensFieldOfView;
             _viewMatrix = Matrix4x4.CreateLookAt(_position, _target, Vector3.UnitY);
-            _projectionMatrix = Matrix4x4.CreatePerspectiveFieldOfView(_fov, _aspectRatio, _nearClip, _farClip);
+            _projectionMatrix = Matrix4x4.CreatePerspectiveFieldOfView(fov, _aspectRatio, _nearClip, _farClip);
             _viewProjectionMatrix = Matrix4x4.Multiply(_viewMatrix, _projectionMatrix);
             _frustum.Update(_viewProjectionMatrix);
             _viewUp = Vector3.UnitY;
             ViewRoll = 0f;
-            ViewFieldOfView = _fov;
+            ViewFieldOfView = fov;
         }
+
+        /// <summary>
+        /// The vertical field of view (radians) the orbit, first-person and free cameras draw with: first person has its
+        /// own wider lens (<see cref="FirstPersonFieldOfViewDegrees"/>), the others <see cref="FieldOfView"/>.
+        /// </summary>
+        public float LensFieldOfView => _mode == CameraMode.FirstPerson ? FirstPersonFieldOfViewDegrees * DegreesToRadians : _fov;
 
         private static float NormalizeDegrees(float deg)
         {

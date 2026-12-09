@@ -102,7 +102,8 @@ namespace Gordian.Engine.Input
         {
             var result = new List<Candidate>();
             var (eye, forward, right) = ViewBasis(camera, playerPosition);
-            float halfWidth = MathF.Tan(camera.FieldOfView * 0.5f) * camera.AspectRatio;
+            // The half width of the view at depth 1, from the lens the camera draws with (first person's is wider, #746).
+            float halfWidth = 1.0f / camera.ProjectionMatrix.M11;
             foreach (var entity in nearby)
             {
                 if (!IsTargetable(entity)) continue;

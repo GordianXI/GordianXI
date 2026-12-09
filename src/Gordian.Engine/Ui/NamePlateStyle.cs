@@ -14,7 +14,10 @@ namespace Gordian.Engine.Ui
         /// <summary>#0 white: a player, the local player included (in a party too).</summary>
         Player = 0,
 
-        /// <summary>#1 pale cyan: a member of your own party, trusts included (alliance members stay white).</summary>
+        /// <summary>
+        /// #1 pale cyan: a member of your own party, trusts included (alliance members stay white), and every player's pet,
+        /// yours or another's (#906).
+        /// </summary>
         Party = 1,
 
         /// <summary>#2 lavender: a player seeking a party.</summary>
@@ -178,6 +181,10 @@ namespace Gordian.Engine.Ui
                 if (claim == localServerId || Contains(claimGroupIds, claim)) return NamePlateColor.ClaimedByParty;
                 return NamePlateColor.ClaimedByOther;
             }
+
+            // Every player's pet is pale cyan, on the plate and in the target window: your own luopan and wyvern, another
+            // player's luopan, wyvern and Carbuncle (retail on local LandSandBoat, West Ronfaure, 2026-12-07, #906).
+            if (entity.Type == EntityType.Pet) return NamePlateColor.Party;
 
             // A capture with trusts in the party shows the local player's own name white, the trusts cyan.
             if (entity.ServerId != localServerId && Contains(ownPartyIds, entity.ServerId)) return NamePlateColor.Party;

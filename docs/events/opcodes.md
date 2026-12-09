@@ -214,7 +214,7 @@ When a change makes an opcode run, update its row and detail section in the same
 | 0xBF |  | by sub | stepped | 60 | Chocobo racing: reads race, chocobo, section or result parameters. |
 | 0xC0 |  | 3 | runs | 1,073 | Sets or clears `Render.Flags3` bit 12 of the event entity from a work value; kept on the entity, no visible effect in the Zone 67 CS 4 capture ([#198](https://github.com/jimmy58663/GordianXI/issues/198)); [#217](https://github.com/jimmy58663/GordianXI/issues/217). |
 | 0xC1 |  | 5 | stepped | 1 | Once an actor's resources have loaded, ends its last action and releases a loaded resource set. |
-| 0xC2 |  | by sub | stepped | 35 | Party Mog House visits: mask of members that can be visited, whether one's house is open. |
+| 0xC2 |  | by sub | runs | 35 | Party Mog House visits: mask of members that can be visited, the chosen member's character id when their house is open ([#509](https://github.com/jimmy58663/GordianXI/issues/509)). |
 | 0xC3 |  | 7 | stepped | 54 | Copies a work string and a value into one of eight 20-byte slots. |
 | 0xC4 |  | 12 | stepped | 206 | The 0x73 spell-casting task with three more kinds chosen by the sub byte. |
 | 0xC5 |  | 17 | runs | 708 | Starts a scene task like 0x45, from file 67355 + n. [#199](https://github.com/jimmy58663/GordianXI/issues/199). |
@@ -818,7 +818,8 @@ When a change makes an opcode run, update its row and detail section in the same
 ### 0xC2
 
 - Layout: `C2 01 dest:work` (4) stores a mask of party members whose Mog House can be visited; `C2 02 member:work dest:work` (6) says whether that member's house is open; any other sub steps 2 (XiEvents OpCodes/0x00C2).
-- Real subs in the census are 0x01 (16 events) and 0x02 (16); the 19 "0x80" events are table data. Stepped. `EventOpcodeTable` steps any sub other than 0 / 1 / 2 by 2, as XiEvents' code does ([#201](https://github.com/jimmy58663/GordianXI/issues/201)); the census walk now continues past the table-data `C2 80`, so the opcodes after it (0xBD, 0xBE, 0xC3-0xC5) count a few more table bytes.
+- Real subs in the census are 0x01 (16 events) and 0x02 (16); the 19 "0x80" events are table data. `EventOpcodeTable` steps any sub other than 0 / 1 / 2 by 2, as XiEvents' code does ([#201](https://github.com/jimmy58663/GordianXI/issues/201)); the census walk now continues past the table-data `C2 80`, so the opcodes after it (0xBD, 0xBE, 0xC3-0xC5) count a few more table bytes.
+- Runs ([#509](https://github.com/jimmy58663/GordianXI/issues/509), `EventVm.ExecPartyMogHouses`): sub 1 sets bit n for each party slot n (1-17, the VM's party slots) whose member has opened their Mog House (S2C 0x0DD / 0x0E2 `MoghouseFlg`, `PartyMember.IsMogHouseOpen`); sub 2 stores the chosen slot's character id when that house is open, else 0. The visit NPCs (Southern San d'Oria's Fulchia, event 893, and the other cities' Mog House NPCs) show "Visit the Mog House of a party member." only with a non-zero mask, XOR it with 0xFFFFFFFE for "Whose Mog House will you visit?" (row n is party slot n, `{19 n}`), and end the event with sub 2's value. **Beyond XiEvents:** that sub 2's value is the character id, from LandSandBoat's `visitNpcOnEventFinish`, which takes the event's option as the host's character id; before this the opcode was stepped and the row was hidden. Retail on LSB (2026-12-08) shows the row and lists the host by name.
 
 ### 0xD4
 

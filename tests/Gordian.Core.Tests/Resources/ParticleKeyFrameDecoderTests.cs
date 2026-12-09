@@ -111,11 +111,14 @@ namespace Gordian.Core.Tests.Resources
                 new KeyFrameEntry(0f, 0f), new KeyFrameEntry(1e-7f, 0.96f), new KeyFrameEntry(0.272f, 0.24f), new KeyFrameEntry(1f, 0.24f)
             });
             Assert.Equal(0.96f, curve.Evaluate(0f));
-            Assert.Equal(0.5f, curve.Evaluate(0f, initialValueOverride: 0.5f));
+            // The step wins over the particle's initial value, which the curve would drop 1e-7 later anyway: zone 231's
+            // waterfall sheets are born at alpha 0.5 under tk01 (0, then 0 at 1e-7) and must not flash (#819).
+            Assert.Equal(0.96f, curve.Evaluate(0f, initialValueOverride: 0.5f));
 
             // An ordinary first segment still starts at its first key.
             var ramp = new KeyFrameCurve("ramp", new[] { new KeyFrameEntry(0f, 0f), new KeyFrameEntry(0.5f, 1f), new KeyFrameEntry(1f, 1f) });
             Assert.Equal(0f, ramp.Evaluate(0f));
+            Assert.Equal(0.5f, ramp.Evaluate(0f, initialValueOverride: 0.5f));
         }
     }
 }

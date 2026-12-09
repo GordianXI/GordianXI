@@ -528,10 +528,8 @@ namespace Gordian.App.Graphics
         /// </summary>
         private static void AdvanceHiddenEventActor(WorldEntity entity, EntityModel? model, float deltaSeconds)
         {
-            if (model is not { Skeleton.Count: > 0 } || entity.IsMotionFrozen) return;
-            float frameSeconds = entity.Animation.ClaimFrameTime(deltaSeconds);
-            bool engaged = entity.ClaimServerId != 0 || entity.AnimationState == 1;
-            entity.Animation.Advance(frameSeconds, AnimationStateClassifier.Classify(entity, engaged), entity.AnimationSub, model);
+            if (entity.IsMotionFrozen) return;
+            AdvanceOffScreen(entity, model, mounted: false, MountFrame.None, null, localPlayerServerId: 0, isLocalPlayerEngaged: false, deltaSeconds);
         }
 
         /// <summary>
@@ -810,6 +808,7 @@ namespace Gordian.App.Graphics
                 if (eventPose == null && !rideUnboxed && !frustum.IntersectsBox(minBox, maxBox))
                 {
                     culled++;
+                    AdvanceOffScreen(entity, entityModel, mounted, mountFrame, resourceManager, localPlayerServerId, isLocalPlayerEngaged, deltaSeconds);
                     continue;
                 }
 
@@ -980,18 +979,10 @@ namespace Gordian.App.Graphics
                             $"(Speed={entity.Speed}, ElapsedSincePacket={elapsedSincePacketMs:F0}ms, DistRemaining={distToTarget:F2}, MovTime={entity.LastMovTime})");
                     }
 
-                    // MotStopFlag (petrify, terror): the motion scheduler is paused, so the pose freezes where it is (XiPackets
-                    // 0x000D / 0x000E flags3_t). An entity with nothing playing yet still starts its motion, and an event actor
-                    // plays its event gestures through it (#583).
-                    if (!entity.IsMotionFrozen || entity.Animation.CurrentClip == null)
+                    // The freeze rule (MotStopFlag) is StepMotion's, shared with the entities off screen.
+                    if (StepMotion(entity, frameSeconds, category, skinnedModel) && NpcStanceResolver.IsStateDriven(skinnedModel))
                     {
-                        entity.Animation.Advance(frameSeconds, category, entity.AnimationSub, skinnedModel);
-                        if (NpcStanceResolver.IsStateDriven(skinnedModel)) LogStateDrivenClip(entity, category);
-                    }
-                    else
-                    {
-                        // Frozen, it still takes its hits: their sounds play (#328, D29: the Macro Test dummies).
-                        entity.Animation.TakeReactionsWhileStopped();
+                        LogStateDrivenClip(entity, category);
                     }
 
                     // Weapons sit in the hands while engaged; the draw and sheathe move them partway through.
@@ -1305,6 +1296,42 @@ namespace Gordian.App.Graphics
             bool canBlink = category != AnimationCategory.Death && (entity.EventRenderFlags & EventRenderFlags.NoBlink) == 0;
             face.Advance(deltaSeconds, entity.SpokenLines, canBlink, model, entity.LineFlaps, entity.SpeechStops);
             return face;
+        }
+
+        /// <summary>
+        /// Moves an entity's motion on while it is off screen, without posing or drawing it: its routine clock is what its
+        /// action sounds and effects follow, so a monster swinging from behind the camera or a caster at the side was silent
+        /// until it came into view (#875: retail plays them from every direction, LSB West Sarutabaruta, 2026-12-08). The same
+        /// claim of the frame's time, state and freeze rule as the drawn path, which takes over where this leaves off.
+        /// </summary>
+        private static void AdvanceOffScreen(WorldEntity entity, EntityModel? entityModel, bool mounted, in MountFrame mountFrame,
+            ResourceManager? resourceManager, uint localPlayerServerId, bool isLocalPlayerEngaged, float deltaSeconds)
+        {
+            if (entityModel?.Skeleton is not { Count: > 0 }) return;
+            EntityModel skinnedModel = mounted ? RiderOrSelf(entity, mountFrame, entityModel, resourceManager) : entityModel;
+            float frameSeconds = entity.Animation.ClaimFrameTime(deltaSeconds);
+            bool isLocalPlayer = entity.ServerId == localPlayerServerId;
+            bool engaged = isLocalPlayer ? isLocalPlayerEngaged : (entity.ClaimServerId != 0 || entity.AnimationState == 1);
+            StepMotion(entity, frameSeconds, AnimationStateClassifier.Classify(entity, engaged, isLocalPlayer), skinnedModel);
+        }
+
+        /// <summary>
+        /// Advances an entity's motion by <paramref name="frameSeconds"/>, on screen or off (<see cref="AdvanceOffScreen"/>).
+        /// MotStopFlag (petrify, terror): the motion scheduler is paused, so the pose freezes where it is (XiPackets 0x000D /
+        /// 0x000E flags3_t); an entity with nothing playing yet still starts its motion, and an event actor plays its event
+        /// gestures through it (#583). Frozen, it still takes its hits, so their sounds play (#328, D29: the Macro Test
+        /// dummies). Returns whether the motion advanced.
+        /// </summary>
+        private static bool StepMotion(WorldEntity entity, float frameSeconds, AnimationCategory category, EntityModel skinnedModel)
+        {
+            if (!entity.IsMotionFrozen || entity.Animation.CurrentClip == null)
+            {
+                entity.Animation.Advance(frameSeconds, category, entity.AnimationSub, skinnedModel);
+                return true;
+            }
+
+            entity.Animation.TakeReactionsWhileStopped();
+            return false;
         }
 
         /// <summary>Logs a state-driven model's clip change at Info, with what drove it (#582 round 2).</summary>

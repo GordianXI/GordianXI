@@ -950,8 +950,8 @@ namespace Gordian.Core.Animation
                 var request = _queuedActions[0];
                 _queuedActions.RemoveAt(0);
 
-                // An event gesture is never stale: the renderer advances only entities on screen, and a gesture given while
-                // the camera looked away (Joachim's kneel during Port Jeuno 324's blink, #193) still shows when it comes back.
+                // An event gesture is never stale: the renderer advances only the entities it steps, and a gesture given while
+                // its entity was not stepped (Joachim's kneel during Port Jeuno 324's blink, #193) still shows when it comes back.
                 bool isEventMotion = request.Motion == ActionMotion.EventMotion;
                 float waited = Seconds(request.ReceivedTimestamp, now);
                 if (!isEventMotion && waited > StaleActionSeconds)

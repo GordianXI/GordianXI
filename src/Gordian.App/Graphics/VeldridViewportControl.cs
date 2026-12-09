@@ -1753,6 +1753,9 @@ namespace Gordian.App.Graphics
                 view.FreeCamActive = false;
                 view.ViewModeBeforeFreeCam = camera.Mode;
                 camera.FirstPersonEyeHeight = camera.Mode == CameraMode.FirstPerson ? FirstPersonEyeHeight(cameraEntity) : null;
+                // The first-person eye sits behind the drawn heading (#746).
+                camera.FirstPersonHeading = camera.Mode != CameraMode.FirstPerson ? null
+                    : displayHeading ?? (cameraEntity != null ? cameraEntity.Direction / 256.0f * MathF.Tau : null);
                 view.CameraName = camera.Mode == CameraMode.FirstPerson ? "first person" : "third person";
                 if (displayPlayerPos.HasValue)
                 {

@@ -6,6 +6,7 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using Gordian.App.Graphics;
 using Gordian.Core.Resources.Ui;
+using Gordian.Core.World;
 using Gordian.Engine.Ui;
 using Xunit;
 
@@ -29,18 +30,18 @@ namespace Gordian.App.Tests.Graphics
         }
 
         [Theory]
-        [InlineData("Cybin", "Cybin")]
-        [InlineData("Tarudra", "Tarudra")]
-        [InlineData("Tarudrake", "Tarudra..")] // as the retail party list shows it beside 9999 HP
-        public void FitName_TruncatesLikeRetail(string name, string expected)
+        [InlineData("Zenith", "Zenith")]
+        [InlineData("Mayakov", "Mayakov")]
+        [InlineData("Abquhbah", "Abquhbah")] // eight characters stay whole, running into the HP number
+        [InlineData("Amchuchu", "Amchuchu")] // wider than "Shantotto", still whole: retail counts characters
+        [InlineData("Shantotto", "Shantot...")]
+        [InlineData("Excenmille", "Excenmi...")]
+        [InlineData("Inclinometer", "Inclino...")]
+        [InlineData("KuyinHathdenna", "KuyinHa...")]
+        public void FitName_CutsLikeRetail(string name, string expected)
         {
-            RetailData.SkipIfMissing();
-            var rm = new Gordian.Core.Resources.ResourceManager(GameDirectory);
-            rm.InitializeFileTable();
-            var library = UiResourceLibrary.Load(rm);
-            var font = library != null ? UiFont.FromLibrary(library) : null;
-            if (font == null) return;
-            Assert.Equal(expected, StockUiPartyWindow.FitName(font, name));
+            // Retail under Ashita on LSB, 2026-12-08 (#926): Zenith's party of Trusts and Inclinometer in another zone.
+            Assert.Equal(expected, StockUiPartyWindow.FitName(name));
         }
 
         [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
@@ -853,7 +854,7 @@ namespace Gordian.App.Tests.Graphics
         }
 
         /// <summary>
-        /// Renders a two-member party window at 1:1 with the values of a Windower capture (Tarudrake 9999 / 2794, leader, shown "Tarudra..";
+        /// Renders a two-member party window at 1:1 with the values of a Windower capture (Tarudrake 9999 / 2794, leader, shown "Tarudra...", #926;
         /// Cybin 1658 / 571) for side-by-side comparison; writes party_rows.png when GORDIAN_UI_DUMP is set.
         /// </summary>
         [Fact]
@@ -1261,7 +1262,7 @@ namespace Gordian.App.Tests.Graphics
                 StockUiPartyWindow.Draw(renderer, font, solo, party, new[] { new PartyRowVitals("Tarudrake", 9999, 100, 2794, 100, 0, false) }, showTp: false);
                 var targetPlacement = layout.Resolve(StockUiWindowIds.Target, target.Frame, width, height) with { Y = party.Y - (target.Frame.Height + 2) };
                 renderer.DrawMenu(target, targetPlacement, includeButtons: false);
-                StockUiTargetWindow.Draw(renderer, font, target, targetPlacement, "Island Rarab", 30, TargetNameKind.ClaimedByParty);
+                StockUiTargetWindow.Draw(renderer, font, target, targetPlacement, "Island Rarab", 30, StockUiTargetWindow.ClaimedNameColor);
                 StockUiTargetWindow.DrawStatusIcons(renderer, icons, grid, layout.Resolve(StockUiWindowIds.StatusIcons, grid.Frame, width, height),
                     new ushort[] { 42, 42, 40, 40, 43, 116, 41, 41, 42, 42, 44, 91 });
                 renderer.End(framebuffer, width, height);
@@ -1309,6 +1310,71 @@ namespace Gordian.App.Tests.Graphics
         }
 
         /// <summary>
+        /// #902: a pet's owner takes one more line, in brackets, laid out as a wrapped name's next line; it comes out of the
+        /// name's allowance and is cut with ".." when too long. Retail: "Luopan" / "(Inclinometer)".
+        /// </summary>
+        [Fact]
+        public void TargetLines_AddThePetsOwner()
+        {
+            static float Measure(ReadOnlySpan<char> text) => text.Length * 6f;
+            static string Lines(string name, string? owner, bool gauge) =>
+                string.Join("|", StockUiTargetWindow.TargetLines(Measure, name, owner, gauge));
+
+            Assert.Equal("Luopan|(Inclinometer)", Lines("Luopan", "Inclinometer", true));
+            Assert.Equal("Luopan", Lines("Luopan", null, true));
+            Assert.Equal("Luopan", Lines("Luopan", " ", true));
+            // With the gauge a two-line name keeps one line and the owner the other.
+            Assert.Equal("Generous Arthur..|(Tally)", Lines("Generous Arthur Bbbb", "Tally", true));
+            Assert.Equal("Generous|Arthur Bbbb|(Tally)", Lines("Generous Arthur Bbbb", "Tally", false));
+            // The owner's line is the name's next line, LineIndent narrower: 98 - 4 = 94 px is 15 characters here.
+            Assert.Equal("Azure|(Abcdefghijklmn..", Lines("Azure", "Abcdefghijklmnopq", true));
+        }
+
+        /// <summary>
+        /// #907: the icon's cell sits at (88, -8) from the window's corner, scaled with the window: at 1:1 the "?" lands on
+        /// retail's pixels (local LandSandBoat, 2026-12-07).
+        /// </summary>
+        [Fact]
+        public void IconPosition_IsAboveTheTopRightCorner()
+        {
+            Assert.Equal(new Vector2(1788 + 88, 976 - 8), StockUiTargetWindow.IconPosition(new StockUiPlacement(1788, 976, 1f, false)));
+            Assert.Equal(new Vector2(100 + 176, 200 - 16), StockUiTargetWindow.IconPosition(new StockUiPlacement(100, 200, 2f, false)));
+        }
+
+        /// <summary>#902: the owner line names a pet's owner when the owner is in the world with a name, and nothing else.</summary>
+        [Fact]
+        public void OwnerOf_NamesAPetsOwnerOnly()
+        {
+            var world = new WorldState();
+            world.UpsertEntity(new PlayerEntity(0x19, 0x401) { Name = "Inclinometer" });
+            var luopan = new WorldEntity(0x0106483A, 0x73A, EntityType.Pet) { Name = "Luopan", OwnerTargetIndex = 0x401 };
+            world.UpsertEntity(luopan);
+
+            Assert.Equal("Inclinometer", StockUiTargetWindow.OwnerOf(world, luopan));
+            luopan.OwnerTargetIndex = 0x402; // the owner is out of view
+            Assert.Null(StockUiTargetWindow.OwnerOf(world, luopan));
+            luopan.OwnerTargetIndex = 0;
+            Assert.Null(StockUiTargetWindow.OwnerOf(world, luopan));
+            var trust = new WorldEntity(0x01000700, 0x700, EntityType.Trust) { Name = "Volker", OwnerTargetIndex = 0x401 };
+            Assert.Null(StockUiTargetWindow.OwnerOf(world, trust));
+        }
+
+        /// <summary>
+        /// #902: the window's name takes the name plate's colour, with the monster colours sampled from the window itself.
+        /// </summary>
+        [Fact]
+        public void NameColor_FollowsThePlateExceptForMonsters()
+        {
+            var library = new UiResourceLibrary();
+            Assert.Equal(StockUiTargetWindow.UnclaimedNameColor, StockUiTargetWindow.NameColor(library, NamePlateColor.UnclaimedMonster));
+            Assert.Equal(StockUiTargetWindow.ClaimedNameColor, StockUiTargetWindow.NameColor(library, NamePlateColor.ClaimedByParty));
+            Assert.Equal(StockUiTargetWindow.OtherClaimNameColor, StockUiTargetWindow.NameColor(library, NamePlateColor.ClaimedByOther));
+            Assert.Equal(StockUiNamePlates.ColorOf(library, NamePlateColor.Party), StockUiTargetWindow.NameColor(library, NamePlateColor.Party));
+            Assert.Equal(StockUiNamePlates.ColorOf(library, NamePlateColor.Npc), StockUiTargetWindow.NameColor(library, NamePlateColor.Npc));
+            Assert.Equal(StockUiNamePlates.ColorOf(library, NamePlateColor.Anonymous), StockUiTargetWindow.NameColor(library, NamePlateColor.Anonymous));
+        }
+
+        /// <summary>
         /// The retail target window's lines for the Port Jeuno names the maintainer checked (2026-10-04, #258/#259):
         /// NPCs with a name plate keep the gauge (two lines at most), those without one have three.
         /// </summary>
@@ -1335,7 +1401,7 @@ namespace Gordian.App.Tests.Graphics
             var library = UiResourceLibrary.Load(rm);
             var font = library != null ? UiFont.FromLibrary(library) : null;
             if (font == null) return;
-            Assert.Equal(expected, string.Join("|", StockUiTargetWindow.WrapName(font, name, gauge)));
+            Assert.Equal(expected, string.Join("|", StockUiTargetWindow.TargetLines(font, name, null, gauge)));
         }
 
         /// <summary>
@@ -1377,9 +1443,9 @@ namespace Gordian.App.Tests.Graphics
                 var withGauge = new StockUiPlacement(4, 12, 1, false);
                 var withoutGauge = new StockUiPlacement(136, 12, 1, false);
                 renderer.DrawMenu(target, withGauge, includeButtons: false);
-                StockUiTargetWindow.Draw(renderer, font, target, withGauge, "Squintrox Dryeyes", 100, TargetNameKind.Neutral, showGauge: true);
+                StockUiTargetWindow.Draw(renderer, font, target, withGauge, "Squintrox Dryeyes", 100, new UiColor(0x7F, 0x7F, 0x7F, 0x7F), showGauge: true);
                 renderer.DrawMenu(target, withoutGauge, includeButtons: false);
-                StockUiTargetWindow.Draw(renderer, font, target, withoutGauge, "Door: Jeuno Duty-Free", 100, TargetNameKind.Neutral, showGauge: false);
+                StockUiTargetWindow.Draw(renderer, font, target, withoutGauge, "Door: Jeuno Duty-Free", 100, new UiColor(0x7F, 0x7F, 0x7F, 0x7F), showGauge: false);
                 renderer.End(framebuffer, width, height);
 
                 var pixels = ReadBack(gd, color, width, height);
@@ -1658,7 +1724,7 @@ namespace Gordian.App.Tests.Graphics
 
                 var targetPlacement = layout.Resolve(StockUiWindowIds.Target, target.Frame, width, height) with { Y = party.Y - (target.Frame.Height + 2) };
                 renderer.DrawMenu(target, targetPlacement, includeButtons: false);
-                StockUiTargetWindow.Draw(renderer, font, target, targetPlacement, "Marine Dhalmel", 60, TargetNameKind.ClaimedByParty);
+                StockUiTargetWindow.Draw(renderer, font, target, targetPlacement, "Marine Dhalmel", 60, StockUiTargetWindow.ClaimedNameColor);
                 StockUiTargetWindow.DrawLockOverlay(renderer, library, targetPlacement);
 
                 var tip = new System.Numerics.Vector2(160, 200);

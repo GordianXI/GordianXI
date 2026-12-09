@@ -23,6 +23,14 @@ namespace Gordian.Engine.Ui
         Other,
     }
 
+    /// <summary>A side of a trade window: ours, the partner's, or neither (the picker or a prompt has the cursor).</summary>
+    public enum StockUiTradeSide
+    {
+        None = 0,
+        Own,
+        Partner,
+    }
+
     /// <summary>A trade target resolved from the world: its ids, name and kind.</summary>
     public readonly record struct StockUiTradeTarget(uint ServerId, ushort Index, string Name, StockUiTradeTargetKind Kind);
 
@@ -82,8 +90,23 @@ namespace Gordian.Engine.Ui
         /// <summary>Help texts (ROM/165/75): the main menu's Trade, and "Select target to trade with.".</summary>
         public const int HelpTrade = 327, HelpSelectTarget = 45;
 
-        /// <summary>The help bar's title (ROM/165/76 #10).</summary>
+        /// <summary>The help bar's title (ROM/165/76 #10): the hand-over window's, and the sub-target cursor's.</summary>
         public const string Title = "Trade";
+
+        /// <summary>
+        /// The help bar's title over a trade window, its item picker, the picker's count prompt and the gil prompt: "Items"
+        /// in a player trade (with the inventory's used / total after it), "Trade" in the hand-over window (retail on local
+        /// LSB, 2026-12-07, #912).
+        /// </summary>
+        public static string HelpTitle(bool npc) => npc ? Title : StockUiItems.TitleItems;
+
+        /// <summary>
+        /// Whether a slot draws its count: an item that stacks, even one of it ("1" on one Fire Crystal from a stack of 12),
+        /// and never a single item that does not (a Bronze Knife; retail on local LSB, 2026-12-07, #913), as the item lists'
+        /// <see cref="StockUiItemRow.ShowsCount"/>.
+        /// </summary>
+        public static bool ShowsCount(StockUiTradeSlot slot, Func<ushort, ItemRecord?>? lookup) =>
+            slot.Count > 1 || lookup?.Invoke(slot.ItemId) is { StackSize: > 1 };
 
         /// <summary>The menu message of a stack already in a slot (ROM/165/72 #128).</summary>
         public const int AlreadyPlacedMenuMessage = 128;
@@ -226,8 +249,8 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// The picker's rows: the inventory in the client's order, worn and (to a player) Ex items greyed (our augmented
-        /// equipment among them, <see cref="IsTradeable"/>), stacks already in
-        /// a slot marked and greyed ("Already placed in trade slot.").
+        /// equipment among them, <see cref="IsTradeable"/>), stacks already in a slot marked (<see cref="StockUiRowPlacedIn.TradeSlot"/>,
+        /// drawn orange) and refused ("Already placed in trade slot.").
         /// </summary>
         public static List<StockUiItemRow> OfferRows(List<StockUiItemRow> inventoryRows, IReadOnlyList<StockUiTradeSlot?> slots, Func<ushort, ItemRecord?>? lookup,
             bool npc, string partnerName, Func<int, string?>? menuMessage)
@@ -237,7 +260,7 @@ namespace Gordian.Engine.Ui
             {
                 bool placed = false;
                 foreach (var slot in slots) placed |= slot is { } s && s.InventorySlot == row.Slot && s.ItemId == row.ItemId;
-                var r = row with { Picked = placed };
+                var r = row with { PlacedIn = placed ? StockUiRowPlacedIn.TradeSlot : StockUiRowPlacedIn.None };
                 if (placed) r = r with { Greyed = true, GreyedReason = menuMessage?.Invoke(AlreadyPlacedMenuMessage) ?? "Already placed in trade slot." };
                 else if (row.Equipped) r = r with { Greyed = true, GreyedReason = $"{row.Name} is equipped." };
                 else if (!IsTradeable(lookup?.Invoke(row.ItemId), npc, row.AugmentKind))

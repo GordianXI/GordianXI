@@ -57,7 +57,7 @@ namespace Gordian.Engine.Tests.Graphics
             var east = PixelOf(camera, new Vector3(1f, 0f, 10f));
             Assert.Equal(Width / 2f + 0.1f * (Height / 2f) / MathF.Tan(MathF.PI / 12f), east.X, 2);
             Assert.Equal(30f * MathF.PI / 180f, camera.ViewFieldOfView, 5);
-            Assert.Equal(MathF.PI / 3f, camera.FieldOfView, 5); // the camera's own lens is left alone
+            Assert.Equal(ViewportCamera.DefaultFieldOfViewDegrees * ViewportCamera.DegreesToRadians, camera.FieldOfView, 5); // the camera's own lens is left alone
         }
 
         /// <summary>A look straight down or up has no up of its own: the top of the picture is north, east is to the right looking down.</summary>

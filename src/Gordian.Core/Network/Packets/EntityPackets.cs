@@ -783,6 +783,16 @@ namespace Gordian.Core.Network.Packets
         public bool HidesShadow => ((Flags2 >> 25) & 0x01) != 0;
 
         /// <summary>
+        /// <c>CharmFlag</c> (Flags2 bit 27) on 0x00E: the entity's master is a player. LandSandBoat ORs 0x08 into packet byte
+        /// 0x27 for a mob whose master is a player (a wyvern, avatar, jug pet, luopan or charmed monster), and its name
+        /// prefixes set the bit on the Luopan and Garrison pools and on a few allies (Prishe, Ajido-Marujido). Retail draws
+        /// such an entity as a player's pet even when no player's S2C 0x00D names it (#906). Referenced from XiPackets
+        /// (https://github.com/atom0s/XiPackets) world/server/0x000E flags2_t and LandSandBoat
+        /// (https://github.com/LandSandBoat/server) src/map/packets/entity_update.cpp.
+        /// </summary>
+        public bool HasPlayerMaster => ((Flags2 >> 27) & 0x01) != 0;
+
+        /// <summary>
         /// <c>NamedFlag</c> (Flags2 bit 29): a proper name; mentions of the entity take no "The". LandSandBoat's name prefix
         /// (packet 0x27) 0x20 lands here: 338 notorious monster pools (Adelheid, Amikiri...) and every dynamic NPC.
         /// Referenced from XiPackets (https://github.com/atom0s/XiPackets) world/server/0x000E flags2_t and LandSandBoat

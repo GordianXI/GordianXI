@@ -265,7 +265,7 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Same(grid, h.Menus.Top);
             Assert.Equal(new StockUiSynthesisSlot(Seashell, 3, 5), grid.SynthesisSlots[0]);
             Assert.Equal(2, grid.SelectedButtonId);
-            Assert.True(grid.CompanionRows.Single(r => r.ItemId == Seashell && r.Slot == 5).Picked);
+            Assert.Equal(StockUiRowPlacedIn.SynthesisGrid, grid.CompanionRows.Single(r => r.ItemId == Seashell && r.Slot == 5).PlacedIn);
             grid.SelectedButtonId = 1;
             Assert.Equal(Seashell, grid.DescribedItem);
         }

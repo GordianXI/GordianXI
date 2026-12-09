@@ -85,6 +85,12 @@ namespace Gordian.Engine.Events
         }
 
         /// <summary>
+        /// Whether the party member <paramref name="serverId"/> has opened their Mog House to visitors (S2C 0x0DD / 0x0E2
+        /// <c>MoghouseFlg</c>), for event opcode 0xC2 (#509).
+        /// </summary>
+        bool IsPartyMemberMogHouseOpen(uint serverId) => false;
+
+        /// <summary>
         /// Where an entity stands (internal axes, Y = height), which way it faces (wire-convention radians) and its
         /// movement speed in yalms per second: an event entity's starting <c>EventPos</c> / <c>EventDir</c> /
         /// <c>MainSpeed</c> (XiEvent::XiEventInit), and the target of a look-at. False when the entity is unknown.

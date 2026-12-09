@@ -36,6 +36,26 @@ namespace Gordian.App.Tests.Graphics
             Assert.Equal(expectedSize, z, 3);
         }
 
+        /// <summary>
+        /// #827: each axis takes its own amount's share of the body step. On a Tarutaru (step -0.453), position at amount 0.3
+        /// gives 0.864 and size at amount 0.5 gives 0.773, as a Tarutaru's Indi- arcs and Protect show in retail.
+        /// </summary>
+        [Fact]
+        public void ActionEffectScales_TakeEachAxisOwnAmount()
+        {
+            var own = new ParticleGeneratorDefinition
+            {
+                ScalePositionActor = ParticleActorScale.Source, ScalePositionAmount = 0.3f,
+                ScaleSizeActor = ParticleActorScale.Source, ScaleSizeAmount = 0.5f,
+            };
+            var taru = new ActorAnchor(Matrix4x4.Identity, SkeletonBuilder.WithBody(0.8f, 1.04f), default);
+
+            var (p, z) = ZoneTerrainRenderer.ActionEffectScales(own, false, taru, null, Matrix4x4.Identity);
+
+            Assert.Equal(1f - 0.3f * (1f - 1.04f / 1.9f), p, 3);
+            Assert.Equal(1f - 0.5f * (1f - 1.04f / 1.9f), z, 3);
+        }
+
         /// <summary>An action effect's named actor that is not drawn counts as a plain body at the placement's scale.</summary>
         [Fact]
         public void ActionEffectScales_ForAnActorNotDrawn_UseThePlacement()

@@ -608,8 +608,9 @@ namespace Gordian.Engine.Sessions
             };
             // Every zone-in prints the zone's name, as retail does (#579); held until the app attaches the zone name table.
             ZoneArrival = new Ui.ZoneArrivalLog(line => Chat.Log.Add(Ui.ChatLogChannel.System, line));
-            World.ZoneEntered += zone => ZoneArrival.OnZoneEntered(zone, ActionService.ZoneName);
-            ActionService.ZoneNamesAttached += () => ZoneArrival.OnZoneNamesAttached(ActionService.ZoneName);
+            // In a Mog House room the zone stays the city's: the room's floor picks the Mog House line instead (#509).
+            World.ZoneEntered += zone => ZoneArrival.OnZoneEntered(zone, ActionService.ZoneName, World.MogHouseRoom, ActionService.Menus.MenuMessageText);
+            ActionService.ZoneNamesAttached += () => ZoneArrival.OnZoneNamesAttached(ActionService.ZoneName, ActionService.Menus.MenuMessageText);
             // Wide scan lists and proposals print to the message log; no window for them exists yet.
             Commands.WideScan.ListCompleted += entries =>
             {

@@ -243,8 +243,7 @@ namespace Gordian.Engine.Graphics
         public bool IsFinished => Player.IsIdle;
 
         /// <summary>Whether a generator rides the action's target rather than its actor.</summary>
-        public static bool IsTargetSide(ParticleGeneratorDefinition generator) => generator.AttachType is
-            ParticleAttachType.TargetActor or ParticleAttachType.TargetActorSourceFacing or ParticleAttachType.TargetToSourceBasis;
+        public static bool IsTargetSide(ParticleGeneratorDefinition generator) => generator.AttachType.RidesTarget();
 
         /// <summary>
         /// Whether a generator is authored in the frame that faces the other actor (<see cref="FacingBasis"/>) rather than in

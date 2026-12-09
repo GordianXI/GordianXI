@@ -487,40 +487,10 @@ namespace Gordian.Engine.Actions
         /// Whether <c>/attack</c> may ask the server to engage <paramref name="target"/>: a monster or a pet entity, not your
         /// own pet. The retail client refuses another player, itself, an NPC and its own Trust with "Cannot attack target."
         /// and sends no 0x01A (LandSandBoat, Ashita packet log, 2026-12-02, #739); doors and your own pet are refused the same
-        /// way as an *Inference*. Pet entities (S2C 0x00E SubKind 6) go to the server: Mamool Ja, Lamia and Troll monsters
-        /// arrive that way as well as automatons, and the server refuses another player's pet. Ballista and other
+        /// way as an *Inference*. Another player's pet goes to the server, which refuses it. Ballista and other
         /// player-versus-player fights are not handled.
         /// </summary>
         private bool CanBeAttacked(WorldEntity target) => target.Type is EntityType.Monster or EntityType.Pet && !IsOwnPet(target);
-
-        /// <summary>
-        /// Whether <paramref name="entity"/> is a player's pet: yours, or the one another player's S2C 0x00D names
-        /// (<c>PetActorIndex</c>). Retail's Switch Target cursor passes over another player's avatar (local LSB, 2026-12-03,
-        /// #770: Carbuncle summoned by a second character beside two monsters).
-        /// </summary>
-        private bool IsAPlayersPet(WorldEntity entity)
-        {
-            if (IsOwnPet(entity)) return true;
-            if (entity.TargetIndex == 0) return false;
-            // Called for every candidate on each cursor step: the world is copied into a list this thread owns, not a new array.
-            var entities = t_petScan ??= new List<WorldEntity>();
-            _world.GetAllEntities(entities);
-            try
-            {
-                foreach (var other in entities)
-                {
-                    if (other is PlayerEntity player && player.PetActorIndex == entity.TargetIndex) return true;
-                }
-                return false;
-            }
-            finally
-            {
-                entities.Clear();
-            }
-        }
-
-        /// <summary>The entity list <see cref="IsAPlayersPet"/> reuses: the cursor runs on the input and network threads, one each.</summary>
-        [ThreadStatic] private static List<WorldEntity>? t_petScan;
 
         /// <summary>
         /// The server took an attack (the character's S2C 0x037 status turned engaged): the engagement starts on the target
@@ -963,9 +933,8 @@ namespace Gordian.Engine.Actions
         /// Retail on local LSB (2026-12-03, Ashita, two level-1 dummies in West Ronfaure): the cursor starts on the engaged
         /// monster and steps between the monsters only, never onto yourself or a guard NPC on screen; the menu stays drawn
         /// with its cursor on Switch Target and its own help bar ("Select a target to auto-attack."), and Esc leaves it as it
-        /// was. The cursor takes what <c>/attack</c> may engage (<see cref="CanBeAttacked"/>): monsters and pet entities (Mamool
-        /// Ja, Lamia and Troll monsters arrive as those), but no player's pet (<see cref="IsAPlayersPet"/>; retail passed over
-        /// another character, its Carbuncle and a guard NPC). It is violet up to 25 yalms and red beyond
+        /// was. The cursor takes monsters only (<see cref="ActionTargetFlags.Enemy"/>; a player's pet is
+        /// <see cref="EntityType.Pet"/>, #906): retail passed over another character, its Carbuncle and a guard NPC. It is violet up to 25 yalms and red beyond
         /// (<see cref="SubTargetRange.AttackRangeYalms"/>).
         /// </summary>
         public PlayerActionResult BeginSwitchTarget()
@@ -973,7 +942,7 @@ namespace Gordian.Engine.Actions
             WorldEntity? engaged = null;
             if (Combat is { IsEngaged: true } combat) _world.TryGetByServerId(combat.TargetServerId, out engaged);
             return StartSubTarget(StockUiCommandMenu.SwitchTarget.Text, ActionTargetFlags.Enemy, SwitchEngagedTargetAsync, engaged,
-                SubTargetMenus.Stay, ActionKind.Attack, 0, default, 0, accepts: e => CanBeAttacked(e) && !IsAPlayersPet(e));
+                SubTargetMenus.Stay, ActionKind.Attack, 0, default, 0);
         }
 
         /// <summary>
@@ -1057,9 +1026,9 @@ namespace Gordian.Engine.Actions
             var kind = target.Type switch
             {
                 EntityType.Player => target.ServerId == _localPlayer.ServerId ? StockUiTargetKind.Self : StockUiTargetKind.Player,
-                // Your own pet (an avatar, a jug or charmed pet, a wyvern) is an ordinary monster entity on the wire; the pet
-                // sync (S2C 0x068) says which one is yours, and retail gives all of them the pet list.
-                EntityType.Monster => IsOwnPet(target) ? StockUiTargetKind.Pet : StockUiTargetKind.Monster,
+                EntityType.Monster => StockUiTargetKind.Monster,
+                // Any player's pet, yours or another's (an avatar, a jug or charmed pet, a wyvern, a luopan): retail gives all
+                // of them the pet list (local LandSandBoat, 2026-12-07: another player's Carbuncle, #906).
                 EntityType.Pet => StockUiTargetKind.Pet,
                 EntityType.Trust => StockUiTargetKind.Trust,
                 _ => StockUiTargetKind.None,

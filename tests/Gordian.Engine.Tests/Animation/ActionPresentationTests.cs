@@ -775,12 +775,30 @@ namespace Gordian.Engine.Tests.Animation
                 _output.WriteLine($"{asset}: generators [{string.Join(", ", asset.GeneratorSounds.Select(c => $"{c.Tick}:{c.Choices[0]}"))}], " +
                     $"all [{string.Join(", ", all.Where(c => !c.IsTargetLink).Select(c => $"{c.Tick}:{string.Join("/", c.Choices)}"))}]");
                 Assert.Equal(generator, asset.GeneratorSounds.Any(c => c.Choices.Contains(sound)));
-                // Once: Cure's 0x53 and 0x0B on the same pointer at the same tick are one target sound (D8).
-                Assert.Single(all, c => c.Choices.Contains(sound));
+                // Cure's 0x53 and 0x0B on the same pointer at the same tick both play, as in retail (#875); the others once.
+                Assert.Equal(generator ? 1 : 2, all.Count(c => c.Choices.Contains(sound)));
                 Assert.Equal(all.OrderBy(c => c.Tick).Select(c => c.Tick), all.Select(c => c.Tick));
             }
         }
 
+
+        /// <summary>
+        /// #875 / #876 (retail data): Fire IV's sound generator <c>gs00</c> rides its target (attach type 2), so its 3035 plays
+        /// there, as in retail; Yonin's first tone (<c>2018</c>, 42018) rides the user and is killed two ticks after it starts.
+        /// </summary>
+        [Fact]
+        public void Retail_FireIvSoundRidesTheTarget_YoninsFirstToneIsKilled()
+        {
+            if (Retail() is not { } rm || HumeMale(rm) is not { } model) return;
+            var library = new ActionMotionLibrary(rm.LoadDatBytesByFileId);
+            var fire = library.Resolve(ActionCategory.MagicFinish, 147, CharacterRace.HumeMale)!.GetSoundsOnModel(model);
+            Assert.Contains(fire, c => c.Choices.Contains(3035) && c.AtTarget);
+            Assert.DoesNotContain(fire, c => c.Choices.Contains(3035) && !c.AtTarget);
+            var yonin = library.Resolve(ActionCategory.AbilityFinish, 218, CharacterRace.HumeMale)!.GetSoundsOnModel(model);
+            var tone = Assert.Single(yonin, c => c.Choices.Contains(42018));
+            Assert.False(tone.AtTarget);
+            Assert.Contains(yonin, c => c.IsKill && c.Generator == tone.Generator && c.Tick == tone.Tick + 2);
+        }
 
         private static ResourceManager? Retail()
         {

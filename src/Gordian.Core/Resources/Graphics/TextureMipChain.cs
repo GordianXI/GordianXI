@@ -12,7 +12,8 @@ namespace Gordian.Core.Resources.Graphics
     /// the GPU per texture at first use made the camera lag.
     /// <para>Each level halves the one above it (at least 1 texel per side) with a 2x2 box filter whose colour is weighted
     /// by alpha, so the black RGB under fully transparent texels (cut-out foliage, DXT1 punch-through) does not darken the
-    /// edges of what stays visible at range. A 2x2 block that is fully transparent keeps the plain average.</para>
+    /// edges of what stays visible at range. A 2x2 block that is fully transparent keeps the plain average, and so does a
+    /// texture whose alpha is not coverage (only opaque surfaces draw it, #758).</para>
     /// </summary>
     public static class TextureMipChain
     {
@@ -43,7 +44,13 @@ namespace Gordian.Core.Resources.Graphics
         /// base level's: alpha-tested cut-outs (foliage) keep their coverage at range instead of thinning out as the
         /// averaged alpha drops below the test (#518, the opt-in coverage-preserving mips). Null keeps the plain filter.
         /// </param>
-        public static byte[][] Build(ReadOnlySpan<byte> rgba, int width, int height, float? alphaTestReference = null)
+        /// <param name="alphaIsCoverage">
+        /// False for a texture only opaque surfaces draw, whose alpha the shader ignores: the colour is a plain average.
+        /// Weighted by alpha, the Selbina ship's sea (<c>em_umi01</c>, alpha 0 on 84 % of its texels) turned brighter and
+        /// warmer in the small levels, (94, 93, 87) at level 6 against the base's (69, 77, 81), and those texels showed as
+        /// warm dashes near the horizon at Mip mapping Full (#758).
+        /// </param>
+        public static byte[][] Build(ReadOnlySpan<byte> rgba, int width, int height, float? alphaTestReference = null, bool alphaIsCoverage = true)
         {
             if (width <= 0 || height <= 0 || rgba.Length < width * height * 4) return Array.Empty<byte[]>();
             int count = LevelsBelowBase(width, height);
@@ -57,7 +64,7 @@ namespace Gordian.Core.Resources.Graphics
             {
                 int dw = Math.Max(1, sw >> 1), dh = Math.Max(1, sh >> 1);
                 var dest = new byte[dw * dh * 4];
-                Downsample(source, sw, sh, dest, dw, dh);
+                Downsample(source, sw, sh, dest, dw, dh, alphaIsCoverage);
                 if (alphaTestReference is { } r) PreserveCoverage(dest, r, baseCoverage);
                 levels[level] = dest;
                 source = dest;
@@ -80,7 +87,7 @@ namespace Gordian.Core.Resources.Graphics
             return bytes;
         }
 
-        private static void Downsample(ReadOnlySpan<byte> src, int sw, int sh, Span<byte> dst, int dw, int dh)
+        private static void Downsample(ReadOnlySpan<byte> src, int sw, int sh, Span<byte> dst, int dw, int dh, bool alphaIsCoverage)
         {
             // An odd or 1-texel side folds onto itself (the last row / column is read twice), which keeps every
             // texel of the level above in the filter without a third tap.
@@ -98,7 +105,7 @@ namespace Gordian.Core.Resources.Graphics
                     int o = (y * dw + x) * 4;
                     for (int ch = 0; ch < 3; ch++)
                     {
-                        int value = alphaSum > 0
+                        int value = alphaIsCoverage && alphaSum > 0
                             ? (src[a + ch] * wa + src[b + ch] * wb + src[c + ch] * wc + src[d + ch] * wd + alphaSum / 2) / alphaSum
                             : (src[a + ch] + src[b + ch] + src[c + ch] + src[d + ch] + 2) >> 2;
                         dst[o + ch] = (byte)value;

@@ -5,6 +5,7 @@ using System.Numerics;
 using Gordian.Core.Network.Packets;
 using Gordian.Core.Resources.Models;
 using Gordian.Core.Resources.Tables;
+using Gordian.Core.World.Collision;
 
 namespace Gordian.Core.World
 {
@@ -178,6 +179,60 @@ namespace Gordian.Core.World
             if (secondFloor || slot < 0 || slot >= FirstFloorWalls.Length) return null;
             var (east, z) = FirstFloorWalls[slot];
             return Matrix4x4.CreateRotationY(east ? -MathF.PI / 2 : MathF.PI / 2) * Matrix4x4.CreateTranslation(east ? -WallX : WallX, WallHeight, z);
+        }
+
+        /// <summary>
+        /// The collision of the furniture standing on a floor (#509): a closed box per piece on the floor, over its footprint
+        /// (<see cref="Footprint"/>, <see cref="CellCorner"/>) and as high as the table's height (hundredths of a yalm), internal
+        /// space with the room's floor at 0. Taller than a step it blocks the player as a wall does; lower, the player steps
+        /// onto it, as onto any low box in a zone. Wall pieces, pieces standing on a table (inside the table's box) and pieces
+        /// with no height are left out. With <paramref name="cameraCollides"/> off (Config, Misc. 3 "Furniture Camera
+        /// Collision") the boxes are camera-transparent: the camera passes through, the player still does not.
+        /// <b>PROVISIONAL:</b> the box stands for the mesh; whether retail blocks the player with the footprint, the mesh, or not
+        /// at all is the live test's to say.
+        /// </summary>
+        public static List<CollisionTriangle> CollisionTriangles(IEnumerable<FurniturePlacement> pieces, Func<ushort, FurnitureInfo?> infoOf,
+            bool secondFloor, bool cameraCollides)
+        {
+            ArgumentNullException.ThrowIfNull(pieces);
+            ArgumentNullException.ThrowIfNull(infoOf);
+            var triangles = new List<CollisionTriangle>();
+            foreach (var piece in pieces)
+            {
+                if (!piece.Installed || piece.SecondFloor != secondFloor || piece.Level != 0) continue;
+                if (infoOf(piece.ItemId) is not { } info || info.IsWall || info.Height == 0) continue;
+                var (w, d) = Footprint(info, piece.Rotation);
+                if (w == 0 || d == 0) continue;
+                var (x0, z0) = CellCorner(piece.X, piece.Z, secondFloor);
+                var (x1, z1) = CellCorner(piece.X + w, piece.Z + d, secondFloor);
+                AddBox(triangles, x0, z0, x1, z1, -info.Height / 100f, !cameraCollides);
+            }
+            return triangles;
+        }
+
+        /// <summary>A box from the floor (internal y 0) up to <paramref name="top"/> (-Y is up): four outward walls and a lid.</summary>
+        private static void AddBox(List<CollisionTriangle> triangles, float x0, float z0, float x1, float z1, float top, bool cameraTransparent)
+        {
+            var a = new Vector3(x0, 0f, z0);
+            var b = new Vector3(x1, 0f, z0);
+            var c = new Vector3(x1, 0f, z1);
+            var e = new Vector3(x0, 0f, z1);
+            var lift = new Vector3(0f, top, 0f);
+            Quad(a, b, -Vector3.UnitZ, true);
+            Quad(b, c, Vector3.UnitX, true);
+            Quad(c, e, Vector3.UnitZ, true);
+            Quad(e, a, -Vector3.UnitX, true);
+            Add(a + lift, b + lift, c + lift, -Vector3.UnitY, false);
+            Add(a + lift, c + lift, e + lift, -Vector3.UnitY, false);
+
+            void Quad(Vector3 p, Vector3 q, Vector3 normal, bool wall)
+            {
+                Add(p, q, q + lift, normal, wall);
+                Add(p, q + lift, p + lift, normal, wall);
+            }
+
+            void Add(Vector3 p, Vector3 q, Vector3 r, Vector3 normal, bool wall) =>
+                triangles.Add(new CollisionTriangle(p, q, r, normal, wall, CollisionTerrain.Wood, cameraTransparent));
         }
 
         /// <summary>Whether a footprint at a cell stays on usable floor.</summary>

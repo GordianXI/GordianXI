@@ -786,7 +786,9 @@ namespace Gordian.Engine.Ui
         /// "Recycling Bin", "No. of Items" while a count is chosen), the fraction after it ("29/30" used / total for the
         /// inventory, "2/29" listed / held for the command menu's usable items, the bin's "0/10"; none for Equipment), and the
         /// help of the window taking input (its selected button's, else its own; the list's "Select an item.", Manual sort's
-        /// "Select item to move.", Auto's "Sort list?"). Only the item list or grid nearest the top draws it.
+        /// "Select item to move.", Auto's "Sort list?"). Only the item list or grid nearest the top draws it. A trade keeps
+        /// its title and fraction over its picker, the picker's count prompt and the gil prompt (<see cref="StockUiTrade.HelpTitle"/>:
+        /// "Items 2/80" with a player, "Trade" in the hand-over; retail on local LSB, 2026-12-07, #912).
         /// </summary>
         internal StockUiItemHelpBar? ItemHelpBarFor(StockUiOpenMenu window)
         {
@@ -798,21 +800,26 @@ namespace Gordian.Engine.Ui
             }
             if (!ReferenceEquals(baseWindow, window) || open.Length == 0) return null;
             var top = open[^1];
+            var trade = window.IsTradeWindow ? window : window.Picker != null && window.Parent is { IsTradeWindow: true } owner ? owner : null;
             string title = window.ItemListKind == StockUiItemListKind.AuctionSell
                     ? top.AuctionView == StockUiAuctionView.Price ? StockUiAuction.PriceTitle : StockUiAuction.AuctionTitle
+                : trade != null ? StockUiTrade.HelpTitle(trade.IsNpcTrade)
                 : top.IsQuantity ? StockUiItems.TitleQuantity
                 : window.ItemListKind == StockUiItemListKind.RecycleBin ? StockUiItems.TitleRecycleBin
                 // View House: the storage's short name, or "Items" with the cursor on the inventory (round 2, retail).
                 : window.ItemListKind == StockUiItemListKind.Storage ? window.StorageInventorySide ? StockUiItems.TitleItems : StockUiViewHouse.Title(window.StorageContainer)
                 : window.IsSynthesisGrid || window.ItemListKind == StockUiItemListKind.SynthesisHistory ? StockUiSynthesis.Title
                 : window.Picker is { } picker ? picker.Title
-                : window.IsTradeWindow ? StockUiTrade.Title
                 : window.IsMannequinWindow ? StockUiMogHouse.LayoutTitle
                 : window.EquipSetNumber > 0 ? StockUiEquipSets.Title
                 : window.IsEquipment || window.ItemListKind == StockUiItemListKind.Equipment ? StockUiItems.TitleEquipment
                 : StockUiItems.TitleItems;
             int? numerator = null, denominator = null;
-            if (!top.IsQuantity)
+            if (trade is { IsNpcTrade: false })
+            {
+                (numerator, denominator) = StockUiItems.Fill(Inventory, ContainerId.Inventory);
+            }
+            else if (!top.IsQuantity)
             {
                 switch (window.ItemListKind)
                 {

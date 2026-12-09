@@ -41,9 +41,20 @@ namespace Gordian.Engine.Input
             get => _camera.Mode;
             set
             {
+                var previous = _camera.Mode;
                 // The free camera remembers the view it was entered from, for the zoom that is saved meanwhile (#550).
-                if (value == CameraMode.FreeCam && _camera.Mode != CameraMode.FreeCam) _modeBeforeFreeCam = _camera.Mode;
+                if (value == CameraMode.FreeCam && previous != CameraMode.FreeCam) _modeBeforeFreeCam = previous;
                 if (value != CameraMode.FreeCam) lock (_freeCamLock) _pendingFreeCamLook = null;
+                // First person starts a little below level, as retail's does (#746); the orbit pitch comes back with third person.
+                if (value == CameraMode.FirstPerson && previous != CameraMode.FirstPerson)
+                {
+                    if (previous == CameraMode.ThirdPersonOrbital) _orbitPitchBeforeFirstPerson = CameraPitch;
+                    CameraPitch = FirstPersonPitch;
+                }
+                else if (previous == CameraMode.FirstPerson && value == CameraMode.ThirdPersonOrbital)
+                {
+                    CameraPitch = _orbitPitchBeforeFirstPerson;
+                }
                 _camera.Mode = value;
             }
         }
@@ -74,6 +85,17 @@ namespace Gordian.Engine.Input
         }
 
         private CameraMode _modeBeforeFreeCam = CameraMode.ThirdPersonOrbital;
+        private float _orbitPitchBeforeFirstPerson = DefaultCameraPitch;
+
+        /// <summary>The third-person camera's pitch at start and after Reset Camera (Home), in degrees above its target.</summary>
+        public const float DefaultCameraPitch = 15.0f;
+
+        /// <summary>
+        /// The first-person view's pitch on entering first person and after Reset Camera (Home), in degrees (negative looks
+        /// down): retail settles 2.9 degrees below level in both cases (#746, LSB 2026-12-07, Elvaan M). Retail also eases
+        /// the pitch in over about a second and springs a keyboard look back to it; GordianXI keeps the look where it is left.
+        /// </summary>
+        public const float FirstPersonPitch = -2.9f;
 
         public void ToggleCameraMode()
         {
@@ -323,7 +345,7 @@ namespace Gordian.Engine.Input
         public CollisionLayers EffectiveCollision => Collision.GetEffective(_actionService?.Profile);
 
         // Camera Spherical Angles (in degrees and yalms)
-        public float CameraPitch { get; set; } = 15.0f; // degrees (-80 to +80)
+        public float CameraPitch { get; set; } = DefaultCameraPitch; // degrees (-80 to +80)
         public float CameraYaw { get; set; } = 0.0f;    // degrees (0 to 360)
         public float CameraDistance { get; set; } = DefaultCameraDistance; // yalms (0.5 to 30.0)
 
@@ -382,14 +404,14 @@ namespace Gordian.Engine.Input
             float distance = float.IsFinite(zoom.Distance) ? Math.Clamp(zoom.Distance, MinCameraDistance, MaxCameraDistance) : DefaultCameraDistance;
             if (zoom.FirstPerson)
             {
-                _camera.Mode = CameraMode.FirstPerson;
+                CameraMode = CameraMode.FirstPerson;
                 // Zoomed in to first person, the distance is the first-person one; switched by Change View, the third-person
                 // distance it keeps for the way back.
                 CameraDistance = distance;
             }
             else
             {
-                if (_camera.Mode == CameraMode.FirstPerson) _camera.Mode = CameraMode.ThirdPersonOrbital;
+                if (_camera.Mode == CameraMode.FirstPerson) CameraMode = CameraMode.ThirdPersonOrbital;
                 // A third-person distance inside the first-person threshold would zoom straight into first person.
                 CameraDistance = distance <= FirstPersonZoomThreshold ? FirstPersonExitDistance : distance;
             }
@@ -530,6 +552,9 @@ namespace Gordian.Engine.Input
             LastUpdateTimestamp = stamp;
             try
             {
+                // Before anything else in the tick: an early return (the chat line opening) still publishes the tick, which
+                // takes the new heading up, and the view would miss it.
+                if (!CameraOverride.IsPosed && FollowServerHeadingInFirstPerson()) CameraUpdated?.Invoke(CameraPitch, CameraYaw, CameraDistance);
                 UpdateTick(elapsed);
             }
             finally
@@ -959,7 +984,7 @@ namespace Gordian.Engine.Input
                 {
                     CameraYaw = LocalHeadingDegrees(localEnt);
                 }
-                CameraPitch = 15.0f;
+                CameraPitch = _camera.Mode == CameraMode.FirstPerson ? FirstPersonPitch : DefaultCameraPitch;
                 cameraChanged = true;
             }
 
@@ -972,12 +997,12 @@ namespace Gordian.Engine.Input
                 // Smooth First-Person / Orbital transition on zoom
                 if (_camera.Mode == CameraMode.FirstPerson && zoomDelta > 0)
                 {
-                    _camera.Mode = CameraMode.ThirdPersonOrbital;
+                    CameraMode = CameraMode.ThirdPersonOrbital;
                     CameraDistance = FirstPersonExitDistance;
                 }
                 else if (_camera.Mode == CameraMode.ThirdPersonOrbital && CameraDistance <= FirstPersonZoomThreshold && zoomDelta < 0)
                 {
-                    _camera.Mode = CameraMode.FirstPerson;
+                    CameraMode = CameraMode.FirstPerson;
                     CameraDistance = FirstPersonCameraDistance;
                 }
                 else
@@ -1166,7 +1191,14 @@ namespace Gordian.Engine.Input
                     _airborne = false; // a placement in mid-air holds until the player moves
                     _fallSpeed = 0.0f;
                 }
+                bool turned = localEnt.Direction != correctedDirection;
                 localEnt.Direction = correctedDirection;
+                // In first person the view turns with a heading the server or an event sets, as retail's does (#746).
+                if (turned && _camera.Mode == CameraMode.FirstPerson && !CameraOverride.IsPosed)
+                {
+                    CameraYaw = LocalHeadingDegrees(localEnt);
+                    CameraUpdated?.Invoke(CameraPitch, CameraYaw, CameraDistance);
+                }
                 CancelKnockback(); // a server placement ends any slide
             }
 
@@ -1904,6 +1936,23 @@ namespace Gordian.Engine.Input
             _hasLocalHeading = true;
         }
 
+        /// <summary>
+        /// In first person a heading written straight onto the entity from outside (a server placement that rebuilds the
+        /// entity) turns the view to it at once, as retail's does (#746: <c>setPos</c> with a rotation turned retail's view
+        /// the next frame). Corrections through <c>LocalPlayerState.RequestPositionCorrection</c> turn it where they are
+        /// applied. True when it turned.
+        /// </summary>
+        private bool FollowServerHeadingInFirstPerson()
+        {
+            if (_camera.Mode != CameraMode.FirstPerson) return false;
+            uint localId = GetOrResolveLocalServerId();
+            if (localId == 0 || !_world.TryGetByServerId(localId, out var localEnt) || localEnt == null) return false;
+            // Only a change that did not come through SetLocalHeading: the byte no longer matches the one kept here.
+            if (!_hasLocalHeading || _localHeadingEntity != localEnt.ServerId || _localHeadingByte == localEnt.Direction) return false;
+            CameraYaw = LocalHeadingDegrees(localEnt);
+            return true;
+        }
+
         private void FollowHeadingWithCamera(WorldEntity localEnt, float dt)
         {
             if (_cameraYawInputThisFrame || _camera.Mode != CameraMode.ThirdPersonOrbital || CameraOverride.IsPosed) return;
@@ -2234,24 +2283,27 @@ namespace Gordian.Engine.Input
         }
 
         // Locked-on camera, measured from the maintainer's retail recording of 2026-10-03 (1438p, 10 fps frames t001-t287,
-        // where tNNN is (NNN - 1) / 10 s). Method: with the stock 60 degree vertical field of view (16:9, 91 degree
-        // horizontal) the character's screen offset from the view centre at each limit gives the angle between the view
-        // and the character, and the camera-to-character parallax (target 10 yalms away, camera about 3 yalms behind) adds
-        // about 6 degrees to get the camera's yaw against the character-to-target line.
+        // where tNNN is (NNN - 1) / 10 s). Method: through retail's third-person lens (57.5 degrees vertical, 5.5% wide
+        // stretch: fx 346 px at 640 wide, #746; first worked out through an assumed 60-degree lens) the character's screen
+        // offset from the view centre at each limit gives the angle between the view and the character, and the
+        // camera-to-character parallax (target 10 yalms away, camera about 3 yalms behind) adds about 7 degrees to get the
+        // camera's yaw against the character-to-target line.
 
         /// <summary>
         /// Furthest the locked-on camera may swing RIGHT of the character-to-target line (degrees). Retail recording
         /// 2026-10-03, about 10.2-10.6 s: the camera sits at its right limit with the character at x = 175 of 640
-        /// (145 px left of centre, 24.9 degrees of view, about 32 degrees of yaw with parallax).
+        /// (145 px left of centre: 22.7 degrees of view through retail's lens, fx 346 px at 640 wide (#746), about 30
+        /// degrees of yaw with parallax; 32 when the angle was taken through a 60-degree lens).
         /// </summary>
-        public const float LockOnCameraArcRightDegrees = 32.0f;
+        public const float LockOnCameraArcRightDegrees = 30.0f;
 
         /// <summary>
         /// Furthest the locked-on camera may swing LEFT of the line (degrees). Retail recording 2026-10-03, about
-        /// 11.8-12.6 s: left limit with the character at x = 460 of 640 (140 px right of centre, 24.2 degrees of view,
-        /// about 31 degrees of yaw). Left and right agree within the measuring error.
+        /// 11.8-12.6 s: left limit with the character at x = 460 of 640 (140 px right of centre, 22.0 degrees of view
+        /// through retail's lens, about 29 degrees of yaw; 31 through a 60-degree lens). Left and right agree within the
+        /// measuring error.
         /// </summary>
-        public const float LockOnCameraArcLeftDegrees = 31.0f;
+        public const float LockOnCameraArcLeftDegrees = 29.0f;
 
         /// <summary>
         /// Lowest the locked-on camera pitch may go (degrees above the horizon looking down; 0 = level). Retail recording
@@ -2261,10 +2313,11 @@ namespace Gordian.Engine.Input
 
         /// <summary>
         /// Highest the locked-on camera pitch may go (degrees looking down). Retail recording 2026-10-03, 16.7-17.3 s:
-        /// the distant horizon sits 120 of 540 rows above the view centre, atan(120 / 270 x tan 30 degrees) = 14.4 degrees
-        /// down. Estimated from the horizon of far hills, so good to a few degrees.
+        /// the distant horizon sits 120 of 540 rows above the view centre: atan(120 / 270 x tan 28.75 degrees) = 13.7 degrees
+        /// down through retail's 57.5-degree lens (#746; 14.4 through the 60-degree lens first assumed). Estimated from the
+        /// horizon of far hills, so good to a few degrees.
         /// </summary>
-        public const float LockOnCameraPitchMaxDegrees = 14.5f;
+        public const float LockOnCameraPitchMaxDegrees = 13.7f;
 
         /// <summary>
         /// Locking on pulls the camera in to this share of its distance. Retail recording 2026-10-03, 4.2-4.5 s (engage):

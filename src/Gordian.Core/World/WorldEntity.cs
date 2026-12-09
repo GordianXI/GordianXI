@@ -18,6 +18,12 @@ namespace Gordian.Core.World
         Player = 0,
         Npc = 1,
         Monster = 2,
+
+        /// <summary>
+        /// A player's pet (a wyvern, avatar, jug pet, luopan, automaton or charmed monster), yours or another player's: the
+        /// server sends it as a monster, and S2C 0x00E's <c>CharmFlag</c>, the owner's S2C 0x00D pet index or your own
+        /// pet sync (S2C 0x068) make it a pet (#906).
+        /// </summary>
         Pet = 3,
         Trust = 4,
         Elevator = 5,
@@ -961,10 +967,17 @@ namespace Gordian.Core.World
         public uint ClaimServerId { get; set; }
 
         /// <summary>
-        /// The target index of the entity's owner: a pet's master or a Trust's summoner, from S2C 0x067 / 0x068
-        /// (<see cref="EntitySyncPacket"/>); 0 when it has none or none was reported.
+        /// The target index of the entity's owner: a pet's master (your own pet's from S2C 0x068, another player's from
+        /// that player's S2C 0x00D pet index, #906) or a Trust's summoner (S2C 0x067, <see cref="EntitySyncPacket"/>); 0
+        /// when it has none or none was reported.
         /// </summary>
         public ushort OwnerTargetIndex { get; set; }
+
+        /// <summary>
+        /// S2C 0x00E <c>CharmFlag</c> (Flags2 bit 27, General updates): the entity's master is a player, so it is drawn as a
+        /// player's pet even before, or without, an owner's pet index naming it (#906).
+        /// </summary>
+        public bool HasPlayerMaster { get; set; }
 
         /// <summary>The raw <c>NameFlags</c> of the last S2C 0x067 / 0x068 for this entity (Campaign, Pankration, Level Sync icon bits); 0 until one arrives.</summary>
         public uint SyncNameFlags { get; set; }

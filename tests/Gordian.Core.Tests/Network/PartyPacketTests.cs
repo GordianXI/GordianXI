@@ -570,5 +570,25 @@ namespace Gordian.Core.Tests.Network
             Assert.True(party.IsInParty);
             Assert.True(party.IsLeaderOf(1001));
         }
-}
+
+        /// <summary>S2C 0x0DD / 0x0E2's <c>MoghouseFlg</c> marks the member's Mog House open, and a later update clears it (#509).</summary>
+        [Theory]
+        [InlineData(S2C_0x0DD_GroupList.PacketId)]
+        [InlineData(S2C_0x0E2_GroupList2.PacketId)]
+        public void GroupList_MoghouseFlg_MarksTheMembersHouseOpen(ushort packetId)
+        {
+            var party = new PartyState();
+            var dispatcher = new PacketDispatcher();
+            new PartyPacketModule(party, (_, _) => Task.CompletedTask).Register(dispatcher);
+
+            byte[] open = NameSizedGroupList(6, "Caliper");
+            open[23] = 1;
+            dispatcher.Dispatch(new PacketHeader(packetId, (ushort)(open.Length + 4), 1), open);
+            Assert.True(party.Members.Single(m => m.ServerId == 6).IsMogHouseOpen);
+
+            byte[] closed = NameSizedGroupList(6, "Caliper");
+            dispatcher.Dispatch(new PacketHeader(packetId, (ushort)(closed.Length + 4), 2), closed);
+            Assert.False(party.Members.Single(m => m.ServerId == 6).IsMogHouseOpen);
+        }
+    }
 }

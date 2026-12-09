@@ -115,7 +115,7 @@ namespace Gordian.Engine.Tests.Actions
             Assert.True(get.Success);
             Assert.Null(reported);
             camera.Drawn(new ViewportCamera(), "third person"); // a fresh camera: eye (0, 5, -10) in display space at the origin
-            Assert.Equal("Camera pose (third person): look 0.000 -5.000 -10.000 0.000 0.000 0.000 0.000, fov 60.000", reported);
+            Assert.Equal("Camera pose (third person): look 0.000 -5.000 -10.000 0.000 0.000 0.000 0.000, fov 57.500", reported); // the viewport's own lens (#746)
         }
 
         [Theory]

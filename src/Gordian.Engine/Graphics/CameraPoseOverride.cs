@@ -20,8 +20,11 @@ namespace Gordian.Engine.Graphics
     /// </summary>
     public sealed class CameraPoseOverride
     {
-        /// <summary>The posed camera's vertical field of view until <c>/campose fov</c> sets one: the viewport's own 60 degrees.</summary>
-        public const float DefaultFieldOfViewDegrees = ViewportCamera.DefaultFieldOfViewDegrees;
+        /// <summary>
+        /// The posed camera's vertical field of view until <c>/campose fov</c> sets one: 60 degrees, the lens the camera rig
+        /// films both clients with (the viewport's own is <see cref="ViewportCamera.DefaultFieldOfViewDegrees"/>, #746).
+        /// </summary>
+        public const float DefaultFieldOfViewDegrees = 60.0f;
 
         /// <summary>The narrowest field of view <c>/campose fov</c> takes (degrees): the narrowest a set view draws.</summary>
         public const float MinFieldOfViewDegrees = ViewportCamera.MinViewFieldOfViewDegrees;

@@ -53,5 +53,18 @@ namespace Gordian.App.Tests.Audio
             handles.Forget(key, 11);
             Assert.Empty(handles.Stop(key));
         }
+
+        /// <summary>#876: a generator sound whose kill never came is let go once it has ended; one still playing is kept.</summary>
+        [Fact]
+        public void ForgetEnded_DropsEndedSounds_AndKeepsPlayingOnes()
+        {
+            var handles = new SoundHandles<(uint, string)>();
+            handles.Add(handles.Begin((1u, "2018")), 10, replace: false);
+            handles.Add(handles.Begin((1u, "2018")), 11, replace: false);
+            handles.Add(handles.Begin((2u, "gs00")), 12, replace: false);
+            handles.ForgetEnded(h => h == 11);
+            Assert.Equal(new[] { 11 }, handles.Stop((1u, "2018")));
+            Assert.Empty(handles.Stop((2u, "gs00")));
+        }
     }
 }
