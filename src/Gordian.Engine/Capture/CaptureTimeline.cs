@@ -404,6 +404,14 @@ namespace Gordian.Engine.Capture
             }
         }
 
+        /// <summary>
+        /// Whether the clip an actor plays holds the gate: one that plays once until it ends, a looping one under the loop
+        /// rule, not a stance carrying on a routine's step on the same clip (<see cref="ActorMotion.CarriesOn"/>).
+        /// </summary>
+        internal static bool HoldsClip(ActorMotion motion) =>
+            motion.Clip != null && !motion.CarriesOn
+            && (!motion.Loops || !CaptureGate.IsLoopSettled(motion.CycleTicks, motion.LastLoopEndTicks));
+
         /// <summary>What an actor's body plays after <paramref name="trace"/> (a start of the snapshot included).</summary>
         internal static void Apply(ActorMotion motion, MotionTrace trace)
         {
@@ -502,9 +510,7 @@ namespace Gordian.Engine.Capture
             foreach (var task in _tasks.Values) holds.Add($"routine {CaptureRow.Hex(task.Entity)} {task.Routine}");
             foreach (var (id, motion) in _motions)
             {
-                if (motion.Clip == null || motion.CarriesOn) continue;
-                if (!motion.Loops || !CaptureGate.IsLoopSettled(motion.CycleTicks, motion.LastLoopEndTicks))
-                    holds.Add($"clip {CaptureRow.Hex(id)} {motion.Clip}");
+                if (HoldsClip(motion)) holds.Add($"clip {CaptureRow.Hex(id)} {motion.Clip}");
             }
             foreach (var effect in _effects) holds.Add($"effect {CaptureRow.Hex(effect.Entity)} {effect.Routine}");
             if (cameraMoving) holds.Add("camera");

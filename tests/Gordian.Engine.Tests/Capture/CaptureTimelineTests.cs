@@ -468,13 +468,13 @@ namespace Gordian.Engine.Tests.Capture
             CaptureTimeline.Apply(turned, Clip(MotionTraceKind.Started, "idl0", "@tr0"));
             CaptureTimeline.Apply(turned, Clip(MotionTraceKind.Ended, "idl0", "@tr0"));
             CaptureTimeline.Apply(turned, Clip(MotionTraceKind.Started, "idl0", null));
-            Assert.True(turned.CarriesOn);
+            Assert.False(CaptureTimeline.HoldsClip(turned));
 
             var gestured = new CaptureTimeline.ActorMotion();
             CaptureTimeline.Apply(gestured, Clip(MotionTraceKind.Started, "or20", "oro1"));
             CaptureTimeline.Apply(gestured, Clip(MotionTraceKind.Ended, "or20", "oro1"));
             CaptureTimeline.Apply(gestured, Clip(MotionTraceKind.Started, "idl0", null));
-            Assert.False(gestured.CarriesOn);
+            Assert.True(CaptureTimeline.HoldsClip(gestured));
         }
 
         /// <summary>A line that closes by itself (0x7F 0x34 n, then the prompt code) shows as <c>showing</c>, not a prompt.</summary>
