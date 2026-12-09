@@ -184,16 +184,16 @@ The character lobby (title menu, character list, creation) plays the title music
 
 | Choice (ROM/97/36) | Track |
 |---|---|
-| 251 most recent version installed (default) | 58 "A New Direction" (all expansions installed) |
-| 252 "Vana'diel March" (base game, Rise of the Zilart) | 108 |
+| 251 most recent version installed (default; the orb) | 34 "We Are Vana'diel" (measured) |
+| 252 "Vana'diel March" (base game, Rise of the Zilart) | 108 (measured) |
 | 253 "Unity" (Chains of Promathia) | 242 |
 | 254 "Vana'diel March #4" (Treasures of Aht Urhgan) | 179 |
 | 255 "Wings of the Goddess" | 140 |
 | 256 "A New Direction" (Seekers of Adoulin) | 58 |
-| 257 at random among the installed versions' songs | one of the five, drawn once per lobby visit |
-| 270 "We Are Vana'diel" | not offered: no reference gives its track id |
+| 270 "We Are Vana'diel" (song 6, #554) | 34 (measured) |
+| 257 at random among the installed versions' songs (the globe) | one of the six, drawn once per lobby visit |
 
-Track ids referenced from LandSandBoat `docs/MusicIDs.txt` ("Title Screen 1 (Original+Zilart)" 108 ... "Title Screen 5 (Seekers)" 58); xi-tools found no sound reference in the title scene `ROM/0/23` or the title UI DATs, so the client picks it. Provisional, for a retail check: which choice is the default and what "most recent version" plays with every expansion installed (listen in the lobby, compare with `/playmusic 58` and the others). Open: the lobby Config window that sets the choice and the title volume (`lobycwin`, [character-lobby.md](character-lobby.md)), and the character-creation race themes and nation-selection march (LandSandBoat lists 130-133, 165-168 and 120 as creation music; not checked in retail).
+Track ids referenced from LandSandBoat `docs/MusicIDs.txt` ("Title Screen 1 (Original+Zilart)" 108 ... "Title Screen 5 (Seekers)" 58, and 34 "??? (New title screen?)"); xi-tools found no sound reference in the title scene `ROM/0/23` or the title UI DATs, so the client picks it. Latest, song 1 and song 6 were measured in the retail client under Ashita on LSB by [PR #930](https://github.com/jimmy58663/GordianXI/pull/930) (2026-12-08, `ffxi audio music`): Latest and song 6 played 34, song 1 108, each from the moment it was confirmed. **Beyond LandSandBoat:** 34 is "We Are Vana'diel". Songs 2-5 keep LandSandBoat's ids (not heard in retail). The lobby Config window sets the choice and the lobby volume since #554 (client-wide, `app_settings.json`; `GameAudioService.LobbyVolume` sets the Music and sound effect buses while the lobby is up; a new choice plays at once, the playing song fading out, and a choice on the same track, Latest to song 6, keeps it playing; [character-lobby.md](character-lobby.md#config-window-554)). Open: the character-creation race themes and nation-selection march (LandSandBoat lists 130-133, 165-168 and 120 as creation music; not checked in retail).
 
 ## Zone effect audio (#39)
 
@@ -344,7 +344,7 @@ Zoning played the local player's death cry on the loading screen. Each zone-in c
 - [x] Cross-platform audio backend: OpenAL Soft as the output device (#37, above).
 - [x] Clean-room decode of the retail sound files (#38, above, ATRAC3 included).
 - [x] Footstep sounds from the gait, collision terrain, footwear and weather (#40, #342, above); footprints and foot effects in [particles.md](../rendering/particles.md#footprints-and-foot-effects-40).
-- [x] Lobby title music (#378, above; the lobby Config window's choice open).
+- [x] Lobby title music (#378, above), chosen and its volume set in the lobby Config window (#554).
 - [x] Combat and action sounds from the actors' motion routines (#41, above), the shared `ROM/0/0` hit routines and the presentations' audio generators (#328).
 - [x] Event music and volume opcodes (#167, above).
 - [x] Ambient zone loops & BGM playback (#42, #114, above).

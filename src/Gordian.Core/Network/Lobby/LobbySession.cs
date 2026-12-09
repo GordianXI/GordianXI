@@ -32,6 +32,13 @@ namespace Gordian.Core.Network.Lobby
         /// </summary>
         uint? AccountExpansions => null;
 
+        /// <summary>
+        /// The account's features as the server reported them (S2C 0x05 <c>excode_server2</c>), or null when not known. Bits
+        /// 2-7 are the Mog Wardrobes 3-8 (LandSandBoat's <c>FEATURE_DISPLAY</c>: <c>login.MOG_WARDROBE_3</c> ... <c>_8</c>),
+        /// whose icons the title menu draws (#921); bit 0 is LandSandBoat's secure token flag.
+        /// </summary>
+        uint? AccountFeatures => null;
+
         Task<IReadOnlyList<LobbyCharacter>> RefreshCharactersAsync(CancellationToken ct = default);
         Task<IReadOnlyList<LobbyWorld>> GetWorldsAsync(CancellationToken ct = default);
         Task CheckNameAsync(LobbyCharacter freeSlot, string name, string worldName, CancellationToken ct = default);
@@ -157,6 +164,9 @@ namespace Gordian.Core.Network.Lobby
 
         /// <inheritdoc/>
         public uint? AccountExpansions => _expansionsKnown ? ServerExpansions : null;
+
+        /// <inheritdoc/>
+        public uint? AccountFeatures => _expansionsKnown ? ServerFeatures : null;
         private bool _expansionsKnown;
 
         public bool IsConnected => !_broken && !_disposed && _client.Connected && _handoff.IsConnected;

@@ -13,7 +13,8 @@ namespace Gordian.Engine.Ui.Lobby
     /// "Menu Up / Target Party Up") acts as the menu one. A held direction repeats at the stock menus' rate
     /// (<see cref="StockUiMenuController.RepeatDelay"/>, <see cref="StockUiMenuController.RepeatInterval"/>). Typing a name
     /// still needs the keyboard (no on-screen keyboard, maintainer 2026-11-13); the pad moves the caret, confirms and cancels
-    /// there.
+    /// there. While the Config window's gamepad list waits for a button (#554), the next button pressed goes to it
+    /// (<see cref="LobbyController.UpdateGamepadCapture"/>) instead.
     /// </summary>
     public sealed class LobbyGamepad
     {
@@ -51,6 +52,17 @@ namespace Gordian.Engine.Ui.Lobby
             NextCharacterPressed = lobby != null && _input.WasActionTriggered(InputAction.CycleCharacter);
             if (lobby == null) return _inputs;
 
+            // The Config window's gamepad list (#554) waiting for a button takes the first one pressed, whatever it drives;
+            // it and anything still held then stay quiet until let go, so the assigned button never also acts.
+            var pressed = GamepadAssignments.FirstButton(_input.GamepadButtonsPressed);
+            bool capturing = lobby.IsCapturingGamepad;
+            if (lobby.UpdateGamepadCapture(capturing ? pressed : GamepadButton.None, elapsed))
+            {
+                NextCharacterPressed = false;
+                Array.Clear(_repeat);
+                if (pressed != GamepadButton.None) _input.IgnoreHeldGamepadButtons();
+                return _inputs;
+            }
             if (_input.WasActionTriggered(InputAction.Cancel)) _inputs.Add(LobbyInput.Cancel);
             else if (_input.WasActionTriggered(InputAction.Confirm)) _inputs.Add(LobbyInput.Confirm);
             for (int i = 0; i < Directions.Length; i++)

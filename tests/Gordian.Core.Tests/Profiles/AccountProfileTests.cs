@@ -161,6 +161,20 @@ namespace Gordian.Core.Tests.Profiles
         }
 
         [Fact]
+        public void AProfileSavedWithTheLobbySettings_StillLoads()
+        {
+            // Rounds 1-2 of the #554 test kept the lobby Config window's settings on the profile; they are client-wide now
+            // (app_settings.json) and the old field is ignored.
+            string path = Path.Combine(_tempDirectory, "Lobby.json");
+            File.WriteAllText(path, """{ "ProfileName": "Lobby", "CharacterName": "Knot", "Lobby": { "TitleMusic": 2, "Volume": 40, "LogoutDestination": 1, "BackgroundAspect": 60 } }""");
+
+            var loaded = AccountProfile.LoadFromFile(path);
+
+            Assert.NotNull(loaded);
+            Assert.Equal("Knot", loaded.CharacterName);
+        }
+
+        [Fact]
         public void Folder_SerializesAndSavesInSubdirectory()
         {
             var profile = new AccountProfile

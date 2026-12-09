@@ -16,6 +16,7 @@ using Gordian.Core.Network.LandSandBoat;
 using Gordian.Core.Network.Lobby;
 using Gordian.Core.Network.Retail;
 using Gordian.Core.Profiles;
+using Gordian.Engine.Ui.Lobby;
 using Gordian.Engine.Sessions;
 
 namespace Gordian.App.ViewModels
@@ -1785,7 +1786,7 @@ namespace Gordian.App.ViewModels
                 IsSelectedForLaunch = existing != null ? isSelected : true,
                 // Not on the form: the zoom an older build saved on the profile carries over, to seed its characters (#680).
                 // SecretsNeedReentry is left false: the player has seen the editor, with any undecryptable secret empty (#531).
-                LegacyCameraZoom = existing?.Profile.LegacyCameraZoom
+                LegacyCameraZoom = existing?.Profile.LegacyCameraZoom,
             };
 
             // A locked profile's saved secrets go back to the file exactly as they were.
@@ -2277,6 +2278,7 @@ namespace Gordian.App.ViewModels
             var text = resources != null ? Gordian.Core.Resources.Tables.LobbyTextTables.Load(resources.LoadDatBytes) : null;
             // The licence page shows once per launch, not again when a Log Out returns to the title menu.
             var lobby = new Gordian.Engine.Ui.Lobby.LobbyController(lobbySession, library, text, showLicence);
+            ConfigureLobby(lobby, afterLogout: !showLicence);
 
             lobby.CharacterSelected += ticket => _ = Task.Run(async () =>
             {
@@ -2309,6 +2311,23 @@ namespace Gordian.App.ViewModels
             GordianLog.Info(LogCategories.LsbLogin, $"Profile '{profile.ProfileName}' has no character set: opening the character select screen ({lobbySession.Characters.Count} content ids).");
             ViewportWindowManager.Default.ShowLobby(lobby);
             Avalonia.Threading.Dispatcher.UIThread.Post(() => StatusMessage = $"[{profile.ProfileName}] Character select: choose a character in the viewport.");
+        }
+
+        /// <summary>
+        /// The lobby Config window's side (#554): the client-wide lobby settings (<see cref="LobbySettingsStore"/>,
+        /// <c>app_settings.json</c>) go in, every change is applied to the title music and its volume and saved there, the
+        /// gamepad list edits the shared input profile, and a Log Out with the destination set to Select Character opens on
+        /// the character list.
+        /// </summary>
+        private static void ConfigureLobby(Gordian.Engine.Ui.Lobby.LobbyController lobby, bool afterLogout)
+        {
+            var settings = LobbySettingsStore.Current;
+            lobby.Settings = settings;
+            GordianLog.Info(LogCategories.Lobby, $"Lobby settings: {settings}.");
+            lobby.GamepadProfile = () => Gordian.Engine.Input.InputProfileHub.Default.Profile;
+            lobby.GamepadProfileEdited = edit => Gordian.Engine.Input.InputProfileHub.Default.Edit(edit, lobby);
+            lobby.SettingsChanged += LobbySettingsStore.Update;
+            if (afterLogout && settings.LogoutDestination == LobbyLogoutDestination.SelectCharacter) lobby.ShowCharacterSelect();
         }
 
         /// <summary>
@@ -2388,6 +2407,7 @@ namespace Gordian.App.ViewModels
             var library = resources != null ? Gordian.Core.Resources.Ui.UiResourceLibrary.LoadLobby(resources) : null;
             var text = resources != null ? Gordian.Core.Resources.Tables.LobbyTextTables.Load(resources.LoadDatBytes) : null;
             var lobby = new Gordian.Engine.Ui.Lobby.LobbyController(lobbySession, library, text, showLicence);
+            ConfigureLobby(lobby, afterLogout: !showLicence);
 
             lobby.CharacterSelected += ticket => _ = Task.Run(async () =>
             {

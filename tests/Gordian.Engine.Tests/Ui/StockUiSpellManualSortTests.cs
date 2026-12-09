@@ -85,16 +85,17 @@ namespace Gordian.Engine.Tests.Ui
             menus.RefreshActionLists();
             Assert.Equal(new[] { "Kupipi", "Ayame", "Shantotto" }, Names(list));
 
-            // A newly learned trust goes after the ordered ones.
+            // A newly learned trust takes its Auto place: after the one with the next lower id (#897).
             rows.Insert(0, Row(9, "Excenmille"));
             menus.CloseAll();
             list = menus.OpenActionList(StockUiActionList.Spells, StockUiActionMenu.TrustKind, null)!;
-            Assert.Equal(new[] { "Kupipi", "Ayame", "Shantotto", "Excenmille" }, Names(list));
+            Assert.Equal(new[] { "Kupipi", "Ayame", "Excenmille", "Shantotto" }, Names(list));
 
+            // Auto: spell id order.
             Assert.True(menus.ToggleActionOptions());
             menus.Top!.SelectedButtonId = StockUiActionMenu.OptionsAutoButton;
             menus.Activate();
-            Assert.Equal(new[] { "Excenmille", "Shantotto", "Kupipi", "Ayame" }, Names(list));
+            Assert.Equal(new[] { "Shantotto", "Kupipi", "Ayame", "Excenmille" }, Names(list));
         }
 
         [Fact]

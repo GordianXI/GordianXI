@@ -7,6 +7,7 @@ using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Gordian.Core.Config;
 using Gordian.Core.Diagnostics;
+using Gordian.Engine.Ui.Lobby;
 
 namespace Gordian.App.Services
 {
@@ -41,6 +42,9 @@ namespace Gordian.App.Services
         /// <inheritdoc cref="WindowingBackendSection"/>
         public const string LoggingSection = "logging";
 
+        /// <inheritdoc cref="WindowingBackendSection"/>
+        public const string LobbySection = "lobby";
+
         internal static readonly JsonSerializerOptions JsonOptions = new()
         {
             WriteIndented = true,
@@ -63,6 +67,9 @@ namespace Gordian.App.Services
 
         /// <summary>The logging overrides (the Logs tab's Logging settings).</summary>
         public LoggingSettings Logging { get; set; } = new();
+
+        /// <summary>The character lobby's Config window settings (#554): title music, its volume and the Log Out destination.</summary>
+        public LobbySettings Lobby { get; set; } = new();
 
         /// <summary>The settings file's path.</summary>
         public static string DefaultPath => Path.Combine(GordianStorage.UserSettingsDirectory, FileName);
@@ -129,6 +136,14 @@ namespace Gordian.App.Services
                             notes.Add(new(LogLevel.Warn, $"'{path}': the {LoggingSection} section could not be read ({ex.Message}); using the default logging settings."));
                         }
                     }
+                    else if (property.Name.Equals(LobbySection, StringComparison.OrdinalIgnoreCase))
+                    {
+                        present.Add(LobbySection);
+                        if (property.Value.ValueKind == JsonValueKind.Object && TryRead(property.Value, out LobbySettings lobby))
+                            settings.Lobby = lobby.Normalized();
+                        else
+                            notes.Add(new(LogLevel.Warn, $"'{path}': the {LobbySection} section could not be read; using the default lobby settings."));
+                    }
                 }
             }
             return new AppSettingsLoad(settings, notes, present);
@@ -159,15 +174,30 @@ namespace Gordian.App.Services
             SaveSection(path, LoggingSection, JsonSerializer.SerializeToNode(logging, JsonOptions));
         }
 
+        /// <summary>Writes the <c>lobby</c> section of <paramref name="path"/>.</summary>
+        public static void SaveLobby(string path, LobbySettings lobby)
+        {
+            ArgumentNullException.ThrowIfNull(lobby);
+            SaveSection(path, LobbySection, JsonSerializer.SerializeToNode(lobby, JsonOptions));
+        }
+
         /// <summary>
         /// Replaces one top-level section of <paramref name="path"/> and keeps the others. A file that is not a JSON
         /// object is first copied to <c>app_settings.json.bad</c>, as the input profile does (#358), since this write
-        /// replaces it.
+        /// replaces it. One write at a time: the lobby saves from its input thread while the launcher's tabs save from the
+        /// UI thread, and each read-modify-write must see the last one's result (#554).
         /// </summary>
         public static void SaveSection(string path, string section, JsonNode? value)
         {
             ArgumentNullException.ThrowIfNull(path);
             ArgumentException.ThrowIfNullOrWhiteSpace(section);
+            lock (SaveLock) SaveSectionLocked(path, section, value);
+        }
+
+        private static readonly object SaveLock = new();
+
+        private static void SaveSectionLocked(string path, string section, JsonNode? value)
+        {
             JsonObject root = new();
             if (File.Exists(path))
             {

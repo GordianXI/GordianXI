@@ -35,7 +35,8 @@ namespace Gordian.App.Graphics
         /// list menus) at the selected button's origin plus the cursor offsets.
         /// </summary>
         public static void Draw(StockUiRenderer renderer, UiResourceLibrary library, UiFont? font, StockUiOpenMenu menu, StockUiPlacement placement,
-            long timestamp, (float X, float Y) companionShift = default, StockUiLogFont? logFont = null, StockUiScreen? screen = null)
+            long timestamp, (float X, float Y) companionShift = default, StockUiLogFont? logFont = null, StockUiScreen? screen = null,
+            bool border = true)
         {
             if (font != null && menu.AuctionBidConfirm)
             {
@@ -67,7 +68,9 @@ namespace Gordian.App.Graphics
                 // A client-sized frame stretches its images from their authored height to its own: a Status page fitted
                 // to its rows, or an event query with more or fewer rows than the DAT's three, so the background meets
                 // the bottom border (round 2, O7).
-                frameHeight: frame.AuthoredHeight > 0 ? frame.Height : null);
+                frameHeight: frame.AuthoredHeight > 0 ? frame.Height : null,
+                // The lobby's windows have no client border lines (the lobby Config window, #554).
+                border: border);
 
             if (font != null) StockUiStatusPagesWindow.DrawJobPointTitle(renderer, library, font, menu, placement);
             if (font != null && menu.IsQuestFrameList) StockUiQuestLogWindow.DrawRoeTitle(renderer, library, font, logFont, menu, placement);

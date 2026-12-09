@@ -1,0 +1,210 @@
+// tests/Gordian.Engine.Tests/Ui/StockUiSpellOrderTests.cs
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Gordian.Core.Resources.Ui;
+using Gordian.Engine.Actions;
+using Gordian.Engine.Ui;
+using Xunit;
+using static Gordian.Engine.Tests.Ui.StockUiPartyActionsTests;
+
+namespace Gordian.Engine.Tests.Ui
+{
+    /// <summary>
+    /// The one spell order (#897): every spell list, the main menu's and the command menu's (each type's and the list of all
+    /// magic), is a view of it; Manual in a list moves only that list's spells within their places; Auto resets the list's type
+    /// (all magic: everything); newly learned spells take their Auto place; the order survives a relog.
+    /// </summary>
+    public class StockUiSpellOrderTests
+    {
+        private const int White = 1, Black = 2, Ninjutsu = 4;
+
+        private static StockUiActionRow Spell(ushort id, string name, int kind) =>
+            new(StockUiActionType.Spell, id, name, ActionTargetFlags.Self, 0, 0, 0, null, SpellKind: kind);
+
+        /// <summary>A WHM/NIN's learned spells, in the provider's spell id order (Refresh II's id is past the black magic's).</summary>
+        private static List<StockUiActionRow> Learned() => new()
+        {
+            Spell(1, "Cure", White), Spell(2, "Cure II", White), Spell(4, "Cure IV", White), Spell(144, "Fire", Black),
+            Spell(145, "Fire II", Black), Spell(338, "Utsusemi: Ichi", Ninjutsu), Spell(339, "Utsusemi: Ni", Ninjutsu),
+            Spell(473, "Refresh II", White),
+        };
+
+        /// <summary>
+        /// A controller whose provider lists <paramref name="learned"/> by category (0: all), and from the "command menu"
+        /// (<paramref name="usable"/> set) only the spells it names, as the command menu lists only what you can cast.
+        /// </summary>
+        private static StockUiMenuController Controller(List<StockUiActionRow> learned, HashSet<ushort>? usable = null, StockUiSpellOrder? order = null)
+        {
+            var library = UiResourceLibrary.FromDefinitions(new[]
+            {
+                List(StockUiActionMenu.SpellListMenu, 16, 96, UiAnchor.BottomLeft, Enumerable.Range(1, StockUiActionMenu.VisibleRows).ToArray()),
+                List(StockUiActionMenu.OptionsMenu, 1, 2),
+            });
+            var menus = new StockUiMenuController
+            {
+                Library = library,
+                ActionRowsProvider = (_, category, _) => learned
+                    .Where(r => (category == 0 || r.SpellKind == category) && (usable == null || usable.Contains(r.Id))).ToList(),
+            };
+            if (order != null) menus.SpellOrder = order;
+            return menus;
+        }
+
+        private static string[] Open(StockUiMenuController menus, int category)
+        {
+            menus.CloseAll();
+            return Names(menus.OpenActionList(StockUiActionList.Spells, category, null)!);
+        }
+
+        private static string[] Names(StockUiOpenMenu list) => list.ActionRows.Select(r => r.Name).ToArray();
+
+        private static void Options(StockUiMenuController menus, int button)
+        {
+            Assert.True(menus.ToggleActionOptions());
+            menus.Top!.SelectedButtonId = button;
+            menus.Activate();
+        }
+
+        /// <summary>Opens a list, picks Manual, and moves the row at <paramref name="from"/> to <paramref name="to"/>.</summary>
+        private static string[] Move(StockUiMenuController menus, int category, int from, int to)
+        {
+            menus.CloseAll();
+            var list = menus.OpenActionList(StockUiActionList.Spells, category, null)!;
+            Options(menus, StockUiActionMenu.OptionsManualButton);
+            Assert.True(list.IsManualSort);
+            list.SelectedButtonId = from + 1;
+            menus.Activate();
+            list.SelectedButtonId = to + 1;
+            menus.Activate();
+            return Names(list);
+        }
+
+        [Fact]
+        public void Auto_GroupsByTypeThenId_EvenWhereIdsInterleave()
+        {
+            var menus = Controller(Learned());
+            Assert.Equal(new[] { "Cure", "Cure II", "Cure IV", "Refresh II", "Fire", "Fire II", "Utsusemi: Ichi", "Utsusemi: Ni" }, Open(menus, 0));
+            Assert.Equal(new[] { "Cure", "Cure II", "Cure IV", "Refresh II" }, Open(menus, White));
+        }
+
+        [Fact]
+        public void ManualInATypesList_ShowsInEveryList_TheCommandMenusAndAllMagicToo()
+        {
+            var learned = Learned();
+            var usable = new HashSet<ushort>(learned.Select(r => r.Id));
+            var menus = Controller(learned, usable);
+            Assert.Equal(new[] { "Cure II", "Cure", "Cure IV", "Refresh II" }, Move(menus, White, 1, 0));
+
+            // The command menu's White Magic list without Cure IV (say, a level the sub job cannot reach) keeps the order.
+            usable.Remove(4);
+            Assert.Equal(new[] { "Cure II", "Cure", "Refresh II" }, Open(menus, White));
+            // The list of all magic: the same order, the other types in their Auto places.
+            Assert.Equal(new[] { "Cure II", "Cure", "Refresh II", "Fire", "Fire II", "Utsusemi: Ichi", "Utsusemi: Ni" }, Open(menus, 0));
+        }
+
+        [Fact]
+        public void ManualInAFilteredList_KeepsTheHiddenSpellsInTheirPlaces()
+        {
+            var learned = Learned();
+            var usable = new HashSet<ushort>(learned.Select(r => r.Id));
+            var menus = Controller(learned, usable);
+            Assert.Equal(new[] { "Cure II", "Cure", "Cure IV", "Refresh II" }, Move(menus, White, 1, 0)); // the main menu
+
+            // Refresh II to the top of the command menu's White Magic list, which lacks Cure IV.
+            usable.Remove(4);
+            Assert.Equal(new[] { "Refresh II", "Cure II", "Cure" }, Move(menus, White, 2, 0));
+
+            // The main menu's list: Cure IV keeps its place (the third), not pushed to the end.
+            usable.Add(4);
+            Assert.Equal(new[] { "Refresh II", "Cure II", "Cure IV", "Cure" }, Open(menus, White));
+        }
+
+        [Fact]
+        public void ManualInAllMagic_InterleavesTypes_AndEachTypesListIsAFilteredView()
+        {
+            var menus = Controller(Learned());
+            // Utsusemi: Ni (row 7) next to Cure IV (row 2).
+            Assert.Equal(new[] { "Cure", "Cure II", "Cure IV", "Utsusemi: Ni", "Refresh II", "Fire", "Fire II", "Utsusemi: Ichi" }, Move(menus, 0, 7, 3));
+            Assert.Equal(new[] { "Utsusemi: Ni", "Utsusemi: Ichi" }, Open(menus, Ninjutsu));
+            Assert.Equal(new[] { "Cure", "Cure II", "Cure IV", "Refresh II" }, Open(menus, White));
+
+            // Manual in the Ninjutsu list swaps the two within the places they hold.
+            Assert.Equal(new[] { "Utsusemi: Ichi", "Utsusemi: Ni" }, Move(menus, Ninjutsu, 1, 0));
+            Assert.Equal(new[] { "Cure", "Cure II", "Cure IV", "Utsusemi: Ichi", "Refresh II", "Fire", "Fire II", "Utsusemi: Ni" }, Open(menus, 0));
+        }
+
+        [Fact]
+        public void AutoInATypesList_ResetsOnlyThatType_AutoInAllMagicResetsEverything()
+        {
+            var menus = Controller(Learned());
+            Move(menus, White, 3, 0);  // Refresh II first
+            Move(menus, Black, 1, 0);  // Fire II above Fire
+            Move(menus, 0, 7, 0);      // Utsusemi: Ni to the very top
+            Assert.Equal(new[] { "Utsusemi: Ni", "Refresh II", "Cure", "Cure II", "Cure IV", "Fire II", "Fire", "Utsusemi: Ichi" }, Open(menus, 0));
+
+            menus.CloseAll();
+            menus.OpenActionList(StockUiActionList.Spells, Ninjutsu, null);
+            Options(menus, StockUiActionMenu.OptionsAutoButton);
+            Assert.Equal(new[] { "Refresh II", "Cure", "Cure II", "Cure IV", "Fire II", "Fire", "Utsusemi: Ichi", "Utsusemi: Ni" }, Open(menus, 0));
+
+            menus.CloseAll();
+            menus.OpenActionList(StockUiActionList.Spells, White, null);
+            Options(menus, StockUiActionMenu.OptionsAutoButton);
+            Assert.Equal(new[] { "Cure", "Cure II", "Cure IV", "Refresh II" }, Open(menus, White));
+            Assert.Equal(new[] { "Fire II", "Fire" }, Open(menus, Black));
+
+            menus.CloseAll();
+            menus.OpenActionList(StockUiActionList.Spells, 0, null);
+            Options(menus, StockUiActionMenu.OptionsAutoButton);
+            Assert.False(menus.SpellOrder.IsManual);
+            Assert.Equal(new[] { "Fire", "Fire II" }, Open(menus, Black));
+        }
+
+        [Fact]
+        public void ANewlyLearnedSpellTakesItsAutoPlace()
+        {
+            var learned = Learned();
+            var menus = Controller(learned);
+            Move(menus, White, 0, 2); // Cure under Cure IV: Cure II, Cure IV, Cure, Refresh II
+            learned.Add(Spell(3, "Cure III", White));
+            learned.Add(Spell(146, "Fire III", Black));
+            learned.Add(Spell(503, "Impact", Black));
+            Assert.Equal(new[] { "Cure II", "Cure III", "Cure IV", "Cure", "Refresh II" }, Open(menus, White));
+            Assert.Equal(new[] { "Fire", "Fire II", "Fire III", "Impact" }, Open(menus, Black));
+            // A type the order has never held goes after the lower types.
+            learned.Add(Spell(260, "Foe Requiem", 3));
+            Assert.Equal("Foe Requiem", Open(menus, 0)[^3]);
+        }
+
+        [Fact]
+        public void TheOrderIsSavedPerCharacter_AndOutlivesARelog()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "spell-order-" + Guid.NewGuid().ToString("N"));
+            string path = Path.Combine(dir, "spell_order.json");
+            try
+            {
+                var order = StockUiSpellOrder.LoadOrDefault(path);
+                Assert.False(order.IsManual);
+                order.Changed += () => order.SaveToFile(path);
+                var menus = Controller(Learned(), order: order);
+                Move(menus, 0, 7, 3);
+                Assert.True(File.Exists(path));
+
+                // A relog: a new session, its order read from the file.
+                var relogged = Controller(Learned(), order: StockUiSpellOrder.LoadOrDefault(path));
+                Assert.Equal(new[] { "Cure", "Cure II", "Cure IV", "Utsusemi: Ni", "Refresh II", "Fire", "Fire II", "Utsusemi: Ichi" }, Open(relogged, 0));
+
+                // An unreadable file falls back to Auto and is kept aside.
+                File.WriteAllText(path, "{ not json");
+                Assert.False(StockUiSpellOrder.LoadOrDefault(path).IsManual);
+                Assert.True(File.Exists(path + ".bad"));
+            }
+            finally
+            {
+                if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+            }
+        }
+    }
+}

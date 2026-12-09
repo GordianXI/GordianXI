@@ -13,6 +13,9 @@ namespace Gordian.Core.Resources.Tables
     /// Japanese set is ROM/165/55; ROM/97/36 is an older English snapshot of the same table (XiPackets lobby/Protocol.md
     /// names ROM/97/36 as the lobby status messages).</item>
     /// <item>ROM/165/70 (<c>d_msg</c>, English): the lobby error messages, shown for S2C 0x04 codes plus 3000.</item>
+    /// <item>ROM/97/36 (<c>XISTRING</c>, English): the same table with rows ROM/165/71 lacks, among them the lobby Config
+    /// window's help lines (244-257, 270; read 2026-12-07, #554). Only those rows are read from it: its other rows sit at
+    /// other indices (the deletion hint is 231 there, 229 in ROM/165/71).</item>
     /// </list>
     /// Indices were read from the retail files (2026-10-04); see docs/design/character-lobby.md.
     /// </summary>
@@ -20,6 +23,14 @@ namespace Gordian.Core.Resources.Tables
     {
         public static readonly string StatusTablePath = Path.Combine("ROM", "165", "71.DAT");
         public static readonly string ErrorTablePath = Path.Combine("ROM", "165", "70.DAT");
+        public static readonly string ConfigTablePath = Path.Combine("ROM", "97", "36.DAT");
+
+        // ROM/97/36 rows: the lobby Config window's help lines (#554).
+        public const int HelpConfigMenu = 244;
+        public const int HelpVolume = 245;
+        public const int HelpLogoutTitleScreen = 246, HelpLogoutSelectCharacter = 247;
+        /// <summary>The Title Music help lines: 251-257 for Latest ... Random, 270 for "We Are Vana'diel".</summary>
+        public const int HelpTitleMusicLatest = 251, HelpTitleMusicRandom = 257, HelpTitleMusicWeAreVanadiel = 270;
 
         // ROM/165/71 rows.
         public const int AcquiringPlayerData = 6;
@@ -75,11 +86,13 @@ namespace Gordian.Core.Resources.Tables
 
         private readonly XiStringTable? _status;
         private readonly DMsgStringTable? _errors;
+        private readonly XiStringTable? _config;
 
-        public LobbyTextTables(XiStringTable? status, DMsgStringTable? errors)
+        public LobbyTextTables(XiStringTable? status, DMsgStringTable? errors, XiStringTable? config = null)
         {
             _status = status;
             _errors = errors;
+            _config = config;
         }
 
         /// <summary>Reads both tables through <paramref name="loadDat"/> (a game-relative path to bytes).</summary>
@@ -88,15 +101,20 @@ namespace Gordian.Core.Resources.Tables
             ArgumentNullException.ThrowIfNull(loadDat);
             XiStringTable? status = null;
             DMsgStringTable? errors = null;
+            XiStringTable? config = null;
             try { if (loadDat(StatusTablePath) is { } s) status = XiStringTable.Parse(s); } catch { }
             try { if (loadDat(ErrorTablePath) is { } e) errors = DMsgStringTable.Parse(e); } catch { }
-            return new LobbyTextTables(status, errors);
+            try { if (loadDat(ConfigTablePath) is { } c) config = XiStringTable.Parse(c); } catch { }
+            return new LobbyTextTables(status, errors, config);
         }
 
         public bool HasStatusText => _status != null;
 
         /// <summary>A ROM/165/71 line, or an empty string when the table is missing.</summary>
         public string Status(int index) => _status?[index] ?? string.Empty;
+
+        /// <summary>A ROM/97/36 line (the Config window's help), or an empty string when the table is missing.</summary>
+        public string Config(int index) => _config?[index] ?? string.Empty;
 
         /// <summary>A ROM/165/70 row, or an empty string when the table is missing.</summary>
         public string ErrorRow(int row) =>

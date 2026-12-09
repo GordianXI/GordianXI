@@ -780,6 +780,36 @@ namespace Gordian.Engine.Actions
         }
 
         /// <summary>
+        /// D-pad Up / Down in the sub-target cursor (#675 round 2): the next entity in <see cref="CyclePartyTarget"/>'s order
+        /// (your own party in window order, yourself included, then the alliance windows' parties; members not spawned in
+        /// this zone skipped) that the cursor may land on, wrapping; <paramref name="step"/> &gt; 0 down, else up. From an
+        /// entity off the lists it starts on yourself, or on the first member the cursor takes when it does not take you.
+        /// The Party menu's own cursors keep their walk down the party's rows (<see cref="StepPartySubTarget"/>, members
+        /// in another zone included). 0 when the cursor takes no member here (a monster-only action): the keys then move
+        /// in screen order.
+        /// </summary>
+        public uint StepAllianceSubTarget(int step)
+        {
+            var selection = _subTarget;
+            if (selection == null) return 0;
+            if (IsPartyOnly(selection) && selection.WalksYou) return StepPartySubTarget(step);
+            var order = new List<uint>();
+            foreach (var member in AllianceMembersInWindowOrder())
+            {
+                if (member.ServerId == 0 || order.Contains(member.ServerId)) continue;
+                if (_world.TryGetByServerId(member.ServerId, out var entity) && entity != null && entity.IsSpawned && Takes(selection, entity))
+                {
+                    order.Add(member.ServerId);
+                }
+            }
+            if (!order.Contains(_localPlayer.ServerId) && LocalEntity() is { } self && Takes(selection, self)) order.Insert(0, _localPlayer.ServerId);
+            if (order.Count == 0) return 0;
+            int index = order.IndexOf(selection.Current.ServerId);
+            if (index < 0) return order.Contains(_localPlayer.ServerId) ? _localPlayer.ServerId : order[0];
+            return order[((index + Math.Sign(step)) % order.Count + order.Count) % order.Count];
+        }
+
+        /// <summary>
         /// Whether a cursor may land only on yourself and your party: by its bits alone, not a cursor with its own test
         /// (Switch Target, or a typed placeholder that moves past the action's bits, #811).
         /// </summary>

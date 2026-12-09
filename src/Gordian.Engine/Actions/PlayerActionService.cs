@@ -766,13 +766,15 @@ namespace Gordian.Engine.Actions
         }
 
         /// <summary>
-        /// Steps through your own party in window order, including self and only members present in this zone.
-        /// With no party member selected, starts on self. Unlike F2-F6 this is relative, not a fixed slot.
+        /// D-pad Up / Down (#668, #674): steps through your own party in window order, then on into the alliance's other
+        /// parties (the upper alliance window's, then the lower's, each in window order), and wraps; only members present in
+        /// this zone, yourself included. With no party or alliance member selected, starts on self. Unlike F2-F6 this is
+        /// relative, not a fixed slot. The sub-target cursor's D-pad steps go the same way (<see cref="StepAllianceSubTarget"/>).
         /// </summary>
         public void CyclePartyTarget(int step)
         {
             var order = new List<uint>();
-            foreach (var member in OwnPartyMembers())
+            foreach (var member in AllianceMembersInWindowOrder())
             {
                 if (member.ServerId != 0 && _world.TryGetByServerId(member.ServerId, out var entity)
                     && entity != null && entity.IsSpawned && !order.Contains(member.ServerId)) order.Add(member.ServerId);
@@ -783,6 +785,25 @@ namespace Gordian.Engine.Actions
             uint pick = index < 0 ? _localPlayer.ServerId
                 : order[(index + (step < 0 ? -1 : 1) + order.Count) % order.Count];
             SetTargetByServerId(pick);
+        }
+
+        /// <summary>
+        /// The entity the party and alliance lists draw their cursor arrow beside, when it has a row there: the sub-target
+        /// cursor's (<c>&lt;st&gt;</c>, #240) while it is up, else the current target, however it was picked (#675, round 2:
+        /// D-pad, F1-F6, Tab or a click alike); 0 for none.
+        /// </summary>
+        public uint PartyListCursorId =>
+            SubTargeting is { } picking ? picking.Current.ServerId : CurrentTarget?.ServerId ?? 0;
+
+        /// <summary>
+        /// Your party's members, then the alliance's other parties' (by party number: the upper alliance window, then the
+        /// lower), each in the party window's order.
+        /// </summary>
+        private IEnumerable<PartyMember> AllianceMembersInWindowOrder()
+        {
+            var members = _partyModule.State.Members;
+            int ownParty = members.FirstOrDefault(m => m.ServerId == _localPlayer.ServerId)?.PartyNumber ?? 0;
+            return members.OrderBy(m => m.PartyNumber == ownParty ? -1 : m.PartyNumber).ThenBy(m => m.MemberNumber);
         }
 
         /// <summary>

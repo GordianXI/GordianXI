@@ -54,11 +54,12 @@ namespace Gordian.Engine.Ui
     /// none) and the small icon to fall back on, the MP it costs (spells; -1 otherwise), its recast's end
     /// (<see cref="System.Diagnostics.Stopwatch"/> ticks, 0 when ready), why it is greyed (null when usable), whether a
     /// running recast greys it (job abilities, retail D2 note 2026-10-12), its help line, and for a pet command that opens
-    /// a list, that list's command type.
+    /// a list, that list's command type, and for a spell its magic type (the spell kind, 1-8; 0 when not given), which the
+    /// spell order groups by (<see cref="StockUiSpellOrder"/>).
     /// </summary>
     public readonly record struct StockUiActionRow(StockUiActionType Type, ushort Id, string Name, ActionTargetFlags TargetFlags,
         int Icon, int MpCost, long RecastEndsAt, string? GreyedReason, int SmallIcon = -1, bool GreyedInRecast = false,
-        string? Help = null, int OpensPetList = 0)
+        string? Help = null, int OpensPetList = 0, int SpellKind = 0)
     {
         /// <summary>Whether the row is greyed by a reason (level, MP, TP, out of combat).</summary>
         public bool IsGreyed => GreyedReason != null;
@@ -323,7 +324,7 @@ namespace Gordian.Engine.Ui
                 long ends = EndsAt(state, state.SpellRecast((ushort)id));
                 int icon = spell.Icon2 != 0xFFFF ? spell.Icon2 : spell.Icon;
                 rows.Add(new StockUiActionRow(StockUiActionType.Spell, (ushort)id, name, flags, icon, spell.MpCost, ends, reason,
-                    SmallIcon: spell.Icon, GreyedInRecast: true, Help: catalog.SpellHelp(id)));
+                    SmallIcon: spell.Icon, GreyedInRecast: true, Help: catalog.SpellHelp(id), SpellKind: spell.Kind));
             }
             return rows;
         }
