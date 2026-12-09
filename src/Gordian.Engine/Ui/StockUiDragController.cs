@@ -304,13 +304,16 @@ namespace Gordian.Engine.Ui
             var (fx, fy) = region.AnchoredCorner;
             float width = region.AnchoredRight ? fx - cornerX : cornerX - fx;
             float height = region.AnchoredBottom ? fy - cornerY : cornerY - fy;
-            float ratio = Math.Max(width / region.Width, height / region.Height);
+            // A window whose width follows the screen (the log windows and the input line, #621 round 4) is sized by its
+            // height alone: its drawn width is capped at the screen, so it does not grow with the scale.
+            bool widthFollowsScreen = StockUiWindowIds.WidthFollowsScreen(region.WindowId);
+            float ratio = widthFollowsScreen ? height / region.Height : Math.Max(width / region.Width, height / region.Height);
             float step = StockUiLayout.WindowScaleStep;
             float scale = MathF.Round(startWindowScale * ratio / step, MidpointRounding.AwayFromZero) * step;
             // The largest step that still fits on the screen from the anchored corner.
             float roomX = region.AnchoredRight ? fx : screenWidth - fx;
             float roomY = region.AnchoredBottom ? fy : screenHeight - fy;
-            float fits = startWindowScale * Math.Min(roomX / region.Width, roomY / region.Height);
+            float fits = startWindowScale * (widthFollowsScreen ? roomY / region.Height : Math.Min(roomX / region.Width, roomY / region.Height));
             float largest = MathF.Floor(fits / step + 0.001f) * step;
             scale = Math.Min(scale, Math.Max(StockUiLayout.MinWindowScale, largest));
             return Math.Clamp(scale, StockUiLayout.MinWindowScale, StockUiLayout.MaxWindowScale);

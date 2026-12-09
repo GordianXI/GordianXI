@@ -108,6 +108,14 @@ namespace Gordian.Engine.Ui
         /// resets them.
         /// </summary>
         public static bool IsScaleOnly(string windowId) => windowId is HelpBar or ItemInfo or Prompt or CheckComment or EventText;
+
+        /// <summary>
+        /// Windows whose width follows the screen rather than their scale (#621 round 4): the log windows (Window 1 stretched to
+        /// the party window or the Window Width setting, Window 2 sharing it) and the chat input line, whose width is Window 1's.
+        /// Their drawn width is capped at the screen, so their scale may grow past the width that would fit: the text and rows
+        /// grow and the lines wrap at the capped width. Resizing them is limited by the screen's height only.
+        /// </summary>
+        public static bool WidthFollowsScreen(string windowId) => windowId is Log or Log2 or ChatInput;
     }
 
     /// <summary>

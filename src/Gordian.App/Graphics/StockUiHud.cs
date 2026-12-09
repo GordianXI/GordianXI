@@ -1320,7 +1320,9 @@ namespace Gordian.App.Graphics
                 float partyLeft = p.Moved ? StockUiLayout.Place(pf.Anchor, pf.X, pf.Y, pf.Width, pf.Height, p.Placement.Scale, width, height).X : p.Placement.X;
                 rightEdge = partyLeft - 2 * s;
             }
-            float fullWidth = Math.Max(place1.Frame.Width, (rightEdge - retailLog.X) / s);
+            // Never wider than the screen (#621 round 4): a log scaled past the width that fits keeps growing in height and
+            // text, its width capped at the screen and its lines wrapped there.
+            float fullWidth = Math.Min(Math.Max(place1.Frame.Width, (rightEdge - retailLog.X) / s), width / s);
             // A moved log keeps that width, so keep it on screen.
             placement = placement with { X = Math.Clamp(placement.X, 0, Math.Max(0, width - fullWidth * s)) };
             float logBottom = placement.Y + place1.Frame.Height * s;
@@ -1396,8 +1398,10 @@ namespace Gordian.App.Graphics
                 if (!placement2.Hidden)
                 {
                     float s2 = placement2.Scale;
-                    if (!horizontal) width2 = fullWidth;
-                    width2 = ApplyWidthSetting(width2, StockUiSettingKey.Window2Width);
+                    // Vertical: Window 2 shares the log's full width on the screen whatever its own scale (#621 round 4), so a
+                    // larger Window 2 has larger text in the same width. Either way never wider than the screen.
+                    if (!horizontal) width2 = fullWidth * s / s2;
+                    width2 = Math.Min(ApplyWidthSetting(width2, StockUiSettingKey.Window2Width), width / s2);
                     _logTextWidth[1] = width2 - StockUiChatWindow.TextLeft - StockUiChatWindow.TextRight;
                     float fullHeight2 = menu2.Frame.Height + StockUiChatWindow.TitleBand;
                     float height2 = Math.Min(fullHeight2, StockUiChatWindow.WindowHeight(display2));
@@ -1434,8 +1438,9 @@ namespace Gordian.App.Graphics
             void DrawInputLine()
             {
                 if (!hasInline || inputPlacement.Hidden) return;
-                float inputWidth = width1;
                 float inputScale = inputPlacement.Scale;
+                // Window 1's width, never wider than the screen at the line's own scale when it was moved (#621 round 4).
+                float inputWidth = Math.Min(width1, width / inputScale);
                 if (inputMoved) inputPlacement = inputPlacement with { X = Math.Clamp(inputPlacement.X, 0, Math.Max(0, width - inputWidth * inputScale)) };
                 float stripHeight = inline.Frame.Height;
                 if (!inputOpen || logFont == null)

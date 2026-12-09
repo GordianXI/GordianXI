@@ -278,6 +278,32 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(1f, StockUiDragController.ResizeScale(region, 950, 550, 2, 1920, 1080));
         }
 
+        /// <summary>
+        /// #621 round 4: a log window stretched across the screen still grows: its width follows the screen (capped there when
+        /// drawn), so its scale is limited by the room above its anchored bottom edge alone. Other windows keep the clamp to both.
+        /// </summary>
+        [Theory]
+        [InlineData(StockUiWindowIds.Log)]
+        [InlineData(StockUiWindowIds.Log2)]
+        [InlineData(StockUiWindowIds.ChatInput)]
+        public void ResizeScale_AFullWidthLog_GrowsByItsHeight(string window)
+        {
+            // 1880 x 150, anchored bottom-left at (20, 1060) on a 1920 x 1080 screen: 1900 px to its right, 1060 above.
+            var region = new StockUiDragRegion(window, new UiMenuFrame { Width = 366, Height = 134 }, 20, 910, 1, 20, 910, 1880, 150, false,
+                UiAnchor.BottomLeft, 10);
+            Assert.Equal(2f, StockUiDragController.ResizeScale(region, 1900, 1060 - 300, 1, 1920, 1080));
+            Assert.Equal(StockUiLayout.MaxWindowScale, StockUiDragController.ResizeScale(region, 1900, 0, 1, 1920, 1080));
+            // Pulled right only (the corner cannot pass the screen's edge): the height decides, so it stays.
+            Assert.Equal(1f, StockUiDragController.ResizeScale(region, 1920, 910, 1, 1920, 1080));
+            // The screen's height still clamps: 300 px above the bottom edge hold 2x at most.
+            var nearTop = new StockUiDragRegion(window, region.Frame, 20, 150, 1, 20, 150, 1880, 150, false, UiAnchor.BottomLeft, 10);
+            Assert.Equal(2f, StockUiDragController.ResizeScale(nearTop, 1900, -500, 1, 1920, 1080));
+
+            // Any other window as wide is held at the width that fits, as before.
+            var party = region with { WindowId = StockUiWindowIds.Party };
+            Assert.Equal(1f, StockUiDragController.ResizeScale(party, 1900, 1060 - 300, 1, 1920, 1080));
+        }
+
         [Fact]
         public void ResizeBackToOne_DropsTheScaleOverride()
         {
