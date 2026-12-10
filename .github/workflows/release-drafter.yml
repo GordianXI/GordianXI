@@ -1,21 +1,29 @@
 name: Release Drafter
 
+# Updates the draft release from the PRs merged since the last release. It runs on the push a merge makes to `main`,
+# as Release Drafter's README recommends: a `pull_request` run from a fork PR gets a read-only token whatever this
+# file grants, so fork merges never updated the draft. A push run gets the repository's own token.
+
 on:
-  pull_request:
-    types: [closed]
+  push:
     branches:
       - main
   workflow_dispatch:
+
+# One run at a time, so two quick merges cannot both create a draft. A newer run waits; each run drafts from every
+# merged PR, so it does not matter which one finishes last.
+concurrency:
+  group: release-drafter
+  cancel-in-progress: false
 
 permissions: {}
 
 jobs:
   update_release_draft:
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.merged == true
     runs-on: ubuntu-latest
     permissions:
       contents: write     # create and update the draft release
-      pull-requests: read
+      pull-requests: read # read the merged PRs and their labels
     steps:
       - name: Update release draft
         uses: release-drafter/release-drafter@v7
