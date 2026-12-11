@@ -30,15 +30,14 @@ namespace Gordian.App.Tests.Graphics
         private static readonly ushort[] Afterglow = { 546, 555, 573, 833, 918 };
         private const ushort PlainWeapon = 319;
 
-        // The bodies' animation clock: one 60 fps frame per render, whatever the machine's load. The live claim takes the
-        // wall-clock time since the body's last frame (#964), so a slow run posed the plain and glowing holders apart and
-        // the pose difference counted as glow over a body (#855).
-        private long _ticks;
+        // The bodies' animation clock: one 60 fps frame per render, whatever the machine's load. On the wall clock a slow run
+        // posed the plain and glowing holders apart, and the pose difference counted as glow over a body (#855).
+        private readonly FixedAnimationClock _clock = new();
 
         private PlayerEntity Holder(uint id, ushort mainModel, float x)
         {
             var player = new PlayerEntity(id, (ushort)(id & 0x3FF)) { Hpp = 100, KeepsEventHeight = true };
-            player.Animation.Clock = () => _ticks;
+            _clock.Attach(player);
             player.Appearance.GrapIdTable[0] = (ushort)((1 << 8) | 1);
             player.Appearance.GrapIdTable[6] = (ushort)(0x6000 | mainModel);
             player.EventPose = new EventPose(new Vector3(x, -8.2f, 9f), 0f, 0f);
@@ -90,7 +89,7 @@ namespace Gordian.App.Tests.Graphics
                     renderer.EntityRenderer!.ShowWithoutFadeIn();
                     for (int i = 0; i < frames; i++)
                     {
-                        _ticks += System.Diagnostics.Stopwatch.Frequency / 60;
+                        _clock.Advance(1 / 60f);
                         renderer.Render(camera, env, 1 / 60f, Width, Height, entities: drawn, resourceManager: rm, present: false, targetFramebuffer: fb);
                     }
                     cl.Begin(); cl.CopyTexture(rtColor, staging); cl.End(); gd.SubmitCommands(cl); gd.WaitForIdle();

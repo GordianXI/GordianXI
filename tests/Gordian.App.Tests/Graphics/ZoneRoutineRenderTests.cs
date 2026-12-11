@@ -197,7 +197,19 @@ namespace Gordian.App.Tests.Graphics
                 var fb = gd.ResourceFactory.CreateFramebuffer(new NeoVeldrid.FramebufferDescription(rtDepth, rtColor));
                 // Other players' models build on a worker in the live renderer (#573); build them here first, and draw them
                 // as they are, not fading in (#575).
-                void Run(int frames) { foreach (var e in world.GetAllEntities()) rm.TryLoadEntityModel(e, out _); renderer.EntityRenderer!.ShowWithoutFadeIn(); for (int i = 0; i < frames; i++) renderer.Render(camera, env, 1 / 60f, 640, 480, entities: world.GetAllEntities(), resourceManager: rm, present: false, targetFramebuffer: fb); }
+                // The door's animation moves by the render's 1/60 s steps, not the wall clock (#855).
+                var clock = new FixedAnimationClock();
+                clock.Attach(door);
+                void Run(int frames)
+                {
+                    foreach (var e in world.GetAllEntities()) rm.TryLoadEntityModel(e, out _);
+                    renderer.EntityRenderer!.ShowWithoutFadeIn();
+                    for (int i = 0; i < frames; i++)
+                    {
+                        clock.Advance(1 / 60f);
+                        renderer.Render(camera, env, 1 / 60f, 640, 480, entities: world.GetAllEntities(), resourceManager: rm, present: false, targetFramebuffer: fb);
+                    }
+                }
 
                 Run(20);
                 int bound = renderer.BoundAttachedEmitters;

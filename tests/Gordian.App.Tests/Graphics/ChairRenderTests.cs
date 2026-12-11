@@ -74,13 +74,20 @@ namespace Gordian.App.Tests.Graphics
                 var fb = gd.ResourceFactory.CreateFramebuffer(new NeoVeldrid.FramebufferDescription(rtDepth, rtColor));
                 var staging = gd.ResourceFactory.CreateTexture(NeoVeldrid.TextureDescription.Texture2D(Width, Height, 1, 1, colorTarget.Format, NeoVeldrid.TextureUsage.Staging));
                 var cl = gd.ResourceFactory.CreateCommandList();
+                var clock = new FixedAnimationClock();
                 byte[] Frame(WorldEntity[] drawn)
                 {
                     // Other players' models build on a worker in the live renderer (#573); build them here first.
                     foreach (var e in drawn) rm.TryLoadEntityModel(e, out _);
                     // Drawn as they are, not fading in as newly seen entities do (#575).
                     renderer.EntityRenderer!.ShowWithoutFadeIn();
-                    for (int i = 0; i < 3; i++) renderer.Render(camera, env, 0.1f, Width, Height, entities: drawn, resourceManager: rm, present: false, targetFramebuffer: fb);
+                    // The bodies move by the render's 0.1 s steps, not the wall clock (#855).
+                    clock.AttachAll(drawn);
+                    for (int i = 0; i < 3; i++)
+                    {
+                        clock.Advance(0.1f);
+                        renderer.Render(camera, env, 0.1f, Width, Height, entities: drawn, resourceManager: rm, present: false, targetFramebuffer: fb);
+                    }
                     cl.Begin(); cl.CopyTexture(rtColor, staging); cl.End(); gd.SubmitCommands(cl); gd.WaitForIdle();
                     var map = gd.Map(staging, NeoVeldrid.MapMode.Read);
                     var rgba = new byte[Width * Height * 4];
