@@ -154,8 +154,9 @@ namespace Gordian.App.Tests.Graphics
                 // overhang lies over a body. Since #829 the glow generators (fr00 / gp00, scaled by the source at 0.6) take the
                 // holder's draw scale, 0.95 for these small-build Hume males: their halo is smaller and the share over the bodies
                 // larger (#855). Pushed back: 28-29 % on D3D11 (356 of 1,236), 27.5-28.5 % on Vulkan; drawn in front (no push):
-                // 33 % on Vulkan (428 of 1,299). Runs vary by about 1 %; the limit sits in the middle of the gap.
-                Assert.True(overBody < glowPixels * 0.305f, $"the wearers should cover their glow ({overBody} of {glowPixels} pixels on a body)");
+                // 33 % on Vulkan (428 of 1,299). Twelve D3D11 runs on one machine (2026-12-10) gave 29.5-30.8 %, mostly about
+                // 29.7 %, so 30.5 % failed about one run in six; the limit is 32 %, a point under the glow drawn in front.
+                Assert.True(overBody < glowPixels * 0.32f, $"the wearers should cover their glow ({overBody} of {glowPixels} pixels on a body)");
                 Vector3 Mean(int c) => added[c] / changed[c];
                 Assert.True(Mean(1).Z > Mean(1).X, $"Mythic should be blue: {Mean(1)}");
                 Assert.True(Mean(2).X > Mean(2).Y * 1.3f && Mean(2).X > Mean(2).Z * 1.3f, $"Empyrean should be red: {Mean(2)}");
