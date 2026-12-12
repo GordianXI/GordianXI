@@ -436,6 +436,7 @@ namespace Gordian.Engine.Ui
             menus.EchoPosted += message => Log.Add(ChatLogChannel.Echo, message);
             menus.TintedNoticePosted += (message, tint) => Log.Add(new ChatLogLine(ChatLogChannel.Notice, message, DateTime.Now) { Tint = tint });
             menus.ErrorPosted += message => Log.Add(ChatLogChannel.Error, message);
+            menus.TableLinePosted += (code, message) => Log.Add(StandardMessages.TableLine(code, ChatLogText.Plain(message), DateTime.Now));
             menus.SystemPosted += message => Log.Add(new ChatLogLine(ChatLogChannel.System, message, DateTime.Now, StockUiFontColorId.StandardBattle, ChatLogType.StandardBattle));
         }
 

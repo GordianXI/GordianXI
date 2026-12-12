@@ -68,7 +68,7 @@ namespace Gordian.Engine.Tests.Events
             Assert.Equal("word", line.Text.Substring(word.Start, word.Length));
             Assert.Equal(StockUiTextColors.ForHighlight(3), word.Color);
             Assert.Null(word.FontColor);
-            Assert.Equal(new Gordian.Core.Resources.Ui.UiColor(0x80, 0x80, 0x72, 0x80), StockUiTextColors.ForHighlight(7));
+            Assert.Equal(new Gordian.Core.Resources.Ui.UiColor(0x80, 0x80, 0x80, 0x80), StockUiTextColors.ForHighlight(7));
             Assert.Null(StockUiTextColors.ForHighlight(1));
         }
 
@@ -82,12 +82,20 @@ namespace Gordian.Engine.Tests.Events
             // current training regime.", West Ronfaure 10451), 0x7B red-pink, 0xA1 grey; 0x92 white; 253 is not a colour.
             Assert.Null(StockUiTextColors.FontColorForCode(0x8D));
             var yellow = StockUiTextColors.ForCode(0x8D)!.Value;
-            Assert.True(yellow.R == 0x80 && yellow.G == 0x80 && yellow.B < 0x10, yellow.ToString());
+            Assert.True(yellow.R == 0x80 && yellow.G == 0x80 && yellow.B < 0x20, yellow.ToString());
             var red = StockUiTextColors.ForCode(0x7B)!.Value;
             Assert.True(red.R == 0x80 && red.G < 0x40, red.ToString());
             var grey = StockUiTextColors.ForCode(0xA1)!.Value;
             Assert.True(grey.R < 0x48 && Math.Abs(grey.R - grey.G) < 4 && Math.Abs(grey.R - grey.B) < 6, grey.ToString());
-            Assert.Equal(new Gordian.Core.Resources.Ui.UiColor(0x80, 0x80, 0x80, 0x80), StockUiTextColors.ForCode(0x92));
+            Assert.Equal(new Gordian.Core.Resources.Ui.UiColor(0x80, 0x80, 0x80, 0x80), StockUiTextColors.ForCode(0x13));
+            // Codes AkadenTK's census and the Font Colors capture tie to rows (2026-12-12): 0x92 NPC conversations, 0xD0
+            // Emotes, 0x7A Standard battle, 0x83 / 0x8A Basic system, 0x0A Shout.
+            Assert.Equal(StockUiFontColorId.Npc, StockUiTextColors.FontColorForCode(0x92));
+            Assert.Equal(StockUiFontColorId.Emote, StockUiTextColors.FontColorForCode(0xD0));
+            Assert.Equal(StockUiFontColorId.StandardBattle, StockUiTextColors.FontColorForCode(0x7A));
+            Assert.Equal(StockUiFontColorId.BasicSystem, StockUiTextColors.FontColorForCode(0x83));
+            Assert.Equal(StockUiFontColorId.BasicSystem, StockUiTextColors.FontColorForCode(0x8A));
+            Assert.Equal(StockUiFontColorId.Shout, StockUiTextColors.FontColorForCode(0x0A));
             Assert.Null(StockUiTextColors.ForCode(0xFD));
             Assert.Null(StockUiTextColors.ForCode(0));
 

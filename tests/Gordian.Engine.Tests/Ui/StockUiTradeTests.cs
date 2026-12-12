@@ -108,6 +108,7 @@ namespace Gordian.Engine.Tests.Ui
 
             /// <summary>The pale yellow lines: "Target out of range." and "Select a target to trade with." (#1001).</summary>
             public readonly List<string> Echoes = new();
+            public readonly List<(byte Code, string Text)> TableLines = new();
             public readonly List<string> Sent = new();
             public StockUiTradeTarget? Target;
 
@@ -137,6 +138,7 @@ namespace Gordian.Engine.Tests.Ui
                 Menus.NoticePosted += Notices.Add;
                 Menus.ErrorPosted += Errors.Add;
                 Menus.EchoPosted += Echoes.Add;
+                Menus.TableLinePosted += (code, text) => TableLines.Add((code, text));
                 Menus.TradeTargetOf = id => id is { } serverId ? Known.TryGetValue(serverId, out var t) ? t : null : Target;
                 Menus.TradeRequest = (id, index) => Record($"0x032 {id:X8} {index:X}");
                 Menus.TradeRespond = (kind, counter) => Record($"0x033 {kind} {counter}");
@@ -970,11 +972,12 @@ namespace Gordian.Engine.Tests.Ui
         {
             // With the table loaded the code its row opens with decides the colour (#1001); a row with none keeps the fallback's.
             var h = new Harness();
-            h.Menus.SystemMessageColourCode = id => id == StockUiTrade.OutOfRange ? StandardMessages.ErrorPinkCode : null;
+            h.Menus.SystemMessageColourCode = id => id == StockUiTrade.OutOfRange ? StandardMessages.BasicSystemCode : null;
             h.Menus.TradeDistanceTo = id => id == NpcId ? 8f : null;
             h.MainMenuTrade(h.Known[NpcId]);
-            Assert.Equal(new[] { "Target out of range." }, h.Errors);
+            Assert.Equal(new[] { (StandardMessages.BasicSystemCode, "Target out of range.") }, h.TableLines);
             Assert.Empty(h.Echoes);
+            Assert.Empty(h.Errors);
 
             h.Menus.SystemMessageColourCode = _ => null;
             h.MainMenuTrade(h.Known[NpcId]);
@@ -1164,8 +1167,13 @@ namespace Gordian.Engine.Tests.Ui
                 Assert.NotNull(lines);
                 Assert.Equal(StockUiTrade.FallbackText(id, "Cybin"), string.Join(" ", lines!).Trim());
                 // The colour with no table matches the code the row opens with (#1001); 138 is not measured, so a notice.
-                var fromCode = StandardMessages.ChannelFor(messages.TableColourCode(id));
-                Assert.Equal(fromCode == ChatLogChannel.System ? ChatLogChannel.Notice : fromCode, StockUiTrade.ChannelOf(id));
+                var fromCode = messages.TableColourCode(id) switch
+                {
+                    StandardMessages.BasicSystemCode => ChatLogChannel.Echo,
+                    StandardMessages.ErrorPinkCode => ChatLogChannel.Error,
+                    _ => ChatLogChannel.Notice,
+                };
+                Assert.Equal(fromCode, StockUiTrade.ChannelOf(id));
             }
         }
 

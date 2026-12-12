@@ -52,22 +52,31 @@ namespace Gordian.Engine.Tests.Ui
             });
 
         [Fact]
-        public void TheTableWinsOverTheFallbackText_InTheChannelOfItsColourCode() => WithTable(
+        public void TheTableWinsOverTheFallbackText_InTheColourOfItsCode() => WithTable(
             (id, _) => id switch
             {
                 125 => Line("Your tell was not received. The recipient is either offline or changing areas.", StandardMessages.ErrorPinkCode),
-                9 => Line("Target out of range.", StandardMessages.PaleYellowCode),
+                9 => Line("Target out of range.", StandardMessages.BasicSystemCode),
                 89 => Line("Bevel examines you.", 208),
                 _ => null,
             },
             () =>
             {
+                // One table of 1F colours (StockUiTextColors, #814): 123 the fixed error pink, 121 the Basic system row,
+                // 208 the Emotes row (retail moves both with their rows; at the defaults they are #1094's pale yellow and lavender).
                 var tell = Assert.Single(StandardMessages.FormatLines(Message(125), DateTime.UtcNow));
-                Assert.Equal(ChatLogChannel.Error, tell.Channel);
-                Assert.Equal(ChatLogChannel.Echo, Assert.Single(StandardMessages.FormatLines(Message(9), DateTime.UtcNow)).Channel);
+                Assert.Equal(StockUiTextColors.ForCode(StandardMessages.ErrorPinkCode), tell.Tint);
+                Assert.Null(tell.FontColor);
+                var range = Assert.Single(StandardMessages.FormatLines(Message(9), DateTime.UtcNow));
+                Assert.Equal((StockUiFontColorId?)StockUiFontColorId.BasicSystem, range.FontColor);
+                Assert.Null(range.Tint);
                 var examines = Assert.Single(StandardMessages.FormatLines(Message(89), DateTime.UtcNow));
                 Assert.Equal(ChatLogChannel.System, examines.Channel);
-                Assert.Equal(StandardMessages.Lavender, examines.Tint);
+                Assert.Equal((StockUiFontColorId?)StockUiFontColorId.Emote, examines.FontColor);
+                // At the default colours that is #1094's lavender, (0x60, 0x50, 0x80) once the log caps each channel at 0x80.
+                var emotes = StockUiFontColors.Get(StockUiFontColorId.Emote).Default.ToUiColor();
+                Assert.Equal((0x60, 0x50), (emotes.R, emotes.G));
+                Assert.True(emotes.B >= 0x80);
             });
 
         [Fact]
@@ -89,21 +98,21 @@ namespace Gordian.Engine.Tests.Ui
 
         [Theory]
         // "Bevel examines you." (#1070): the name is string2; the retail client beside GordianXI, local LSB 2026-12-11.
-        [InlineData(89, "string2 Bevel", "Bevel examines you.", ChatLogChannel.System)]
+        [InlineData(89, "string2 Bevel", "Bevel examines you.", "Emote")]
         // The /random roll (#1065), retail's "Dice roll! Gauge rolls 347!".
-        [InlineData(88, "string2 Gauge string3 347", "Dice roll! Gauge rolls 347!", ChatLogChannel.Echo)]
+        [InlineData(88, "string2 Gauge string3 347", "Dice roll! Gauge rolls 347!", "BasicSystem")]
         // A tell to someone offline (#1065), in retail's error pink.
-        [InlineData(125, "", "Your tell was not received. The recipient is either offline or changing areas.", ChatLogChannel.Error)]
-        [InlineData(181, "", "Your tell was not received. The recipient is currently away.", ChatLogChannel.Error)]
-        [InlineData(21, "", "You are not the party leader.", ChatLogChannel.Error)]
-        public void SystemMessages_PrintRetailsLine_FromTheRetailTable(ushort id, string data, string expected, ChatLogChannel channel)
+        [InlineData(125, "", "Your tell was not received. The recipient is either offline or changing areas.", "Pink")]
+        [InlineData(181, "", "Your tell was not received. The recipient is currently away.", "Pink")]
+        [InlineData(21, "", "You are not the party leader.", "Pink")]
+        public void SystemMessages_PrintRetailsLine_FromTheRetailTable(ushort id, string data, string expected, string colour)
         {
             var controller = new ClientMessageController(RetailTables());
             WithTable((messageId, parameters) => controller.FormatSystemTableMessage(messageId, parameters), () =>
             {
                 var line = Assert.Single(StandardMessages.FormatLines(Message(id, data), DateTime.UtcNow));
                 Assert.Equal(expected, line.Text);
-                Assert.Equal(channel, line.Channel);
+                AssertColour(colour, line);
             });
         }
 
@@ -116,8 +125,26 @@ namespace Gordian.Engine.Tests.Ui
             {
                 var lines = StandardMessages.FormatLines(Message(142), DateTime.UtcNow);
                 Assert.Equal(new[] { "You cannot use that command at the moment.", "Please try again later." }, lines.Select(l => l.Text));
-                Assert.All(lines, l => Assert.Equal(ChatLogChannel.Error, l.Channel));
+                Assert.All(lines, l => AssertColour("Pink", l));
             });
+        }
+
+        /// <summary>
+        /// The colour a system table line takes from its <c>1F</c> code (<see cref="StockUiTextColors"/>, #814): a Font Colors row
+        /// (the player's colour) or "Pink", the fixed error pink of <c>7B</c> (123).
+        /// </summary>
+        private static void AssertColour(string colour, ChatLogLine line)
+        {
+            if (colour == "Pink")
+            {
+                Assert.Null(line.FontColor);
+                Assert.Equal(StockUiTextColors.ForCode(StandardMessages.ErrorPinkCode), line.Tint);
+            }
+            else
+            {
+                Assert.Equal(Enum.Parse<StockUiFontColorId>(colour), line.FontColor);
+                Assert.Null(line.Tint);
+            }
         }
 
         private static ClientMessageTables RetailTables()

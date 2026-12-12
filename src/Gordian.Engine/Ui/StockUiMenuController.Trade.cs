@@ -108,6 +108,9 @@ namespace Gordian.Engine.Ui
         /// <summary>The colour code a system message of that table opens with, which sets its line's colour; null when not loaded.</summary>
         public Func<int, byte?>? SystemMessageColourCode { get; set; }
 
+        /// <summary>A system table line for the log with the colour code its row opens with (<see cref="StandardMessages.TableLine"/>).</summary>
+        public event Action<byte, string>? TableLinePosted;
+
         /// <summary>Whether an entity (server id) is in the world around us; null when not wired (then it is taken as present).</summary>
         public Func<uint, bool>? TradeEntityPresent { get; set; }
 
@@ -138,15 +141,19 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Posts a trade system message in the colour of the code its table row opens with
-        /// (<see cref="StandardMessages.ChannelFor"/>), or <see cref="StockUiTrade.ChannelOf"/> with no table: "Target out of
-        /// range." pale yellow as retail draws it (#1001), the refusals pink, the others (the request, "Trade complete.") as
-        /// notices.
+        /// (<see cref="TableLinePosted"/>, drawn by <see cref="StandardMessages.TableLine"/>), or <see cref="StockUiTrade.ChannelOf"/>
+        /// with no table or no code: "Target out of range." pale yellow as retail draws it (#1001), the refusals pink, the
+        /// others (the request, "Trade complete.") as notices.
         /// </summary>
         private void PostTradeLine(int message, string name = "")
         {
             string text = TradeText(message, name);
-            var channel = SystemMessageColourCode?.Invoke(message) is { } code ? StandardMessages.ChannelFor(code) : StockUiTrade.ChannelOf(message);
-            switch (channel)
+            if (SystemMessageColourCode?.Invoke(message) is { } code && TableLinePosted != null)
+            {
+                TableLinePosted(code, text);
+                return;
+            }
+            switch (StockUiTrade.ChannelOf(message))
             {
                 case ChatLogChannel.Echo: EchoPosted?.Invoke(text); break;
                 case ChatLogChannel.Error: ErrorPosted?.Invoke(text); break;
