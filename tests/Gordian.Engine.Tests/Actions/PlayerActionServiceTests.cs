@@ -251,8 +251,8 @@ namespace Gordian.Engine.Tests.Actions
         {
             _actionService.Menus.Library = Gordian.Engine.Tests.Ui.StockUiMenuControllerTests.SyntheticLibrary();
             var cues = new List<StockUiSoundCue>();
+            await _actionService.ExecuteCommandAsync("/attack Forest_Hare"); // targets the hare (se10)
             _actionService.Menus.SoundCue += cues.Add;
-            await _actionService.ExecuteCommandAsync("/attack Forest_Hare");
             _combatState.ApplyAssistTarget(0x02020202);
             SendServerStatus(1);
 

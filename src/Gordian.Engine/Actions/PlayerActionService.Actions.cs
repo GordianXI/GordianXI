@@ -713,15 +713,22 @@ namespace Gordian.Engine.Actions
 
         /// <summary>
         /// Confirm on the sub-target cursor: the action runs on the entity under it, menus set aside for it come back and menus
-        /// held on screen take input again.
+        /// held on screen take input again. With no target held, the entity under the cursor becomes your target, with "Target
+        /// Selection" (se9, #1073); Confirm on the target you hold plays se9 too; on another entity your target stays and
+        /// Confirm plays "Target Switch" (se10). Retail on local LSB, 2026-12-12 (#886): Drain through the cursor on a dummy
+        /// with nothing targeted took the dummy as the target with se9 (r 0.48-0.51), also when the spell was still on recast
+        /// and nothing was cast; with yourself targeted, two takes on the dummy kept your target and played se10 (r 0.26-0.44)
+        /// and no se9, and Souleater confirmed on yourself played se9 (r 0.69). With a target held, Switch Target's Confirm plays
+        /// nothing itself: moving the engagement to another monster targets it, which plays se10 (<see cref="SetTarget(WorldEntity?)"/>).
         /// </summary>
         public async Task<PlayerActionResult> ConfirmSubTargetAsync()
         {
             var selection = _subTarget;
             if (selection == null) return PlayerActionResult.Warn("No target is being selected.");
             _subTarget = null;
-            // Retail plays "Target Selection" (se9) as the cursor's Confirm takes the target (#1073).
-            Menus.RaiseSoundCue(StockUiSoundCue.TargetSelect);
+            if (CurrentTarget == null) SetTarget(selection.Current, StockUiSoundCue.TargetSelect);
+            else if (CurrentTarget == selection.Current) Menus.RaiseSoundCue(StockUiSoundCue.TargetSelect);
+            else if (selection.Kind != ActionKind.Attack) Menus.RaiseSoundCue(StockUiSoundCue.TargetSwitch);
             EndSubTarget(selection);
             var target = selection.Current;
             LastSubTarget = target;

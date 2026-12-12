@@ -56,7 +56,6 @@ namespace Gordian.App.Audio
         private int _ambientSound;
         private int _ambientHandle;
         private int _ambientToken;
-        private uint _cueTarget;
         private readonly FootstepTracker _footsteps = new();
         private readonly System.Collections.Generic.List<FootstepEvent> _steps = new();
         private Vector3 _listenerPosition;
@@ -898,10 +897,8 @@ namespace Gordian.App.Audio
                 return;
             }
 
-            _cueTarget = session.ActionService.CurrentTarget?.ServerId ?? 0;
             session.ActionService.Menus.SoundCue += PlayCue;
             session.ActionService.DebugAudioCommand = HandleDebugCommand;
-            session.ActionService.TargetChanged += OnTargetChanged;
             session.LevelChangeEffects.EffectStarted += OnEffectStarted;
             session.SchedulerPlayback.TrustDepartureStarted += OnTrustDepartureStarted;
         }
@@ -915,7 +912,6 @@ namespace Gordian.App.Audio
 
             session.ActionService.Menus.SoundCue -= PlayCue;
             session.ActionService.DebugAudioCommand = null;
-            session.ActionService.TargetChanged -= OnTargetChanged;
             session.LevelChangeEffects.EffectStarted -= OnEffectStarted;
             session.SchedulerPlayback.TrustDepartureStarted -= OnTrustDepartureStarted;
             _departed.Clear();
@@ -1079,26 +1075,6 @@ namespace Gordian.App.Audio
                 return ex.Message;
             }
         }
-
-        /// <summary>Plays the target sound (<see cref="TargetCue"/>) when the target changed.</summary>
-        private void OnTargetChanged(WorldEntity? target)
-        {
-            uint previous = _cueTarget;
-            _cueTarget = target?.ServerId ?? 0;
-            if (TargetCue(previous, _cueTarget) is { } cue)
-            {
-                PlayCue(cue);
-            }
-        }
-
-        /// <summary>
-        /// The sound for a target change from <paramref name="previous"/> to <paramref name="next"/> (server ids, 0 for none):
-        /// a new target plays "Target Switch", the first one too, as retail plays se10 for the first Tab and each Tab after
-        /// it (#705, 2026-12-06). Clearing the target or keeping the same one plays nothing. "Target Selection" (se9) is
-        /// Confirm on an NPC to talk, raised by the input.
-        /// </summary>
-        internal static StockUiSoundCue? TargetCue(uint previous, uint next) =>
-            next == 0 || next == previous ? null : StockUiSoundCue.TargetSwitch;
 
         /// <summary>
         /// An incoming tell plays the tell sound (<see cref="StockUiSoundCue.TellArrival"/>) on the Notification bus: the heard character's always, another
