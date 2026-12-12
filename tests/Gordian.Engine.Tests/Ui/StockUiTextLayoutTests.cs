@@ -44,7 +44,7 @@ namespace Gordian.Engine.Tests.Ui
 
         /// <summary>
         /// The Leather Bandana's fifteen jobs (image-17): the old 42-column rule put 40 characters on the first line, wider than
-        /// the 310 px text width in a font whose capitals are wide; the shared layout wraps them to the width as measured.
+        /// <see cref="StockUiItemDescription.TextWidth"/> in a font whose capitals are wide; the shared layout wraps them to the width as measured.
         /// </summary>
         [Fact]
         public void ItemDescription_WrapsTheJobListToTheWindowWidth_ByTheFontsMeasure()

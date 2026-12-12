@@ -1,7 +1,9 @@
 // src/Gordian.App/Graphics/VeldridViewportControl.Overlays.cs
 using System;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using Gordian.Core.Diagnostics;
+using NeoVeldrid;
 
 namespace Gordian.App.Graphics
 {
@@ -125,39 +127,62 @@ namespace Gordian.App.Graphics
         /// </summary>
         private void RenderTier3_ImGuiOverlays()
         {
+            // Capture mode: only the stamp is drawn in this pass, so nothing else appears in the captured frames.
+            if (!IsThumbnail && Gordian.App.Capture.CaptureDriver.Current is { } capture && capture.IsDriver(this))
+            {
+                RenderCaptureStamp(capture.Stamp);
+                return;
+            }
             bool interactive = ImGuiOverlayRegistry.AnyVisible;
             if (!interactive) ImGuiInput.Reset();
             bool position = !IsThumbnail && ViewportRenderSettings.PositionOverlay;
-            if ((_frameOverlayMode == PerformanceOverlayMode.Hidden && !position && !interactive) || _overlayLayerFailed) return;
-            var gd = _deviceManager.Device;
-            var framebuffer = _deviceManager.Framebuffer;
-            if (gd == null || framebuffer == null) return;
-            try
-            {
-                _overlayLayer ??= new ImGuiOverlayLayer(gd, framebuffer.OutputDescription);
-            }
-            catch (Exception ex)
-            {
-                // A missing native cimgui or a shader the backend cannot take: stop trying for this window.
-                _overlayLayerFailed = true;
-                GordianLog.Warn(LogCategories.Graphics, $"ImGui overlay layer unavailable: {ex.Message}");
-                return;
-            }
+            if (_frameOverlayMode == PerformanceOverlayMode.Hidden && !position && !interactive) return;
+            if (!TryOverlayLayer(out var overlayLayer, out var framebuffer)) return;
 
             _perfStats.SceneDrawCalls = _renderer?.DrawCalls ?? 0;
             _perfStats.VisibleMeshes = _renderer?.VisibleMeshes ?? 0;
             _perfStats.CulledMeshes = _renderer?.CulledMeshes ?? 0;
             _perfStats.StockUiDrawCalls = _stockUiRenderer?.LastDrawCalls ?? 0;
             _perfStats.StockUiQuads = _stockUiRenderer?.LastQuadCount ?? 0;
-            _perfStats.OverlayDrawCalls = _overlayLayer.LastDrawCalls;
+            _perfStats.OverlayDrawCalls = overlayLayer.LastDrawCalls;
 
             var info = new PerformanceOverlayInfo(_frameOverlayMode, _perfStats, _activeBackendName, _gpuDeviceName,
                 framebuffer.Width, framebuffer.Height, _swapchainVsync, _framePaced, _renderer?.LastRenderSize ?? default);
             var where = position ? PositionOverlayInfo.From(_activeSession) : default;
             // The overlays follow the display's scale as the stock UI does (#696): the session's layout setting, else the default.
             bool followsDisplay = _activeSession?.ActionService.UiLayout.FollowsDisplay ?? true;
-            _overlayLayer.UiScale = followsDisplay ? _displayScale : 1.0f;
-            _overlayLayer.Render(framebuffer, _perfFrameSeconds, (info, where), DrawTier3, interactive ? ImGuiInput : null);
+            overlayLayer.UiScale = followsDisplay ? _displayScale : 1.0f;
+            overlayLayer.Render(framebuffer, _perfFrameSeconds, (info, where), DrawTier3, interactive ? ImGuiInput : null);
+        }
+
+        /// <summary>The window's ImGui layer, created on first use; false (and never tried again) when it cannot be.</summary>
+        private bool TryOverlayLayer([NotNullWhen(true)] out ImGuiOverlayLayer? layer, [NotNullWhen(true)] out Framebuffer? framebuffer)
+        {
+            layer = null;
+            framebuffer = _deviceManager.Framebuffer;
+            var gd = _deviceManager.Device;
+            if (_overlayLayerFailed || gd == null || framebuffer == null) return false;
+            try
+            {
+                layer = _overlayLayer ??= new ImGuiOverlayLayer(gd, framebuffer.OutputDescription);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                // A missing native cimgui or a shader the backend cannot take: stop trying for this window.
+                _overlayLayerFailed = true;
+                GordianLog.Warn(LogCategories.Graphics, $"ImGui overlay layer unavailable: {ex.Message}");
+                return false;
+            }
+        }
+
+        /// <summary>Draws the capture stamp as the frame's last pass (nothing when <paramref name="stamp"/> is null).</summary>
+        private void RenderCaptureStamp(string? stamp)
+        {
+            ImGuiInput.Reset();
+            if (stamp == null || !TryOverlayLayer(out var overlayLayer, out var framebuffer)) return;
+            overlayLayer.UiScale = 1.0f;
+            overlayLayer.Render(framebuffer, _perfFrameSeconds, (stamp, (float)framebuffer.Height), static s => CaptureStampOverlay.Draw(s.Item1, s.Item2));
         }
 
         private static void DrawTier3((PerformanceOverlayInfo Performance, PositionOverlayInfo Position) state)

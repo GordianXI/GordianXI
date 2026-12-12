@@ -25,9 +25,51 @@ namespace Gordian.App.Tests.Graphics
         [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
         private static extern bool DestroyWindow(IntPtr hWnd);
 
+        /// <summary>
+        /// Every 8-connected blob of <paramref name="changed"/> pixels: its pixel count, its leftmost column and its topmost
+        /// and lowest rows.
+        /// </summary>
+        private static System.Collections.Generic.List<(int Pixels, int Left, int Top, int Bottom)> Blobs(bool[] changed)
+        {
+            var blobs = new System.Collections.Generic.List<(int Pixels, int Left, int Top, int Bottom)>();
+            var seen = new bool[changed.Length];
+            var stack = new System.Collections.Generic.Stack<int>();
+            for (int start = 0; start < changed.Length; start++)
+            {
+                if (!changed[start] || seen[start]) continue;
+                int count = 0, left = Width, top = Height, bottom = 0;
+                seen[start] = true;
+                stack.Push(start);
+                while (stack.Count > 0)
+                {
+                    int p = stack.Pop();
+                    int py = p / Width, px = p % Width;
+                    count++;
+                    left = Math.Min(left, px);
+                    top = Math.Min(top, py);
+                    bottom = Math.Max(bottom, py);
+                    for (int dy = -1; dy <= 1; dy++)
+                    {
+                        for (int dx = -1; dx <= 1; dx++)
+                        {
+                            int nx = px + dx, ny = py + dy;
+                            if (nx < 0 || nx >= Width || ny < 0 || ny >= Height) continue;
+                            int n = ny * Width + nx;
+                            if (!changed[n] || seen[n]) continue;
+                            seen[n] = true;
+                            stack.Push(n);
+                        }
+                    }
+                }
+                if (count >= 20) blobs.Add((count, left, top, bottom));
+            }
+            return blobs;
+        }
+
         private static PlayerEntity Rider(uint id, byte race, MountAppearance mount, float x)
         {
-            var player = new PlayerEntity(id, (ushort)(id & 0x3FF)) { Hpp = 100, KeepsEventHeight = true, Mount = mount };
+            // Medium builds: a Hume at 1, a Tarutaru at 0.87, a Galka at 0.96 (#717).
+            var player = new PlayerEntity(id, (ushort)(id & 0x3FF)) { Hpp = 100, KeepsEventHeight = true, Mount = mount, GraphSize = 1 };
             player.Appearance.GrapIdTable[0] = (ushort)((race << 8) | 1);
             // Facing east (heading 0), seen side-on from the south; internal Y is the height (drawn at display -Y).
             player.EventPose = new EventPose(new Vector3(x, -8.2f, 9f), 0f, 0f);
@@ -35,8 +77,9 @@ namespace Gordian.App.Tests.Graphics
         }
 
         /// <summary>
-        /// From the left: a Hume male standing, on a chocobo, on a raptor (mount 1); a Tarutaru and a Galka on a raptor.
-        /// Each mounted column has more body pixels than the standing one and reaches higher (the rider on its seat).
+        /// From the left: a Hume male standing, on a chocobo, on a raptor (mount 1); a Tarutaru and a Galka on a raptor, all
+        /// medium. Each mounted Hume column has more body pixels than the standing one and reaches higher (the rider on its
+        /// seat); the Tarutaru's raptor is the Hume's at 0.87 and the Galka's larger than the Hume's (#768).
         /// </summary>
         [Fact]
         public void RidersSitOnTheirMounts()
@@ -75,13 +118,20 @@ namespace Gordian.App.Tests.Graphics
                 var fb = gd.ResourceFactory.CreateFramebuffer(new NeoVeldrid.FramebufferDescription(rtDepth, rtColor));
                 var staging = gd.ResourceFactory.CreateTexture(NeoVeldrid.TextureDescription.Texture2D(Width, Height, 1, 1, colorTarget.Format, NeoVeldrid.TextureUsage.Staging));
                 var cl = gd.ResourceFactory.CreateCommandList();
+                var clock = new FixedAnimationClock();
                 byte[] Frame(WorldEntity[] drawn)
                 {
                     // Other players' models build on a worker in the live renderer (#573); build them here first.
                     foreach (var e in drawn) rm.TryLoadEntityModel(e, out _);
                     // Drawn as they are, not fading in as newly seen entities do (#575).
                     renderer.EntityRenderer!.ShowWithoutFadeIn();
-                    for (int i = 0; i < 3; i++) renderer.Render(camera, env, 0.1f, Width, Height, entities: drawn, resourceManager: rm, present: false, targetFramebuffer: fb);
+                    // The bodies move by the render's 0.1 s steps, not the wall clock (#855).
+                    clock.AttachAll(drawn);
+                    for (int i = 0; i < 3; i++)
+                    {
+                        clock.Advance(0.1f);
+                        renderer.Render(camera, env, 0.1f, Width, Height, entities: drawn, resourceManager: rm, present: false, targetFramebuffer: fb);
+                    }
                     cl.Begin(); cl.CopyTexture(rtColor, staging); cl.End(); gd.SubmitCommands(cl); gd.WaitForIdle();
                     var map = gd.Map(staging, NeoVeldrid.MapMode.Read);
                     var rgba = new byte[Width * Height * 4];
@@ -106,32 +156,40 @@ namespace Gordian.App.Tests.Graphics
                     StockUiRendererTests.SavePng(Path.Combine(dump, "gpu_mounts_running.png"), Frame(entities), Width, Height);
                 }
 
-                // Body pixels and the topmost body row per fifth of the screen (one entity each).
-                var pixels = new int[5];
-                var top = new int[] { Height, Height, Height, Height, Height };
-                for (int y = 0; y < Height; y++)
+                // Body pixels and the topmost and lowest body rows of each pair, left to right: the five largest 8-connected
+                // blobs of changed pixels that reach the frame's upper half. The floor's water differs between the two frames in
+                // patches below the riders, and the pairs do not fall one to each fifth of the screen (D3D11, 2026-12-10, #768),
+                // so neither the patches nor a neighbour's tail counts toward a pair.
+                var changed = new bool[Width * Height];
+                for (int p = 0; p < changed.Length; p++)
                 {
-                    for (int x = 0; x < Width; x++)
-                    {
-                        int i = (y * Width + x) * 4;
-                        int diff = Math.Abs(scene[i] - empty[i]) + Math.Abs(scene[i + 1] - empty[i + 1]) + Math.Abs(scene[i + 2] - empty[i + 2]);
-                        if (diff < 40) continue;
-                        int column = Math.Min(4, x * 5 / Width);
-                        pixels[column]++;
-                        top[column] = Math.Min(top[column], y);
-                    }
+                    int i = p * 4;
+                    changed[p] = Math.Abs(scene[i] - empty[i]) + Math.Abs(scene[i + 1] - empty[i + 1]) + Math.Abs(scene[i + 2] - empty[i + 2]) >= 40;
                 }
-                _out.WriteLine($"body pixels {string.Join(", ", pixels)}; top rows {string.Join(", ", top)}");
-                // The Hume riders and the Galka cover more than the standing Hume. The Tarutaru's raptor is smaller than a Hume's
-                // (0.85 x its race factor 0.955, round 7), and since #717 the rider and its mount are both drawn at the medium
-                // Tarutaru's draw scale 0.87 too (the maintainer's review: the straddle pack seats the rider only when both
-                // share it), so the pair covers about 0.78 of a standing Hume (1,226 against 1,566 pixels, 2026-12-02; 1,571
-                // before #717).
+                var blobs = Blobs(changed);
+                _out.WriteLine($"blobs (pixels, left, top, bottom): {string.Join("; ", blobs)}");
+                blobs.RemoveAll(b => b.Top >= Height / 2);
+                blobs.Sort((a, b) => b.Pixels.CompareTo(a.Pixels));
+                Assert.True(blobs.Count >= 5, $"five riders drawn ({blobs.Count} blobs)");
+                blobs = blobs.GetRange(0, 5);
+                blobs.Sort((a, b) => a.Left.CompareTo(b.Left));
+                var pixels = blobs.ConvertAll(b => b.Pixels).ToArray();
+                var top = blobs.ConvertAll(b => b.Top).ToArray();
+                var bottom = blobs.ConvertAll(b => b.Bottom).ToArray();
+                _out.WriteLine($"body pixels {string.Join(", ", pixels)}; top rows {string.Join(", ", top)}; bottom rows {string.Join(", ", bottom)}");
+                // The Hume riders and the Galka cover more than the standing Hume (#87).
                 foreach (int c in new[] { 1, 2, 4 })
                 {
                     Assert.True(pixels[c] > pixels[0], $"mounted column {c} should cover more than the standing rider ({pixels[c]} vs {pixels[0]})");
                 }
-                Assert.True(pixels[3] > pixels[0] * 3 / 5, $"the Tarutaru on its raptor ({pixels[3]} vs {pixels[0]})");
+                // Mounts take their info size for the rider's mount size class (#768, retail-checked on the chocobo): the raptor is
+                // 0.85 under a Hume or a Tarutaru and 1.00 under a Galka, within the rider's draw scale. So the Tarutaru's pair stands
+                // about 0.87 of the Hume's height (the maintainer measured about 0.85 on Windows, #768 review; by area it is 0.55,
+                // 1,476 against 2,664 pixels, as area goes with the square; on D3D11 the pairs measure 61 and 76 rows, 0.80), and the
+                // Galka's is taller than the Hume's.
+                int Tall(int column) => bottom[column] - top[column];
+                Assert.True(Tall(3) > Tall(2) * 3 / 4 && Tall(3) < Tall(2) * 19 / 20, $"the Tarutaru on its raptor ({Tall(3)} rows vs the Hume's {Tall(2)})");
+                Assert.True(Tall(4) > Tall(2), $"the Galka on its raptor ({Tall(4)} rows vs the Hume's {Tall(2)})");
                 // The Hume rider sits higher on the chocobo and the raptor than the standing Hume's head.
                 Assert.True(top[1] < top[0] && top[2] < top[0], $"rider tops {top[1]}, {top[2]} vs standing {top[0]}");
                 renderer.Dispose();

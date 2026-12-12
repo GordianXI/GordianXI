@@ -54,12 +54,12 @@ The motion slot is where the race's emote motion DATs keep the emote (`EmoteMoti
 | 40-42 | Logging, Excavation, Harvesting | (42-44) | HELM motions; the server sends them, the client never requests them |
 | 43 | Hurray | (45) | sent with `Param` 1 |
 | 44 | Toss | (46) | |
-| 65-68 | Dance1-Dance4 | none | `Param` 2-5; not routed by `ChatCommandRouter` |
-| 73 | Bell | none | `Param` is the note; not routed |
-| 74 | Job | none | `/jobemote`, `Param` = job id + 30; not routed |
+| 65-68 | Dance1-Dance4 | none | `/dance1`-`/dance4`, `Param` 2-5 ([#1018](https://github.com/GordianXI/GordianXI/issues/1018)) |
+| 73 | Bell | none | `/bell [note]`, `Param` the note (c4-c5 = 6-13, c3-b3 = 19-25) |
+| 74 | Job | none | `/jobemote <job>`, `Param` = job id + 30; the echo is 73 + job |
 | 96 | Aim | none | `Param` 53; not routed |
 
-Slots in parentheses are what `EmoteMotion.Slot` computes (id + 2 for ids 3-45); the slot survey lists clips only up to slot 40, so these are not checked against the DATs. `/sit` is not an emote (C2S 0x0EA, [#111](https://github.com/GordianXI/GordianXI/issues/111)); the S2C 0x05A echo ([#110](https://github.com/GordianXI/GordianXI/issues/110)) plays the same slots on the caster and prints the emote table's line.
+Slots in parentheses are what `EmoteMotion.Slot` computes (id + 2 for ids 3-45); the slot survey lists clips only up to slot 40, so these are not checked against the DATs. `/sit` is not an emote (C2S 0x0EA, [#111](https://github.com/GordianXI/GordianXI/issues/111)); the S2C 0x05A echo ([#110](https://github.com/GordianXI/GordianXI/issues/110)) prints the emote table's line and plays `EmoteMotion.PlayerMotion` on the caster: mostly these slots, but `/huh`, `/doubt`, `/sulk` and `/slap` play other ones or none, and `/hurray`, `/toss`, the dances, the bell and the job emotes come from the race's emote block ([Player emotes](../events/schedulers-and-motions.md#player-emotes-s2c-0x05a), [#1017](https://github.com/GordianXI/GordianXI/issues/1017)).
 
 ## Action kinds (C2S 0x01A `ActionID`)
 
@@ -71,7 +71,7 @@ GordianXI type: `CliActionId`; every request goes through `CombatPacketBuilder.B
 | 0x02 | Attack | `/attack`, command menu Attack; not on a player, NPC, door, Trust or your own pet, and the engagement starts with the server's 0x037 ([#739](https://github.com/GordianXI/GordianXI/issues/739)) |
 | 0x03 | CastMagic | `/magic` (adds the ground-target offset) |
 | 0x04 | AttackOff | `/attackoff`; the let-go of an engaged target, or a selected monster, that turns untargetable, naming the character itself (`PlayerActionService.LetGoOfUntargetableTarget`, [#710](https://github.com/GordianXI/GordianXI/issues/710)) |
-| 0x05 | Help | `/callforhelp` (`/cfh`) |
+| 0x05 | Help | `/help` (retail's), `/callforhelp` (`/cfh`) |
 | 0x07 | Weaponskill | `/ws` |
 | 0x09 | JobAbility | `/ja` |
 | 0x0B | HomepointMenu | the dead window's Back to Home Point, `/homepoint`; `ActionBuf[0]` = `HomepointMenuChoice` 0 home point, 1 / 2 Monstrosity Cancel / Retry ([#103](https://github.com/GordianXI/GordianXI/issues/103)) |
@@ -147,32 +147,32 @@ GordianXI type: `PartyKind` (`Network/Packets/PartyPackets.cs`), from LandSandBo
 
 ## Weather
 
-Server weather numbers (S2C 0x00A login, S2C 0x057, event opcode 0x77) are held as `WorldState.WeatherId` and turned into the zone's weather directory by `VanaTime.GetWeatherId` / `VanaTime.WeatherNames`; `VanaTime.GetCanonicalWeatherCategory` folds a directory that a zone does not author into one of the four sky categories ([rendering/sky-and-weather.md](../rendering/sky-and-weather.md)). Names from LandSandBoat `data/enums/weather.yaml`.
+Server weather numbers (S2C 0x00A login, S2C 0x057, event opcode 0x77) are held as `WorldState.WeatherId` and turned into the zone's weather directory by `VanaTime.GetWeatherId` / `VanaTime.WeatherNames`; a weather the zone authors no directory for shows the clear set `fine` (`ZoneEnvironmentData.ResolveWeather`, #1024; [rendering/sky-and-weather.md](../rendering/sky-and-weather.md)). Names from LandSandBoat `data/enums/weather.yaml`.
 
-| Id | LandSandBoat name | DAT directory | Sky fallback |
-|---|---|---|---|
-| 0 | none | `fine` | fine |
-| 1 | sunshine | `suny` | suny |
-| 2 | clouds | `clod` | clod |
-| 3 | fog | `mist` | mist |
-| 4 | hot_spell | `dryw` | suny |
-| 5 | heat_wave | `heat` | suny |
-| 6 | rain | `rain` | clod |
-| 7 | squall | `squl` | clod |
-| 8 | dust_storm | `dust` | clod |
-| 9 | sand_storm | `sand` | clod |
-| 10 | wind | `wind` | fine |
-| 11 | gales | `stom` | clod |
-| 12 | snow | `snow` | clod |
-| 13 | blizzards | `bliz` | clod |
-| 14 | thunder | `thdr` | clod |
-| 15 | thunderstorms | `bolt` | clod |
-| 16 | auroras | `aura` | fine |
-| 17 | stellar_glare | `ligt` | fine |
-| 18 | gloom | `fogd` | clod |
-| 19 | darkness | `dark` | clod |
+| Id | LandSandBoat name | DAT directory |
+|---|---|---|
+| 0 | none | `fine` |
+| 1 | sunshine | `suny` |
+| 2 | clouds | `clod` |
+| 3 | fog | `mist` |
+| 4 | hot_spell | `dryw` |
+| 5 | heat_wave | `heat` |
+| 6 | rain | `rain` |
+| 7 | squall | `squl` |
+| 8 | dust_storm | `dust` |
+| 9 | sand_storm | `sand` |
+| 10 | wind | `wind` |
+| 11 | gales | `stom` |
+| 12 | snow | `snow` |
+| 13 | blizzards | `bliz` |
+| 14 | thunder | `thdr` |
+| 15 | thunderstorms | `bolt` |
+| 16 | auroras | `aura` |
+| 17 | stellar_glare | `ligt` |
+| 18 | gloom | `fogd` |
+| 19 | darkness | `dark` |
 
-Ids above 19 fall back to `fine`. The fallback is used only when a zone authors no directory for the exact weather.
+Ids above 19 read as `fine`. A zone that authors nothing for the weather shows `fine`, or for a zone without one the first of `suny`, `clod`, `mist` it has (#1024; until #1024 each weather had its own "sky fallback", most of them the overcast `clod`).
 
 Rain (6) and squall (7) wet the ground: the footstep sounds and foot effects use the zone's rain sets `fser` / `fser/fefr` (`ZoneSoundTable.IsWetWeather`, #342, [audio.md](../design/audio.md#footsteps-40)). Thunder (14) and thunderstorms (15) are read as dry (provisional).
 
@@ -211,7 +211,7 @@ Values not listed (the fishing family 38-62, numbered unknowns) are not read.
 
 ## Sub-animation (MonStat)
 
-0x00E Flags3 bits 16-18 (`S2C_0x00E_CharNpc.AnimationSub`), interpreted per monster family by `NpcStanceResolver.ResolveEffectiveStance`, which picks stance 0, 1 or 2 of the model's clip families. Family values from LandSandBoat family mixins (cited in the resolver).
+0x00E Flags3 bits 16-18 (`S2C_0x00E_CharNpc.AnimationSub`), interpreted per monster family by `NpcStanceResolver.ResolveEffectiveStance`, which picks stance 0, 1 or 2 of the model's clip families. Family values from LandSandBoat family mixins (cited in the resolver). On a race-model NPC (a character model) only 1 means something: the race's NPC motion set (`NpcMotionStance`, [#967](https://github.com/GordianXI/GordianXI/issues/967)). **Beyond XiPackets.**
 
 | Family (detected by clip names) | Value → stance | Source |
 |---|---|---|

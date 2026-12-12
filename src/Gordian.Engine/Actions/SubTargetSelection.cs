@@ -100,6 +100,12 @@ namespace Gordian.Engine.Actions
         public string? Help { get; init; }
 
         /// <summary>
+        /// The help bar's title box instead of <see cref="Name"/>: "Items" for an item used from the Items windows (retail on
+        /// local LSB, 2026-12-11, #1090); null for the name.
+        /// </summary>
+        public string? HelpTitle { get; init; }
+
+        /// <summary>
         /// Narrows <see cref="Allowed"/> for a cursor whose flags take more than it may land on (Trade: players and NPCs
         /// only, #756); null for none.
         /// </summary>

@@ -180,13 +180,35 @@ namespace Gordian.Engine.Graphics
         public bool Indoors { get; set; } = false;
 
         /// <summary>
-        /// Sets the Vana'diel time of day and, outdoors, the matching celestial sun direction. Indoors the light direction
-        /// is the keyframe's own (<see cref="ApplyKeyframe"/>) and the clock leaves it alone (#612).
+        /// The turn of the sky about the eye: identity, except on a voyage, where the sky turns with the scenery as it
+        /// swings around the vessel (#936). Set by <see cref="SetSkyTurn"/>.
+        /// </summary>
+        public Matrix4x4 SkyTurn { get; private set; } = Matrix4x4.Identity;
+
+        /// <summary>
+        /// Sets the Vana'diel time of day and, outdoors, the matching celestial sun direction in the sky's frame
+        /// (<see cref="SkyTurn"/>). Indoors the light direction is the keyframe's own (<see cref="ApplyKeyframe"/>) and the
+        /// clock leaves it alone (#612).
         /// </summary>
         public void SetTimeOfDay(float vanaHour)
         {
             TimeOfDayHours = vanaHour;
-            if (!Indoors) SunDirection = VanaTime.GetSunDirection(vanaHour);
+            if (!Indoors) SunDirection = Vector3.Normalize(Vector3.TransformNormal(VanaTime.GetSunDirection(vanaHour), SkyTurn));
+        }
+
+        /// <summary>
+        /// Turns the sky with a voyage zone's scenery (its rotation; any translation is dropped), so the sun, moon and their
+        /// light stay where the scenery's own sky has them while the vessel's course swings (#936). The Selbina ship sails
+        /// west at mid-voyage (its Route `c000` turns the scenery about -88 degrees), so the dusk sun sets ahead of the bow,
+        /// where retail has it, and the port rail shows only cloud (local LSB, 2026-12-10, both clients posed at eye
+        /// (0, -18, 0), 17:18-17:44, fine weather).
+        /// </summary>
+        public void SetSkyTurn(Matrix4x4 sceneryTransform)
+        {
+            sceneryTransform.Translation = Vector3.Zero;
+            if (sceneryTransform == SkyTurn) return;
+            SkyTurn = sceneryTransform;
+            SetTimeOfDay(TimeOfDayHours);
         }
 
         /// <summary>

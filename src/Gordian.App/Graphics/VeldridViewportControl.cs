@@ -137,6 +137,23 @@ namespace Gordian.App.Graphics
         public ZoneEnvironmentSettings Environment { get; set; } = ZoneEnvironmentSettings.CreateDay();
         public ZoneTerrainRenderer? TerrainRenderer => _renderer;
 
+        /// <summary>
+        /// Whether the camera stands on a floor linked to a sub-environment, for the ambient loop (#1026). While an event
+        /// shows another zone (0x34 / 0x35) the camera is in that zone, so the session's outdoor loop plays on (false);
+        /// otherwise null until the renderer shows the session's zone, so a zone-in does not start the outdoor loop first.
+        /// A <paramref name="paused"/> window draws no frame, so its floor test never comes: there the outdoor loop plays
+        /// (false), or the last frame's test while it shows this zone.
+        /// </summary>
+        private bool? ListenerIndoors(CharacterSession? session, bool paused = false)
+        {
+            if (session is null) return null;
+            WorldState world = session.World;
+            if (world.EventZoneId != 0 && world.EventZoneId != world.MapZoneId) return false;
+            // The renderer's own floor test from its last frame (taken under the render lock), once it shows this zone.
+            if (_renderer?.ViewerFloor is { } floor && floor.ZoneId == world.MapZoneId) return floor.InSubEnvironment;
+            return paused ? false : null;
+        }
+
 
         // The session drawn, and the one the window asked for: a switch to a character in a zone that is not on the GPU
         // waits (at most DeferredSwitchTimeout) while the zone uploads in the background, showing the old view (#322).
@@ -1103,6 +1120,7 @@ namespace Gordian.App.Graphics
         {
             var sw = Stopwatch.StartNew();
             long lastTicks = sw.ElapsedTicks;
+            double lastSceneSeconds = 0;
             long fpsLastTicks = lastTicks;
             int frameCount = 0;
 
@@ -1114,15 +1132,29 @@ namespace Gordian.App.Graphics
                 }
                 if (cancellationToken.IsCancellationRequested) break;
                 ApplyPendingSurfaceSize(sw.ElapsedTicks);
+                // Capture mode (docs/events/capture-mode.md): this viewport paces the frames at 30 fps and runs one game
+                // update per frame, and the frame renders with the game's step instead of the real interval.
+                var capture = IsThumbnail ? null : Gordian.App.Capture.CaptureDriver.Current;
+                bool capturing = capture != null && capture.TryClaim(this);
+                float captureStep = 0f;
+                if (capturing && !capture!.BeginFrame(_activeSession, cancellationToken, out captureStep)) break;
                 long currentTicks = sw.ElapsedTicks;
-                float deltaSeconds = (float)(currentTicks - lastTicks) / Stopwatch.Frequency;
+                float deltaSeconds = capturing ? captureStep : (float)(currentTicks - lastTicks) / Stopwatch.Frequency;
                 lastTicks = currentTicks;
+                // The scene pass (animation, event poses, head turns, effects and particles) runs on the game clock (#964),
+                // which falls behind real time when the game's updates come late, as retail's does; the camera, sound and
+                // interface keep the real interval.
+                double sceneSeconds = Gordian.Core.World.SceneClock.Seconds;
+                float sceneDeltaSeconds = capturing ? captureStep
+                    : lastSceneSeconds == 0 ? deltaSeconds : (float)Math.Max(0, sceneSeconds - lastSceneSeconds);
+                lastSceneSeconds = sceneSeconds;
 
                 var frameStart = Stopwatch.GetTimestamp();
 
                 // #301: the focused window draws every frame, the others at the background rate, and a minimised, hidden or
-                // covered one not at all (its game logic still ticks).
+                // covered one not at all (its game logic still ticks). The capturing viewport draws every frame it can.
                 var mode = EffectiveRenderMode();
+                if (capturing && mode != ViewportRenderMode.Paused) mode = ViewportRenderMode.Full;
                 ApplyDeferredSession();
                 if (!IsThumbnail) PreloadSessionZones();
                 if (mode == ViewportRenderMode.Paused)
@@ -1136,10 +1168,10 @@ namespace Gordian.App.Graphics
                         fpsLastTicks = currentTicks;
                         Dispatcher.UIThread.Post(() => CurrentFps = 0);
                     }
-                    WaitForNextFrame(frameStart, ViewportRenderPolicy.PausedTickInterval, cancellationToken);
+                    if (!capturing) WaitForNextFrame(frameStart, ViewportRenderPolicy.PausedTickInterval, cancellationToken);
                     continue;
                 }
-                UpdateSwapchainSync(mode);
+                UpdateSwapchainSync(mode, capturing);
                 RecordPerformanceFrame(frameStart, mode);
                 ApplyRenderScale();
 
@@ -1149,7 +1181,7 @@ namespace Gordian.App.Graphics
                     _fadeInWorld = null; // the world shown after the lobby shows without fade-ins (#575)
                     SilenceWorldAudio(deltaSeconds, lobby);
                     RenderLobbyFrame(lobby, deltaSeconds);
-                    ThrottleFrame(frameStart, mode, cancellationToken);
+                    if (!capturing) ThrottleFrame(frameStart, mode, cancellationToken);
                     continue;
                 }
                 _lobbyShown = null;
@@ -1161,6 +1193,7 @@ namespace Gordian.App.Graphics
                 {
                     SilenceWorldAudio(deltaSeconds, null);
                     RenderBlackFrame();
+                    if (capturing) continue;
                     if (mode == ViewportRenderMode.Background) ThrottleFrame(frameStart, mode, cancellationToken);
                     else Thread.Sleep(15);
                     continue;
@@ -1206,7 +1239,7 @@ namespace Gordian.App.Graphics
                 {
                     try
                     {
-                        Audio.GameAudioService.Instance.Update(this, _activeSession, Camera, deltaSeconds);
+                        Audio.GameAudioService.Instance.Update(this, _activeSession, Camera, deltaSeconds, ListenerIndoors(_activeSession));
                     }
                     catch (Exception ex)
                     {
@@ -1323,12 +1356,12 @@ namespace Gordian.App.Graphics
                                 // until the zone change takes it over (ZoneLoadingScreen.TakeOverEventBlack).
                                 var scene = fadeSession.Events.Presentation.SceneColor;
                                 float sceneLevel = MathF.Max(scene.X, MathF.Max(scene.Y, scene.Z));
-                                if (_eventSceneBlack && sceneLevel > 0.5f) _loadingScreen.TakeOverEventBlack(Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency);
+                                if (_eventSceneBlack && sceneLevel > 0.5f) _loadingScreen.TakeOverEventBlack(Gordian.Core.World.SceneClock.Seconds);
                                 _eventSceneBlack = sceneLevel < 0.02f;
                             }
                             StockUi.LoadingOpacity = _activeSession is { } loadingSession
                                 ? _loadingScreen.Update(loadingSession.State, loadingSession.World.MapZoneId, loadingSession.World.EventZoneId, _loadedZoneId,
-                                    Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency, LocalPlayerModelReady(loadingSession, localPlayerServerId) && ArrivalReady(loadingSession),
+                                    Gordian.Core.World.SceneClock.Seconds, LocalPlayerModelReady(loadingSession, localPlayerServerId) && ArrivalReady(loadingSession),
                                     loadingSession.NetworkManager.ZoneLines.PendingId != null, ZoneSwapPending(loadingSession),
                                     loadingSession.World.EventZoneId != 0 && !loadingSession.Events.Presentation.TryGetCamera(out _))
                                 : 0f;
@@ -1365,7 +1398,7 @@ namespace Gordian.App.Graphics
                             _renderer.Render(
                                 Camera,
                                 Environment,
-                                deltaSeconds,
+                                sceneDeltaSeconds,
                                 _deviceManager.CurrentWidth,
                                 _deviceManager.CurrentHeight,
                                 _presentationHeld ? HeldPoseEntities(drawnWorld, localPlayerServerId)
@@ -1379,6 +1412,8 @@ namespace Gordian.App.Graphics
 
                             EndPerformancePass(ViewportPass.Scene);
                             _screenshot.CaptureIfDue(_deviceManager.Device!, _deviceManager.Framebuffer!, uiDrawn: false);
+                            // The frame's motion starts have happened: its timeline row and stamp.
+                            if (capturing) capture!.AfterScene();
 
                             // Tier 2: Stock FFXI 2D UI Pass (gated by StockUiVisibilityState); a thumbnail shows the scene only
                             if (!IsThumbnail) RenderTier2_StockUi();
@@ -1389,9 +1424,11 @@ namespace Gordian.App.Graphics
                             EndPerformancePass(ViewportPass.Overlay);
                             EndPerformanceFrame();
                             _screenshot.CaptureIfDue(_deviceManager.Device!, _deviceManager.Framebuffer!, uiDrawn: true);
+                            if (capturing) capture!.CopyFrame(_deviceManager.Device!, _deviceManager.Framebuffer!);
 
                             // Final composite present
                             PresentFrame();
+                            if (capturing) capture!.FramePresented(_deviceManager.Device!, _renderLock);
                             _lastFrameError = null;
                         }
                         catch (Exception ex)
@@ -1435,7 +1472,11 @@ namespace Gordian.App.Graphics
                     });
                 }
 
-                ThrottleFrame(frameStart, mode, cancellationToken);
+                if (!capturing) ThrottleFrame(frameStart, mode, cancellationToken);
+            }
+            if (!IsThumbnail && Gordian.App.Capture.CaptureDriver.Current is { } stopped)
+            {
+                stopped.Release(this, _renderLock);
             }
         }
 
@@ -1925,9 +1966,10 @@ namespace Gordian.App.Graphics
         /// viewport (#694, #702) never wait for it (<see cref="ViewportRenderPolicy.PresentsOnVerticalBlank"/>). A change
         /// rebuilds the swapchain, so on Wayland it is never rebuilt for VSync.
         /// </summary>
-        private void UpdateSwapchainSync(ViewportRenderMode mode)
+        private void UpdateSwapchainSync(ViewportRenderMode mode, bool capturing = false)
         {
-            bool vsync = ViewportRenderPolicy.PresentsOnVerticalBlank(mode, ViewportRenderSettings.VsyncEnabled, _presentsToWayland);
+            // The capturing viewport paces itself at 30 fps and never waits for the vertical blank.
+            bool vsync = !capturing && ViewportRenderPolicy.PresentsOnVerticalBlank(mode, ViewportRenderSettings.VsyncEnabled, _presentsToWayland);
             if (vsync == _swapchainVsync) return;
             _swapchainVsync = vsync;
             lock (_renderLock)
@@ -1968,7 +2010,7 @@ namespace Gordian.App.Graphics
             }
             try
             {
-                Audio.GameAudioService.Instance.Update(this, session, Camera, deltaSeconds);
+                Audio.GameAudioService.Instance.Update(this, session, Camera, deltaSeconds, ListenerIndoors(session, paused: true));
             }
             catch (Exception ex)
             {
@@ -2259,13 +2301,11 @@ namespace Gordian.App.Graphics
             _namePlateAnchors.Clear();
             if (_renderer?.EntityRenderer is { } entities)
             {
-                // Projection M22 = 1 / tan(fovY / 2): a yalm at view depth w spans M22 * (height / 2) / w pixels.
-                float focalPixels = Camera.ProjectionMatrix.M22 * height * 0.5f;
                 foreach (var overhead in entities.OverheadAnchors)
                 {
                     if (ProjectToScreen(overhead.Point, viewProjection, width, height, gd.IsClipSpaceYInverted, out float depth) is { } screen)
                     {
-                        _namePlateAnchors.Add(new NamePlateAnchor(overhead.ServerId, screen, depth, focalPixels / depth,
+                        _namePlateAnchors.Add(new NamePlateAnchor(overhead.ServerId, screen, depth,
                             NamePlateClipDepth(overhead.Point, viewProjection)));
                     }
                 }

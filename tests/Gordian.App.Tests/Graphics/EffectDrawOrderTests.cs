@@ -10,7 +10,8 @@ using Xunit;
 namespace Gordian.App.Tests.Graphics
 {
     /// <summary>
-    /// The zone effect pass's order (#458): depth writers, then static surfaces, then particles, each back to front.
+    /// The zone effect pass's order (#458): depth writers, then static surfaces, then particles, each back to front; a
+    /// depth-writing sea with a small offset sorts with the particles by its nearest point (#938).
     /// </summary>
     public class EffectDrawOrderTests
     {
@@ -32,6 +33,43 @@ namespace Gordian.App.Tests.Graphics
             };
             draws.Sort(ZoneTerrainRenderer.EffectDrawOrder);
             Assert.Equal(new[] { "sea", "cave fog", "river", "spirit far", "spirit near" }, draws.ConvertAll(d => d.Mesh.Name));
+        }
+
+        /// <summary>
+        /// #938: West Sarutabaruta's sea <c>umi4</c> writes depth with a +0.5 offset and lies 3.5 yalms above an eye on the
+        /// plain below it. Its base is over a hundred yalms off, but it sorts by its nearest point, so it draws after a
+        /// geomancer's bubble 6 yalms away and hides what of it lies over the sea's underside. Seen from above it keeps the
+        /// old order, and Bibiki Bay's sea keeps its painter weight (+20,001) and draws first, under the spell.
+        /// </summary>
+        [Fact]
+        public void ADepthWritingSeaWithASmallOffset_SeenFromBelow_SortsByItsNearestPoint()
+        {
+            var umi4 = new WeatherSkyLayer { Name = "umi4", IsWorldEffect = true, FollowCamera = false, DepthWrite = true, DepthOffset = 0.5f };
+            var bibiki = new WeatherSkyLayer { Name = "umi1", IsWorldEffect = true, FollowCamera = false, DepthWrite = true, DepthOffset = 20001f };
+            // The sea: a plane 400 yalms across at y 27.4, the eye under it at y 23.9.
+            Vector3 seaMin = new(-65f, 27.4f, -300f), seaMax = new(330f, 27.4f, 170f);
+            var below = new Vector3(0f, 23.9f, 0f);
+            Assert.True(ZoneTerrainRenderer.SortsWithParticles(umi4, below, seaMin));
+            Assert.False(ZoneTerrainRenderer.SortsWithParticles(umi4, new Vector3(0f, 29.4f, 0f), seaMin)); // from above: the old order
+            Assert.False(ZoneTerrainRenderer.SortsWithParticles(bibiki, below, seaMin));
+            Assert.False(ZoneTerrainRenderer.SortsWithParticles(new WeatherSkyLayer { IsWorldEffect = true, FollowCamera = false, DepthOffset = 0.5f }, below, seaMin));
+            Assert.False(ZoneTerrainRenderer.SortsWithParticles(new WeatherSkyLayer { IsWorldEffect = true, FollowCamera = false, DepthWrite = true }, below, seaMin));
+
+            float seaDistance = ZoneTerrainRenderer.SurfaceSortDistance(below, seaMin, seaMax, umi4);
+            Assert.Equal(4.0f, seaDistance, 3);
+
+            static ZoneTerrainRenderer.EffectDraw Surface(WeatherSkyLayer layer, float distance, bool withParticles) =>
+                new(new ZoneTerrainRenderer.GpuWeatherSkySubmesh { Name = layer.Name, Layer = layer }, distance, null, null, Surface: true, WithParticles: withParticles);
+            var draws = new List<ZoneTerrainRenderer.EffectDraw>
+            {
+                Draw("bubble", 6f),
+                Surface(umi4, seaDistance, withParticles: true),
+                Draw("cast arc", 3f),
+                Draw("river", 2f, surface: true),
+                Surface(bibiki, 20100f, withParticles: false),
+            };
+            draws.Sort(ZoneTerrainRenderer.EffectDrawOrder);
+            Assert.Equal(new[] { "umi1", "river", "bubble", "umi4", "cast arc" }, draws.ConvertAll(d => d.Mesh.Name));
         }
 
         /// <summary>
@@ -93,6 +131,22 @@ namespace Gordian.App.Tests.Graphics
             Assert.False(ZoneTerrainRenderer.SnapsOpaque(new WeatherSkyLayer { IsParticleMesh = true }, 0.5f, action: false));
             var copy = new WeatherSkyLayer { IsParticleMesh = true, BlendFunc = ParticleBlendFunc.SrcInvSrcAdd, IsShiftedCopy = true };
             Assert.False(ZoneTerrainRenderer.SnapsOpaque(copy, alpha, action));
+        }
+
+        /// <summary>
+        /// #941: a parent's following children are laid out at its size over its position scale (the frame applies the
+        /// rest), the same whether the parent turns with the frame or faces the camera.
+        /// </summary>
+        [Fact]
+        public void ChildLayout_IsTheSizeBeyondTheFramesPositionScale_ForAnyBillboard()
+        {
+            var turning = new ParticleGeneratorDefinition { Setup = new StandardParticleSetup { BillBoardType = ParticleBillBoardType.None } };
+            var facing = new ParticleGeneratorDefinition { Setup = new StandardParticleSetup { BillBoardType = ParticleBillBoardType.XYZ } };
+            // A luopan-sized generator: size 3.53 by its actor, positions at the 0.75 draw scale.
+            Assert.Equal(3.53f / 0.75f, ZoneTerrainRenderer.ChildLayoutScale(3.53f, 0.75f), 4);
+            Assert.Equal(ZoneTerrainRenderer.ActorScaledSize(turning, 3.53f, 0.75f), ZoneTerrainRenderer.ChildLayoutScale(3.53f, 0.75f), 4);
+            Assert.NotEqual(ZoneTerrainRenderer.ActorScaledSize(facing, 3.53f, 0.75f), ZoneTerrainRenderer.ChildLayoutScale(3.53f, 0.75f), 4);
+            Assert.Equal(3.53f, ZoneTerrainRenderer.ChildLayoutScale(3.53f, 0f), 4);
         }
 
         [Fact]

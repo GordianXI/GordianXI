@@ -41,7 +41,10 @@ namespace Gordian.Engine.Ui
         /// <summary>Zone messages about the player (0x036 / 0x02A with the no-name flag: "Home point set!", "Obtained: ...").</summary>
         Message,
 
-        /// <summary><c>/echo</c> and <c>/recast</c> replies: pale yellow, as the timestamps (maintainer retail capture 2026-10-13, #362).</summary>
+        /// <summary>
+        /// Retail's pale yellow client lines, the timestamps' colour: <c>/echo</c> and <c>/recast</c> replies (maintainer
+        /// retail capture 2026-10-13, #362), and NPC shop and guild purchases and sales (#1016).
+        /// </summary>
         Echo,
     }
 
@@ -633,17 +636,24 @@ namespace Gordian.Engine.Ui
         /// Splits a wrapped row into the pieces drawn in one style each: the timestamp (first row only), then the text by
         /// its runs (null run = the line's colour). <paramref name="stamp"/> is the timestamp's length in the displayed text.
         /// </summary>
-        public static void Pieces(ChatLogLine line, ChatLogRow row, int stamp, List<Piece> destination)
+        public static void Pieces(ChatLogLine line, ChatLogRow row, int stamp, List<Piece> destination) =>
+            Pieces(line.Runs, row.Start, row.Start + row.Length, stamp, destination);
+
+        /// <summary>
+        /// Splits <paramref name="start"/>..<paramref name="end"/> of a displayed text whose first <paramref name="stamp"/>
+        /// characters are a timestamp into pieces by <paramref name="runs"/> (indexed after the timestamp): the one run walk
+        /// the log rows and the event query's rows (#1033) share.
+        /// </summary>
+        public static void Pieces(IReadOnlyList<ChatLogRun> runs, int start, int end, int stamp, List<Piece> destination)
         {
             destination.Clear();
-            int pos = row.Start, end = row.Start + row.Length;
+            int pos = start;
             if (pos < stamp)
             {
                 int stampEnd = Math.Min(stamp, end);
                 destination.Add(new Piece(pos, stampEnd - pos, null, true));
                 pos = stampEnd;
             }
-            var runs = line.Runs;
             int r = 0;
             while (pos < end)
             {

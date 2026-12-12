@@ -146,6 +146,14 @@ namespace Gordian.Core.Animation
         public bool KeepsBodyWhileMoving { get; init; }
 
         /// <summary>
+        /// Whether an event script's 0x2C / 0x5B / 0x66 asked for this event gesture (<c>EventDialogController</c>): it shows
+        /// its tick 0 on the frame it starts and its routine is traced as ended on the frame after its last clip (#966,
+        /// measured on event gestures only). Mount transitions, other characters' emotes and <c>/playroutine</c> also play as
+        /// <see cref="ActionMotion.EventMotion"/> and keep their own timing.
+        /// </summary>
+        public bool IsScriptGesture { get; init; }
+
+        /// <summary>
         /// Whether the action is a KO'd character accepting a Raise (<see cref="CombatActionRecord.IsRaiseAccept"/>, #812). It
         /// plays while its actor lies dead, where every other action waits for it to be alive, and its presentation plays on
         /// the character as on its own target (<see cref="EventMotionBank.BuildOnModel"/>'s <c>onItself</c>), so the

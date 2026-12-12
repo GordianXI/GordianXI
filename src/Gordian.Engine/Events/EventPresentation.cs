@@ -63,6 +63,19 @@ namespace Gordian.Engine.Events
         public bool IsActive => Amount > 0.001f;
     }
 
+    /// <summary>A screen fade in progress (<see cref="EventPresentation.FadeAt"/>).</summary>
+    public enum ScreenFade : byte
+    {
+        /// <summary>No fade runs.</summary>
+        None,
+
+        /// <summary>The screen fades out (to black or white).</summary>
+        Out,
+
+        /// <summary>The screen fades back in.</summary>
+        In,
+    }
+
     public sealed class EventPresentation
     {
         private sealed class Shot
@@ -120,8 +133,11 @@ namespace Gordian.Engine.Events
         }
         private volatile bool _cameraHeld;
 
-        /// <summary>The time in seconds commands are scheduled and sampled against (replaceable for tests).</summary>
-        public Func<double> Clock { get; set; } = () => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
+        /// <summary>
+        /// The time in seconds commands are scheduled and sampled against: the scene clock (the game clock, #964: carried on
+        /// between steps in normal play, stepped once per frame in capture mode); replaceable for tests.
+        /// </summary>
+        public Func<double> Clock { get; set; } = () => Gordian.Core.World.SceneClock.Seconds;
 
         /// <summary>Frames per second of the routines' timing.</summary>
         public const double FramesPerSecond = 60.0;
@@ -442,6 +458,60 @@ namespace Gordian.Engine.Events
                 pose = Sample(shot, now);
                 return true;
             }
+        }
+
+        /// <summary>
+        /// Whether the event moves the camera at <paramref name="now"/> (cutscene capture, <c>docs/events/capture-mode.md</c>):
+        /// the shot on screen is a route of more than one key, or a one-key move from the pose before it, that has not reached
+        /// its end. A held shot, a stopped one, a one-key move with no shot before it and a shot not started yet leave the
+        /// camera still.
+        /// </summary>
+        public bool IsCameraMovingAt(double now)
+        {
+            lock (_lock)
+            {
+                int index = -1;
+                for (int i = 0; i < _shots.Count; i++)
+                {
+                    if (_shots[i].Start <= now && (index < 0 || _shots[i].Start >= _shots[index].Start)) index = i;
+                }
+                if (index < 0) return false;
+                // A one-key move starts from the pose before it; with no shot before it, it holds its key.
+                ResolveMoveStart(index);
+                var current = _shots[index];
+                return current is { Route: { } route } && current.Duration > 0 && now < current.Start + current.Duration
+                    && (route.Keys.Count > 1 || (route.MovesFromCurrentPose && current.From != null));
+            }
+        }
+
+        /// <summary>
+        /// The screen fade running at <paramref name="now"/>: the scene fade (<c>fdo?</c> / <c>fdi?</c>), else the white fade
+        /// (<c>who?</c> / <c>whi?</c>); out when it darkens (or whitens) the screen, in when it brings it back.
+        /// </summary>
+        public ScreenFade FadeAt(double now)
+        {
+            lock (_lock)
+            {
+                var scene = Running(_sceneFades, now);
+                if (scene != null) return Sum(scene.Target) < Sum(scene.From) ? ScreenFade.Out : ScreenFade.In;
+                var flash = Running(_flashFades, now);
+                if (flash != null) return Sum(flash.Target) > Sum(flash.From) ? ScreenFade.Out : ScreenFade.In;
+                return ScreenFade.None;
+            }
+
+            static float Sum(Vector3 v) => v.X + v.Y + v.Z;
+        }
+
+        /// <summary>The fade of <paramref name="fades"/> in progress at <paramref name="now"/> that changes the colour, or null.</summary>
+        private static Fade? Running(List<Fade> fades, double now)
+        {
+            Fade? running = null;
+            foreach (var fade in fades)
+            {
+                if (fade.Start > now) break;
+                running = fade.Duration > 0 && now < fade.Start + fade.Duration && fade.Target != fade.From ? fade : null;
+            }
+            return running;
         }
 
         /// <summary>The colour the 3D scene is multiplied by now (1 = as drawn, 0 = black; the <c>fdo?</c> / <c>fdi?</c> fades).</summary>

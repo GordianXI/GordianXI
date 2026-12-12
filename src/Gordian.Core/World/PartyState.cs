@@ -180,6 +180,22 @@ namespace Gordian.Core.World
             lock (_lock) return serverId != 0 && _members.Any(m => m.ServerId == serverId && m.IsLeader);
         }
 
+        /// <summary>
+        /// Whether the character with this server id is in the local player's party or alliance (any of its parties), a
+        /// Trust included. Reads the members in place, without the copies <see cref="Members"/> makes, for per-frame use
+        /// (the compass, #925).
+        /// </summary>
+        public bool HasMember(uint serverId)
+        {
+            lock (_lock)
+            {
+                if (serverId == 0) return false;
+                foreach (var m in _members)
+                    if (m.ServerId == serverId) return true;
+                return false;
+            }
+        }
+
         public IReadOnlyList<PartyMember> Members
         {
             get

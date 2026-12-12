@@ -19,10 +19,11 @@ namespace Gordian.App.Audio
     /// a bard's singing voice). <paramref name="Actor"/>: for a sound generator's sound the action kills later (#876), the
     /// actor whose action plays it, with its <paramref name="Generator"/>, so the kill can find it. <paramref name="Stop"/>:
     /// no sound, but the end of that held sound (<paramref name="HeldBy"/>) or the kill of that generator
-    /// (<paramref name="Actor"/>).
+    /// (<paramref name="Actor"/>). <paramref name="FadeTicks"/>: a generator's particle life in frames, over which its sound
+    /// dies away once killed (#876; 0 unknown).
     /// </summary>
     public readonly record struct ActionSoundEvent(int SoundId, Vector3 Position, uint HeldBy = 0, bool Stop = false, string Generator = "",
-        uint Actor = 0);
+        uint Actor = 0, int FadeTicks = 0);
 
     /// <summary>What <see cref="ActionSoundTracker"/> needs of an actor each frame.</summary>
     /// <param name="Id">Server id.</param>
@@ -136,7 +137,10 @@ namespace Gordian.App.Audio
         private readonly Dictionary<uint, Tail> _tails = new();
         private readonly List<Detached> _detached = new();
 
-        /// <summary>An effect's sounds playing on an actor apart from its body's routine (#581), on wall time.</summary>
+        /// <summary>
+        /// An effect's sounds playing on an actor apart from its body's routine (#581), on the scene clock (the game clock
+        /// since #964).
+        /// </summary>
         private sealed class Detached
         {
             public required uint ActorId { get; init; }
@@ -150,7 +154,8 @@ namespace Gordian.App.Audio
 
         /// <summary>
         /// A presentation whose body motion ended before its routine (#328): Cure's <c>main</c> runs 304 ticks on Hume male (#772), the body
-        /// only 121, and the late sounds still play, on wall time from the last routine tick seen.
+        /// only 121, and the late sounds still play, on the scene clock (the game clock since #964) from the last routine tick
+        /// seen.
         /// </summary>
         private sealed class Tail
         {
@@ -167,7 +172,11 @@ namespace Gordian.App.Audio
         /// The sounds the shared <c>ROM/0/0</c> hit routines play for a melee or ranged hit (#328, <see cref="SharedHitRoutines.HitSounds"/>:
         /// additional effect, critical hit, spikes), or null for none.
         /// </param>
-        /// <param name="clock">Wall time in seconds; the <see cref="System.Diagnostics.Stopwatch"/> by default.</param>
+        /// <param name="clock">
+        /// Time in seconds; the scene clock (<see cref="Gordian.Core.World.SceneClock"/>, the game clock since #964) by default,
+        /// so detached sounds (a Trust's or pet's departure) and presentation tails keep time with the bodies and effects they
+        /// belong to, which run on it too.
+        /// </param>
         /// <param name="sharedSounds">
         /// A shared <c>ROM/0/0</c> routine's sounds by name (#804, <see cref="SharedRoutineSounds.Of"/>), or null for none.
         /// </param>
@@ -184,7 +193,7 @@ namespace Gordian.App.Audio
             Func<string, IReadOnlyList<RoutineSoundCue>>? sharedSounds = null, Func<string, int>? sharedPointer = null,
             Func<EntityModel, string, IReadOnlyList<RoutineSoundCue>>? effectRoutineSounds = null)
         {
-            _clock = clock ?? (() => System.Diagnostics.Stopwatch.GetTimestamp() / (double)System.Diagnostics.Stopwatch.Frequency);
+            _clock = clock ?? (() => Gordian.Core.World.SceneClock.Seconds);
             _random = random ?? Random.Shared.Next;
             _sounds = sounds ?? ((model, name, offHand) => model.GetRoutineSounds(name, offHand));
             _sharedHitSounds = sharedHitSounds;
@@ -258,8 +267,8 @@ namespace Gordian.App.Audio
         }
 
         /// <summary>
-        /// Plays <paramref name="cues"/> on an actor from <paramref name="startSeconds"/> on wall time (the routine clock, 60
-        /// ticks a second), apart from its body: the level up and level down effects (#581), which play beside whatever
+        /// Plays <paramref name="cues"/> on an actor from <paramref name="startSeconds"/> on the scene clock (the game clock
+        /// since #964; the routine clock, 60 ticks a second), apart from its body: the level up and level down effects (#581), which play beside whatever
         /// the body is doing. Each sound plays where the actor is when it falls due; an actor no longer known drops them.
         /// </summary>
         public void StartDetached(uint actorId, IReadOnlyList<RoutineSoundCue> cues, double startSeconds)
@@ -272,8 +281,8 @@ namespace Gordian.App.Audio
         }
 
         /// <summary>
-        /// Plays <paramref name="cues"/> at <paramref name="position"/> from <paramref name="startSeconds"/> on wall time, for an
-        /// actor that is gone: a Trust's departure (#793), heard where it stood when within <see cref="HearingRange"/> of
+        /// Plays <paramref name="cues"/> at <paramref name="position"/> from <paramref name="startSeconds"/> on the scene clock
+        /// (the game clock since #964), for an actor that is gone: a Trust's departure (#793), heard where it stood when within <see cref="HearingRange"/> of
         /// <paramref name="listener"/>.
         /// </summary>
         public void StartDetachedAt(Vector3 position, IReadOnlyList<RoutineSoundCue> cues, double startSeconds, Vector3 listener)
@@ -622,7 +631,7 @@ namespace Gordian.App.Audio
                     if (!Release(actor.Id, actor.Position, cue.Generator, into, $"killed at tick {cue.Tick}")
                         && _killable.TryGetValue(actor.Id, out HashSet<string>? killable) && killable.Remove(cue.Generator))
                     {
-                        into.Add(new ActionSoundEvent(0, actor.Position, Stop: true, Generator: cue.Generator, Actor: actor.Id));
+                        into.Add(new ActionSoundEvent(0, actor.Position, Stop: true, Generator: cue.Generator, Actor: actor.Id, FadeTicks: cue.FadeTicks));
                         if (killable.Count == 0) _killable.Remove(actor.Id);
                     }
 
@@ -683,7 +692,7 @@ namespace Gordian.App.Audio
                 }
 
                 killable.Add(cue.Generator);
-                into.Add(new ActionSoundEvent(id, position, Generator: cue.Generator, Actor: actor.Id));
+                into.Add(new ActionSoundEvent(id, position, Generator: cue.Generator, Actor: actor.Id, FadeTicks: cue.FadeTicks));
             }
             else
             {

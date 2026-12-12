@@ -46,6 +46,12 @@ namespace Gordian.Engine.Audio
     {
         private readonly Dictionary<string, List<AmbientLoopEntry>> _ambient = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, List<AmbientLoopEntry>> _indoorAmbient = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// Every <c>weat/&lt;weather&gt;</c> directory of the zone, whatever it holds (a sky, effects, a loop or only a
+        /// generator's pointer, as zone 75's <c>wind</c>), so the sound counts a weather as authored when the sky does.
+        /// </summary>
+        private readonly HashSet<string> _weatherDirectories = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, int> _drySteps = new(StringComparer.Ordinal);
         private readonly Dictionary<string, int> _wetSteps = new(StringComparer.Ordinal);
         private readonly Dictionary<string, int[]> _doors = new(StringComparer.OrdinalIgnoreCase);
@@ -77,7 +83,6 @@ namespace Gordian.Engine.Audio
         /// <summary>Door sound ids by door directory name.</summary>
         public IReadOnlyDictionary<string, int[]> Doors => _doors;
 
-        /// <summary>Reads every sound pointer of a zone model DAT.</summary>
         /// <summary>The first sound command (op 0x0B) of a routine's timeline: its 0x3D section name and range.</summary>
         internal static bool TryReadRoutineSound(ReadOnlySpan<byte> payload, out string name, out float far, out float near)
         {
@@ -106,9 +111,14 @@ namespace Gordian.Engine.Audio
             return false;
         }
 
-        public static ZoneSoundTable Read(DatDirectoryNode root)
+        /// <summary>Reads every sound pointer of a zone model DAT; a <c>weat</c> one its sound generators link to is not a loop.</summary>
+        /// <param name="root">The zone model DAT's tree.</param>
+        /// <param name="generatorSounds">Those pointers, when the caller has already read the generators
+        /// (<see cref="ZoneSoundEmitterDecoder.Read"/>); found here otherwise.</param>
+        public static ZoneSoundTable Read(DatDirectoryNode root, IReadOnlySet<DatResourceEntry>? generatorSounds = null)
         {
             var table = new ZoneSoundTable();
+            generatorSounds ??= ZoneSoundEmitterDecoder.LinkedSoundPointers(root);
             foreach (DatResourceEntry entry in root.CollectByTypeRecursive(DatSectionType.SoundEffectPointer))
             {
                 if (!SoundEffectPointer.TryDecode(entry.Payload.Span, out int soundId))
@@ -116,17 +126,19 @@ namespace Gordian.Engine.Audio
                     continue;
                 }
 
+                // A weather's generators link pointers of their own beside its loops (Eastern Altepa's sandstorm tornado
+                // "torn", zone 70's rain "1042"); those are not time keys (#1026).
                 DatDirectoryNode dir = entry.Parent;
                 string dirName = dir.DatId;
                 string? parentName = dir.Parent?.DatId;
                 if (string.Equals(parentName, "weat", StringComparison.OrdinalIgnoreCase))
                 {
-                    Add(table._ambient, dirName, entry.DatId, soundId);
+                    if (!generatorSounds.Contains(entry)) Add(table._ambient, dirName, entry.DatId, soundId);
                 }
                 else if (string.Equals(dirName, "indo", StringComparison.OrdinalIgnoreCase)
                     && string.Equals(dir.Parent?.Parent?.DatId, "weat", StringComparison.OrdinalIgnoreCase))
                 {
-                    Add(table._indoorAmbient, parentName!, entry.DatId, soundId);
+                    if (!generatorSounds.Contains(entry)) Add(table._indoorAmbient, parentName!, entry.DatId, soundId);
                 }
                 else if (dirName == "fses")
                 {
@@ -161,6 +173,8 @@ namespace Gordian.Engine.Audio
                 table._doorSounds[door.DatId] = sounds;
             }
 
+            AddWeatherDirectories(root, table._weatherDirectories);
+
             foreach (List<AmbientLoopEntry> list in table._ambient.Values)
             {
                 list.Sort((a, b) => a.StartMinute.CompareTo(b.StartMinute));
@@ -174,41 +188,39 @@ namespace Gordian.Engine.Audio
             return table;
         }
 
+        private static void AddWeatherDirectories(DatDirectoryNode node, HashSet<string> into)
+        {
+            foreach (DatDirectoryNode child in node.SubDirectories)
+            {
+                if (string.Equals(node.DatId, "weat", StringComparison.OrdinalIgnoreCase)) into.Add(child.DatId);
+                AddWeatherDirectories(child, into);
+            }
+        }
+
+        /// <summary>The weathers a weather the zone has no ambience for falls back to, in order (#1024).</summary>
+        private static readonly string[] FallbackWeathers = { "fine", "suny", "clod", "mist" };
+
         /// <summary>
         /// The ambient loop for a weather at a Vana'diel minute of the day, or 0 when the zone has none. A weather the
-        /// zone does not author falls back to its canonical sky category (<paramref name="fallbackWeathers"/>), then to
-        /// <c>fine</c>, then to any authored weather.
+        /// zone does not author falls back to the first of <c>fine</c>, <c>suny</c>, <c>clod</c> and <c>mist</c> it has, the
+        /// order the sky falls back in (#1024), then to any authored weather. <paramref name="indoor"/> (the listener on a
+        /// floor linked to a sub-environment, #1026) takes the weather's own <c>indo</c> set, else that of the directory the
+        /// outdoor loop comes from; a weather with neither keeps the outdoor loop.
         /// </summary>
-        public int AmbientSound(string? weather, int minuteOfDay, bool indoor = false, params string[] fallbackWeathers)
+        public int AmbientSound(string? weather, int minuteOfDay, bool indoor = false)
         {
-            Dictionary<string, List<AmbientLoopEntry>> source = indoor && _indoorAmbient.Count > 0 ? _indoorAmbient : _ambient;
-            List<AmbientLoopEntry>? list = null;
-            if (weather is not null)
+            string? outdoorWeather = Resolve(_ambient.Keys, weather);
+            if (outdoorWeather is null)
             {
-                source.TryGetValue(weather, out list);
-            }
-
-            foreach (string fallback in fallbackWeathers)
-            {
-                if (list is null)
+                foreach (string any in _ambient.Keys)
                 {
-                    source.TryGetValue(fallback, out list);
-                }
-            }
-
-            if (list is null)
-            {
-                source.TryGetValue("fine", out list);
-            }
-
-            if (list is null)
-            {
-                foreach (List<AmbientLoopEntry> any in source.Values)
-                {
-                    list = any;
+                    outdoorWeather = any;
                     break;
                 }
             }
+
+            List<AmbientLoopEntry>? list = indoor ? IndoorSet(weather) ?? IndoorSet(outdoorWeather) : null;
+            list ??= outdoorWeather is null ? null : _ambient[outdoorWeather];
 
             if (list is null || list.Count == 0)
             {
@@ -226,6 +238,28 @@ namespace Gordian.Engine.Audio
             }
 
             return chosen.SoundId;
+
+            List<AmbientLoopEntry>? IndoorSet(string? set) => set is not null && _indoorAmbient.TryGetValue(set, out var entries) ? entries : null;
+        }
+
+        /// <summary>
+        /// The <c>weat</c> directory whose sound generators run in a weather: the weather itself when the zone authors it,
+        /// else the first of <see cref="FallbackWeathers"/> it authors, the sky's order (#1024); null when it authors none
+        /// of them (#1026). Unlike the loops (<see cref="AmbientSound"/>) it never falls back to any weather, which would
+        /// run a lone weather's generators (Eastern Altepa's sandstorm tornadoes) in every weather.
+        /// </summary>
+        public string? GeneratorWeather(string? weather) => Resolve(_weatherDirectories, weather);
+
+        /// <summary>The weather itself when <paramref name="authored"/> holds it, else the first of <see cref="FallbackWeathers"/> it holds, else null.</summary>
+        private static string? Resolve(ICollection<string> authored, string? weather)
+        {
+            if (weather is not null && authored.Contains(weather)) return weather;
+            foreach (string fallback in FallbackWeathers)
+            {
+                if (authored.Contains(fallback)) return fallback;
+            }
+
+            return null;
         }
 
         /// <summary>

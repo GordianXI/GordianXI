@@ -1846,7 +1846,7 @@
                             <TextBox Grid.Column="1"
                                      x:Name="ConsoleInputBox"
                                      Text="{Binding Console.InputCommand, Mode=TwoWay}"
-                                     PlaceholderText="Enter command (e.g. /help, /gmhelp, /pos, /target &lt;name&gt;, /attack, /moveto x y z, !pos)..."
+                                     PlaceholderText="Enter command (e.g. /commands, /gmhelp, /pos, /target &lt;name&gt;, /attack, /moveto x y z, !pos)..."
                                      FontFamily="Consolas, Courier New, monospace"
                                      FontSize="12"
                                      KeyDown="OnConsoleInputKeyDown"

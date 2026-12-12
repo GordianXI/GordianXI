@@ -16,14 +16,14 @@ namespace Gordian.Engine.Tests.Actions
     /// <summary>A small spell and command table with names, scrambled as the retail file is (#240, #353).</summary>
     internal static class TestCatalog
     {
-        public const ushort Cure = 1, Fire = 144, Shantotto = 896, ValorMinuet = 394;
+        public const ushort Cure = 1, Fire = 144, FireV = 148, Shantotto = 896, ValorMinuet = 394;
         public const ushort Berserk = 31, Provoke = 35, CuringWaltz = 190;
         public const ushort FastBlade = 32;
         public const ushort Fight = 69, MagicDefBonus = 6;
 
         public static readonly Dictionary<int, string> SpellNames = new()
         {
-            [Cure] = "Cure", [Fire] = "Fire", [Shantotto] = "Shantotto", [ValorMinuet] = "Valor Minuet",
+            [Cure] = "Cure", [Fire] = "Fire", [FireV] = "Fire V", [Shantotto] = "Shantotto", [ValorMinuet] = "Valor Minuet",
         };
 
         public static readonly Dictionary<int, string> CommandNames = new()
@@ -41,6 +41,8 @@ namespace Gordian.Engine.Tests.Actions
             SetSpellIcon(spells, Cure, 6);
             SetSpellRange(spells, Cure, 12); // 20 yalms
             Spell(spells, Fire, kind: 2, flags: 0x20, mp: 7, menu: 197, (4, 13), (5, 19));
+            // Fire V as the retail table has it for a Red Mage: a job point gift, level 100 (BLM 86).
+            Spell(spells, FireV, kind: 2, flags: 0x20, mp: 0, menu: 201, (4, 86), (5, 100));
             // Valor Minuet as the retail table has it: a party song (singing, self only, an area around the target, 20 yalms).
             Spell(spells, ValorMinuet, kind: 4, flags: 0x01, mp: 0, menu: 300, (10, 3));
             SetSpellArea(spells, ValorMinuet, skill: Pianissimo.SingingSkill, range: 12, radius: 8, AreaOfEffectShape.AroundTarget);
@@ -59,6 +61,25 @@ namespace Gordian.Engine.Tests.Actions
             var file = Section("mgc_", DatSectionType.SpellList, spells).Concat(Section("comm", DatSectionType.AbilityList, commands)).ToArray();
             var tables = SpellCommandTables.Parse(file)!;
             return new ActionCatalog(tables, id => SpellNames.GetValueOrDefault(id), id => CommandNames.GetValueOrDefault(id));
+        }
+
+        /// <summary>
+        /// Puts the player on <paramref name="main"/> 99 / <paramref name="sub"/> 49 with every spell, weapon skill, job and
+        /// pet ability learned (S2C 0x01B, 0x0AA and 0x0AC), so a typed action is not refused as one the character cannot
+        /// use (#1015).
+        /// </summary>
+        public static void TeachEverything(Gordian.Core.World.LocalPlayerState player, Gordian.Core.Network.Packets.JobId main, Gordian.Core.Network.Packets.JobId sub)
+        {
+            var job = new byte[92];
+            job[4] = (byte)main;
+            job[7] = (byte)sub;
+            job[68 + (int)main] = 99;
+            job[68 + (int)sub] = 49;
+            player.UpdateFromJobInfo(new Gordian.Core.Network.Packets.S2C_0x01B_JobInfo(job));
+            player.UpdateFromMagicData(new Gordian.Core.Network.Packets.S2C_0x0AA_MagicData(Enumerable.Repeat((byte)0xFF, 128).ToArray()));
+            var commands = Enumerable.Repeat((byte)0xFF, 224).ToArray();
+            Array.Clear(commands, 192, 32); // no traits
+            player.UpdateFromCommandData(new Gordian.Core.Network.Packets.S2C_0x0AC_CommandData(commands));
         }
 
         internal static void Spell(byte[] table, int id, int kind, int flags, int mp, int menu, params (int Job, int Level)[] levels)

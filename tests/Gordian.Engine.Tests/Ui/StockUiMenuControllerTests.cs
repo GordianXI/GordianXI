@@ -22,7 +22,7 @@ namespace Gordian.Engine.Tests.Ui
         private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         /// <summary>A vertical list menu whose buttons link up/down in a ring and left/right to themselves (as retail lists do).</summary>
-        private static UiMenuDefinition List(string name, short x, short y, UiAnchor anchor, params int[] buttonIds)
+        internal static UiMenuDefinition List(string name, short x, short y, UiAnchor anchor, params int[] buttonIds)
         {
             var buttons = new List<UiMenuButton>();
             for (int i = 0; i < buttonIds.Length; i++)
@@ -63,6 +63,8 @@ namespace Gordian.Engine.Tests.Ui
             List(StockUiMenuEntries.ChatModeMenu, 130, 192, UiAnchor.BottomLeft, 1, 2, 3, 4, 5, 6, 7),
             // The shop: Buy / Sell, the ten-row list (its end rows link to themselves) and the quantity control.
             List(StockUiShop.MenuName, 16, 256, UiAnchor.BottomLeft, 1, 2),
+            List(StockUiShop.ConfirmBuyMenu, 16, 256, UiAnchor.BottomLeft, 1, 2),
+            List(StockUiShop.ConfirmSellMenu, 16, 256, UiAnchor.BottomLeft, 1, 2),
             ShopListFrame(),
             QuantityFrame(),
         });
@@ -125,6 +127,25 @@ namespace Gordian.Engine.Tests.Ui
 
             menus.CloseTop();
             Assert.False(menus.IsOpen);
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void RightClick_CancelsAsTheKeyDoes_KeepingTheEngagedCommandMenu(bool engaged)
+        {
+            // #1075: a right click is the Cancel key, sound and all: the engaged command menu stays (#325) and plays nothing.
+            var menus = Controller();
+            menus.InCombat = () => engaged;
+            Assert.True(menus.OpenCommandMenu(Target(StockUiTargetKind.Monster, engaged: engaged, engagedWithTarget: engaged)));
+            menus.SetScreenPlacements(new[] { new StockUiMenuPlacement(menus.Top!, 0, 0, 1) });
+            var cues = new List<StockUiSoundCue>();
+            menus.SoundCue += cues.Add;
+
+            Assert.True(menus.OnMouseDown(MouseButton.Right, 30, 10));
+
+            Assert.Equal(engaged, menus.IsOpen);
+            Assert.Equal(engaged ? Array.Empty<StockUiSoundCue>() : new[] { StockUiSoundCue.MenuCancel }, cues);
         }
 
         [Fact]
@@ -330,15 +351,18 @@ namespace Gordian.Engine.Tests.Ui
             menus.TellTarget = () => "Ayame";
             menus.HasLinkshell = slot => slot == 1;
             menus.OpenCommandMenu(Target(StockUiTargetKind.Self));
-            menus.Activate(); // Chat
+            menus.Move(InputAction.MenuRight); // Chat ▶
             var modes = menus.Top!;
             Assert.Equal(StockUiMenuEntries.ChatModeMenu, modes.Name);
-            Assert.Equal("Ayame", modes.SideTexts[StockUiMenuEntries.ChatModeTellButton].Text);
+            Assert.Equal("Target", modes.SideTexts[StockUiMenuEntries.ChatModeTellButton].Text); // the menu's target (#1066)
             Assert.False(modes.IsGreyed(StockUiMenuEntries.ChatModeLinkshellButton));
             Assert.True(modes.IsGreyed(StockUiMenuEntries.ChatModeLinkshell2Button));
             Assert.Equal(StockUiMenuController.NoLinkshellText, modes.SideTexts[StockUiMenuEntries.ChatModeLinkshell2Button].Text);
             Assert.True(modes.IsGreyed(StockUiMenuEntries.ChatModeUnityButton));
             Assert.Equal(StockUiMenuController.NoUnityText, modes.SideTexts[StockUiMenuEntries.ChatModeUnityButton].Text);
+            Assert.Equal(StockUiMenuController.NoUnityTint, modes.SideTexts[StockUiMenuEntries.ChatModeUnityButton].Tint); // red (#1066)
+            Assert.Null(modes.SideTexts[StockUiMenuEntries.ChatModeLinkshell2Button].Tint); // white
+            Assert.Equal(StockUiMenuController.TellNameTint, modes.SideTexts[StockUiMenuEntries.ChatModeTellButton].Tint); // pale gold
 
             menus.Move(InputAction.MenuDown);
             menus.Move(InputAction.MenuDown); // Party
@@ -357,17 +381,18 @@ namespace Gordian.Engine.Tests.Ui
             menus.TellTargetSelected = name => partner = name;
             menus.TellTarget = () => "Ayame";
             menus.TellCandidates = () => new[] { "Ayame", "Cybin", "Zeid" };
-            menus.OpenCommandMenu(Target(StockUiTargetKind.Self));
+            menus.OpenCommandMenu(new StockUiTargetContext(StockUiTargetKind.Player, 0x1000ABCD, "Cybin"));
 
-            menus.Move(InputAction.MenuRight); // Chat ▶ opens its list, as Confirm does
+            menus.Move(InputAction.MenuRight); // Chat ▶ opens its list
             Assert.Equal(StockUiMenuEntries.ChatModeMenu, menus.Top!.Name);
             var modes = menus.Top;
-            menus.Move(InputAction.MenuDown); // Tell
-            Assert.Equal("Ayame", modes.SideTexts[StockUiMenuEntries.ChatModeTellButton].Text);
-            menus.Move(InputAction.MenuRight);
+            menus.Move(InputAction.MenuDown); // Tell, on the targeted player (#1066)
             Assert.Equal("Cybin", modes.SideTexts[StockUiMenuEntries.ChatModeTellButton].Text);
-            menus.Move(InputAction.MenuLeft);
-            menus.Move(InputAction.MenuLeft); // wraps to the last
+            menus.Move(InputAction.MenuRight);
+            Assert.Equal("Zeid", modes.SideTexts[StockUiMenuEntries.ChatModeTellButton].Text);
+            menus.Move(InputAction.MenuRight); // wraps to the first
+            Assert.Equal("Ayame", modes.SideTexts[StockUiMenuEntries.ChatModeTellButton].Text);
+            menus.Move(InputAction.MenuLeft); // wraps back to the last
             Assert.Equal("Zeid", modes.SideTexts[StockUiMenuEntries.ChatModeTellButton].Text);
             Assert.Equal(StockUiMenuEntries.ChatModeTellButton, modes.SelectedButtonId); // the cursor stays on Tell
 
@@ -382,6 +407,40 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Single(menus.OpenMenus);
         }
 
+        /// <summary>
+        /// #1066 (retail on local LSB, 2026-12-11): Confirm on Chat with yourself or another player targeted opens the input
+        /// line addressed to the target, with help 23 "Chat in "tell" mode." on the row; a target outside the nearby names
+        /// still heads the Tell row.
+        /// </summary>
+        [Theory]
+        [InlineData(StockUiTargetKind.Player, "Bevel")]
+        [InlineData(StockUiTargetKind.Self, "Ephemeris")]
+        public void CommandMenu_ChatConfirm_OpensATellToTheTarget(StockUiTargetKind kind, string name)
+        {
+            var menus = Controller();
+            string? tell = null;
+            ChatInputMode? picked = null;
+            menus.TellOpened = n => tell = n;
+            menus.ChatModeSelected = mode => picked = mode;
+            menus.TellCandidates = () => new[] { "Ayame" };
+            Assert.True(menus.OpenCommandMenu(new StockUiTargetContext(kind, 0x1000ABCD, name)));
+            Assert.Equal(23, menus.Top!.CommandRows[0].Label.HelpTextId);
+            menus.Activate(); // Chat
+            Assert.Equal(name, tell);
+            Assert.Null(picked);
+            Assert.False(menus.IsOpen);
+
+            Assert.True(menus.OpenCommandMenu(new StockUiTargetContext(kind, 0x1000ABCD, name)));
+            menus.Move(InputAction.MenuRight);
+            var modes = menus.Top!;
+            Assert.Equal(new[] { name, "Ayame" }, modes.TellCandidates);
+            Assert.Equal(name, modes.SideTexts[StockUiMenuEntries.ChatModeTellButton].Text);
+            menus.Move(InputAction.MenuDown);
+            menus.Move(InputAction.MenuRight); // Ayame; a refresh keeps the target in the ring
+            menus.Move(InputAction.MenuRight);
+            Assert.Equal(name, modes.SideTexts[StockUiMenuEntries.ChatModeTellButton].Text);
+        }
+
         [Fact]
         public void CommandMenu_GreyedEntriesAndTellWithoutAPartner_PostANoticeAndStayOpen()
         {
@@ -390,7 +449,7 @@ namespace Gordian.Engine.Tests.Ui
             menus.NoticePosted += notices.Add;
             ChatInputMode? picked = null;
             menus.ChatModeSelected = mode => picked = mode;
-            menus.OpenCommandMenu(Target(StockUiTargetKind.Self));
+            menus.OpenCommandMenu(Target(StockUiTargetKind.Self) with { Mounted = true }); // mounted Chat ▶ opens the list on Confirm
             menus.Activate(); // Chat
             menus.Move(InputAction.MenuDown); // Tell, no partner
             menus.Activate();
@@ -485,7 +544,7 @@ namespace Gordian.Engine.Tests.Ui
             menus.OpenCommandMenu(Target(StockUiTargetKind.Self));
             Assert.Equal(1, menus.Top!.SelectedButtonId); // the top entry again
             Assert.Equal("Chat", menus.Top.CommandRows[menus.Top.SelectedButtonId - 1].Label.Text);
-            menus.Activate(); // the chat modes on top
+            menus.Move(InputAction.MenuRight); // the chat modes on top
             Assert.Equal(2, menus.OpenMenus.Count);
             menus.CloseCommandMenu();
             Assert.False(menus.IsOpen);
@@ -651,7 +710,8 @@ namespace Gordian.Engine.Tests.Ui
             Press(GordianKey.Down);     // cursor
             Press(GordianKey.OemMinus); // page
             Press(GordianKey.Escape);   // close
-            Assert.Equal(new[] { StockUiSoundCue.MainMenuOpen, StockUiSoundCue.CursorMove, StockUiSoundCue.PageSwitch, StockUiSoundCue.MenuCancel }, cues);
+            // Retail chimes se14 for the menu key turning the page, as for opening (#1074).
+            Assert.Equal(new[] { StockUiSoundCue.MainMenuOpen, StockUiSoundCue.CursorMove, StockUiSoundCue.MainMenuOpen, StockUiSoundCue.MenuCancel }, cues);
         }
 
         [Fact]
@@ -1164,6 +1224,23 @@ namespace Gordian.Engine.Tests.Ui
                 Inventory.SetItem(ContainerId.Inventory, 11, 1000, 1, ItemLockFlag.Normal);
             }
 
+            /// <summary>
+            /// Buy / Cancel or Sell / Cancel is up with the cursor on Cancel (#1011): moves to Buy or Sell and confirms. Returns the
+            /// list it stood over.
+            /// </summary>
+            public StockUiOpenMenu ConfirmDeal()
+            {
+                var confirm = Menus.Top!;
+                Assert.True(confirm.IsShopConfirm);
+                Assert.Equal(StockUiShop.ConfirmCancelButton, confirm.SelectedButtonId);
+                Assert.True(confirm.Parent!.IsInTransaction);
+                Menus.Move(InputAction.MenuUp);
+                Assert.Equal(StockUiShop.ConfirmButton, confirm.SelectedButtonId);
+                Menus.Activate();
+                Assert.False(confirm.Parent.IsInTransaction);
+                return confirm.Parent;
+            }
+
             /// <summary>The merchant's shop from the maintainer's capture: 0x03E list 4, then the four 0x03C entries.</summary>
             public void OpenCapturedShop()
             {
@@ -1205,6 +1282,39 @@ namespace Gordian.Engine.Tests.Ui
             h.Menus.Move(InputAction.MenuUp);
             Assert.Equal(4431, list.DescribedItem);
             Assert.Equal(0, list.DescriptionPage);
+        }
+
+        /// <summary>
+        /// #863: an item the lookup has no record for has no pages, and reading them again (the item info windows read every
+        /// frame) does not look the item up again until the described item changes.
+        /// </summary>
+        [Fact]
+        public void Description_OfAnItemWithNoRecord_IsNotRebuiltOnEveryRead()
+        {
+            var h = new ShopHarness();
+            var lookup = h.Menus.ItemLookup!;
+            int unknownLookups = 0;
+            h.Menus.ItemLookup = id =>
+            {
+                if (id == 9999) unknownLookups++;
+                return lookup(id);
+            };
+            h.Inventory.OpenShop(4);
+            h.Inventory.AddShopItems(new[] { new ShopItemEntry(34, 9999, 0, 0, 0), new ShopItemEntry(82, 4431, 1, 0, 0) });
+            h.Menus.Activate(); // Buy
+            var list = h.Menus.Top!;
+            Assert.Equal(9999, list.DescribedItem);
+            Assert.Null(list.ShownDescriptionPage);
+            int afterFirst = unknownLookups;
+            for (int frame = 0; frame < 10; frame++)
+            {
+                Assert.Null(list.ShownDescriptionPage);
+                Assert.Empty(list.DescriptionPages);
+            }
+            Assert.Equal(afterFirst, unknownLookups);
+
+            h.Menus.Move(InputAction.MenuDown);
+            Assert.Equal("Grilled Hare", list.ShownDescriptionPage!.Lines[0]);
         }
 
         /// <summary>
@@ -1321,10 +1431,58 @@ namespace Gordian.Engine.Tests.Ui
             h.Menus.Move(InputAction.MenuDown);
             Assert.Equal(1u, quantity.Quantity);
 
+            // The count leads to Buy / Cancel, the cursor on Cancel; nothing is sent until Buy (#1011).
             h.Menus.Activate();
+            Assert.Empty(h.Buys);
+            Assert.Equal(StockUiShop.ConfirmBuyMenu, h.Menus.Top!.Name);
+            Assert.Equal(1u, h.Menus.Top.Quantity);
+            Assert.Same(list, h.ConfirmDeal());
             Assert.Equal((1u, (ushort)0x0400, (ushort)2), Assert.Single(h.Buys)); // the capture's 01 00 00 00 00 04 02 00
             Assert.Same(list, h.Menus.Top); // back on the list after buying
             Assert.Empty(h.Notices);
+        }
+
+        [Fact]
+        public void Shop_CancelOnBuyCancel_StepsBackToTheList_AndSendsNothing()
+        {
+            var h = new ShopHarness();
+            h.OpenCapturedShop();
+            h.Menus.Activate();
+            var list = h.Menus.Top!;
+            h.Menus.Activate(); // the count
+            h.Menus.Activate(); // Buy / Cancel, on Cancel
+            Assert.True(h.Menus.Top!.IsShopConfirm);
+            h.Menus.Activate(); // Confirm on Cancel
+            Assert.Same(list, h.Menus.Top);
+            Assert.False(list.IsInTransaction);
+            h.Menus.Activate();
+            h.Menus.Activate();
+            h.Menus.CloseTop(); // the Cancel key
+            Assert.Same(list, h.Menus.Top);
+            Assert.False(list.IsInTransaction);
+            Assert.Empty(h.Buys);
+        }
+
+        [Fact]
+        public void Shop_ClickingACountStep_TicksOnlyWhenTheCountChanges()
+        {
+            // #1075: a click on + plays the cursor tick its key would, and nothing once the count is at its most.
+            var h = new ShopHarness(gil: 300);
+            h.OpenCapturedShop();
+            h.Menus.Activate();
+            h.Menus.Move(InputAction.MenuDown);
+            h.Menus.Move(InputAction.MenuDown);
+            h.Menus.Activate(); // 128 G a piece: two at most
+            var quantity = h.Menus.Top!;
+            Assert.True(quantity.IsQuantity);
+            h.Menus.SetScreenPlacements(new[] { new StockUiMenuPlacement(quantity, 0, 0, 1) });
+            var cues = new List<StockUiSoundCue>();
+            h.Menus.SoundCue += cues.Add;
+
+            h.Menus.OnMouseDown(MouseButton.Left, 46, 11); // + : 1 -> 2
+            h.Menus.OnMouseDown(MouseButton.Left, 46, 11); // + at the most
+            Assert.Equal(2u, quantity.Quantity);
+            Assert.Equal(new[] { StockUiSoundCue.CursorMove }, cues);
         }
 
         [Fact]
@@ -1340,11 +1498,35 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(2u, h.Menus.Top!.QuantityMax); // 300 gil buys two at 128
             h.Menus.CloseTop();
 
+            // With less gil than its price the row greys, and Confirm on it does nothing but buzz (#1010, #1012).
             h.Inventory.SetItem(ContainerId.Inventory, 0, StockUiShop.GilItemId, 100, ItemLockFlag.Normal);
-            h.Menus.Activate();
-            Assert.True(h.Menus.Top!.IsShopList);
-            Assert.Equal("You do not have enough gil.", Assert.Single(h.Notices));
+            var list = h.Menus.Top!;
+            Assert.Equal(new[] { false, false, true, false }, list.ShopRows.Select(r => r.Greyed)); // 34, 82, 128, 64 G
+            var cues = new List<StockUiSoundCue>();
+            h.Menus.SoundCue += cues.Add;
+            PressConfirm(h.Menus);
+            Assert.Equal(StockUiSoundCue.Unavailable, Assert.Single(cues));
+            Assert.Same(list, h.Menus.Top);
+            Assert.Empty(h.Notices);
             Assert.Empty(h.Buys);
+
+            // A row you can afford still plays the selection sound.
+            h.Menus.Move(InputAction.MenuUp);
+            cues.Clear();
+            PressConfirm(h.Menus);
+            Assert.Equal(StockUiSoundCue.Select, Assert.Single(cues));
+            Assert.True(h.Menus.Top!.IsQuantity);
+        }
+
+        /// <summary>One tick with Enter pressed in the menus (Confirm, through the input path that raises the sound cues).</summary>
+        private static void PressConfirm(StockUiMenuController menus)
+        {
+            var input = new InputState();
+            var dt = TimeSpan.FromMilliseconds(20);
+            input.SetKeyDown(GordianKey.Enter);
+            input.MenuContext = true;
+            input.Update(InputProfile.CreateCompact(), dt);
+            menus.ProcessInput(input, dt);
         }
 
         [Fact]
@@ -1361,18 +1543,21 @@ namespace Gordian.Engine.Tests.Ui
                 list.ShopRows.Select(r => ((int)r.ItemId, (int)r.Slot, r.Count, r.Greyed)));
 
             // Landing on a row asks nothing; Confirm appraises it (retail, in-game check 2026-09-28) and the answer
-            // prices every stack of that item until the shop closes.
+            // prices every stack of that item until the shop closes. The answer only prices the row: a second Confirm
+            // opens the count (retail, 2026-12-10, #1011).
             h.Menus.Move(InputAction.MenuDown);
             Assert.Empty(h.Appraisals);
             h.Menus.Activate();
             Assert.Equal((1u, (ushort)639, (byte)9), Assert.Single(h.Appraisals)); // the capture's 01 00 00 00 7f 02 09 00
-            Assert.Same(list, h.Menus.Top); // the prompt waits for 0x03D
+            Assert.Same(list, h.Menus.Top);
             h.Menus.Activate();
             Assert.Single(h.Appraisals); // a second Confirm while waiting asks nothing more
             h.Inventory.SetAppraisal(9, 29);
-            var quantity = h.Menus.Top!;
+            Assert.Same(list, h.Menus.Top);
             Assert.Equal(29u, list.ShopRows[1].Price);
             Assert.Equal(0u, list.ShopRows[0].Price); // another item, not appraised
+            h.Menus.Activate();
+            var quantity = h.Menus.Top!;
             Assert.True(quantity.IsQuantity);
             Assert.Equal(29u, quantity.UnitPrice);
             Assert.Equal(12u, quantity.QuantityMax);
@@ -1380,6 +1565,9 @@ namespace Gordian.Engine.Tests.Ui
             h.Menus.Move(InputAction.MenuLeft);
             Assert.Equal(12u, quantity.Quantity);
             h.Menus.Activate();
+            Assert.Equal(StockUiShop.ConfirmSellMenu, h.Menus.Top!.Name);
+            Assert.Single(h.Appraisals); // nothing sold before Sell
+            h.ConfirmDeal();
             Assert.Equal((12u, (ushort)639, (byte)9), h.Appraisals[^1]);
             Assert.Equal(1, h.Confirms);
             Assert.Same(list, h.Menus.Top);
@@ -1397,13 +1585,38 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(new[] { 4389, 1000 }, list.ShopRows.Select(r => (int)r.ItemId));
             Assert.Equal(5348u, list.Gil);
 
-            // The cursor stayed on the second row, now the greyed key: it posts why instead of asking the server.
+            // The cursor stayed on the second row, now the greyed key: Confirm does nothing (the buzz, #1012).
             Assert.Equal(2, list.SelectedButtonId);
             Assert.True(list.SelectedShopRow!.Value.Greyed);
             int asked = h.Appraisals.Count;
             h.Menus.Activate();
-            Assert.Contains("cannot be sold", Assert.Single(h.Notices));
+            Assert.Same(list, h.Menus.Top);
+            Assert.Empty(h.Notices);
             Assert.Equal(asked, h.Appraisals.Count);
+        }
+
+        [Fact]
+        public void Shop_ASingleItemGoesStraightToSellCancel()
+        {
+            var h = new ShopHarness();
+            h.Inventory.SetItem(ContainerId.Inventory, 12, 12345, 1, ItemLockFlag.Normal); // one Bronze Sword
+            h.OpenCapturedShop();
+            h.Menus.Move(InputAction.MenuDown); // Sell
+            h.Menus.Activate();
+            var list = h.Menus.Top!;
+            list.SelectedButtonId = 4;
+            Assert.Equal(12345, list.SelectedShopRow!.Value.ItemId);
+            h.Menus.Activate();
+            h.Inventory.SetAppraisal(12, 50);
+            Assert.Same(list, h.Menus.Top);
+            h.Menus.Activate();
+            var confirm = h.Menus.Top!;
+            Assert.Equal(StockUiShop.ConfirmSellMenu, confirm.Name); // no count for one item (retail, #1011)
+            Assert.Equal((1u, 50u), (confirm.Quantity, confirm.UnitPrice));
+            Assert.True(list.IsInTransaction);
+            h.ConfirmDeal();
+            Assert.Equal((1u, (ushort)12345, (byte)12), h.Appraisals[^1]);
+            Assert.Equal(1, h.Confirms);
         }
 
         [Fact]
@@ -1420,18 +1633,16 @@ namespace Gordian.Engine.Tests.Ui
             h.Menus.Activate(); // slot 9
             Assert.Equal((1u, (ushort)639, (byte)9), Assert.Single(h.Appraisals));
             h.Inventory.SetAppraisal(9, 29);
-            Assert.True(h.Menus.Top!.IsQuantity);
+            Assert.Same(list, h.Menus.Top);
             Assert.Equal(29u, list.ShopRows[1].Price);
             Assert.Equal(29u, list.ShopRows[3].Price); // the other stack too
             Assert.Equal(0u, list.ShopRows[0].Price);
-            h.Menus.CloseTop();
 
             // Another item's appraisal does not disturb it; only leaving the shop forgets it.
             h.Menus.Move(InputAction.MenuUp);
             h.Menus.Activate(); // slot 5
             h.Inventory.SetAppraisal(5, 7);
             Assert.Equal((7u, 29u, 29u), (list.ShopRows[0].Price, list.ShopRows[1].Price, list.ShopRows[3].Price));
-            h.Menus.CloseTop();
             h.Menus.CloseTop(); // the list
             h.Menus.CloseTop(); // Buy / Sell: the shop ends
             Assert.False(h.Inventory.IsShopOpen);
@@ -1460,7 +1671,7 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
-        public void Shop_BuyPromptShowsTheStackSizeAsTheTotal()
+        public void Shop_BuyPromptShowsWhatTheGilBuysAsTheTotal()
         {
             var h = new ShopHarness(gil: 300);
             h.OpenCapturedShop();
@@ -1469,7 +1680,7 @@ namespace Gordian.Engine.Tests.Ui
             h.Menus.Move(InputAction.MenuDown);
             h.Menus.Activate();
             Assert.Equal(2u, h.Menus.Top!.QuantityMax); // what 300 gil buys
-            Assert.Equal(12u, h.Menus.Top.QuantityTotal); // "1 /12": the stack
+            Assert.Equal(2u, h.Menus.Top.QuantityTotal); // "1 / 2": what the gil buys, not the stack (retail, #1010)
             Assert.Empty(h.Appraisals); // Buy rows are never appraised
         }
 
@@ -1563,15 +1774,71 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
+        public void Shop_HelpBarNamesTheShop_AndTheCountAndBuyCancelKeepIt()
+        {
+            // #1010 (retail, local LSB 2026-12-10): "Shop" with the list's line, kept under the count and Buy / Cancel.
+            string? Title(int id) => id switch { StockUiShop.TitleShop => "Shop", 62 => "No. of Items", _ => null };
+            string? Help(int id) => id switch
+            {
+                StockUiShop.HelpBuyList => "Purchase merchandise.", StockUiShop.HelpSellList => "Sell merchandise.",
+                464 => "Purchase this merchandise?", 421 => "Cancel search.",
+                268 => "Set the number of items.", _ => null,
+            };
+            var h = new ShopHarness();
+            h.OpenCapturedShop();
+            h.Menus.Activate();
+            Assert.Equal(("Shop", "Purchase merchandise."), StockUiMenuHelpBar.Of(h.Menus.Top!, Title, Help));
+            h.Menus.Activate();
+            Assert.True(h.Menus.Top!.IsQuantity);
+            Assert.Equal(("Shop", "Purchase merchandise."), StockUiMenuHelpBar.Of(h.Menus.Top!, Title, Help));
+            h.Menus.Activate();
+            Assert.True(h.Menus.Top!.IsShopConfirm);
+            Assert.Equal(("Shop", "Purchase merchandise."), StockUiMenuHelpBar.Of(h.Menus.Top!, Title, Help));
+            h.Menus.Move(InputAction.MenuUp);
+            Assert.Equal(("Shop", "Purchase merchandise."), StockUiMenuHelpBar.Of(h.Menus.Top!, Title, Help));
+            h.Menus.CloseTop();
+            h.Menus.CloseTop(); // the list
+            h.Menus.Move(InputAction.MenuDown);
+            h.Menus.Activate();
+            Assert.Equal(("Shop", "Sell merchandise."), StockUiMenuHelpBar.Of(h.Menus.Top!, Title, Help));
+        }
+
+        [Fact]
+        public void Shop_WalkingAwayFromTheMerchantClosesIt()
+        {
+            // #1011: retail's shop was open 5.7 yalms from Olwyn and gone at 7.2.
+            var h = new ShopHarness();
+            h.Menus.MerchantPosition = () => new System.Numerics.Vector3(10, 0, 10);
+            h.OpenCapturedShop();
+            h.Menus.Activate();
+            h.Menus.CheckShopDistance(new System.Numerics.Vector3(10 + 5.7f, 3, 10));
+            Assert.True(h.Menus.IsShopOpen);
+            h.Menus.CheckShopDistance(new System.Numerics.Vector3(10, 0, 10 + 7.2f));
+            Assert.False(h.Menus.IsShopOpen);
+            Assert.False(h.Inventory.IsShopOpen);
+            Assert.False(h.Menus.IsOpen);
+
+            // Without a merchant to measure from, nothing closes.
+            h.Menus.MerchantPosition = () => null;
+            h.OpenCapturedShop();
+            h.Menus.CheckShopDistance(new System.Numerics.Vector3(500, 0, 500));
+            Assert.True(h.Menus.IsShopOpen);
+        }
+
+        [Fact]
         public void Shop_MessagesUseTheLogNames()
         {
             var chestnut = new ItemRecord { ItemId = 639, Name = "Chestnut", LogName = "Ronfaure chestnut", LogPlural = "Ronfaure chestnuts" };
-            Assert.Equal("You buy 12 Ronfaure chestnuts from the shop.", StockUiShop.BuyMessage(chestnut, 12));
-            Assert.Equal("You buy a Ronfaure chestnut from the shop.", StockUiShop.BuyMessage(chestnut, 1));
-            Assert.Equal("You sell a Ronfaure chestnut to the shop.", StockUiShop.SellMessage(chestnut, 1));
+            Assert.Equal("You buy 12 Ronfaure chestnuts from the shop.", StockUiShop.BuyLine(chestnut, 12).Text);
+            Assert.Equal("You buy a Ronfaure chestnut from the shop.", StockUiShop.BuyLine(chestnut, 1).Text);
+            var sale = StockUiShop.SellLine(chestnut, 1);
+            Assert.Equal("You sell a Ronfaure chestnut to the shop.", sale.Text);
+            // The item's name is an item run, green as retail draws it (#1016).
+            var run = Assert.Single(sale.Runs);
+            Assert.Equal(("Ronfaure chestnut", ChatLogRunCategory.Item), (sale.Text.Substring(run.Start, run.Length), run.Category));
             var log = new ItemRecord { ItemId = 688, Name = "Elm Log", LogName = "elm log", LogPlural = "elm logs" };
-            Assert.Equal("You sell an elm log to the shop.", StockUiShop.SellMessage(log, 1));
-            Assert.Equal("You sell 1,000 elm logs to the shop.", StockUiShop.SellMessage(log, 1000));
+            Assert.Equal("You sell an elm log to the shop.", StockUiShop.SellLine(log, 1).Text);
+            Assert.Equal("You sell 1,000 elm logs to the shop.", StockUiShop.SellLine(log, 1000).Text);
         }
 
         [Fact]
@@ -1598,6 +1865,8 @@ namespace Gordian.Engine.Tests.Ui
             Assert.True(h.Menus.OnMouseMove(100 + 88 + 5, 200 + 22 + 6)); // hovering an arrow leaves the field selected
             Assert.Equal(StockUiShop.QuantityField, quantity.SelectedButtonId);
             Assert.True(h.Menus.OnMouseDown(MouseButton.Left, 100 + 34 + 12, 200 + 22 + 8)); // the field confirms
+            Assert.Equal(8u, h.Menus.Top!.Quantity);
+            h.ConfirmDeal();
             Assert.Equal((8u, (ushort)0x0400, (ushort)2), Assert.Single(h.Buys));
             Assert.True(h.Menus.Top!.IsShopList);
         }
@@ -1629,6 +1898,15 @@ namespace Gordian.Engine.Tests.Ui
             var frameShape = Assert.Single(list.Frame.Shapes, s => s.Kind == 0);
             Assert.True(library.TryGetImage(frameShape, out var frameImage));
             Assert.Equal(StockUiShop.ListRows, frameImage.Parts.Count(p => UiResourceLibrary.TrimResourceName(p.TextureName).Equals("itemslot", StringComparison.OrdinalIgnoreCase)));
+
+            // Buy / Cancel and Sell / Cancel (#1011): the Buy / Sell window's frame and place, Cancel second.
+            foreach (string name in new[] { StockUiShop.ConfirmBuyMenu, StockUiShop.ConfirmSellMenu })
+            {
+                Assert.True(library.TryGetMenu(name, out var confirm));
+                Assert.Equal((16, 256, 112, 40), (confirm.Frame.X, confirm.Frame.Y, confirm.Frame.Width, confirm.Frame.Height));
+                Assert.NotNull(confirm.FindButton(StockUiShop.ConfirmButton));
+                Assert.NotNull(confirm.FindButton(StockUiShop.ConfirmCancelButton));
+            }
 
             // The quantity control: the number field and its four arrows; the gil and item info windows.
             Assert.True(library.TryGetMenu(StockUiShop.QuantityMenu, out var quantity));

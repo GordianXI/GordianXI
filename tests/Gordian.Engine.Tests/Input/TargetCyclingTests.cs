@@ -146,6 +146,39 @@ namespace Gordian.Engine.Tests.Input
             Assert.Empty(TargetCycling.Gather([door], Self, 0, player, camera));
         }
 
+        /// <summary>
+        /// The world position <paramref name="along"/> yalms out along the view's right edge on the ground plane, then
+        /// <paramref name="past"/> yalms square to that edge, outwards.
+        /// </summary>
+        private static Vector3 PastRightEdge(ViewportCamera camera, Vector3 player, float along, float past)
+        {
+            var (eye, forward, right) = TargetCycling.ViewBasis(camera, player);
+            float halfWidth = 1.0f / camera.ProjectionMatrix.M11;
+            var edge = Vector2.Normalize(forward + (right * halfWidth));
+            var outward = Vector2.Normalize((right) - (forward * halfWidth));
+            Vector2 view = eye + (edge * along) + (outward * past);
+            return new Vector3(-view.X, player.Y, view.Y);
+        }
+
+        /// <summary>
+        /// #955: retail talks to an NPC up to a yalm past the view's left or right edge (0.94 talked, 1.09 refused at 5.8
+        /// yalms) whatever the camera's pitch, and not to one behind the camera.
+        /// </summary>
+        [Fact]
+        public void InView_TakesTheHorizontalFieldAndAYalmPastItsEdges()
+        {
+            var player = new Vector3(100, 0, 50);
+            var camera = CameraAt(player);
+            float margin = TargetCycling.TalkViewMarginYalms;
+            Assert.True(TargetCycling.InView(camera, player, InView(camera, player, 3, 0), margin));
+            Assert.True(TargetCycling.InView(camera, player, PastRightEdge(camera, player, 8, 0.9f), margin));
+            Assert.False(TargetCycling.InView(camera, player, PastRightEdge(camera, player, 8, 1.1f), margin));
+            // Far above or below the picture: only the ground plane counts.
+            Assert.True(TargetCycling.InView(camera, player, InView(camera, player, 3, 0) + new Vector3(0, -40, 0), margin));
+            // Behind the camera (it sits 6 yalms back at pitch 10).
+            Assert.False(TargetCycling.InView(camera, player, InView(camera, player, -9, 0), margin));
+        }
+
         [Fact]
         public void Gather_KeepsOnScreenTargetables_WithScreenSide()
         {

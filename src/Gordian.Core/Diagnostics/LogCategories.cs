@@ -37,6 +37,9 @@ namespace Gordian.Core.Diagnostics
         /// <summary><c>BLUE</c>.</summary>
         public const string Blue = "BLUE";
 
+        /// <summary><c>CAPTURE</c>: the cutscene capture mode (<c>docs/events/capture-mode.md</c>).</summary>
+        public const string Capture = "CAPTURE";
+
         /// <summary><c>CHAT</c>.</summary>
         public const string Chat = "CHAT";
 

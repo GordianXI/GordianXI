@@ -25,16 +25,13 @@ namespace Gordian.Engine.Ui
         public Func<StockUiPartyContext>? PartyContext { get; set; }
 
         /// <summary>
-        /// Runs the Party menu's Disband once confirmed: <c>true</c> when the character leads the party (breaks it up,
+        /// Runs the Party menu's Disband: <c>true</c> when the character leads the party (breaks it up,
         /// C2S 0x070), <c>false</c> for a member (leaves it, C2S 0x06F).
         /// </summary>
         public Func<bool, Task>? PartyDisbandRequested { get; set; }
 
         /// <summary>The session's party, search server and social commands for the Party, Search, Linkshell and Communication windows (#489, #490).</summary>
         public IStockUiSocial? Social { get; set; }
-
-        /// <summary>The prompts before Disband. <b>Provisional:</b> whether retail asks, and its wording, is not captured.</summary>
-        public const string DisbandPartyPrompt = "Disband party?", LeavePartyPrompt = "Leave party?";
 
         /// <summary>The prompt before Alliance &gt; Dissolve. <b>Provisional:</b> retail's wording is not captured.</summary>
         public const string DissolveAlliancePrompt = "Dissolve alliance?";
@@ -84,9 +81,12 @@ namespace Gordian.Engine.Ui
             menu.LabelImages = (IReadOnlyDictionary<int, UiShapeReference>?)StockUiParty.LabelImages(menu.Name, state) ?? StockUiOpenMenu.NoLabelImages;
         }
 
-        private async Task ConfirmPartyDisbandAsync(bool leader)
+        /// <summary>
+        /// Party &gt; Disband: closes the menus and breaks up the party (leader) or leaves it (member) at once. Retail asks
+        /// nothing first and prints nothing, in either role (#1077; retail on local LSB, 2026-12-11).
+        /// </summary>
+        private async Task DisbandPartyAsync(bool leader)
         {
-            if (!await PromptYesNoAsync(leader ? DisbandPartyPrompt : LeavePartyPrompt, defaultYes: false).ConfigureAwait(false)) return;
             CloseAll();
             try
             {

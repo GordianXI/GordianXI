@@ -106,6 +106,8 @@ namespace Gordian.Engine.Tests.Ui
             List(StockUiItems.ActionMenu, 384, 48, UiAnchor.TopRight, 2),
             QuantityFrame(),
             List(StockUiGuildShop.MenuName, 16, 256, UiAnchor.BottomLeft, 2),
+            List(StockUiShop.ConfirmBuyMenu, 16, 256, UiAnchor.BottomLeft, 2),
+            List(StockUiShop.ConfirmSellMenu, 16, 256, UiAnchor.BottomLeft, 2),
             ItemList(StockUiShop.ListMenu, -1),
         });
 
@@ -148,6 +150,16 @@ namespace Gordian.Engine.Tests.Ui
                 Inventory.SetItem(ContainerId.Inventory, 6, BronzeCap, 1, ItemLockFlag.Normal);
                 Inventory.SetItem(ContainerId.Inventory, 7, Seashell, 2, ItemLockFlag.Normal);
                 Inventory.SetEquip(EquipSlotId.Head, ContainerId.Inventory, 6);
+            }
+
+            /// <summary>Buy / Cancel or Sell / Cancel is up on Cancel (#1011): takes Buy or Sell.</summary>
+            public void ConfirmDeal()
+            {
+                var confirm = Menus.Top!;
+                Assert.True(confirm.IsShopConfirm && confirm.IsGuild);
+                Assert.Equal(StockUiShop.ConfirmCancelButton, confirm.SelectedButtonId);
+                confirm.SelectedButtonId = StockUiShop.ConfirmButton;
+                Menus.Activate();
             }
 
             public StockUiOpenMenu OpenSynthesisMenu()
@@ -505,6 +517,7 @@ namespace Gordian.Engine.Tests.Ui
             h.Menus.OnGuildListChanged();
             Assert.Equal(new ushort[] { ZincOre, Seashell }, list.ShopRows.Select(r => r.ItemId));
             Assert.True(list.ShopRows[1].Greyed); // out of stock
+            Assert.False(list.ShopRows[0].Greyed);
 
             list.SelectedButtonId = 1;
             h.Menus.Activate();
@@ -513,13 +526,24 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(12u, prompt.QuantityMax); // the stack (5000 gil buys 41, the guild has 20)
             prompt.Quantity = 5;
             h.Menus.Activate();
+            Assert.Equal(StockUiShop.ConfirmBuyMenu, h.Menus.Top!.Name);
+            Assert.DoesNotContain($"buy {ZincOre} 5", h.GuildSent);
+            h.ConfirmDeal();
             SpinUntil(() => h.GuildSent.Contains($"buy {ZincOre} 5"));
+            Assert.Same(list, h.Menus.Top);
             h.Menus.OnGuildTransaction();
             SpinUntil(() => h.GuildSent.Count(s => s == "buylist") == 2);
 
+            // Out of stock: Confirm does nothing (it only buzzes, #1012).
             list.SelectedButtonId = 2;
             h.Menus.Activate();
-            Assert.Contains("The guild is out of Seashell.", h.Notices);
+            Assert.Same(list, h.Menus.Top);
+            Assert.Empty(h.Notices);
+
+            // Dearer than the gil in hand: greyed too (#1010).
+            h.Inventory.SetItem(ContainerId.Inventory, 0, InventoryState.GilItemId, 100, ItemLockFlag.Normal);
+            h.Menus.OnGuildListChanged();
+            Assert.True(list.ShopRows[0].Greyed);
         }
 
         [Fact]
@@ -542,31 +566,57 @@ namespace Gordian.Engine.Tests.Ui
 
             list.SelectedButtonId = 3;
             h.Menus.Activate();
-            Assert.Contains("You do not have any Ronfaure chestnuts.", h.Notices);
+            Assert.Same(list, h.Menus.Top); // not held: nothing but the buzz (#1012)
+            Assert.Empty(h.Notices);
 
-            // A held row sells from its largest stack.
+            // A held row sells from its largest stack: count, then Sell / Cancel (#1011).
             list.SelectedButtonId = 2;
             h.Menus.Activate();
             h.Menus.Top!.Quantity = 4;
             h.Menus.Activate();
+            Assert.Equal(StockUiShop.ConfirmSellMenu, h.Menus.Top!.Name);
+            h.ConfirmDeal();
             SpinUntil(() => h.GuildSent.Contains($"sell {Seashell} 5 4"));
 
-            // "Select from your inventory." lists the inventory's items the guild buys; Confirm asks the count.
+            // "Select from your inventory." lists the whole inventory in the guild's own list, priced or greyed (retail, #1011).
             list.SelectedButtonId = 1;
             h.Menus.Activate();
             var inventory = h.Menus.Top!;
-            Assert.Equal(StockUiItemListKind.GuildSell, inventory.ItemListKind);
-            Assert.Equal(new ushort[] { ZincOre, Seashell, Seashell }, inventory.ItemRows.Select(r => r.ItemId));
-            Assert.True(inventory.ItemRows[0].Greyed);
-            inventory.SelectedButtonId = 3; // the stack of two in slot 7
+            Assert.True(inventory.IsShopList && inventory.IsGuild && inventory.IsGuildInventory);
+            Assert.Equal(StockUiShop.ListMenu, inventory.Name);
+            Assert.Equal(new ushort[] { FireCrystal, WindCrystal, LightningCrystal, ZincOre, Seashell, BronzeCap, Seashell },
+                inventory.ShopRows.Select(r => r.ItemId));
+            Assert.Equal(new[] { true, true, true, true, false, true, false }, inventory.ShopRows.Select(r => r.Greyed));
+            Assert.Equal((12u, 0u), (inventory.ShopRows[4].Price, inventory.ShopRows[0].Price)); // the guild's price, none on the rest
+
+            // A worn stack the guild buys is greyed: it can't be sold.
+            Assert.True(StockUiGuildShop.InventorySellRows(new[] { new GuildItemEntry(BronzeCap, 0, 40, 50) }, h.Inventory, null)
+                .Single(r => r.ItemId == BronzeCap).Greyed);
+            inventory.SelectedButtonId = 7; // the stack of two in slot 7
             h.Menus.Activate();
             var prompt = h.Menus.Top!;
             Assert.Equal(2u, prompt.QuantityMax);
             prompt.Quantity = 2;
             h.Menus.Activate();
+            h.ConfirmDeal();
             SpinUntil(() => h.GuildSent.Contains($"sell {Seashell} 7 2"));
+            Assert.Same(inventory, h.Menus.Top);
 
             h.Menus.CloseGuildShop();
+            Assert.False(h.Menus.IsGuildShopOpen);
+            Assert.False(h.Menus.IsOpen);
+        }
+
+        [Fact]
+        public void GuildShop_WalkingAwayFromTheMerchantClosesIt()
+        {
+            // #1011: the guild shop closes like the NPC shop, 6 yalms from the merchant.
+            var h = new Harness();
+            h.Menus.MerchantPosition = () => new System.Numerics.Vector3(-202f, -6.8f, -56.8f);
+            h.Menus.OnGuildStatus(ShopOpenStatus.Open);
+            h.Menus.CheckShopDistance(new System.Numerics.Vector3(-202f, -6.8f, -56.8f + 5.7f));
+            Assert.True(h.Menus.IsGuildShopOpen);
+            h.Menus.CheckShopDistance(new System.Numerics.Vector3(-202f + 7.2f, -6.8f, -56.8f));
             Assert.False(h.Menus.IsGuildShopOpen);
             Assert.False(h.Menus.IsOpen);
         }
@@ -655,7 +705,11 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal("Select the items you wish to synthesize.", help.Records[492].PrimaryText);
             Assert.Equal("Synthesize this combination of items.", help.Records[StockUiSynthesis.HelpSynthesize].PrimaryText);
             Assert.Equal("Expend crystals and synthesize items.", help.Records[819].PrimaryText);
-            Assert.Equal("Select an item from the guild's buy list.", help.Records[StockUiGuildShop.HelpBuyList].PrimaryText);
+            Assert.Equal("Purchase merchandise.", help.Records[StockUiShop.HelpBuyList].PrimaryText);
+            Assert.Equal("Sell merchandise.", help.Records[StockUiShop.HelpSellList].PrimaryText);
+            var titles = Gordian.Core.Resources.Tables.DMsgStringTable.Parse(File.ReadAllBytes(Path.Combine(GameDirectory, "ROM", "165", "76.DAT")))!;
+            Assert.Equal("Shop", titles.Records[StockUiShop.TitleShop].PrimaryText);
+            Assert.Equal("Guild Shop", titles.Records[StockUiGuildShop.TitleGuildShop].PrimaryText);
         }
     }
 }

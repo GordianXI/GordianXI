@@ -25,8 +25,9 @@ namespace Gordian.Engine.Events
             if (id < 0) return null;
             switch (kind)
             {
+                // 0x23 prints the log name too, as retail does: "Obtained: Scroll of Instant Warp." (with 7F 80 01's capital), the
+                // Sparks exchange's rows "Scroll of Instant Warp. (10)" (retail client on local LSB, 2026-12-10, #1033).
                 case EventMessageFormatter.ItemKind:
-                    return resources.TryGetItem((uint)id, out var item) && item != null ? item.Name : null;
                 case EventMessageFormatter.ItemLogNameKind:
                     return resources.TryGetItem((uint)id, out var logItem) && logItem != null ? StockUiShop.LongName(logItem) : null;
                 case EventMessageFormatter.ItemPluralKind:

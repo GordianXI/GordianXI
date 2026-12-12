@@ -35,9 +35,10 @@ namespace Gordian.Core.Resources
     /// <c>run</c>, <c>mvb</c>, <c>chh</c>, <c>ch1</c> / <c>ch2</c> and routines <c>chor</c> (plays <c>chh</c>, 168 ticks, with the
     /// chocobo's own <c>chor</c>), <c>coff</c> (dismount: <c>ch1</c> 104 ticks then <c>ch2</c>), <c>cdam</c>. Its clips are as long
     /// as the chocobo race's (<c>chi</c> 31 frames, <c>run</c> 13, <c>wlk</c> 17, <c>chh</c> 77) and lift the rider from its own
-    /// origin (Hume male <c>chi</c>: hips at 1.78 yalms, which fits the chocobo's saddle), each race onto a chocobo scaled to
-    /// it (<see cref="MountScale"/>; **Beyond xi-tools**, which does not say how the rider is seated). Other mounts use the
-    /// mount rider packs and their own ride data instead (<see cref="MountSeating"/>).</item>
+    /// origin (Hume male <c>chi</c>: hips at 1.78 yalms, which fits the chocobo's saddle), each race onto the chocobo at its
+    /// own size for the race's mount size class (<see cref="MountScale"/>, #768; **Beyond xi-tools**, which does not say how
+    /// the rider is seated). Other mounts use the mount rider packs and their own ride data instead
+    /// (<see cref="MountSeating"/>).</item>
     /// </list>
     /// </summary>
     public static class MountModels
@@ -264,6 +265,7 @@ namespace Gordian.Core.Resources
                 IsDualWielding = character.IsDualWielding,
                 IsCharacter = character.IsCharacter,
                 SizeScales = character.SizeScales,
+                MountSizeClass = character.MountSizeClass,
                 BlurAura = character.BlurAura,
             };
             rider.AnimatedMeshGroups.AddRange(character.AnimatedMeshGroups);
@@ -281,34 +283,48 @@ namespace Gordian.Core.Resources
             return rider;
         }
 
-        /// <summary>
-        /// The Hume male riding pack's seated hip height (<c>ROM/90/14</c> <c>chi</c>, first frame, yalms): the race whose mount
-        /// is drawn at scale 1, its pack fitting the chocobo's saddle as authored (hips 0.34 yalm over the chocobo's
-        /// reference 1).
-        /// </summary>
-        public const float ReferenceRiderHips = 1.7802f;
-
         /// <summary>The chocobo the riding packs are authored on (a rental chocobo).</summary>
         public static readonly MountAppearance RidingChocobo = MountAppearance.FromWire(MountAppearance.StatusChocobo, 0, 1);
 
         /// <summary>
-        /// How much the chocobo is scaled under this rider (#87, round 2: retail scales the mount by the rider's race,
-        /// image-9.png and the maintainer's video of 2026-10-23). Every race's chocobo riding pack is authored for a chocobo
-        /// scaled to it: its seated hips sit at s x (the chocobo's reference 1 + 0.34 yalm) through <c>chi</c>, <c>run</c> and
-        /// <c>wlk</c>, with s = the pack's hip height over the Hume male's: Hume female 0.995, Elvaan male 1.233, Elvaan female
-        /// 1.216, Tarutaru 0.955, Mithra 0.982, Galka 1.298 (read from the retail packs, 2026-10-22). The chocobo race has no
-        /// per-race sizes of its own (its Info scale bytes read 100 / 125 / 100 / 100). Other mounts carry theirs
-        /// (<see cref="MountSeating"/>). **Beyond xi-tools.** *Inference*: that the client scales the chocobo by this ratio.
+        /// The scale <paramref name="mount"/> is drawn at under <paramref name="character"/>, within the rider's own draw scale
+        /// (#768): the mount's <c>info</c> size for the rider's mount size class (<see cref="EntityModel.MountSizeClass"/>,
+        /// race DAT byte 13: 1 for the Elvaan and the Galka, else 0). The chocobo race carries 100 / 125, the raptor 85 / 100,
+        /// the Magic Pot 50 / 50, the Beetle 130 / 130. Class 0 without a character model. Fenrir keeps one size instead
+        /// (<see cref="MountScale(in MountAppearance, EntityModel, EntityModel?, float)"/>).
+        /// <para>Retail, on local LSB (Windurst Waters, 2026-12-02; chocobo crest-to-talon heights at one depth, against a
+        /// medium Hume male's): Tarutaru 0.807 / 0.868 / 0.919 small / medium / large, its own sizes 0.82 / 0.87 / 0.92 times
+        /// 0.98-1.00; Galka 1.151 / 1.203 / 1.242, its 0.92 / 0.96 / 1.00 times 1.24-1.25; medium Mithra 0.930, Hume female
+        /// 0.985, Elvaan male 1.261. Each race's chocobo riding pack then sits its seat (reference 107) 0.12-0.27 over the
+        /// chocobo's reference 1, in the chocobo's units. Fenrir, side-on in the rider's own view, is 0.643 / 0.655 of its
+        /// chocobo's height under a medium Elvaan / Galka and 0.885 under a medium Hume (GordianXI draws 0.65 and 0.82);
+        /// see docs/world/entities-and-animation.md for the open class 0 reading.</para>
+        /// *Inference* that the class is byte 13: it splits the races as the retail sizes do. **Beyond xi-tools /
+        /// xi-model-viewer.**
         /// </summary>
-        public static float MountScale(EntityModel rider)
-        {
-            if (rider.Skeleton is not { Count: > 2 } skeleton || !rider.Animations.TryGetValue("chi", out var seated)) return 1f;
-            float hips = -SkeletonPoseEvaluator.EvaluatePose(skeleton, seated, 0f, true).Translations[2].Y;
-            return hips > 0.1f ? hips / ReferenceRiderHips : 1f;
-        }
+        public static float MountScale(EntityModel mount, EntityModel? character) =>
+            mount.SizeScaleFor(character?.MountSizeClass ?? 0);
 
-        /// <summary>The chocobo's seat height (reference 1 in its idle, yalms), for a straddling rider's name plate.</summary>
-        public const float ChocoboRestSeatHeight = 1.44f;
+        /// <summary>
+        /// Fenrir's client mount id (file 102714): the mount drawn at one size under every rider
+        /// (<see cref="MountScale(in MountAppearance, EntityModel, EntityModel?, float)"/>).
+        /// </summary>
+        public const byte FenrirMountId = 9;
+
+        /// <summary>
+        /// The scale <paramref name="mount"/> (worn as <paramref name="appearance"/>) is drawn at within a rider drawn at
+        /// <paramref name="riderDrawScale"/>: <see cref="MountScale(EntityModel, EntityModel?)"/>, except Fenrir, which keeps
+        /// its own <c>info</c> size (60) whatever the rider's race or build, so its scale here is that over the rider's draw
+        /// scale. The maintainer's retail check (#768 review, 2026-12-10): every race's Fenrir looks the same size, or very
+        /// close, while the raptor, Magic Pot and Beetle take the rider's draw scale. Fenrir's bytes 10-13 (60 / 60 / 60 /
+        /// 100) give no clue to it: the Magic Pot's and Beetle's are as flat. PROVISIONAL: a by-eye check; a Large Elvaan's
+        /// Fenrir looked about 1.13 times a Small one's in an older retail shot (#87 round 7), with the Large one nearer the
+        /// camera.
+        /// </summary>
+        public static float MountScale(in MountAppearance appearance, EntityModel mount, EntityModel? character, float riderDrawScale) =>
+            appearance.MountId == FenrirMountId && appearance.Kind == MountKind.Mount && riderDrawScale > 0f
+                ? mount.SizeScaleFor(0) / riderDrawScale
+                : MountScale(mount, character);
 
         /// <summary>The chocobo's body joint reference (r1), under the straddling rider's seat.</summary>
         public const int ChocoboSeatReference = 1;

@@ -50,15 +50,17 @@ namespace Gordian.Engine.Ui
         /// <summary>
         /// The substitutions retail colours on their own, read from the retail client on local LSB (2026-12-04,
         /// <c>633-log-obtained-item-green.png</c>, <c>633-log-key-item-and-cure.png</c>): "Obtained: Flask of distilled
-        /// water." draws the item's name green, peak (160, 255, 40), after a white "Obtained:"; "Obtained key item: Blue
-        /// acidity tester." draws the key item's name lavender blue, peak (164, 158, 255). Spell and ability names, entity
+        /// water." draws the item's name green after a white "Obtained:"; "Obtained key item: Blue acidity tester." draws the
+        /// key item's name lavender blue. The log adds its glyphs to the backdrop (#849), so the colours are retail's peaks
+        /// less the backdrop under them, halved (local LSB 2026-12-11): the item (163, 255, 43) over (33, 28, 39), the key
+        /// items (166, 165, 255) over (37, 35, 58) and (176, 175, 255) over (46, 45, 85). Spell and ability names, entity
         /// names and numbers keep their line's colour ("Gemini casts Cure.", "Gemini uses Divine Seal.", "Gemini gains 3500
         /// limit points." are one colour each), so they have no entry.
         /// </summary>
         private static readonly Dictionary<ChatLogRunCategory, UiColor> Categories = new()
         {
-            [ChatLogRunCategory.Item] = new UiColor(0x50, 0x80, 0x14, 0x80),
-            [ChatLogRunCategory.KeyItem] = new UiColor(0x52, 0x4F, 0x80, 0x80),
+            [ChatLogRunCategory.Item] = new UiColor(0x41, 0x80, 0x02, 0x80),
+            [ChatLogRunCategory.KeyItem] = new UiColor(0x41, 0x41, 0x80, 0x80),
         };
     }
 }

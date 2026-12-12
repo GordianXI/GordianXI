@@ -141,5 +141,46 @@ namespace Gordian.Core.Tests.Resources
             Assert.Single(allTextures);
             Assert.Equal("tex1", allTextures[0].DatId);
         }
+
+        /// <summary>A DAT of 16-byte sections (name, type) in order.</summary>
+        private static byte[] Sections(params (string Name, DatSectionType Type)[] sections)
+        {
+            byte[] buffer = new byte[sections.Length * 16];
+            for (int i = 0; i < sections.Length; i++)
+            {
+                Encoding.ASCII.GetBytes(sections[i].Name).CopyTo(buffer.AsSpan(i * 16, Math.Min(4, sections[i].Name.Length)));
+                BinaryPrimitives.WriteUInt32LittleEndian(buffer.AsSpan(i * 16 + 4, 4), (uint)sections[i].Type | (1u << 7));
+            }
+            return buffer;
+        }
+
+        /// <summary>
+        /// A job emote file's layout (#1018): the named directory is cut out with its nested directory, up to its own end,
+        /// and nothing of the directory before or after it.
+        /// </summary>
+        [Fact]
+        public void DirectorySlice_CutsTheNamedDirectoryWithItsChildren()
+        {
+            var dat = Sections(
+                ("hm_e", DatSectionType.Directory), ("em01", DatSectionType.EffectRoutine), ("end", DatSectionType.End),
+                ("brd0", DatSectionType.Directory), ("cst0", DatSectionType.EffectRoutine),
+                ("sub", DatSectionType.Directory), ("tex1", DatSectionType.Texture), ("end", DatSectionType.End),
+                ("kila", DatSectionType.EffectRoutine), ("end", DatSectionType.End),
+                ("bst0", DatSectionType.Directory), ("cst0", DatSectionType.EffectRoutine), ("end", DatSectionType.End));
+
+            var slice = DatSectionWalker.DirectorySlice(dat, "brd0");
+
+            Assert.NotNull(slice);
+            var names = DatSectionWalker.ReadHeaders(slice).ConvertAll(h => h.DatId);
+            Assert.Equal(new[] { "brd0", "cst0", "sub", "tex1", "end", "kila", "end" }, names);
+        }
+
+        [Fact]
+        public void DirectorySlice_IsNullForAMissingOrUnendedDirectory()
+        {
+            var dat = Sections(("brd0", DatSectionType.Directory), ("cst0", DatSectionType.EffectRoutine));
+            Assert.Null(DatSectionWalker.DirectorySlice(dat, "bst0"));
+            Assert.Null(DatSectionWalker.DirectorySlice(dat, "brd0"));
+        }
     }
 }

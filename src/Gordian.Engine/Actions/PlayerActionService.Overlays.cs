@@ -29,6 +29,12 @@ namespace Gordian.Engine.Actions
         /// </summary>
         public Func<string, string>? PositionOverlayCommand { get; set; }
 
+        /// <summary>
+        /// Handles <c>/capture ...</c> and returns the reply; set by the client only while it runs in cutscene capture mode
+        /// (<c>--capture</c>, docs/events/capture-mode.md). Null otherwise, when <c>/capture</c> is not a command.
+        /// </summary>
+        public Func<string, string>? CaptureCommand { get; set; }
+
         internal const string StockUiUsage =
             "Usage: /stockui [hide | show <element ...|all>] | reset. Elements: target, vitals, party, alliance, buffs, menus, chat, names, cursor. " +
             "Hides stock HUD elements until the client restarts (an addon's hides are its own; /uilayout <window> hide is saved per character). Hidden elements take no input; Ctrl+Shift+F12 in the viewport or the Command Console's /stockui reset restores them.";
@@ -105,6 +111,17 @@ namespace Gordian.Engine.Actions
             return handler is null
                 ? PlayerActionResult.Warn("The position overlay needs a viewport window.", ChatCommandResultKind.PositionOverlay)
                 : PlayerActionResult.Info(handler(args), ChatCommandResultKind.PositionOverlay);
+        }
+
+        /// <summary>
+        /// <c>/capture</c> exists only in capture mode: without the client's handler it answers as an unknown command does.
+        /// </summary>
+        private PlayerActionResult CaptureCommandResult(string args)
+        {
+            var handler = CaptureCommand;
+            return handler is null
+                ? PlayerActionResult.Warn(string.Empty, ChatCommandResultKind.Unrecognized) // as any unknown command: nothing (#1064)
+                : PlayerActionResult.Info(handler(args), ChatCommandResultKind.CaptureControl);
         }
 
         private PlayerActionResult PerformanceOverlayCommandResult(string args)

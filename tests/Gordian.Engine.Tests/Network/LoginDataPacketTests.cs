@@ -445,17 +445,88 @@ namespace Gordian.Engine.Tests.Network
         [Theory]
         [InlineData("/jobmasterdisp on", ChatCommandResultKind.JobMasterDisplay, RestMode.On)]
         [InlineData("/jobmasterdisp off", ChatCommandResultKind.JobMasterDisplay, RestMode.Off)]
-        [InlineData("/jobmasterdisp", ChatCommandResultKind.LocalNotice, RestMode.Toggle)]
-        [InlineData("/jobmasterdisp maybe", ChatCommandResultKind.LocalNotice, RestMode.Toggle)]
-        public void Router_JobMasterDisplayNeedsOnOrOff(string input, ChatCommandResultKind kind, RestMode mode)
+        [InlineData("/jobmasterdisp", ChatCommandResultKind.JobMasterDisplay, RestMode.Toggle)]
+        [InlineData("/jobmasterdisp maybe", ChatCommandResultKind.JobMasterDisplay, RestMode.Toggle)] // retail toggles (#1064)
+        public void Router_JobMasterDisplayTakesOnOffOrNothing(string input, ChatCommandResultKind kind, RestMode mode)
         {
             var result = ChatCommandRouter.Parse(input);
             Assert.Equal(kind, result.Kind);
             Assert.Equal(mode, result.Rest);
         }
 
+        /// <summary>
+        /// #1063: <c>/jobmasterdisp</c> sends C2S 0x11B and prints retail's own line for the new setting, white; with no
+        /// argument it asks for the opposite of S2C 0x037's JobMasterFlag; asked for the setting it already has, it sends and
+        /// prints nothing.
+        /// </summary>
         [Fact]
-        public async Task Command_JobMasterDisplaySendsC2S0x11B()
+        public async Task Command_JobMasterDisplaySendsC2S0x11BAndPrintsRetailsLine()
+        {
+            var sent = new List<byte[]>();
+            Task Capture(ReadOnlyMemory<byte> mem, bool urgent)
+            {
+                sent.Add(mem.ToArray());
+                return Task.CompletedTask;
+            }
+
+            var profile = new SessionProfile();
+            var world = new WorldState();
+            var local = new LocalPlayerState();
+            var status = new byte[0x60];
+            status[0x54] = 0x80; // Flags4 bit 7, JobMasterFlag: the mark is shown
+            local.UpdateFromCharStatus(new S2C_0x037_CharStatus(status));
+            var service = new PlayerActionService(
+                profile, world, local, new CombatPacketModule(new CombatState(), local, Capture),
+                new ChatPacketModule(Capture), new PartyPacketModule(new PartyState(), Capture),
+                new EntityPacketModule(world, local, Capture), new LifecyclePacketModule(profile, Capture), Capture)
+            {
+                LoginDataModule = new LoginDataPacketModule(new ProgressionState(), local, Capture)
+            };
+
+            // Shown (0x037): the toggle hides it.
+            var result = await service.ExecuteCommandAsync("/jobmasterdisp");
+            Assert.True(result.Success);
+            Assert.Equal(PlayerActionResultKind.System, result.Kind);
+            Assert.Equal("Job mastery display (★) is disabled.", result.Message);
+            byte[] packet = Assert.Single(sent);
+            AssertHeader(packet, 0x11B, 8, 1);
+            Assert.Equal(0, packet[4]);
+
+            // Before the server's 0x037 comes back the flag still says on, so the toggle asks for off again: nothing.
+            result = await service.ExecuteCommandAsync("/jobmasterdisp");
+            Assert.Equal(string.Empty, result.Message);
+            Assert.Single(sent);
+
+            // The server's 0x037 clears the flag: the toggle shows it again.
+            status[0x54] = 0;
+            local.UpdateFromCharStatus(new S2C_0x037_CharStatus(status));
+            result = await service.ExecuteCommandAsync("/jobmasterdisp");
+            Assert.Equal("Job mastery display (★) is enabled.", result.Message);
+            Assert.Equal(1, sent[^1][4]);
+            Assert.Equal(2, sent.Count);
+
+            // Already on: retail sends and prints nothing.
+            result = await service.ExecuteCommandAsync("/jobmasterdisp on");
+            Assert.True(result.Success);
+            Assert.Equal(string.Empty, result.Message);
+            Assert.Equal(2, sent.Count);
+
+            result = await service.ExecuteCommandAsync("/jobmasterdisp off");
+            Assert.Equal("Job mastery display (★) is disabled.", result.Message);
+            Assert.Equal(0, sent[^1][4]);
+            Assert.Equal(3, sent.Count);
+        }
+
+        /// <summary>
+        /// #1063: 0x037's JobMasterFlag is clear for a job that is not mastered whatever the setting, so with the flag clear
+        /// and nothing sent yet the setting is unknown: <c>on</c> and <c>off</c> are sent as asked and the toggle asks for on.
+        /// Once on, the toggle does nothing, as on retail (WAR 75, local LSB, 2026-12-11).
+        /// </summary>
+        [Theory]
+        [InlineData("/jobmasterdisp off", 0, "Job mastery display (★) is disabled.")]
+        [InlineData("/jobmasterdisp on", 1, "Job mastery display (★) is enabled.")]
+        [InlineData("/jobmasterdisp", 1, "Job mastery display (★) is enabled.")]
+        public async Task Command_JobMasterDisplay_WithTheFlagClear_SendsAsAsked(string input, byte mode, string line)
         {
             var sent = new List<byte[]>();
             Task Capture(ReadOnlyMemory<byte> mem, bool urgent)
@@ -475,12 +546,17 @@ namespace Gordian.Engine.Tests.Network
                 LoginDataModule = new LoginDataPacketModule(new ProgressionState(), local, Capture)
             };
 
-            var result = await service.ExecuteCommandAsync("/jobmasterdisp off");
+            var result = await service.ExecuteCommandAsync(input);
 
-            Assert.True(result.Success);
-            byte[] packet = Assert.Single(sent);
-            AssertHeader(packet, 0x11B, 8, 1);
-            Assert.Equal(0, packet[4]);
+            Assert.Equal(line, result.Message);
+            Assert.Equal(mode, Assert.Single(sent)[4]);
+
+            if (mode == 1)
+            {
+                result = await service.ExecuteCommandAsync("/jobmasterdisp");
+                Assert.Equal(string.Empty, result.Message);
+                Assert.Single(sent);
+            }
         }
     }
 }

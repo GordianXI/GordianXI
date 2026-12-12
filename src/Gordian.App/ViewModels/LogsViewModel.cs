@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -217,13 +218,12 @@ namespace Gordian.App.ViewModels
             }
             if (appended.Count == 0) return;
 
-            int before = _all.Count;
-            AddParsed(appended, IsLevelFilterAvailable);
             bool any = false;
-            for (int i = before; i < _all.Count; i++)
+            foreach (var line in Parse(appended, IsLevelFilterAvailable, _all.Count > 0 ? _all[^1].Level : null))
             {
-                if (!Matches(_all[i])) continue;
-                Lines.Add(_all[i]);
+                _all.Add(line);
+                if (!Matches(line)) continue;
+                Lines.Add(line);
                 any = true;
             }
             UpdateHeader();
@@ -247,10 +247,12 @@ namespace Gordian.App.ViewModels
 
             var reader = new LogFileReader(path);
             bool levels = HasLevels(path);
-            List<string> raw;
+            List<LogLineItem> parsed;
+            long started = Stopwatch.GetTimestamp();
             try
             {
-                raw = await Task.Run(reader.ReadInitial).ConfigureAwait(true);
+                // Read and parse off the UI thread (#1036): a 15 MB system log is about 100,000 lines and a regex each.
+                parsed = await Task.Run(() => Parse(reader.ReadInitial(), levels, previous: null)).ConfigureAwait(true);
             }
             catch (IOException ex)
             {
@@ -265,10 +267,10 @@ namespace Gordian.App.ViewModels
 
             _reader = reader;
             _all.Clear();
-            AddParsed(raw, levels);
+            _all.AddRange(parsed);
             IsLevelFilterAvailable = levels;
             ApplyFilters();
-            UpdateHeader();
+            GordianLog.Debug(LogCategories.App, $"Logs tab: {path} read, {_all.Count:N0} lines in {Stopwatch.GetElapsedTime(started).TotalMilliseconds:F0} ms.");
         }
 
         /// <summary>The visible lines' text, for Copy.</summary>
@@ -308,9 +310,13 @@ namespace Gordian.App.ViewModels
             _watcher = null;
         }
 
-        private void AddParsed(List<string> raw, bool levels)
+        /// <summary>
+        /// Wraps raw lines with their levels; a continuation line takes the level above it, <paramref name="previous"/> for
+        /// the first. Pure, so a file's initial read parses on a worker thread.
+        /// </summary>
+        private static List<LogLineItem> Parse(List<string> raw, bool levels, LogLevel? previous)
         {
-            LogLevel? previous = _all.Count > 0 ? _all[^1].Level : null;
+            var items = new List<LogLineItem>(raw.Count);
             foreach (string text in raw)
             {
                 LogLevel? level = null;
@@ -319,8 +325,9 @@ namespace Gordian.App.ViewModels
                     level = ParseLevel(text) ?? previous;
                     previous = level;
                 }
-                _all.Add(new LogLineItem(text, level, levels));
+                items.Add(new LogLineItem(text, level, levels));
             }
+            return items;
         }
 
         private void ApplyFilters()

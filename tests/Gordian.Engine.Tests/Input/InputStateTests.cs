@@ -140,5 +140,72 @@ namespace Gordian.Engine.Tests.Input
             Assert.Equal(0.0f, state.MouseDeltaY);
             Assert.Equal(0.0f, state.MouseWheelDelta);
         }
+
+        /// <summary>
+        /// #1029, #1030: with the Map window open the keypad's movement keys stay movement (the map pans, a marker being placed
+        /// moves) while the arrows keep moving the menu cursor; without the map the keypad is the menu's, as before.
+        /// </summary>
+        [Fact]
+        public void MapContext_KeepsTheKeypadsMovement_AndTheArrowsMenuMoves()
+        {
+            var profile = InputProfile.CreateFullNumpad();
+            var dt = TimeSpan.FromMilliseconds(16);
+            var state = new InputState { MenuContext = true };
+            state.SetKeyDown(GordianKey.NumPad6);
+            state.Update(profile, dt);
+            Assert.True(state.IsActionHeldRaw(InputAction.MenuRight));
+            Assert.False(state.IsActionHeldRaw(InputAction.TurnRight));
+
+            state.SetKeyUp(GordianKey.NumPad6);
+            state.Update(profile, dt);
+            state.MapContext = true;
+            state.SetKeyDown(GordianKey.NumPad6);
+            state.SetKeyDown(GordianKey.Up);
+            state.Update(profile, dt);
+            Assert.True(state.IsActionHeldRaw(InputAction.TurnRight));
+            Assert.False(state.WasActionTriggered(InputAction.MenuRight));
+            Assert.True(state.WasActionTriggered(InputAction.MenuUp));
+        }
+
+        /// <summary>
+        /// #1029: a keypad key still held as the map closes does not turn into a fresh menu move on the main menu under it; it
+        /// waits for its release.
+        /// </summary>
+        [Fact]
+        public void MapContext_Ending_BlocksTheKeysHeldAsMovement()
+        {
+            var profile = InputProfile.CreateFullNumpad();
+            var dt = TimeSpan.FromMilliseconds(16);
+            var state = new InputState { MenuContext = true, MapContext = true };
+            state.SetKeyDown(GordianKey.NumPad8);
+            state.Update(profile, dt);
+            Assert.True(state.IsActionHeldRaw(InputAction.MoveForward));
+
+            state.MapContext = false;
+            state.Update(profile, dt);
+            Assert.False(state.WasActionTriggered(InputAction.MenuUp));
+            Assert.False(state.IsActionHeldRaw(InputAction.MenuUp));
+
+            state.SetKeyUp(GordianKey.NumPad8);
+            state.Update(profile, dt);
+            state.SetKeyDown(GordianKey.NumPad8);
+            state.Update(profile, dt);
+            Assert.True(state.WasActionTriggered(InputAction.MenuUp));
+        }
+
+        /// <summary>#1029: a key that is movement in the menu context too (W in the compact layout) keeps walking after the map closes.</summary>
+        [Fact]
+        public void MapContext_Ending_LeavesKeysThatStayMovement()
+        {
+            var profile = InputProfile.CreateCompact();
+            var dt = TimeSpan.FromMilliseconds(16);
+            var state = new InputState { MenuContext = true, MapContext = true };
+            state.SetKeyDown(GordianKey.W);
+            state.Update(profile, dt);
+            state.MapContext = false;
+            state.Update(profile, dt);
+            Assert.True(state.IsActionHeldRaw(InputAction.MoveForward));
+            Assert.False(state.IsKeyBlockedUntilRelease(GordianKey.W));
+        }
     }
 }

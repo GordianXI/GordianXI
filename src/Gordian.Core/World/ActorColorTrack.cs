@@ -134,8 +134,8 @@ namespace Gordian.Core.World
         /// <summary>Routine frames per second.</summary>
         public const double FramesPerSecond = 60.0;
 
-        /// <summary>The clock the tracks are scheduled and sampled on, in seconds.</summary>
-        public static double Now => System.Diagnostics.Stopwatch.GetTimestamp() / (double)System.Diagnostics.Stopwatch.Frequency;
+        /// <summary>The clock the tracks are scheduled and sampled on, in seconds (<see cref="SceneClock"/>).</summary>
+        public static double Now => SceneClock.Seconds;
 
         /// <summary>Drops every change (a new spawn, the end of an event).</summary>
         public void Reset()

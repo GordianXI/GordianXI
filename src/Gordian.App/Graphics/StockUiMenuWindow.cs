@@ -29,19 +29,29 @@ namespace Gordian.App.Graphics
         private const float SocialFieldInset = 10, CommentDotSize = 8;
 
         /// <summary>
+        /// Whether an open menu's background is drawn opaque (#454). A trade side without the cursor is see-through, as the
+        /// unselected log (#913 follow-up), and so is Sales Status while auc4 is open over a listing (#948); the Treasure Pool
+        /// list and its Cast Lot / Pass window are see-through in retail (local LSB, 2026-12-11, #1080).
+        /// </summary>
+        public static bool HasOpaqueBody(StockUiOpenMenu menu) =>
+            (!menu.IsTradeWindow || menu.TradeActiveSide == StockUiTradeSide.Own) && !menu.ShowsChosenRow
+            && !menu.IsTreasureList && menu.TreasureActionSlot == null;
+
+        /// <summary>
         /// Draws one open menu: the frame, its buttons' label sprites (the page arrows only on a paged menu; the
         /// selected entry tinted orange, glyphs and capsule, as retail does), the red bar under the
         /// option in effect, a prompt's message, and the animated DAT cursor (the frame's kind-6 reference, "anc_s" on
-        /// list menus) at the selected button's origin plus the cursor offsets.
+        /// list menus) at the selected button's origin plus the cursor offsets. <paramref name="treasureActionOpen"/> says a
+        /// Cast Lot / Pass window stands over the Treasure Pool list (<see cref="StockUiTreasureWindow.Draw"/>).
         /// </summary>
         public static void Draw(StockUiRenderer renderer, UiResourceLibrary library, UiFont? font, StockUiOpenMenu menu, StockUiPlacement placement,
             long timestamp, (float X, float Y) companionShift = default, StockUiLogFont? logFont = null, StockUiScreen? screen = null,
-            bool border = true)
+            bool border = true, bool treasureActionOpen = false)
         {
             if (font != null && menu.AuctionBidConfirm)
             {
                 // An Auction House list under a bid's Yes / No shows only the item's info and "Current Gil" (image-27).
-                StockUiAuctionWindow.DrawBidConfirm(renderer, library, font, logFont, menu, placement, timestamp);
+                StockUiAuctionWindow.DrawBidConfirm(renderer, library, font, logFont, menu, placement);
                 return;
             }
             if (font != null && menu.QuestLogView == StockUiQuestLogView.Conquest)
@@ -63,8 +73,10 @@ namespace Gordian.App.Graphics
             // into their frame: it is retail's marker for the lowest Maximum lines value, 4 of 20 (retail capture 2026-10-18,
             // image-2). It stays drawn, under the fill, as in retail.
             renderer.DrawMenu(definition, placement, includeButtons: false,
-                // A trade side without the cursor is see-through, as the unselected log (#913 follow-up).
-                opaqueBody: !menu.IsTradeWindow || menu.TradeActiveSide == StockUiTradeSide.Own, frameImage: menu.FrameImage,
+                // The shop's lists are drawn wider than the DAT's 256 px frame, as retail's (#1010).
+                frameWidth: menu.IsShopList ? ShopListFrameWidth : null,
+                opaqueBody: HasOpaqueBody(menu),
+                frameImage: menu.FrameImage,
                 // A client-sized frame stretches its images from their authored height to its own: a Status page fitted
                 // to its rows, or an event query with more or fewer rows than the DAT's three, so the background meets
                 // the bottom border (round 2, O7).
@@ -85,7 +97,9 @@ namespace Gordian.App.Graphics
                 // the greyed look where the controller says so (Invite you cannot send, chat modes without a
                 // linkshell or Unity); elsewhere (Synthesis, Party, Gamepad) its meaning is still unknown, so it is not drawn.
                 // A trade window tints each side's last selection, the cursor's or not (#913 follow-up).
-                bool isSelected = button.ButtonId == (menu.IsTradeWindow ? menu.TradeOwnSelection : menu.SelectedButtonId);
+                // An Auction House list under auc3 / auc4 shows no highlight bar or cursor (retail on local LSB, 2026-12-10, #948).
+                // The Items options under Auto's question show no chosen option (#1090).
+                bool isSelected = button.ButtonId == (menu.IsTradeWindow ? menu.TradeOwnSelection : menu.SelectedButtonId) && !menu.HidesAuctionCursor && !menu.HidesItemSelection;
                 float bx = placement.X + button.X * s, by = placement.Y + button.Y * s;
                 // A label the controller swaps in (the Party lists' "Play Solo" while seeking, #489) stands for the button's own.
                 if ((menu.LabelImages.TryGetValue(button.ButtonId, out var swapped) && library.TryGetImage(swapped, out var label))
@@ -123,7 +137,7 @@ namespace Gordian.App.Graphics
                 {
                     // Client text beside a label (the chat-mode list: the tell partner after Tell's red arrow, "No
                     // Linkshell" / "No Unity" beside greyed modes), centred on the row.
-                    renderer.DrawText(font, side.Text, placement.X + side.X * s, by + (button.Height * s - font.LineHeight * s) * 0.5f + side.Y * s, s);
+                    renderer.DrawText(font, side.Text, placement.X + side.X * s, by + (button.Height * s - font.LineHeight * s) * 0.5f + side.Y * s, s, side.Tint);
                 }
 
                 if (menu.SliderFractions.TryGetValue(button.ButtonId, out float fraction) && fraction > 0)
@@ -162,11 +176,11 @@ namespace Gordian.App.Graphics
             }
             else if (font != null && menu.IsTreasureList)
             {
-                StockUiTreasureWindow.Draw(renderer, library, font, logFont, menu, placement, screen ?? default, timestamp);
+                StockUiTreasureWindow.Draw(renderer, library, font, logFont, menu, placement, screen ?? default, countdowns: !treasureActionOpen);
             }
             else if (font != null && menu.Check is { } check)
             {
-                StockUiCheckWindow.Draw(renderer, library, font, logFont, menu, check, placement, screen ?? default, timestamp);
+                StockUiCheckWindow.Draw(renderer, library, font, logFont, menu, check, placement, screen ?? default);
             }
             else if (font != null && menu.IsItemList)
             {
@@ -174,19 +188,19 @@ namespace Gordian.App.Graphics
             }
             else if (font != null && menu.IsTradeWindow)
             {
-                StockUiTradeWindow.Draw(renderer, library, font, logFont, menu, placement, timestamp, screen ?? default);
+                StockUiTradeWindow.Draw(renderer, library, font, logFont, menu, placement, screen ?? default);
             }
             else if (font != null && menu.IsSynthesisGrid)
             {
-                StockUiSynthesisWindow.Draw(renderer, library, font, logFont, menu, placement, timestamp, screen ?? default);
+                StockUiSynthesisWindow.Draw(renderer, library, font, logFont, menu, placement, screen ?? default);
             }
             else if (font != null && menu.IsEquipment)
             {
-                StockUiItemWindow.DrawEquipment(renderer, library, font, logFont, menu, placement, timestamp, screen ?? default);
+                StockUiItemWindow.DrawEquipment(renderer, library, font, logFont, menu, placement, screen ?? default);
             }
             else if (font != null && menu.IsMannequinWindow)
             {
-                StockUiItemWindow.DrawMannequin(renderer, library, font, logFont, menu, placement, timestamp, screen ?? default);
+                StockUiItemWindow.DrawMannequin(renderer, library, font, logFont, menu, placement, screen ?? default);
             }
             else if (font != null && menu.IsMacroWindow)
             {
@@ -194,7 +208,7 @@ namespace Gordian.App.Graphics
             }
             else if (font != null && menu.IsQuery && definition.FindButton(1) is { } firstQueryRow)
             {
-                DrawQuery(renderer, font, menu, placement, firstQueryRow, timestamp);
+                DrawQuery(renderer, font, logFont, menu, placement, firstQueryRow, timestamp);
             }
             else if (font != null && menu.IsActionList && definition.FindButton(1) is { } firstActionRow)
             {
@@ -207,6 +221,10 @@ namespace Gordian.App.Graphics
             else if (font != null && (menu.IsKeyItemWindow || menu.IsEquipSetWindow))
             {
                 StockUiKeyItemWindow.Draw(renderer, library, font, logFont, menu, placement, timestamp, screen ?? default);
+            }
+            else if (font != null && menu.IsMarkerList)
+            {
+                StockUiMapWindow.DrawMarkerList(renderer, library, font, logFont, menu, placement, timestamp);
             }
             else if (font != null && menu.IsQuestLogWindow)
             {
@@ -355,33 +373,12 @@ namespace Gordian.App.Graphics
                 renderer.DrawText(font, promptTitle, placement.X + (frame.Width * s - font.MeasureWidth(promptTitle) * ts) * 0.5f, placement.Y - 7 * s, ts);
             }
 
-            if (menu.Message is { Length: > 0 } leftMessage && menu.PromptTextLeft)
+            if (menu.Message is { Length: > 0 } message && font != null)
             {
-                // The Records of Eminence question: upright, from the window's top left (retail client, 2026-11-06).
-                StockUiTextBoxes.DrawWrapped(renderer, font!, logFont, leftMessage, placement.X + PromptTextLeftX * s, placement.Y + PromptTextLeftY * s,
+                // A prompt's message: upright, from the window's top left, wrapped at spaces, as retail draws every one seen
+                // (Records of Eminence, merits, equipment sets, 2026-11-06; the Auction House's, #948; Tractor and home point, #1023).
+                StockUiTextBoxes.DrawWrapped(renderer, font, logFont, message, placement.X + PromptTextLeftX * s, placement.Y + PromptTextLeftY * s,
                     frame.Width - 2 * PromptTextLeftX, frame.Height - 34, s, White);
-            }
-            else if (menu.Message is { Length: > 0 } message && font != null)
-            {
-                // A prompt's message, centred at y 24. One wider than the window wraps at spaces onto more lines, each centred,
-                // kept between the frame's top and the buttons (round 3: the equipment set Paste prompt, "Performing this
-                // action will overwrite the current set with a new one. Proceed?", ran out of the 252 px comyn window).
-                var lines = StockUiTextLayout.Wrap(message, t => font.MeasureWidth(t), frame.Width - 2 * MessageMargin, MessageMaxLines);
-                float pitch = font.LineHeight;
-                float buttonsTop = frame.Height;
-                foreach (var b in definition.Buttons)
-                {
-                    if (StockUiMenuController.IsSelectable(b)) buttonsTop = Math.Min(buttonsTop, b.Y);
-                }
-                float top = MessageTop + pitch * 0.5f * (1 - lines.Count);
-                top = Math.Min(top, buttonsTop - MessageButtonGap - lines.Count * pitch);
-                top = Math.Max(MessageMinTop, top);
-                for (int i = 0; i < lines.Count; i++)
-                {
-                    float textWidth = font.MeasureWidth(lines[i]) * s;
-                    float x = placement.X + Math.Max(MessageMargin * s, (frame.Width * s - textWidth) * 0.5f);
-                    renderer.DrawText(font, lines[i], x, placement.Y + (top + i * pitch) * s, s);
-                }
             }
 
             var selected = menu.SelectedButton;
@@ -391,7 +388,12 @@ namespace Gordian.App.Graphics
                 ? DefaultCursorGroup : null;
             // A trade window's cursor only while it has the cursor: under the picker or a prompt, only the tint marks the
             // selection; the picker and its count prompt hide theirs under the prompt (#913 follow-up).
-            bool hidden = (menu.IsTradeWindow && menu.TradeActiveSide == StockUiTradeSide.None) || menu.HidesTradeCursor;
+            // The Items list, its options and Use / Drop show none while a window over them takes input (#1090).
+            bool hidden = (menu.IsTradeWindow && menu.TradeActiveSide == StockUiTradeSide.None) || menu.HidesTradeCursor || menu.HidesAuctionCursor || menu.HidesItemCursor
+                // A shop list draws its cursor under its rows (DrawShopList); the shop's count shows none (retail, #1010).
+                || (font != null && menu.IsShopList) || (menu.IsQuantity && menu.ShopSide != null)
+                // The macro editor shows no cursor while a line or the title is typed in (retail on local LSB 2026-12-11, #1081).
+                || (menu.MacroView == StockUiMacroView.Editor && menu.MacroFieldButton != 0 && menu.MacroField is { IsOpen: true });
             if (selected != null && !hidden) DrawMenuCursor(renderer, library, frame, selected, placement, timestamp, cursorGroup);
         }
 
@@ -403,28 +405,38 @@ namespace Gordian.App.Graphics
         /// <summary>Top of the title line's text (the "Time Left:" glyphs of the dead window start at y 5).</summary>
         private const float TitleSuffixY = 5;
 
-        /// <summary>
-        /// A prompt's message: the first line's top at y 24 (one line, as before), 8 px clear of the window's sides, at most three
-        /// lines, never above y 6 nor closer than 2 px to the buttons.
-        /// </summary>
-        private const float MessageTop = 24, MessageMargin = 8, MessageMinTop = 6, MessageButtonGap = 2;
-        private const int MessageMaxLines = 3;
-
         private const float QueryCommentX = 14, QueryCommentY = 8, QueryCommentPitch = 16, QueryOptionTextInset = 9;
 
         /// <summary>
-        /// An event query (Tier 2 chunk 6): the question's lines at the top, then one option per row over the
-        /// invisible row buttons (the "query" DAT window authors three 20 px rows; the controller sizes the window to
-        /// the rows shown). The selected option is tinted like any selected label; long lists scroll three at a time as
-        /// the Chat Filters list does, with the same scrollbar (a retail recording, 2026-09-28).
+        /// The upright (log font) query's text places, layout px: the question's cell from (4, 8) and each option's 2 px left of
+        /// its row button, the cell centred on the row. They put the glyphs where retail's are, measured on the Sparks
+        /// exchange's window at UI 1:1 side by side with retail (local LSB 2026-12-10, #1013): the question's ink 6 px in and 10 px
+        /// below the window's top edge, an option's 28 px in and 30 px down on the first row.
         /// </summary>
-        private static void DrawQuery(StockUiRenderer renderer, UiFont font, StockUiOpenMenu menu, StockUiPlacement placement,
-            UiMenuButton firstRow, long timestamp)
+        private const float QueryLogCommentX = 4, QueryLogCommentY = 8, QueryLogOptionTextInset = -2;
+
+        /// <summary>
+        /// The gap (layout px) between the item info window and the query under it (the Sparks exchange, retail on local LSB
+        /// 2026-12-10, #1033: the window's bottom edge 2 px above the query's top, their left edges level).
+        /// </summary>
+        internal const float QueryItemInfoGap = 2;
+
+        /// <summary>
+        /// An event query (Tier 2 chunk 6): the question's lines at the top, then one option per row over the invisible row
+        /// buttons (the "query" DAT window authors three 20 px rows; the controller sizes the window to the rows shown); long
+        /// lists scroll three at a time as the Chat Filters list does, with the same scrollbar (a retail recording,
+        /// 2026-09-28). The text is upright (the log font) and white, the cursor row too, only the arrow marking it; an item's
+        /// name keeps its green (#1013, #1033). The item info window above it is the HUD's (<c>StockUiHud.DrawEventWindows</c>).
+        /// </summary>
+        private static void DrawQuery(StockUiRenderer renderer, UiFont font, StockUiLogFont? logFont, StockUiOpenMenu menu,
+            StockUiPlacement placement, UiMenuButton firstRow, long timestamp)
         {
             float s = placement.Scale;
+            float commentX = logFont != null ? QueryLogCommentX : QueryCommentX, commentTop = logFont != null ? QueryLogCommentY : QueryCommentY;
             for (int i = 0; i < menu.Comments.Count; i++)
             {
-                renderer.DrawText(font, menu.Comments[i], placement.X + QueryCommentX * s, placement.Y + (QueryCommentY + i * QueryCommentPitch) * s, s);
+                StockUiTextBoxes.DrawLine(renderer, font, logFont, menu.Comments[i], placement.X + commentX * s,
+                    placement.Y + (commentTop + i * QueryCommentPitch) * s, s);
             }
             if (menu.Rows.Count == 0 || menu.VisibleRows == 0) return;
 
@@ -435,19 +447,46 @@ namespace Gordian.App.Graphics
             float areaX = placement.X + firstRow.X * s, areaY = placement.Y + firstRow.Y * s;
             float areaH = menu.VisibleRows * pitch * s;
             renderer.SetClip(placement.X, areaY, definition.Frame.Width * s, areaH);
-            int selectedEntry = menu.EntryIndex(menu.SelectedButtonId);
             int from = Math.Max(0, (int)Math.Floor(first) - 1), to = Math.Min(menu.Rows.Count - 1, (int)Math.Ceiling(first) + menu.VisibleRows);
             for (int i = from; i <= to; i++)
             {
                 float ry = areaY + (i - first) * pitch * s;
+                var option = i < menu.QueryOptions.Count ? menu.QueryOptions[i] : default;
                 // A greyed option (the Mog House exit's "Change floors.", image-23 of round 1, 2026-10-24) in the action
                 // lists' lavender grey.
-                bool greyed = i < menu.QueryOptions.Count && menu.QueryOptions[i].Greyed;
-                renderer.DrawText(font, menu.Rows[i].Text, areaX + QueryOptionTextInset * s, ry + (firstRow.Height * s - font.LineHeight * s) * 0.5f, s,
-                    i == selectedEntry ? SelectedGlyphTint : greyed ? ActionGreyedTint : null);
+                UiColor? tint = option.Greyed ? ActionGreyedTint : null;
+                if (logFont != null)
+                {
+                    DrawRunText(renderer, logFont, menu.Rows[i].Text, option.Greyed ? null : option.Runs, areaX + QueryLogOptionTextInset * s,
+                        ry + (firstRow.Height - StockUiLogFont.CellHeight) * 0.5f * s, s, tint ?? White);
+                }
+                else
+                {
+                    renderer.DrawText(font, menu.Rows[i].Text, areaX + QueryOptionTextInset * s, ry + (firstRow.Height * s - font.LineHeight * s) * 0.5f, s, tint);
+                }
             }
             renderer.ClearClip();
             if (menu.CanScroll) DrawScrollbar(renderer, placement, definition.Frame, first, menu.Rows.Count, menu.VisibleRows);
+        }
+
+        /// <summary>The pieces of the row <see cref="DrawRunText"/> draws (the render thread's own list).</summary>
+        [ThreadStatic] private static List<StockUiChatLog.Piece>? _runPieces;
+
+        /// <summary>
+        /// Draws <paramref name="text"/> in the log font from (<paramref name="x"/>, <paramref name="y"/>): each of
+        /// <paramref name="runs"/> in its colour (a run without one in <paramref name="color"/>), the rest in <paramref name="color"/>.
+        /// </summary>
+        private static void DrawRunText(StockUiRenderer renderer, StockUiLogFont logFont, string text, IReadOnlyList<ChatLogRun>? runs,
+            float x, float y, float s, UiColor color)
+        {
+            if (runs is not { Count: > 0 })
+            {
+                logFont.Draw(renderer, text, x, y, s, color);
+                return;
+            }
+            var pieces = _runPieces ??= new List<StockUiChatLog.Piece>();
+            StockUiChatLog.Pieces(runs, 0, text.Length, 0, pieces);
+            foreach (var piece in pieces) x = logFont.Draw(renderer, text.AsSpan(piece.Start, piece.Length), x, y, s, piece.Run?.Color ?? color);
         }
 
 
@@ -661,10 +700,32 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// A shop list (Buy or Sell): one item per row over the invisible row buttons, an icon in the slot, the name,
-        /// and the price or count at the right; long lists scroll like the other lists, with the scrollbar. The
-        /// "Current Gil" window is drawn under the list and the item info window beside it (their authored places
-        /// relative to the list's; where retail puts them is not captured yet).
+        /// The shop list's frame width (layout px): retail draws the list about 274 px wide at UI 1:1 where the DAT's <c>shop</c>
+        /// frame is 256 (Mjoll's Goods and the Goldsmiths' Guild, local LSB 2026-12-10, #1010: side by side, both frames end at
+        /// x 290). The prices and the scrollbar follow the wider right edge.
+        /// </summary>
+        internal const float ShopListFrameWidth = 274;
+
+        /// <summary>
+        /// Half-scale tints of the shop's rows (#1010; peak glyph pixels of retail at UI 1:1, local LSB 2026-12-10, Mjoll's Goods
+        /// and the Goldsmiths' Guild). Names: white, a row you cannot take lavender (153, 152, 180) or, under the cursor, a light
+        /// pink (243, 195, 218), and a row being sold, or bought from a guild, orange (255, 142, 88; a row being bought from an NPC
+        /// shop stays white: Olwyn and Visala side by side, the count and Buy / Cancel open). Prices: a light grey
+        /// (about 208, 206, 212) on every row, white on the cursor row; the " G" after them apart and greyer (about 193, 193, 200)
+        /// on every row.
+        /// </summary>
+        internal static readonly UiColor ShopGreyedNameTint = new(0x4C, 0x4C, 0x5A, 0x80);
+        internal static readonly UiColor ShopGreyedCursorNameTint = new(0x7A, 0x62, 0x6D, 0x80);
+        internal static readonly UiColor ShopSellingNameTint = new(0x80, 0x47, 0x2C, 0x80);
+        internal static readonly UiColor ShopPriceTint = new(0x68, 0x67, 0x6A, 0x80);
+        internal static readonly UiColor ShopGilMarkTint = new(0x60, 0x60, 0x64, 0x80);
+
+        /// <summary>
+        /// A shop list (Buy or Sell): one item per row over the invisible row buttons, an icon in the slot, the name, and the
+        /// price at the right; long lists scroll like the other lists, with the scrollbar. The cursor (arrow and highlight bar)
+        /// is drawn under the rows, so the cursor row's text keeps its colours, and not at all while a row is being bought or
+        /// sold (retail, #1010; colours at <see cref="ShopGreyedNameTint"/>). The "Current Gil" window is drawn under the list
+        /// and the item info window beside it; the count takes the gil window's place, and Buy / Cancel hides it (#1011).
         /// </summary>
         private static void DrawShopList(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont, StockUiOpenMenu menu,
             StockUiPlacement placement, UiMenuButton firstRow, long timestamp, (float X, float Y) companionShift)
@@ -677,29 +738,38 @@ namespace Gordian.App.Graphics
             var frame = definition.Frame;
             float areaY = placement.Y + firstRow.Y * s;
             float areaH = menu.VisibleRows * pitch * s;
+            if (!menu.IsInTransaction && menu.SelectedButton is { } cursorRow)
+            {
+                DrawMenuCursor(renderer, library, frame, cursorRow, placement, timestamp);
+            }
             if (menu.ShopRows.Count > 0 && menu.VisibleRows > 0)
             {
-                renderer.SetClip(placement.X, areaY, frame.Width * s, areaH);
-                int selectedEntry = menu.EntryIndex(menu.SelectedButtonId);
+                renderer.SetClip(placement.X, areaY, ShopListFrameWidth * s, areaH);
+                int selectedEntry = menu.IsInTransaction && (menu.ShopSide == StockUiShopSide.Sell || menu.IsGuild) ? menu.EntryIndex(menu.SelectedButtonId) : -1;
+                int cursorEntry = menu.IsInTransaction ? -1 : menu.EntryIndex(menu.SelectedButtonId);
                 int from = Math.Max(0, (int)Math.Floor(first) - 1), to = Math.Min(menu.ShopRows.Count - 1, (int)Math.Ceiling(first) + menu.VisibleRows);
-                float rightEdge = placement.X + frame.Width * s;
+                float rightEdge = placement.X + ShopListFrameWidth * s;
                 for (int i = from; i <= to; i++)
                 {
                     var row = menu.ShopRows[i];
                     float ry = areaY + (i - first) * pitch * s;
-                    UiColor? tint = i == selectedEntry ? SelectedGlyphTint : row.Greyed ? GreyedTextTint : null;
+                    bool cursor = i == cursorEntry;
+                    UiColor? nameTint = i == selectedEntry ? ShopSellingNameTint
+                        : row.Greyed ? (cursor ? ShopGreyedCursorNameTint : ShopGreyedNameTint) : null;
+                    UiColor priceTint = cursor ? White : ShopPriceTint;
                     // The price ("29 G"); a Sell row shows it once the server has appraised the row.
-                    string? right = menu.ShopSide == StockUiShopSide.Buy || row.Price > 0 ? StockUiShop.FormatPrice(row.Price) : null;
-                    StockUiItemRows.Draw(renderer, font, menu.ItemLookup, StockUiItemRowStyle.FramedList, placement.X, ry, firstRow.Height, s,
-                        row.ItemId, row.Name, tint, right: right, rightEdge: rightEdge);
+                    string? price = menu.ShopSide == StockUiShopSide.Buy || row.Price > 0 ? StockUiShop.FormatGil(row.Price) : null;
+                    StockUiItemRows.Draw(renderer, font, menu.ItemLookup, StockUiItemRowStyle.ShopList, placement.X, ry, firstRow.Height, s,
+                        row.ItemId, row.Name, nameTint, right: price, rightEdge: rightEdge, rightTint: priceTint,
+                        rightSuffix: price != null ? StockUiShop.GilSuffix : null, suffixTint: ShopGilMarkTint, logFont: logFont);
                 }
                 renderer.ClearClip();
-                if (menu.CanScroll) DrawScrollbar(renderer, placement, frame, first, menu.ShopRows.Count, menu.VisibleRows);
+                if (menu.CanScroll) DrawScrollbar(renderer, placement, frame, first, menu.ShopRows.Count, menu.VisibleRows, ShopListFrameWidth);
             }
 
             // The gil window and the item info sit right under the list (companionShift is the HUD's displacement of
-            // the list, if any); an open quantity prompt stands in the gil window's place.
-            if (!menu.ShowsQuantity) DrawGilWindow(renderer, library, font, menu, placement, companionShift);
+            // the list, if any); an open quantity prompt stands in the gil window's place, and Buy / Cancel hides it.
+            if (!menu.IsInTransaction) DrawGilWindow(renderer, library, font, menu, placement, companionShift);
             if (menu.SelectedShopRow != null) DrawInfoWindow(renderer, library, font, logFont, menu, placement, timestamp, companionShift);
         }
 
@@ -736,8 +806,7 @@ namespace Gordian.App.Graphics
             if (!library.TryGetMenu(StockUiShop.ListMenu, out var list) || !library.TryGetMenu(StockUiShop.GilMenu, out var gil)) return;
             float s = placement.Scale;
             var at = StockUiWindowPlacement.Beside(placement, list.Frame, gil.Frame);
-            StockUiItemInfoWindow.Draw(renderer, library, font, logFont, menu, at with { X = at.X + InfoOffsetX * s + shift.X, Y = at.Y + shift.Y },
-                timestamp, emptyWhenNone: true);
+            StockUiItemInfoWindow.Draw(renderer, library, font, logFont, menu, at with { X = at.X + InfoOffsetX * s + shift.X, Y = at.Y + shift.Y }, emptyWhenNone: true);
         }
 
         /// <summary>
@@ -845,6 +914,28 @@ namespace Gordian.App.Graphics
         private static readonly UiColor ScrollThumbTint = new(0x93, 0x6E, 0x73, 0x80);
 
         /// <summary>
+        /// A list's page arrows, the DAT's buttons <paramref name="previous"/> and <paramref name="next"/> outside its frame,
+        /// each its first kind-0 image: the generic drawing shows arrows only for the main menu's pages. The lists that call
+        /// this wrap their pages, so both arrows always show (the equipment sets, the map's Markers).
+        /// </summary>
+        internal static void DrawPageArrows(StockUiRenderer renderer, UiResourceLibrary library, UiMenuDefinition definition, StockUiPlacement placement,
+            int previous, int next)
+        {
+            DrawArrow(previous);
+            DrawArrow(next);
+            void DrawArrow(int id)
+            {
+                if (definition.FindButton(id) is not { } arrow) return;
+                foreach (var shape in arrow.Shapes)
+                {
+                    if (shape.Kind != 0 || !library.TryGetImage(shape, out var image)) continue;
+                    renderer.DrawImage(image, placement.X + arrow.X * placement.Scale, placement.Y + arrow.Y * placement.Scale, placement.Scale);
+                    return;
+                }
+            }
+        }
+
+        /// <summary>
         /// The list's first row as drawn: <see cref="StockUiOpenMenu.FirstRow"/>, eased from <see cref="StockUiOpenMenu.ScrollFrom"/>
         /// over <see cref="StockUiMenuController.ScrollDuration"/> while the list scrolls (one rule for every scrolling list, #418).
         /// </summary>
@@ -860,10 +951,11 @@ namespace Gordian.App.Graphics
         internal static float RowPitch(UiMenuButton firstRow, UiMenuButton? secondRow) =>
             secondRow != null && secondRow.Y > firstRow.Y ? secondRow.Y - firstRow.Y : firstRow.Height;
 
-        internal static void DrawScrollbar(StockUiRenderer renderer, StockUiPlacement placement, UiMenuFrame frame, float first, int total, int visible)
+        internal static void DrawScrollbar(StockUiRenderer renderer, StockUiPlacement placement, UiMenuFrame frame, float first, int total, int visible,
+            float? frameWidth = null)
         {
             float s = placement.Scale;
-            float x = placement.X + (frame.Width - ScrollbarInset) * s;
+            float x = placement.X + ((frameWidth ?? frame.Width) - ScrollbarInset) * s;
             float y = placement.Y + StockUiRenderer.MenuBandHeight * s;
             float trackHeight = (frame.Height - StockUiRenderer.MenuBandHeight) * s;
             if (trackHeight <= 0 || total <= 0) return;
@@ -896,10 +988,15 @@ namespace Gordian.App.Graphics
             (112, 54, 51), (124, 66, 61), (116, 63, 61), (100, 51, 51), (99, 50, 52), (87, 53, 60), (77, 49, 59), (62, 33, 49),
         ];
 
-        /// <summary>Draws <see cref="MapRowBarShades"/> as horizontal strips filling the row from <paramref name="left"/> to <paramref name="right"/>.</summary>
-        /// <summary>Where a left-aligned prompt's text starts.</summary>
-        private const float PromptTextLeftX = 4, PromptTextLeftY = 6;
+        /// <summary>
+        /// Where a prompt's text starts: the log font's cell, whose capitals' first ink is a pixel right of and three below it.
+        /// Retail's glyphs start at (5,7) in the window (the Equipment Sets prompts; the Auction House's bid and fee questions
+        /// on the 1:1 captures of 2026-12-08 and 2026-12-10, local LSB, Bastok Markets, #948: "M" and "T" at 5 and 7 px in),
+        /// the item info window's text at the same depth from its y 4.
+        /// </summary>
+        private const float PromptTextLeftX = 4, PromptTextLeftY = 4;
 
+        /// <summary>Draws <see cref="MapRowBarShades"/> as horizontal strips filling the row from <paramref name="left"/> to <paramref name="right"/>.</summary>
         internal static void DrawMapRowBar(StockUiRenderer renderer, float left, float top, float right, float height) =>
             DrawShades(renderer, MapRowBarShades, left, top, right, height);
 
@@ -929,7 +1026,7 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// The box above a Font Colors list (<c>textcol2</c>, authored 58 px above <c>textcol1</c>): its frame, and the
-        /// selected row's sample in the row's colour.
+        /// selected row's sample in the row's colour, added to the box like the log's text (#849).
         /// </summary>
         private static void DrawFontColorBox(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont,
             StockUiOpenMenu list, StockUiPlacement placement)
@@ -940,7 +1037,8 @@ namespace Gordian.App.Graphics
             var at = StockUiWindowPlacement.Beside(placement, listFrame, box.Frame);
             renderer.DrawMenu(box, at, includeButtons: false, opaqueBody: true);
             if (list.SelectedFontColorSample is not { } sample || sample.Text.Length == 0) return;
-            if (logFont != null) logFont.Draw(renderer, sample.Text, at.X + SampleTextX * s, at.Y + (box.Frame.Height - StockUiLogFont.CellHeight) * 0.5f * s, s, sample.Color);
+            if (logFont != null) logFont.Draw(renderer, sample.Text, at.X + SampleTextX * s, at.Y + (box.Frame.Height - StockUiLogFont.CellHeight) * 0.5f * s, s, sample.Color,
+                blend: UiBlendMode.Add);
             else renderer.DrawText(font, sample.Text, at.X + SampleTextX * s, at.Y + (box.Frame.Height * s - font.LineHeight * s) * 0.5f, s, sample.Color);
         }
         internal const float ListClipInset = 8;
@@ -962,6 +1060,18 @@ namespace Gordian.App.Graphics
             renderer.DrawTextureRegion(StockUiPointerArt.Arrow.Name, StockUiPointerArt.Arrow, 0, 0, size, size, ax, ay, size, size, PointerColor);
             float rx = MathF.Round(x + StockUiPointerArt.RingOffsetX - size / 2f), ry = MathF.Round(y + StockUiPointerArt.RingOffsetY - size / 2f);
             renderer.DrawTextureRegion(StockUiPointerArt.Ring.Name, StockUiPointerArt.Ring, 0, 0, size, size, rx, ry, size, size, PointerColor);
+        }
+
+        /// <summary>
+        /// The small bronze selection pointer (<see cref="StockUiPointerArt.Selection"/>) with its tip 1 px inside the corner at
+        /// (<paramref name="x"/>, <paramref name="y"/>), at the window's <paramref name="scale"/>: retail's on the selected log
+        /// sits at (17, 899) for a log whose top-left corner is (16, 898) at UI scale 1 (2026-12-11, #1083).
+        /// </summary>
+        public static void DrawSelectionPointer(StockUiRenderer renderer, float x, float y, float scale)
+        {
+            var art = StockUiPointerArt.Selection;
+            renderer.DrawTextureRegion(art.Name, art, 0, 0, art.Width, art.Height, MathF.Round(x + scale), MathF.Round(y + scale),
+                art.Width * scale, art.Height * scale, PointerColor);
         }
 
         /// <summary>Draws a label in the selected entry's orange tint (glyphs light, capsule deeper), as the menus do.</summary>

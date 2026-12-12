@@ -25,6 +25,12 @@ namespace Gordian.Engine.Ui
 
         /// <summary>The price entry (<c>moneyctr</c>, "Price Set") for a bid or a sale.</summary>
         Price,
+
+        /// <summary>
+        /// The Sell / Cancel window (<c>shopsell</c>) a sale's price gives way to (#946), at the bottom left over the sell list;
+        /// only Sell asks the server for the fee.
+        /// </summary>
+        SellConfirm,
     }
 
     /// <summary>What a Price Set entry is for.</summary>
@@ -85,9 +91,11 @@ namespace Gordian.Engine.Ui
     /// and <c>aucammo</c> under Weapons); a leaf lists its items in <c>auclist</c> (16,48, 366 x 190, ten 16 px rows at an 18 px
     /// pitch, cursor <c>anc_auct</c>) with the item described under it.</item>
     /// <item><c>auc3</c> over a listed item: Price History (<c>auchisto</c>, "Sales data for the last ten transactions"), Bid
-    /// (the price in <c>moneyctr</c>, then <c>aucyn</c> "Place this bid?") and Sort (<c>wepsort</c> / <c>armsort</c>, not built).</item>
-    /// <item>Sell: the inventory in the item list (help 54), the price in <c>moneyctr</c> (help 55 "Set the reserve price."), C2S
-    /// AskCommit, the fee the server quotes in the log, then <c>aucyn</c> (help 56 "Place this merchandise on auction?") and LotIn.</item>
+    /// (the price in <c>moneyctr</c>, then the message Yes / No <c>comyn</c> "Make a bid of N gil / for the ...?", ROM/165/73
+    /// #30) and Sort (<c>wepsort</c> / <c>armsort</c>, not built).</item>
+    /// <item>Sell: the inventory in the item list (help 3), the price in <c>moneyctr</c> (help 352 "Specify the price."), then
+    /// <c>shopsell</c> (Sell / Cancel, #946), C2S AskCommit on Sell, the fee the server quotes in the log and a Yes / No, then
+    /// "Place ... up on auction for ... gil?" (ROM/165/73 #31) and LotIn.</item>
     /// <item>Sales Status: C2S Info, the listings in <c>auclist</c>; <c>auc4</c> over one: Price History, Cancel sale (help 530;
     /// message 58 "Remove merchandise from auction?", then LotCancel).</item>
     /// </list>
@@ -99,6 +107,15 @@ namespace Gordian.Engine.Ui
         public const string MainMenu = "auc1", CategoryMenu = "auc2", ItemMenu = "auc3", SaleMenu = "auc4";
         public const string ListMenu = "auclist", HistoryMenu = "auchisto", PriceMenu = "moneyctr", YesNoMenu = "aucyn";
 
+        /// <summary>
+        /// The Sell / Cancel window after a sale's Price Set (#946): <c>shopsell</c> (16,256, 112 x 40, bottom left; Sell at
+        /// (21,5) with help 466 "Sell this merchandise?", Cancel at (21,21) with help 421 "Cancel search."), the shop's unused
+        /// sell confirm. Found 2026-12-10 by listing the menu DAT's two-button frames for those help lines, which retail's
+        /// help bar showed over the window (local LSB, 2026-12-08 and 2026-12-10, Bastok Markets).
+        /// </summary>
+        public const string SellConfirmMenu = "shopsell";
+
+        public const int SellConfirmSellButton = 1, SellConfirmCancelButton = 2;
         public const int BidButton = 1, SellButton = 2, SalesButton = 3;
         public const int ItemHistoryButton = 1, ItemBidButton = 2, ItemSortButton = 3;
         public const int SaleHistoryButton = 1, SaleCancelButton = 2;
@@ -107,8 +124,8 @@ namespace Gordian.Engine.Ui
         public const string AuctionTitle = "Auction", BidTitle = "Bid", PriceTitle = "Price Set", HistoryTitle = "Price History";
 
         /// <summary>The help lines (ROM/165/75) the windows show where the DAT button carries none.</summary>
-        public const int HelpSelectSellItem = 54, HelpSetReserve = 55, HelpPlaceOnAuction = 56, HelpSpecifyBid = 58, HelpPlaceBid = 59,
-            HelpSelectBidItem = 554, HelpSaleOnAuction = 67, HelpSelectItem = 3;
+        public const int HelpSetReserve = 55, HelpPlaceOnAuction = 56, HelpPlaceBid = 59,
+            HelpSelectBidItem = 554, HelpSelectItem = 3;
 
         /// <summary>
         /// Texts the round 1 captures show that the menu tables (ROM/165/72, 75) do not hold: an empty Price History (image-12)
@@ -125,6 +142,29 @@ namespace Gordian.Engine.Ui
 
         /// <summary>The item flag that keeps an item off the Auction House (LandSandBoat <c>ItemFlag::NoAuction</c>).</summary>
         public const uint NoAuctionFlag = 0x0040;
+
+        /// <summary>
+        /// The menus' notices (ROM/165/73) the Auction House uses (#946, #947; read 2026-12-10): 27 "You can only place a single
+        /// item or a set of %d such items on auction.", 28 "You have to pay a transaction fee of %s gil.", 29 "The total
+        /// transaction fee for a set of %d items is %s gil.", 30 "Make a bid of {param1} gil\nfor the {param0}?", 31 "Place
+        /// {param0}\nup on auction for {param1} gil?".
+        /// </summary>
+        public const int NoticePartialStack = 27, NoticeFee = 28, NoticeStackFee = 29, NoticeBidPrompt = 30, NoticePlacePrompt = 31;
+
+        /// <summary>
+        /// A bid's log lines from the system message table (ROM/27/76, file 7031; #947): 177 "You buy the {item} for {gil}." and
+        /// 178 "You were unable to buy the {item} for {gil}." for a single, 188 / 189 the same with the stack's count ("You buy
+        /// the 12 fire crystals for 1,080 gil."). Their numbers are {item, count, price}: item code 01 05 26 / 12 01 + 01 09 2A
+        /// reads number 0 (and the count number 1), gil code 7F B4 02 number 2. Retail on local LSB, 2026-12-08: "You buy the
+        /// bronze sword for 150 gil.", "You were unable to buy the 12 fire crystals for 1 gil." (result 197).
+        /// </summary>
+        public const int BidBoughtMessage = 177, BidFailedMessage = 178, BidBoughtStackMessage = 188, BidFailedStackMessage = 189;
+
+        /// <summary>
+        /// The help bar while a bid waits for the server (retail on local LSB, 2026-12-08: "Placing bid . . ."). No DAT string
+        /// was found for it; PROVISIONAL wording and spacing, as the issue (#947) quotes the capture.
+        /// </summary>
+        public const string PlacingBidText = "Placing bid . . .";
 
         /// <summary>Messages XiPackets gives for 0x04C result codes (world/server/0x004C) that ROM/165/72 does not hold.</summary>
         public const string SevenItemsMessage = "You can only place seven items on auction at once.",
@@ -258,15 +298,17 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// The Price History rows, newest first as the server sends them; the date "yy/MM/dd" (image-13: "26/10/17") of the
-        /// server's Unix time in <paramref name="zone"/> (the local zone when null).
+        /// The Price History rows, newest first as the server sends them; the date "yy/M/d" of the server's Unix time in
+        /// <paramref name="zone"/> (the local zone when null): no leading zero on the day (retail on local LSB, 2026-12-08:
+        /// "26/12/8", #948; image-13's "26/10/17" fits either). PROVISIONAL: an unpadded month is inferred from the day, as
+        /// no capture shows a month before October.
         /// </summary>
         public static List<StockUiAuctionHistoryRow> HistoryRows(IReadOnlyList<AuctionHistoryEntry> sales, TimeZoneInfo? zone = null)
         {
             var rows = new List<StockUiAuctionHistoryRow>(sales.Count);
             foreach (var sale in sales)
             {
-                string date = sale.Data == 0 ? string.Empty : SaleTime(sale.Data, zone).ToString("yy/MM/dd", CultureInfo.InvariantCulture);
+                string date = sale.Data == 0 ? string.Empty : SaleTime(sale.Data, zone).ToString("yy/M/d", CultureInfo.InvariantCulture);
                 rows.Add(new StockUiAuctionHistoryRow(date, sale.Seller, sale.Buyer, sale.Price, sale.Data));
             }
             return rows;
@@ -276,7 +318,8 @@ namespace Gordian.Engine.Ui
             TimeZoneInfo.ConvertTime(DateTimeOffset.FromUnixTimeSeconds(unix), zone ?? TimeZoneInfo.Local).DateTime;
 
         /// <summary>
-        /// The log line Confirm on a Price History entry prints (image-14): "(2026, Oct. 17 7:17:56) Gemini→Gemini [10G]".
+        /// The log line Confirm on a Price History entry prints (image-14): "(2026, Oct. 17 7:17:56) Gemini→Gemini [10G]", the
+        /// price with thousands separators ("Mogbroker→Bevel [1,080G]", retail on local LSB, 2026-12-10).
         /// PROVISIONAL: the other months' abbreviations are not captured.
         /// </summary>
         public static string HistoryLine(StockUiAuctionHistoryRow row, TimeZoneInfo? zone = null)
@@ -288,7 +331,7 @@ namespace Gordian.Engine.Ui
                 var t = SaleTime(row.Time, zone);
                 when = $"{t.Year.ToString(inv)}, {t.ToString("MMM", inv)}. {t.Day.ToString(inv)} {t.ToString("H:mm:ss", inv)}";
             }
-            return $"({when}) {row.Seller}→{row.Buyer} [{row.Price.ToString(inv)}G]";
+            return $"({when}) {row.Seller}→{row.Buyer} [{StockUiShop.FormatGil(row.Price)}G]";
         }
 
         /// <summary>Whether an inventory item can go on the Auction House: not gil, not worn, not flagged NoAuction.</summary>
@@ -301,8 +344,9 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// The help line of a Sales Status row by its parcel state (ROM/165/75 60-68): sold, returned, on auction (67) and the
-        /// pending states.
+        /// The help line of a Sales Status row by its parcel state (ROM/165/75 60-66): sold, returned and the pending states; a
+        /// row still on auction reads 3 "Select an item." (retail on local LSB, 2026-12-08, #948). The other states' lines are
+        /// not captured and keep the parcel's.
         /// </summary>
         public static int SaleHelp(AuctionParcelStat stat) => stat switch
         {
@@ -313,7 +357,7 @@ namespace Gordian.Engine.Ui
             AuctionParcelStat.SoldPostChecked => 64,
             AuctionParcelStat.BackPostChecked => 65,
             AuctionParcelStat.CancelDone => 66,
-            _ => HelpSaleOnAuction,
+            _ => HelpSelectItem,
         };
 
         /// <summary>The short state word a Sales Status row shows right of its price (PROVISIONAL: retail's wording is not captured).</summary>
@@ -327,23 +371,90 @@ namespace Gordian.Engine.Ui
         };
 
         /// <summary>
-        /// The fee the server quotes, shown in the Yes / No window and the log before the listing is confirmed: a stack's as
-        /// image-18 words it ("The total transaction fee for a set of 12 items is 4 gil."), a single's as the first capture's log
-        /// (0:20-0:45, "You have to pay a transaction fee of 1 gil."; PROVISIONAL that it is the single's wording).
+        /// The fee the server quotes, shown in the Yes / No window and the log before the listing is confirmed: ROM/165/73 #29 for
+        /// a stack ("The total transaction fee for a set of 12 items is 4 gil.", image-18) and #28 for a single ("You have to pay
+        /// a transaction fee of 2 gil.", retail on local LSB, 2026-12-08, #946), the texts here when the table is missing.
         /// </summary>
-        public static string FeeMessage(uint fee, int stackSize = 1) => stackSize > 1
-            ? $"The total transaction fee for a set of {stackSize.ToString(CultureInfo.InvariantCulture)} items is {StockUiShop.FormatGil(fee)} gil."
-            : $"You have to pay a transaction fee of {StockUiShop.FormatGil(fee)} gil.";
+        public static string FeeMessage(uint fee, int stackSize = 1, Func<int, string?>? notice = null) => stackSize > 1
+            ? Printf(notice?.Invoke(NoticeStackFee), "The total transaction fee for a set of %d items is %s gil.",
+                stackSize.ToString(CultureInfo.InvariantCulture), StockUiShop.FormatGil(fee))
+            : Printf(notice?.Invoke(NoticeFee), "You have to pay a transaction fee of %s gil.", StockUiShop.FormatGil(fee));
 
         /// <summary>
-        /// A bid's question (round 2, image-27: "Make a bid of 110 gil" / "for the fire crystals?" on two lines, a stack's log
-        /// plural; a single takes its log name, "for the fire crystal?", confirmed in-game in round 3). Neither ROM/165/72 nor ROM/165/75 holds it.
+        /// A bid's question, ROM/165/73 #30 (round 2, image-27: "Make a bid of 110 gil" / "for the fire crystals?" on two lines, a
+        /// stack's log plural; a single takes its log name, "for the fire crystal?", confirmed in-game in round 3).
         /// </summary>
-        public static string BidPrompt(uint price, string logName) => $"Make a bid of {StockUiShop.FormatGil(price)} gil\nfor the {logName}?";
+        public static string BidPrompt(uint price, string logName, Func<int, string?>? notice = null) =>
+            Fill(notice?.Invoke(NoticeBidPrompt), "Make a bid of {param1} gil\nfor the {param0}?", logName, StockUiShop.FormatGil(price));
 
-        /// <summary>The warning a stackable item short of a full stack prints when picked to sell (image-16); it then sells as a single.</summary>
-        public static string PartialStackMessage(int stackSize) =>
-            $"You can only place a single item or a set of {stackSize.ToString(CultureInfo.InvariantCulture)} such items on auction.";
+        /// <summary>
+        /// A sale's last question after the fee (#946), ROM/165/73 #31 with the cursor on No: "Place fire crystals / up on auction
+        /// for 2,000 gil?" for a stack (its log plural), "Place an ice crystal / up on auction for 100 gil?" for a single (its log
+        /// name with an article; retail on local LSB, 2026-12-08).
+        /// </summary>
+        public static string PlacePrompt(uint price, string name, Func<int, string?>? notice = null) =>
+            Fill(notice?.Invoke(NoticePlacePrompt), "Place {param0}\nup on auction for {param1} gil?", name, StockUiShop.FormatGil(price));
+
+        /// <summary>
+        /// The warning a stackable item short of a full stack prints when picked to sell (image-16), ROM/165/73 #27; it then
+        /// sells as a single. Retail prints it in the pink of the client's errors (local LSB, 2026-12-08, #947).
+        /// </summary>
+        public static string PartialStackMessage(int stackSize, Func<int, string?>? notice = null) =>
+            Printf(notice?.Invoke(NoticePartialStack), "You can only place a single item or a set of %d such items on auction.",
+                stackSize.ToString(CultureInfo.InvariantCulture));
+
+        /// <summary>
+        /// A bid's answer (#947): the system message to print, from <see cref="BidBoughtMessage"/> to <see cref="BidFailedStackMessage"/>,
+        /// or null when another line applies (<see cref="ResultMessage"/>: the service is down, or the server refused the bid
+        /// as XiPackets words it, "You cannot bid on that merchandise.").
+        /// </summary>
+        public static int? BidMessage(AuctionResultCode code, bool stack)
+        {
+            if (code is AuctionResultCode.ServiceUnavailable or AuctionResultCode.AlreadyHaveLore or AuctionResultCode.ProbInventoryFull) return null;
+            bool bought = code == AuctionResultCode.Success;
+            return stack ? bought ? BidBoughtStackMessage : BidFailedStackMessage : bought ? BidBoughtMessage : BidFailedMessage;
+        }
+
+        /// <summary>
+        /// The typed line of <see cref="BidMessage"/> when the system message table is missing: "You buy the bronze sword for 150
+        /// gil.", "You were unable to buy the 12 fire crystals for 1 gil.".
+        /// </summary>
+        public static string BidLine(int message, ItemRecord record, int count, uint price)
+        {
+            bool stack = message is BidBoughtStackMessage or BidFailedStackMessage;
+            string name = stack ? $"{count.ToString(CultureInfo.InvariantCulture)} {StockUiShop.PluralName(record)}" : StockUiShop.LongName(record);
+            string verb = message is BidBoughtMessage or BidBoughtStackMessage ? "You buy" : "You were unable to buy";
+            return $"{verb} the {name} for {StockUiShop.FormatGil(price)} gil.";
+        }
+
+        /// <summary>
+        /// A ROM/165/73 notice with its <c>{paramN}</c> markers (<see cref="Gordian.Core.Resources.Tables.XiStringTable.ParamMarker"/>)
+        /// filled, or <paramref name="fallback"/> filled when the table has no such text.
+        /// </summary>
+        private static string Fill(string? format, string fallback, params string[] values)
+        {
+            string text = format is { Length: > 0 } ? format : fallback;
+            for (int i = 0; i < values.Length; i++) text = text.Replace(Gordian.Core.Resources.Tables.XiStringTable.ParamMarker(i), values[i], StringComparison.Ordinal);
+            return text;
+        }
+
+        /// <summary>A ROM/165/73 notice with its <c>%d</c> / <c>%s</c> filled in order, or <paramref name="fallback"/> filled when the table has none.</summary>
+        private static string Printf(string? format, string fallback, params string[] values)
+        {
+            string text = format is { Length: > 0 } ? format : fallback;
+            var filled = new System.Text.StringBuilder(text.Length + 16);
+            int next = 0;
+            for (int i = 0; i < text.Length; i++)
+            {
+                if (text[i] == '%' && i + 1 < text.Length && text[i + 1] is 'd' or 's' && next < values.Length)
+                {
+                    filled.Append(values[next++]);
+                    i++;
+                }
+                else filled.Append(text[i]);
+            }
+            return filled.ToString();
+        }
 
         /// <summary>Parses a typed price: its digits, capped at <see cref="MaxPrice"/>; 0 when there are none.</summary>
         public static uint ParsePrice(string text)

@@ -64,5 +64,27 @@ namespace Gordian.Engine.Tests.Ui
         {
             Assert.Equal(("Entry", null), BarOver(Menu("parent", -1, -1, (2, 11)), Menu("child", -1, -1, (-1, -1))));
         }
+
+        /// <summary>
+        /// #1023: retail's bar is empty over "Accept Tractor?" and "Return to Home Point?" on the dead window, whose own title
+        /// is "K.O."; the Raise window shows its own ("Revival" / "Accept revival.").
+        /// </summary>
+        [Fact]
+        public void Prompt_ShowsOnlyItsOwnTitle_ElseAnEmptyBar()
+        {
+            var parent = Menu("dead", 1, -1, (-1, 11));
+            var comyn = Menu(StockUiMenuEntries.MessageYesNoMenu, -1, -1, (-1, -1), (-1, -1));
+            var raise = Menu("resynus", 2, -1, (-1, 10), (-1, 11));
+            var library = UiResourceLibrary.FromDefinitions(new[] { parent, comyn, raise });
+
+            var controller = new StockUiMenuController { Library = library };
+            Assert.True(controller.Open(parent.Name));
+            controller.OpenYesNo("Accept Tractor?", defaultYes: false, _ => { });
+            Assert.Equal((string.Empty, (string?)null), StockUiMenuHelpBar.Of(controller.Top!, id => Titles.GetValueOrDefault(id), id => Helps.GetValueOrDefault(id)));
+
+            controller.CloseTop();
+            controller.OpenYesNoWindow(raise.Name, null, defaultYes: true, _ => { });
+            Assert.Equal(("Entry", "Frame help."), StockUiMenuHelpBar.Of(controller.Top!, id => Titles.GetValueOrDefault(id), id => Helps.GetValueOrDefault(id)));
+        }
     }
 }

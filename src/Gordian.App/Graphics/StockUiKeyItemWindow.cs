@@ -55,7 +55,7 @@ namespace Gordian.App.Graphics
             if (menu.IsKeyItemWindow) DrawKeyItems(renderer, library, font, logFont, menu, placement, timestamp, screen);
             else if (menu.IsEquipSetList) DrawSetList(renderer, library, font, logFont, menu, placement);
             // The set's grid shows only once Edit is chosen (round 2: not beside the options).
-            else if (menu.IsEquipSetGrid) DrawEditedGrid(renderer, library, font, logFont, menu, placement, timestamp, screen);
+            else if (menu.IsEquipSetGrid) DrawEditedGrid(renderer, library, font, logFont, menu, placement, screen);
         }
 
         private static void Text(StockUiRenderer renderer, UiFont font, StockUiLogFont? logFont, string text, float x, float y, float s, UiColor color) =>
@@ -174,16 +174,7 @@ namespace Gordian.App.Graphics
             }
             // The DAT's page arrows (buttons 21 / 22, outside the frame): the generic drawing shows them only for the main menu's
             // pages, so they are drawn here; the pages wrap, so both always show.
-            foreach (int id in new[] { StockUiEquipSets.PreviousPageButton, StockUiEquipSets.NextPageButton })
-            {
-                if (definition.FindButton(id) is not { } arrow) continue;
-                foreach (var shape in arrow.Shapes)
-                {
-                    if (shape.Kind != 0 || !library.TryGetImage(shape, out var image)) continue;
-                    renderer.DrawImage(image, placement.X + arrow.X * s, placement.Y + arrow.Y * s, s);
-                    break;
-                }
-            }
+            StockUiMenuWindow.DrawPageArrows(renderer, library, definition, placement, StockUiEquipSets.PreviousPageButton, StockUiEquipSets.NextPageButton);
         }
 
         /// <summary>The set's items as 32 x 32 icons over the grid's slots; "Remove piece" slots under the red X.</summary>
@@ -201,7 +192,7 @@ namespace Gordian.App.Graphics
         /// under it (16,240; the empty info window for an empty slot).
         /// </summary>
         private static void DrawEditedGrid(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont, StockUiOpenMenu menu,
-            StockUiPlacement placement, long timestamp, StockUiScreen screen)
+            StockUiPlacement placement, StockUiScreen screen)
         {
             float s = placement.Scale;
             var frame = menu.Menu.Frame;
@@ -215,13 +206,13 @@ namespace Gordian.App.Graphics
             if (library.TryGetMenu(StockUiItems.ListMenu, out var inventor))
             {
                 var at = StockUiWindowPlacement.Beside(placement, frame, StockUiEquipSets.SlotListX, inventor.Frame.Y);
-                StockUiItemWindow.DrawCompanion(renderer, library, font, menu, inventor, at, menu.CompanionRows);
+                StockUiItemWindow.DrawCompanion(renderer, library, font, logFont, menu, inventor, at, menu.CompanionRows);
             }
             // The slot's item under the grid at the info window's authored x; the empty window for an empty slot.
             if (StockUiItemInfoWindow.FrameOf(library, menu.ShownDescriptionPage) is { } info)
             {
                 StockUiItemInfoWindow.Draw(renderer, library, font, logFont, menu,
-                    StockUiWindowPlacement.Beside(placement, frame, info.Frame.X, StockUiItemInfoWindow.DefaultTop), timestamp, emptyWhenNone: true);
+                    StockUiWindowPlacement.Beside(placement, frame, info.Frame.X, StockUiItemInfoWindow.DefaultTop), emptyWhenNone: true);
             }
         }
     }

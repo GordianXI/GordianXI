@@ -95,7 +95,7 @@ namespace Gordian.Engine.Tests.Actions
         public async Task Item_UnknownItemSendsNothing()
         {
             var result = await _actions.ExecuteCommandAsync("/item \"Elixir\"");
-            Assert.Equal(PlayerActionResultKind.Warning, result.Kind);
+            Assert.Equal(PlayerActionResultKind.CommandError, result.Kind); // retail: /item "Fooxyz" (#1064)
             Assert.Empty(_sent);
         }
 
@@ -129,17 +129,32 @@ namespace Gordian.Engine.Tests.Actions
             _inventory.SetEquip(EquipSlotId.Head, ContainerId.Wardrobe, 7);
             var result = await _actions.ExecuteCommandAsync("/equip head");
             Assert.True(result.Success, result.Message);
+            // Retail's own line, white (#1063); the table is not loaded here, so it is the typed fallback.
+            Assert.Equal("Equipment removed.", result.Message);
+            Assert.Equal(PlayerActionResultKind.System, result.Kind);
             byte[] p = SentPacket(0x050);
             Assert.Equal((0, (byte)EquipSlotId.Head, (byte)ContainerId.Inventory), (p[4], p[5], p[6]));
         }
 
+        /// <summary>#1063: <c>/equip &lt;slot&gt;</c> on an empty slot sends and prints nothing, as retail's.</summary>
+        [Fact]
+        public async Task Equip_WithoutANameOnAnEmptySlot_PrintsNothing()
+        {
+            var result = await _actions.ExecuteCommandAsync("/equip body");
+            Assert.True(result.Success);
+            Assert.Equal(string.Empty, result.Message);
+            Assert.DoesNotContain(_sent, p => (BinaryPrimitives.ReadUInt16LittleEndian(p) & 0x1FF) == 0x050);
+        }
+
+        /// <summary>A slot that is no slot is retail's command error (<c>/equip foo</c>, #1064); an item that does not fit the slot is GordianXI's warning.</summary>
         [Theory]
-        [InlineData("/equip hat \"Bronze Cap\"")]
-        [InlineData("/equip body \"Bronze Cap\"")]
-        public async Task Equip_WrongSlotSendsNothing(string input)
+        [InlineData("/equip hat \"Bronze Cap\"", PlayerActionResultKind.CommandError)]
+        [InlineData("/equip", PlayerActionResultKind.CommandError)]
+        [InlineData("/equip body \"Bronze Cap\"", PlayerActionResultKind.Warning)]
+        public async Task Equip_WrongSlotSendsNothing(string input, PlayerActionResultKind kind)
         {
             var result = await _actions.ExecuteCommandAsync(input);
-            Assert.Equal(PlayerActionResultKind.Warning, result.Kind);
+            Assert.Equal(kind, result.Kind);
             Assert.Empty(_sent);
         }
     }

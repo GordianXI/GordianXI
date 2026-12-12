@@ -26,6 +26,7 @@ All formats described here were researched clean-room from public sources (LandS
 | UI | [ui/macros.md](ui/macros.md) | Macro books, sets and palettes, storage, the retail macro files and their import, running macros, the macro windows, macro commands and chat placeholders |
 | UI | [ui/retail-user-files.md](ui/retail-user-files.md) | The retail client's per-character `USER` files (cnf.dat colours and settings) and the retail import |
 | Events | [events/vm.md](events/vm.md) | Event files, the event VM, request stacks, cutscene staging and schedulers, the event session |
+| Events | [events/capture-mode.md](events/capture-mode.md) | Cutscene capture mode (`--capture`): 30 fps on a 60 Hz game clock, the per-frame timeline, the advance gate and self-press, the stamp, recording through ffmpeg |
 | Design | [design/character-lobby.md](design/character-lobby.md) | Phase 5G plan (MVP-blocking) |
 | Design | [design/audio.md](design/audio.md) | Phase 5H: backend recommendation, `.bgw` / `.spw` formats, music slots, ambience, footsteps, zone sound generators, event music |
 | Audio | [audio/atrac3.md](audio/atrac3.md) | ATRAC3 decoding spec (clean-room): FFXI's frame obfuscation and loop points, bitstream, tables, IMDCT, gain control, QMF, reference harness |

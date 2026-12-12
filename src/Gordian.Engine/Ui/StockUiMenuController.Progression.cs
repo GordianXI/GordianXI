@@ -34,9 +34,6 @@ namespace Gordian.Engine.Ui
         /// <summary>A title over a prompt's top edge ("Commands" on the merit question).</summary>
         public string? PromptTitle { get; internal set; }
 
-        /// <summary>Whether a prompt's message is drawn upright from the top left (the Records of Eminence questions).</summary>
-        public bool PromptTextLeft { get; internal set; }
-
         /// <summary>The controller behind this window, for the Quests window's figures.</summary>
         public StockUiMenuController? Controller => ItemOwner;
 
@@ -456,8 +453,7 @@ namespace Gordian.Engine.Ui
             var library = _library;
             if (library == null || !library.TryGetMenu(StockUiMenuEntries.MessageYesNoMenu, out var yesNo) || !library.TryGetMenu(WidePromptFrame, out var wide))
             {
-                var fallback = OpenYesNo(question, defaultYes: false, answer => answered(answer == true));
-                if (fallback != null) fallback.PromptTextLeft = true;
+                OpenYesNo(question, defaultYes: false, answer => answered(answer == true));
                 return;
             }
             int shift = yesNo.Frame.X - wide.Frame.X;
@@ -488,7 +484,7 @@ namespace Gordian.Engine.Ui
             StockUiOpenMenu prompt;
             lock (_sync)
             {
-                prompt = new StockUiOpenMenu(definition, Top, Array.Empty<string>(), question) { Prompt = tcs, PromptTextLeft = true };
+                prompt = new StockUiOpenMenu(definition, Top, Array.Empty<string>(), question) { Prompt = tcs };
                 prompt.SelectedButtonId = 2;
                 PushOpen(prompt);
             }
@@ -676,12 +672,11 @@ namespace Gordian.Engine.Ui
                         Remove();
                         return;
                     }
-                    var warning = OpenYesNo(ShortText(StockUiRecordsOfEminence.RemoveWarningText, "Your progress will be reset if you cancel this objective. \nAre you sure?"),
+                    OpenYesNo(ShortText(StockUiRecordsOfEminence.RemoveWarningText, "Your progress will be reset if you cancel this objective. \nAre you sure?"),
                         defaultYes: false, answer =>
                         {
                             if (answer == true) Remove();
                         });
-                    if (warning != null) warning.PromptTextLeft = true;
                 });
                 return;
             }
@@ -698,11 +693,10 @@ namespace Gordian.Engine.Ui
         /// <summary>The question under an objective's detail page: <c>comyn</c> at the page's foot, its text at the top left (retail client, 2026-11-06).</summary>
         private void OpenRoePrompt(string question, bool defaultYes, Action yes)
         {
-            var prompt = OpenPlacedPrompt(StockUiMenuEntries.MessageYesNoMenu, UiAnchor.TopLeft, StockUiRecordsOfEminence.PromptX, StockUiRecordsOfEminence.PromptY, question, defaultYes, answer =>
+            OpenPlacedPrompt(StockUiMenuEntries.MessageYesNoMenu, UiAnchor.TopLeft, StockUiRecordsOfEminence.PromptX, StockUiRecordsOfEminence.PromptY, question, defaultYes, answer =>
             {
                 if (answer == true) yes();
             });
-            if (prompt != null) prompt.PromptTextLeft = true;
         }
 
         /// <summary>

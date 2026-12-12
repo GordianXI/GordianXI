@@ -43,6 +43,7 @@ namespace Gordian.Core.Resources
         private readonly ConcurrentDictionary<string, CachedEntityModel> _entityModelCache = new(StringComparer.OrdinalIgnoreCase);
         private readonly ConcurrentDictionary<uint, Gordian.Core.Resources.Graphics.ActorEffectSet?> _actorEffectCache = new();
         private readonly ConcurrentDictionary<int, Gordian.Core.Resources.Graphics.ActorEffectSet?> _sceneEffectCache = new();
+        private readonly ConcurrentDictionary<(int FileId, string Directory), Gordian.Core.Resources.Graphics.ActorEffectSet?> _directoryEffectCache = new();
         private readonly ConcurrentDictionary<int, Gordian.Core.Resources.Graphics.ActorEffectSet?> _gearEffectCache = new();
         private byte[]? _keyTable1;
         private byte[]? _keyTable2;
@@ -929,11 +930,34 @@ namespace Gordian.Core.Resources
             return _sceneEffectCache.GetOrAdd(fileId, id =>
             {
                 var bytes = LoadDatBytesByFileId(id);
-                if (bytes == null) return null;
-                // Scene DATs can draw Section 0x2E meshes, encrypted like a zone's (#459).
-                EnsureKeyTables();
-                return Gordian.Core.Resources.Graphics.ActorEffectLoader.Load(bytes, GetSharedEffects(), Graphics.DecodedTexture.FileLabel(id), cameraEffects: true,
-                    _keyTable1 ?? ReadOnlySpan<byte>.Empty, _keyTable2 ?? ReadOnlySpan<byte>.Empty);
+                return bytes == null ? null : LoadSceneEffects(bytes, Graphics.DecodedTexture.FileLabel(id));
+            });
+        }
+
+        private Gordian.Core.Resources.Graphics.ActorEffectSet? LoadSceneEffects(byte[] bytes, string label)
+        {
+            // Scene DATs can draw Section 0x2E meshes, encrypted like a zone's (#459).
+            EnsureKeyTables();
+            return Gordian.Core.Resources.Graphics.ActorEffectLoader.Load(bytes, GetSharedEffects(), label, cameraEffects: true,
+                _keyTable1 ?? ReadOnlySpan<byte>.Empty, _keyTable2 ?? ReadOnlySpan<byte>.Empty);
+        }
+
+        /// <summary>
+        /// The particle effects of one directory of a DAT (<see cref="Containers.DatSectionWalker.DirectorySlice"/>), for a
+        /// file whose directories reuse generator names (the job emote files, #1018: WHM's and BLM's <c>8040</c> differ), or
+        /// the whole file's (<see cref="GetSceneEffects(int)"/>) when <paramref name="directory"/> is null. Cached per file and directory.
+        /// </summary>
+        public Gordian.Core.Resources.Graphics.ActorEffectSet? GetSceneEffects(int fileId, string? directory)
+        {
+            if (directory == null) return GetSceneEffects(fileId);
+            if (fileId <= 0) return null;
+            if (_directoryEffectCache.TryGetValue((fileId, directory), out var cached)) return cached;
+            return _directoryEffectCache.GetOrAdd((fileId, directory), key =>
+            {
+                var bytes = LoadDatBytesByFileId(key.FileId);
+                return bytes == null || Containers.DatSectionWalker.DirectorySlice(bytes, key.Directory) is not { } slice ? null
+                    // The textures' Source keys are offsets in the slice: the directory in the label keeps them unique.
+                    : LoadSceneEffects(slice, $"{Graphics.DecodedTexture.FileLabel(key.FileId)}/{key.Directory}");
             });
         }
 
@@ -1068,6 +1092,7 @@ namespace Gordian.Core.Resources
             ClearMountCaches();
             _actorEffectCache.Clear();
             _sceneEffectCache.Clear();
+            _directoryEffectCache.Clear();
             _gearEffectCache.Clear();
             lock (_lock)
             {

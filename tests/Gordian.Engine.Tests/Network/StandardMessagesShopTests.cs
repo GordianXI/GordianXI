@@ -25,6 +25,11 @@ namespace Gordian.Engine.Tests.Network
                 Assert.Equal("You sell 12 Ronfaure chestnuts to the shop.", StandardMessages.FormatMessage(many));
                 var unknown = new SystemMessage(0, 0, StandardMessages.ShopSellMessage, 0, "Para0 65535 Para1 1", DateTime.UtcNow);
                 Assert.Equal("You sell a Gil to the shop.", StandardMessages.FormatMessage(unknown)); // no record: the item DAT name
+
+                // The log line names the item in the item colour (#1016); other messages are not sales.
+                Assert.True(StandardMessages.TryFormatShopSale(many, out var line));
+                Assert.Equal(("Ronfaure chestnuts", ChatLogRunCategory.Item), (line.Text.Substring(line.Runs[0].Start, line.Runs[0].Length), line.Runs[0].Category));
+                Assert.False(StandardMessages.TryFormatShopSale(new SystemMessage(0, 0, 117, 0, string.Empty, DateTime.UtcNow), out _));
             }
             finally
             {

@@ -68,7 +68,9 @@ namespace Gordian.Engine.Tests.Audio
                 Assert.Equal(1013, table.AmbientSound("suny", 7 * 60));
                 Assert.Equal(1015, table.AmbientSound("suny", 20 * 60));
                 Assert.Equal(1015, table.AmbientSound("suny", 3 * 60));
-                Assert.Equal(1013, table.AmbientSound("rain", 12 * 60, false, "clod"));
+                // Zone 4 authors no rain ambience: rain plays the clear set's, as the sky does (#1024).
+                Assert.NotEqual(0, table.AmbientSound("fine", 12 * 60));
+                Assert.Equal(table.AmbientSound("fine", 12 * 60), table.AmbientSound("rain", 12 * 60));
             }
             else
             {
@@ -94,6 +96,25 @@ namespace Gordian.Engine.Tests.Audio
         [InlineData("snow", false)]
         [InlineData(null, false)]
         public void WetWeather_IsRainAndSquall(string? weather, bool wet) => Assert.Equal(wet, ZoneSoundTable.IsWetWeather(weather));
+
+        /// <summary>
+        /// Beaucedine Glacier has no clear or sunshine ambience: a weather it has no loop for plays its clouds loop, the
+        /// set its sky falls back to (#1024).
+        /// </summary>
+        [Fact]
+        public void Retail_BeaucedineWithoutAClearLoop_FallsBackToClouds()
+        {
+            RetailData.SkipIfMissing();
+            var rm = new ResourceManager(GameDirectory);
+            rm.InitializeFileTable();
+            byte[]? dat = rm.LoadDatBytesByFileId(ZoneDataLoader.GetZoneModelFileId(111));
+            Assert.NotNull(dat);
+            ZoneSoundTable table = ZoneSoundTable.Read(DatDirectoryTree.Build(dat!));
+            int clouds = table.AmbientSound("clod", 12 * 60);
+            Assert.NotEqual(0, clouds);
+            Assert.NotEqual(clouds, table.AmbientSound("bliz", 12 * 60));
+            Assert.Equal(clouds, table.AmbientSound("rain", 12 * 60));
+        }
 
         /// <summary>
         /// South Gustaberg's dirt (#342): its floors are mostly Path and Stone, and a dry Path step plays the dry set's
@@ -124,6 +145,56 @@ namespace Gordian.Engine.Tests.Audio
             _output.WriteLine("South Gustaberg floor area by terrain: " + string.Join(", ", area.OrderByDescending(a => a.Value).Select(a => $"{a.Key} {a.Value:F0}")));
             Assert.False(area.ContainsKey(Gordian.Core.World.Collision.CollisionTerrain.ShallowWater));
             Assert.Contains(area.OrderByDescending(a => a.Value).First().Key, new[] { Gordian.Core.World.Collision.CollisionTerrain.Path, Gordian.Core.World.Collision.CollisionTerrain.Stone });
+        }
+
+        /// <summary>
+        /// #1026 (retail data, checked against the retail client on LandSandBoat, 2026-12-10): Eastern Altepa's arrival point
+        /// stands on a floor linked to the sub-environment <c>ev01</c>, where retail plays the weather's <c>indo</c> loop 1061
+        /// (-42.7 dBFS; retail measured -42.8 in sunshine, dust storm and sandstorm) rather than the sandstorm loop 1030; in the
+        /// open desert (20, 3.4, 258.5) it plays 1030. The sandstorm's <c>torn</c> pointer (2211) is its tornado generators'
+        /// sound, not a time key, and those generators belong to <c>weat/sand</c>. A weather without an indoor loop keeps the
+        /// outdoor one (Gusgen Mines, zone 56, authors <c>indo</c> only for rain and thunder).
+        /// </summary>
+        [Fact]
+        public void Retail_IndoorLoops_AndWeatherGeneratorSounds()
+        {
+            RetailData.SkipIfMissing();
+            var rm = new ResourceManager(GameDirectory);
+            rm.InitializeFileTable();
+            DatDirectoryNode Zone(int id) => DatDirectoryTree.Build(rm.LoadDatBytesByFileId(ZoneDataLoader.GetZoneModelFileId(id))!);
+
+            DatDirectoryNode altepa = Zone(114);
+            ZoneSoundTable table = ZoneSoundTable.Read(altepa);
+            Assert.Equal(1030, table.AmbientSound("sand", 9 * 60));
+            Assert.Equal(1032, table.AmbientSound("sand", 3 * 60)); // the 18:00 loop, not the tornado's 2211 from midnight
+            Assert.Equal(1061, table.AmbientSound("sand", 9 * 60, indoor: true));
+            Assert.Equal(1061, table.AmbientSound("suny", 20 * 60, indoor: true));
+            Assert.Equal("sand", table.GeneratorWeather("sand"));
+            Assert.Equal("fine", table.GeneratorWeather("rain")); // the sky's fall back (#1024): the sandstorm's tornadoes stay off
+            Assert.Equal("fine", table.GeneratorWeather("clod"));
+            var tornadoes = ZoneSoundEmitterDecoder.Read(altepa).Where(e => e.SoundId == 2211).ToList();
+            Assert.Equal(9, tornadoes.Count);
+            Assert.All(tornadoes, e => Assert.Equal("sand", e.Weather));
+
+            ZoneSoundTable gusgen = ZoneSoundTable.Read(Zone(56));
+            Assert.Equal(gusgen.AmbientSound("suny", 12 * 60), gusgen.AmbientSound("suny", 12 * 60, indoor: true));
+            Assert.NotEqual(gusgen.AmbientSound("rain", 12 * 60), gusgen.AmbientSound("rain", 12 * 60, indoor: true));
+
+            // Indoors, a weather without its own indo set takes that of the directory its outdoor loop comes from, not fine's:
+            // Batallia Downs' dust (zone 105: indo has fine but no dust) keeps the dust loop.
+            ZoneSoundTable batallia = ZoneSoundTable.Read(Zone(105));
+            Assert.Equal(batallia.AmbientSound("dust", 12 * 60), batallia.AmbientSound("dust", 12 * 60, indoor: true));
+            Assert.Equal(1064, batallia.AmbientSound("suny", 12 * 60, indoor: true));
+
+            // Zone 75's wind holds only its generator's pointer (2027): wind still runs that generator, and no loop.
+            DatDirectoryNode zone75 = Zone(75);
+            Assert.Equal("wind", ZoneSoundTable.Read(zone75).GeneratorWeather("wind"));
+            Assert.Contains(ZoneSoundEmitterDecoder.Read(zone75), e => e.SoundId == 2027 && e.Weather == "wind");
+            // Its sun1 / clo1... sets are no server weather: their generators (2309) stay ungated.
+            Assert.Contains(ZoneSoundEmitterDecoder.Read(zone75), e => e.SoundId == 2309 && e.Weather is null);
+
+            // Zone 70's rain generators link "1042": it is not a 10:42 time key, so the rain loop stays 1043 all day.
+            Assert.Equal(1043, ZoneSoundTable.Read(Zone(70)).AmbientSound("rain", 11 * 60));
         }
 
         /// <summary>Doors' own open / close sounds come from their routines' op 0x0B (round 5 E2).</summary>

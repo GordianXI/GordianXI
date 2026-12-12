@@ -298,25 +298,28 @@ namespace Gordian.Core.Resources.Graphics
                             break;
                         case SceneCommandKind.SpawnGenerator when resource.TryGetGeneratorSound(command.Reference, out var spawned):
                             cues.Add(new RoutineSoundCue(at, new[] { spawned.SoundId }, OpSpawnGenerator, Held: held, Generator: command.Reference, TargetStepTicks: step,
-                                TargetSide: spawned.RidesTarget));
+                                TargetSide: spawned.RidesTarget, FadeTicks: spawned.Life));
                             break;
                         case SceneCommandKind.ReplaceGenerator:
                             // The outgoing generator is killed, as in a cutscene (EventPresentation.AddSounds).
-                            if (resource.TryGetGeneratorSound(command.Reference, out _))
+                            if (resource.TryGetGeneratorSound(command.Reference, out var outgoing))
                             {
-                                cues.Add(new RoutineSoundCue(at, Array.Empty<int>(), OpKillGenerator, Generator: command.Reference, TargetStepTicks: step));
+                                cues.Add(new RoutineSoundCue(at, Array.Empty<int>(), OpKillGenerator, Generator: command.Reference, TargetStepTicks: step,
+                                    FadeTicks: outgoing.Life));
                             }
 
                             if (resource.TryGetGeneratorSound(command.Reference2, out var replacement))
                             {
                                 cues.Add(new RoutineSoundCue(at, new[] { replacement.SoundId }, OpSpawnGenerator, Held: held, Generator: command.Reference2, TargetStepTicks: step,
-                                    TargetSide: replacement.RidesTarget));
+                                    TargetSide: replacement.RidesTarget, FadeTicks: replacement.Life));
                             }
 
                             break;
-                        case SceneCommandKind.KillGenerator when resource.TryGetGeneratorSound(command.Reference, out _):
-                            // A release's stop routine kills its chant's sound (stwh: gn2s, #804).
-                            cues.Add(new RoutineSoundCue(at, Array.Empty<int>(), OpKillGenerator, Generator: command.Reference, TargetStepTicks: step));
+                        case SceneCommandKind.KillGenerator when resource.TryGetGeneratorSound(command.Reference, out var killed):
+                            // A release's stop routine kills its chant's sound (stwh: gn2s, #804); a killed sound dies away over
+                            // the generator's life (#876).
+                            cues.Add(new RoutineSoundCue(at, Array.Empty<int>(), OpKillGenerator, Generator: command.Reference, TargetStepTicks: step,
+                                FadeTicks: killed.Life));
                             break;
                         case SceneCommandKind.Sound when commands && resource.TryGetSound(command.Reference, out int sound):
                             cues.Add(new RoutineSoundCue(at, new[] { sound }, command.Opcode, Held: held, TargetStepTicks: step));

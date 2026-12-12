@@ -245,6 +245,7 @@ namespace Gordian.Engine.Tests.Ui
             h.Choose(StockUiMogHouse.LayoutButton);
             Assert.False(h.Menus.MogHouseLayout.Active);
             Assert.Empty(h.House.Sent);
+            Assert.Empty(h.Notices); // retail does nothing visible there (#951)
         }
 
         [Fact]
@@ -505,6 +506,8 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(("t9", "h42"), StockUiMenuHelpBar.Of(main, id => $"t{id}", id => $"h{id}"));
             h.Menus.Activate();
             Assert.Same(main, h.Menus.Top);
+            // Retail prints nothing either (#951): not "Map is not available.", the row's DAT label.
+            Assert.Empty(h.Notices);
         }
 
         /// <summary>
@@ -730,6 +733,9 @@ namespace Gordian.Engine.Tests.Ui
             Assert.True(menu.IsGreyed(StockUiMogHouse.RemodelButton));
             h.Choose(StockUiMogHouse.LayoutButton);
             Assert.False(h.Menus.MogHouseLayout.Active);
+            h.Choose(StockUiMogHouse.RemodelButton);
+            Assert.Same(menu, h.Menus.Top);
+            Assert.Empty(h.Notices); // both greyed rows are silent, as retail's (#951)
 
             h.House.Sent.Clear();
             h.Choose(StockUiMogHouse.OpenHouseButton);

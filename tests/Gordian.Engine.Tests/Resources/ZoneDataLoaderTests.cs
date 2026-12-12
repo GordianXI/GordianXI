@@ -241,13 +241,23 @@ namespace Gordian.Engine.Tests.Resources
                 BuildChunk(DatSectionType.ParticleGenerator, BuildLinkedGeneratorPayload("cld_", 50f, followCamera: true), "cld1"),
                 BuildChunk(DatSectionType.ParticleGenerator, BuildLinkedGeneratorPayload("cld_", 53f, followCamera: true), "cld2"),
                 BuildChunk(DatSectionType.ParticleGenerator, BuildLinkedGeneratorPayload("cld_", 0f, followCamera: false), "cldx"),
-                BuildChunk(DatSectionType.ParticleGenerator, BuildLinkedGeneratorPayload("rain", 0f, followCamera: true), "~1cl"),
+                // A finite-life camera-following mesh is a weather emitter, not a shell.
+                BuildChunk(DatSectionType.ParticleGenerator, BuildLinkedGeneratorPayload("rain", 0f, followCamera: true, lifeSpan: 60), "~1cl"),
+                BuildChunk(DatSectionType.End, Array.Empty<byte>(), "end"),
+                // A never-expiring one is a shell whatever its mesh's name: the rain clouds `rain_a01` (#1025).
+                BuildChunk(DatSectionType.Directory, Array.Empty<byte>(), "rain"),
+                BuildChunk(DatSectionType.ZoneMesh, BuildSyntheticZoneMeshPayload("rain_a01", "rain    rain_a01"), "rain"),
+                BuildChunk(DatSectionType.ParticleGenerator, BuildLinkedGeneratorPayload("rain", 0f, followCamera: true), "~4cl"),
                 BuildChunk(DatSectionType.End, Array.Empty<byte>(), "end"),
                 BuildChunk(DatSectionType.End, Array.Empty<byte>(), "end"));
 
             var zone = ZoneDataLoader.ParseZoneContainer(dat, 4);
 
-            var clouds = zone.WeatherSkyLayers.Where(l => !l.IsCelestial).OrderBy(l => l.GeneratorId).ToList();
+            var rainShell = Assert.Single(zone.WeatherSkyLayers, l => l.WeatherIds.Contains("rain"));
+            Assert.Equal("~4cl", rainShell.GeneratorId);
+            Assert.Equal("rain_a01", rainShell.Name);
+
+            var clouds = zone.WeatherSkyLayers.Where(l => !l.IsCelestial && l.WeatherIds.Contains("fine")).OrderBy(l => l.GeneratorId).ToList();
             Assert.Equal(new[] { "cld1", "cld2" }, clouds.Select(l => l.GeneratorId));
             Assert.All(clouds, c =>
             {
@@ -352,7 +362,8 @@ namespace Gordian.Engine.Tests.Resources
             ParticleLinkedDataType linkedType = ParticleLinkedDataType.StaticMesh,
             float baseZ = 0f,
             bool followCamera = false,
-            ParticleAttachType attach = ParticleAttachType.None)
+            ParticleAttachType attach = ParticleAttachType.None,
+            ushort lifeSpan = 0)
         {
             byte[] payload = new byte[0x100];
             payload[0] = (byte)attach;
@@ -363,6 +374,7 @@ namespace Gordian.Engine.Tests.Resources
             BinaryPrimitives.WriteSingleLittleEndian(payload.AsSpan(0x80 + 24, 4), baseY);
             BinaryPrimitives.WriteSingleLittleEndian(payload.AsSpan(0x80 + 28, 4), baseZ);
             payload[0x80 + 33] = (byte)linkedType;
+            BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(0x80 + 34, 2), lifeSpan);
             return payload;
         }
 

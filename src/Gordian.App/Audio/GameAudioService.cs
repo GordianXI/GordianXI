@@ -35,6 +35,9 @@ namespace Gordian.App.Audio
         private static volatile bool _created;
 
         private readonly AudioEngine _engine;
+
+        /// <summary>The engine every sound plays through (the cutscene capture taps its mix).</summary>
+        public AudioEngine Engine => _engine;
         // Replaced together when the app switches FFXI installs (#665, UseResources); read once per use.
         private volatile SoundLibrary? _library;
         private volatile ResourceManager? _resources;
@@ -208,11 +211,14 @@ namespace Gordian.App.Audio
 
         /// <summary>
         /// Per-frame update from the owning viewport's render loop: the listener (camera), the zone, music and ambience.
+        /// <paramref name="listenerIndoors"/>: the floor under the camera links a sub-environment (a cave, a tunnel, a house),
+        /// where the zone's indoor ambient loop plays (#1026); null while that is not known yet (the zone not shown), which
+        /// holds the ambient loop back.
         /// </summary>
-        public void Update(object owner, CharacterSession? session, ViewportCamera camera, double deltaSeconds) =>
-            Update(owner, session, camera, deltaSeconds, titleMusic: false);
+        public void Update(object owner, CharacterSession? session, ViewportCamera camera, double deltaSeconds, bool? listenerIndoors) =>
+            Update(owner, session, camera, deltaSeconds, titleMusic: false, listenerIndoors);
 
-        private void Update(object owner, CharacterSession? session, ViewportCamera camera, double deltaSeconds, bool titleMusic)
+        private void Update(object owner, CharacterSession? session, ViewportCamera camera, double deltaSeconds, bool titleMusic, bool? listenerIndoors = null)
         {
             // The multi-box policy (#265): a viewport showing the preferred character takes the sound.
             SoundControlSettings controls = SoundControls.Current;
@@ -265,7 +271,7 @@ namespace Gordian.App.Audio
             }
 
             float hour = world.GetTimeOfDayHours(DateTime.UtcNow);
-            UpdateAmbient(world, hour);
+            if (listenerIndoors is { } indoors) UpdateAmbient(world.WeatherId, hour, indoors);
             UpdateFootsteps(world, session.LocalPlayer.ServerId);
             UpdateActionSounds(world);
             PlaySceneSounds(session.Events.Presentation);
@@ -277,7 +283,7 @@ namespace Gordian.App.Audio
             PlayZoneRoutineSounds(world, zone);
             PlayDoorSounds(world);
 
-            _emitters.Update(_listenerPosition, hour / 24f);
+            _emitters.Update(_listenerPosition, hour / 24f, _zoneSounds.GeneratorWeather(world.WeatherId));
         }
 
         /// <summary>
@@ -652,12 +658,26 @@ namespace Gordian.App.Audio
         public const float ActionSoundGain = 0.685f;
 
         /// <summary>
-        /// How fast a sound dies away once the action kills its sound generator (#876, op 0x1E), in dB per second. Retail
-        /// under Wine on local LSB (2026-12-08): Yonin's first tone (42018, killed 2 ticks after it starts) falls in a
-        /// straight line in dB from its start, 18.5 and 19.3 dB a second in two takes (the file's gain per 50 ms window),
-        /// where GordianXI played the whole file at full level.
+        /// How far a sound falls over its generator's particle life once the action kills the generator (#876, op 0x1E and
+        /// the outgoing generator of 0x3F), in dB: it dies away in a straight line in dB, <see cref="KilledSoundDecayRate"/>.
+        /// Retail under Wine on local LSB (2026-12-08): Yonin's first tone (42018, generator <c>2018</c>, life 160 frames,
+        /// killed 2 ticks after it starts) falls 18.5 and 19.3 dB a second in two takes (the file's gain per 50 ms window), 50 dB
+        /// over 2.67 s. The other kills of the #876 survey (2026-12-06 recordings) fit a fast fade over a short life: Sudden
+        /// Lunge's <c>2157</c> / <c>2139</c> (life 20) and the dip at +2.75 s, Magic Hammer's <c>3074</c> (10), Dread Spikes'
+        /// <c>se47</c> (20) and its 0.1 s notch, Upheaval's <c>2043</c> (1: a cut). The lives in the install run from 1 to 200
+        /// frames on the 589 action sound generators their own files kill; 161 of the 178 never killed have the default 60.
         /// </summary>
-        public const float KilledSoundDecayDecibelsPerSecond = 19f;
+        public const float KilledSoundFadeDecibels = 50f;
+
+        /// <summary>The fall of a killed generator's sound when its life is unknown (0): Yonin's, 19 dB a second.</summary>
+        public const float KilledSoundDefaultDecibelsPerSecond = 19f;
+
+        /// <summary>
+        /// The dB per second a killed generator's sound falls: <see cref="KilledSoundFadeDecibels"/> over its life
+        /// (<paramref name="lifeFrames"/>, 60 a second), or <see cref="KilledSoundDefaultDecibelsPerSecond"/> without one.
+        /// </summary>
+        public static float KilledSoundDecayRate(int lifeFrames) =>
+            lifeFrames > 0 ? KilledSoundFadeDecibels * 60f / lifeFrames : KilledSoundDefaultDecibelsPerSecond;
 
         private ActionSoundTracker? _actionSoundTracker;
 
@@ -715,7 +735,7 @@ namespace Gordian.App.Audio
         /// Plays a sound generator's sound (#876) and keeps its handle, so the action's kill of that generator lets it die
         /// away (<see cref="KillGeneratorSounds"/>). One killed while it was being decoded dies away from its start.
         /// </summary>
-        private async Task PlayGeneratorSoundAsync((uint Actor, string Generator) key, int soundId, AudioEmitter emitter)
+        private async Task PlayGeneratorSoundAsync((uint Actor, string Generator) key, int soundId, AudioEmitter emitter, int lifeFrames)
         {
             var ticket = _generatorSounds.Begin(key);
             int handle = await PlayEffectAsync(soundId, AudioCategory.Effects, ActionSoundGain, emitter, loop: false).ConfigureAwait(false);
@@ -723,16 +743,17 @@ namespace Gordian.App.Audio
             {
                 // Sounds whose kill never came (the action cut short, the actor out of hearing) are let go once they end.
                 _generatorSounds.ForgetEnded(_engine.Mixer.IsPlaying);
-                DecayHandles(_generatorSounds.Add(ticket, handle, replace: false));
+                DecayHandles(_generatorSounds.Add(ticket, handle, replace: false), lifeFrames);
             }
         }
 
-        /// <summary>The action killed a sound generator (op 0x1E): its sounds die away (#876).</summary>
-        private void KillGeneratorSounds((uint Actor, string Generator) key) => DecayHandles(_generatorSounds.Stop(key));
+        /// <summary>The action killed a sound generator (op 0x1E): its sounds die away over its life (#876).</summary>
+        private void KillGeneratorSounds((uint Actor, string Generator) key, int lifeFrames) => DecayHandles(_generatorSounds.Stop(key), lifeFrames);
 
-        private void DecayHandles(IReadOnlyList<int> handles)
+        private void DecayHandles(IReadOnlyList<int> handles, int lifeFrames)
         {
-            foreach (int handle in handles) _engine.Mixer.Decay(handle, KilledSoundDecayDecibelsPerSecond);
+            float rate = KilledSoundDecayRate(lifeFrames);
+            foreach (int handle in handles) _engine.Mixer.Decay(handle, rate);
         }
 
         /// <summary>Stops a held sound: its generator was killed, or the action holding it is over.</summary>
@@ -780,6 +801,7 @@ namespace Gordian.App.Audio
                 id => world.TryGetByServerId(id, out WorldEntity? e) ? ActionSoundTracker.Snapshot(e) : null, _actionEvents);
             foreach (ActionSoundEvent sound in _actionEvents)
             {
+                if (!sound.Stop) GordianLog.Debug(LogCategories.Audio, $"Action sound {sound.SoundId} plays (actor {sound.Actor:X8}, held by {sound.HeldBy:X8}).");
                 var emitter = new AudioEmitter(sound.Position, ActionSoundRange.Near, ActionSoundRange.Far);
                 if (sound.Stop && sound.HeldBy != 0)
                 {
@@ -787,7 +809,7 @@ namespace Gordian.App.Audio
                 }
                 else if (sound.Stop)
                 {
-                    KillGeneratorSounds((sound.Actor, sound.Generator));
+                    KillGeneratorSounds((sound.Actor, sound.Generator), sound.FadeTicks);
                 }
                 else if (sound.HeldBy != 0)
                 {
@@ -795,7 +817,7 @@ namespace Gordian.App.Audio
                 }
                 else if (sound.Actor != 0 && sound.Generator.Length > 0)
                 {
-                    _ = PlayGeneratorSoundAsync((sound.Actor, sound.Generator), sound.SoundId, emitter);
+                    _ = PlayGeneratorSoundAsync((sound.Actor, sound.Generator), sound.SoundId, emitter, sound.FadeTicks);
                 }
                 else
                 {
@@ -1175,8 +1197,9 @@ namespace Gordian.App.Audio
                     }
 
                     DatDirectoryNode tree = DatDirectoryTree.Build(dat);
-                    ZoneSoundTable table = ZoneSoundTable.Read(tree);
-                    List<ZoneSoundEmitter> emitters = ZoneSoundEmitterDecoder.Read(tree);
+                    var generatorSounds = new HashSet<DatResourceEntry>();
+                    List<ZoneSoundEmitter> emitters = ZoneSoundEmitterDecoder.Read(tree, generatorSounds);
+                    ZoneSoundTable table = ZoneSoundTable.Read(tree, generatorSounds);
                     if (Volatile.Read(ref _zoneLoadToken) == token)
                     {
                         _zoneSounds = table;
@@ -1191,16 +1214,16 @@ namespace Gordian.App.Audio
             });
         }
 
-        private void UpdateAmbient(WorldState world, float hour)
+        private void UpdateAmbient(string weather, float hour, bool indoors)
         {
-            string weather = world.WeatherId;
             int minute = (int)(hour * 60f) % 1440;
-            int wanted = _zoneSounds.AmbientSound(weather, minute, false, VanaTime.GetCanonicalWeatherCategory(weather));
+            int wanted = _zoneSounds.AmbientSound(weather, minute, indoors);
             if (wanted == _ambientSound)
             {
                 return;
             }
 
+            GordianLog.Info(LogCategories.Audio, $"Ambient loop: weather {weather}{(indoors ? ", indoors" : "")}, {minute / 60:00}:{minute % 60:00} → sound {wanted} (was {_ambientSound}).");
             _ambientSound = wanted;
             StopAmbient(AmbientFadeSeconds);
             if (wanted == 0)

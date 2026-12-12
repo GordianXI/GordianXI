@@ -20,7 +20,8 @@ namespace Gordian.Engine.Ui
     /// One row of the shop's Buy or Sell list: the item, its unit price (the shop's price on the Buy list; the
     /// appraisal, once known, on the Sell list), how many are held (Sell list), and where it lives: the shop slot
     /// (<see cref="ShopIndex"/>, sent in 0x083) or the inventory slot (<see cref="Slot"/>, sent in 0x084).
-    /// <see cref="Greyed"/> rows cannot be sold (the item's NoSale flag); Confirm on them posts why.
+    /// <see cref="Greyed"/> rows cannot be taken: a Buy row dearer than the gil in hand, a Sell row the shop will not buy (the
+    /// item's NoSale flag); Confirm on them only buzzes (#1012).
     /// </summary>
     public readonly record struct StockUiShopRow(ushort ItemId, string Name, uint Price, uint Count, int ShopIndex, byte Slot,
         int StackSize, bool Greyed = false);
@@ -51,9 +52,32 @@ namespace Gordian.Engine.Ui
     /// </summary>
     public static class StockUiShop
     {
-        /// <summary>The Buy / Sell window (its "shopbuy"/"shopsell" siblings are the same frame with Cancel).</summary>
+        /// <summary>The Buy / Sell window.</summary>
         public const string MenuName = "shopmain";
         public const int BuyButton = 1, SellButton = 2;
+
+        /// <summary>
+        /// The last step of a purchase or a sale (#1011): "shopbuy" (Buy / Cancel) and "shopsell" (Sell / Cancel), the Buy / Sell
+        /// window's frame at its place with the label sprites swapped. Retail opens one after the count (a single item to sell
+        /// skips the count), with the cursor on Cancel, so a stray Confirm spends nothing (local LSB, 2026-12-10, Bastok Markets).
+        /// </summary>
+        public const string ConfirmBuyMenu = "shopbuy", ConfirmSellMenu = "shopsell";
+        public const int ConfirmButton = 1, ConfirmCancelButton = 2;
+
+        /// <summary>
+        /// The help bar over the shop's lists (#1010; ROM/165/76 and ROM/165/75): title 12 "Shop", and help 47 "Purchase
+        /// merchandise." over the Buy list, 48 "Sell merchandise." over the Sell list. The count prompt keeps them (retail,
+        /// local LSB 2026-12-10), and so does Buy / Cancel (its buttons' own help, 464 "Purchase this merchandise?" and the
+        /// search window's 421, never shows); the count's own "No. of Items" / "Set the number of items." never shows in a shop.
+        /// </summary>
+        public const int TitleShop = 12, HelpBuyList = 47, HelpSellList = 48;
+
+        /// <summary>
+        /// How far (yalms, on the ground) the character may walk from the merchant before the shop closes (#1011): retail's
+        /// shop was still open at 5.7 yalms from Olwyn (Bastok Markets) and gone at 7.2 (local LSB, 2026-12-10). PROVISIONAL
+        /// within that range; 6 is the talk range.
+        /// </summary>
+        public const float ReachYalms = 6f;
 
         /// <summary>The item list window: ten rows with icon slots.</summary>
         public const string ListMenu = "shop";
@@ -81,14 +105,32 @@ namespace Gordian.Engine.Ui
         /// <summary>The item flag that bars selling to vendors (LandSandBoat's ItemFlag::NoSale).</summary>
         public const uint NoSaleFlag = 0x1000;
 
+        /// <summary>
+        /// The help bar's title and help ids (ROM/165/76, ROM/165/75; -1 for none) over a shop window, or null when
+        /// <paramref name="top"/> is not one of the shops' lists, counts or confirm windows (#1010). Over a list: "Shop" with
+        /// "Purchase merchandise." or "Sell merchandise.", or "Guild Shop" with an empty help line. The count and Buy / Cancel
+        /// keep the shop's title with the list's line, the guild's with the NPC shop's lines (retail, local LSB 2026-12-10).
+        /// </summary>
+        public static (int Title, int Help)? HelpBarIds(StockUiOpenMenu top)
+        {
+            if (top.ShopSide is not { } side) return null;
+            int title = top.IsGuild ? StockUiGuildShop.TitleGuildShop : TitleShop;
+            int listHelp = side == StockUiShopSide.Buy ? HelpBuyList : HelpSellList;
+            if (top.IsQuantity || top.IsShopConfirm) return (title, listHelp);
+            return (title, top.IsGuild ? -1 : listHelp);
+        }
+
         /// <summary>The value 0x083 carries as ShopNo for a shop list number (the capture's 00 04 for list 4).</summary>
         public static ushort ShopNo(ushort shopListNum) => unchecked((ushort)(shopListNum << 8));
 
         /// <summary>A gil amount with thousands separators.</summary>
         public static string FormatGil(uint gil) => gil.ToString("N0", CultureInfo.InvariantCulture);
 
+        /// <summary>What follows a gil amount: " G".</summary>
+        public const string GilSuffix = " G";
+
         /// <summary>A price or the gil in hand as the shop windows print it: "99,997,058 G" (the maintainer's capture, 2026-09-28).</summary>
-        public static string FormatPrice(uint gil) => FormatGil(gil) + " G";
+        public static string FormatPrice(uint gil) => FormatGil(gil) + GilSuffix;
 
         /// <summary>The name the item info window shows: the full log name ("Ronfaure chestnut", "Bunch of San d'Orian grapes"), else the short one.</summary>
         public static string LongName(ItemRecord record) => string.IsNullOrWhiteSpace(record.LogName) ? record.Name : record.LogName;
@@ -111,10 +153,11 @@ namespace Gordian.Engine.Ui
         /// <summary>
         /// Retail's line after a purchase, printed by the client on 0x03F ("You buy 12 Ronfaure chestnuts from the
         /// shop."; the server sends no message for it), and after a sale (0x009 message 232, "You sell a Ronfaure
-        /// chestnut to the shop."). From the maintainer's capture, 2026-09-28.
+        /// chestnut to the shop."). From the maintainer's capture, 2026-09-28. The item's name is an item run, green as
+        /// retail draws it (#1016).
         /// </summary>
-        public static string BuyMessage(ItemRecord record, uint count) => $"You buy {DescribeCount(record, count)} from the shop.";
-        public static string SellMessage(ItemRecord record, uint count) => $"You sell {DescribeCount(record, count)} to the shop.";
+        public static ChatLogText BuyLine(ItemRecord record, uint count) => ChatLogItemText.Describe("You buy ", record, count, " from the shop.");
+        public static ChatLogText SellLine(ItemRecord record, uint count) => ChatLogItemText.Describe("You sell ", record, count, " to the shop.");
 
         /// <summary>The character's gil: the count of inventory slot 0 when it holds item 65535, else 0.</summary>
         public static uint Gil(InventoryState? inventory) => inventory?.Gil ?? 0;
@@ -126,14 +169,18 @@ namespace Gordian.Engine.Ui
             return record ?? new ItemRecord { ItemId = itemId, Name = ItemNameResolver.Resolve(itemId), StackSize = 1 };
         }
 
-        /// <summary>The Buy list: the shop's items in shop-slot order.</summary>
-        public static List<StockUiShopRow> BuyRows(IReadOnlyList<ShopItemEntry> items, Func<ushort, ItemRecord?>? lookup)
+        /// <summary>
+        /// The Buy list: the shop's items in shop-slot order, those dearer than <paramref name="gil"/> greyed (retail, local LSB
+        /// 2026-12-10, #1010).
+        /// </summary>
+        public static List<StockUiShopRow> BuyRows(IReadOnlyList<ShopItemEntry> items, Func<ushort, ItemRecord?>? lookup, uint gil)
         {
             var rows = new List<StockUiShopRow>(items.Count);
             foreach (var item in items)
             {
                 var record = Lookup(lookup, item.ItemId);
-                rows.Add(new StockUiShopRow(item.ItemId, record.Name, item.Price, 0, item.ShopIndex, 0, Math.Max(1, (int)record.StackSize)));
+                rows.Add(new StockUiShopRow(item.ItemId, record.Name, item.Price, 0, item.ShopIndex, 0, Math.Max(1, (int)record.StackSize),
+                    Greyed: item.Price > gil));
             }
             rows.Sort((a, b) => a.ShopIndex.CompareTo(b.ShopIndex));
             return rows;

@@ -793,16 +793,28 @@ namespace Gordian.App
             // A hidden stock chat (#29, /stockui) takes no keys: they go to the game (or whatever replaces the chat).
             bool chatHidden = session.ActionService.UiVisibility.IsHidden(StockUiElement.Chat);
             if (chatHidden && chat.Input.IsOpen) chat.Input.Cancel();
-            // A macro title, line or book name, or an equipment set's Change Name (#339, #384, #400) being typed owns the keyboard
-            // as the chat line does: one shared field.
+            // A macro title, line or book name, an equipment set's Change Name or a Price Set (#339, #384, #400, #90) being typed
+            // owns the keyboard as the chat line does: one shared field. Price Set's field passes the game's keys on (#944): the
+            // arrow keys go to the game input, where they step the price (HandleKey returns false for them and they go on
+            // below), and "/" opens the chat line, which then owns the keyboard (Escape closes the line first, then Price Set). Only
+            // such a field gives way to an open chat line; any other field keeps the keyboard.
             var macroField = session.ActionService.Menus.MacroField;
-            if (macroField.IsOpen)
+            if (macroField.OwnsKeyboard(chat.Input.IsOpen))
             {
-                if (typed) return;
+                if (typed)
+                {
+                    // The character's text input follows into the line just opened (OnGameTextInput).
+                    if (!chatHidden && macroField.OpensChatWith(e.KeySymbol)) chat.Input.Open();
+                    return;
+                }
+                bool fieldKey = true;
                 if (gKey == GordianKey.V && mods == InputModifiers.Control) _ = PasteIntoFieldAsync(macroField);
-                else macroField.HandleKey(gKey, mods);
-                e.Handled = true;
-                return;
+                else fieldKey = macroField.HandleKey(gKey, mods);
+                if (fieldKey)
+                {
+                    e.Handled = true;
+                    return;
+                }
             }
             if (chat.Input.IsOpen)
             {
@@ -898,7 +910,8 @@ namespace Gordian.App
                 return;
             }
             var textSession = _viewModel?.ActiveTab?.Session;
-            if (textSession?.ActionService.Menus.MacroField is { IsOpen: true } field)
+            // A chat line opened over a field that passes the game's keys (Price Set, #944) takes the text before that field.
+            if (textSession?.ActionService.Menus.MacroField is { } field && field.OwnsKeyboard(textSession.Chat.Input.IsOpen))
             {
                 if (!string.IsNullOrEmpty(e.Text)) field.InsertText(e.Text);
                 e.Handled = true;

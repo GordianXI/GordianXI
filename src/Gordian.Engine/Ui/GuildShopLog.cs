@@ -30,24 +30,30 @@ namespace Gordian.Engine.Ui
         /// stock and <c>Trade</c> the amount bought or sold; a sale of 0 means the guild's stock is full, and a negative
         /// amount a partial sale. The texts of the failures are the ones XiPackets quotes from the client.
         /// </summary>
-        public static IEnumerable<string> FormatTransaction(GuildTransaction t, Func<ushort, ItemRecord?>? itemLookup, ClientMessageController? messages = null) =>
-            ChatLogItemText.Texts(FormatTransactionRich(t, itemLookup, messages));
+        public static IEnumerable<string> FormatTransaction(GuildTransaction t, Func<ushort, ItemRecord?>? itemLookup, ClientMessageController? messages = null)
+        {
+            foreach (var line in TransactionLines(t, itemLookup, messages, DateTime.Now)) yield return line.Text;
+        }
 
-        /// <summary><see cref="FormatTransaction"/> with the item's name as an item run (#633).</summary>
-        public static IEnumerable<ChatLogText> FormatTransactionRich(GuildTransaction t, Func<ushort, ItemRecord?>? itemLookup, ClientMessageController? messages = null)
+        /// <summary>
+        /// <see cref="FormatTransaction"/> as log lines, the item's name as an item run (#633). The purchase or sale itself
+        /// is retail's pale yellow, as an NPC shop's ("You sell a chunk of silver ore to the guild.", local LSB 2026-12-10,
+        /// #1016); the failures and the stock-full note stay white (PROVISIONAL: not seen in retail).
+        /// </summary>
+        public static IEnumerable<ChatLogLine> TransactionLines(GuildTransaction t, Func<ushort, ItemRecord?>? itemLookup, ClientMessageController? messages, DateTime now)
         {
             ArgumentNullException.ThrowIfNull(t);
             if (t.ItemId == 0)
             {
-                yield return ChatLogText.Plain(t.IsPurchase && t.Trade == -3 ? "Please wait longer before making another purchase."
+                yield return new ChatLogLine(ChatLogChannel.System, t.IsPurchase && t.Trade == -3 ? "Please wait longer before making another purchase."
                     : t.IsPurchase && t.Trade == -5 ? "Transaction cancelled. You can only hold one item of that type."
-                    : "You were unable to carry out that transaction.");
+                    : "You were unable to carry out that transaction.", now);
                 yield break;
             }
 
             if (!t.IsPurchase && t.Trade == 0)
             {
-                yield return ChatLogText.Plain("The guild would not buy that from you. Its stock of that item is full.");
+                yield return new ChatLogLine(ChatLogChannel.System, "The guild would not buy that from you. Its stock of that item is full.", now);
                 yield break;
             }
 
@@ -56,16 +62,17 @@ namespace Gordian.Engine.Ui
             var lines = messages?.FormatTableMessageRich(id, new[] { (int)t.ItemId, quantity });
             if (lines is { Count: > 0 })
             {
-                foreach (var line in lines) yield return line;
+                foreach (var line in lines) yield return new ChatLogLine(ChatLogChannel.Echo, line, now);
             }
             else
             {
                 var record = StockUiShop.Lookup(itemLookup, t.ItemId);
-                yield return t.IsPurchase ? ChatLogItemText.Describe("You buy ", record, (uint)quantity, " from the guild.")
-                    : ChatLogItemText.Describe("You sell ", record, (uint)quantity, " to the guild.");
+                yield return new ChatLogLine(ChatLogChannel.Echo, t.IsPurchase ? ChatLogItemText.Describe("You buy ", record, (uint)quantity, " from the guild.")
+                    : ChatLogItemText.Describe("You sell ", record, (uint)quantity, " to the guild."), now);
             }
 
-            if (!t.IsPurchase && t.Trade < 0) yield return ChatLogText.Plain("The guild could not purchase the full amount. Its stock of that item became full.");
+            if (!t.IsPurchase && t.Trade < 0)
+                yield return new ChatLogLine(ChatLogChannel.System, "The guild could not purchase the full amount. Its stock of that item became full.", now);
         }
 
         /// <summary>Lines for a complete stock list: what the guild sells (<paramref name="sells"/>) or buys.</summary>

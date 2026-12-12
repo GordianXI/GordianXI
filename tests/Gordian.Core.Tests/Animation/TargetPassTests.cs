@@ -268,11 +268,11 @@ namespace Gordian.Core.Tests.Animation
         }
 
         /// <summary>
-        /// Guard: <see cref="MotionRoutine.WithResultTicks"/> copies every property but the two result ones as they are, so a
-        /// property added to <see cref="MotionRoutine"/> later is not lost on several-target actions.
+        /// Guard: <see cref="MotionRoutine.Retimed"/> without a segment map copies every property but the two result ones as
+        /// they are, so a property added to <see cref="MotionRoutine"/> later is not lost on several-target actions.
         /// </summary>
         [Fact]
-        public void WithResultTicks_CopiesEveryOtherProperty()
+        public void Retimed_CopiesEveryOtherProperty()
         {
             var routine = new MotionRoutine
             {
@@ -281,8 +281,9 @@ namespace Gordian.Core.Tests.Animation
                 WeaponChanges = new[] { new WeaponVisibilityChange(2, 0, true) }, ControlLocks = new[] { new ControlLock(0, 60) },
             };
 
-            var copy = routine.WithResultTicks(t => t * 2);
+            var copy = routine.Retimed(t => t * 2);
 
+            Assert.Same(routine.Segments, copy.Segments);
             Assert.Equal(new[] { 200 }, copy.HitTicks);
             Assert.Equal(20, copy.HitTargetStepTicks);
             foreach (var property in typeof(MotionRoutine).GetProperties())

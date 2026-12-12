@@ -221,6 +221,11 @@ namespace Gordian.App.Graphics
                 session.ActionService.MountName = i => mountStrings.TryGetString(DMsgCategory.MountNames, i, out var name) ? name : null;
                 session.ActionService.MountHelp = i => mountStrings.TryGetString(DMsgCategory.MountHelp, i, out var help) ? help : null;
             }
+            if (menus.PlayerMapPoint == null)
+            {
+                // Where a map marker being placed starts (#1029): the character's map point on the map shown.
+                menus.PlayerMapPoint = (zone, map) => PlayerMapPoint(session, zone, map);
+            }
             if (session.ActionService.MapSquare == null)
             {
                 // The <pos> placeholder (#387): the character's map grid square, as the compass shows it.
@@ -315,6 +320,7 @@ namespace Gordian.App.Graphics
                 StockUiTargetWindow.DrawCursor(renderer, library, tip, Layout.EffectiveScale, now, SubTargetTint(session.ActionService.SubTargetBand));
             }
             // The Map window's map goes under the party, log and target windows (retail round 1 image-4: the chat over the map).
+            _mapDrawn = false;
             if (!zoning && !cutscene && (_hiddenElements & StockUiElement.Menus) == 0) DrawMap(renderer, library, session, width, height);
             // The event map (#168) likewise goes over the scene and under the HUD, in a cutscene too (the intro's map tutorial).
             if (!zoning) DrawEventMap(renderer, library, session, width, height);
@@ -324,10 +330,12 @@ namespace Gordian.App.Graphics
             }
             else if (!cutscene)
             {
+                _rollColumns.Clear();
                 var party = DrawPartyWindow(renderer, library, session, groups, width, height);
                 _partyPlacement = party?.Placement;
                 DrawAllianceWindows(renderer, library, session, groups, width, height);
                 DrawLogWindows(renderer, library, session, party, width, height);
+                DrawRollColumns(renderer);
                 if (party?.Pet is { } petRow) DrawPetRow(renderer, session, petRow);
                 DrawTargetWindow(renderer, library, session, party?.Placement, ownParty, width, height);
                 DrawStatusIcons(renderer, library, session, width, height);
@@ -353,6 +361,7 @@ namespace Gordian.App.Graphics
                 }
                 DrawMogHouseLayout(renderer, library, menus, width, height);
                 DrawMenus(renderer, library, session, menus, width, height);
+                if ((_hiddenElements & StockUiElement.Menus) == 0) DrawEventWindows(renderer, library, session, menus, width, height);
                 if (!cutscene && (_hiddenElements & StockUiElement.Menus) == 0) DrawActionHelpBar(renderer, library, session, width, height);
                 if (!cutscene) DrawMacros(renderer, library, session, width, height);
                 if (!cutscene && (_hiddenElements & StockUiElement.Menus) == 0)
@@ -368,7 +377,10 @@ namespace Gordian.App.Graphics
                 }
                 if (!cutscene && Drag.Unlocked) DrawResizePlaceholders(renderer, library, session, width, height);
                 // The server's FreezeFlag (S2C 0x037) removes the compass while it holds the player (XiPackets, #511).
-                if (!cutscene && (_hiddenElements & StockUiElement.Compass) == 0 && !session.LocalPlayer.IsServerFrozen)
+                // Nor is it drawn over the Map window's map (#1030: retail).
+                // The full-screen log covers it (retail, 2026-12-11, #1083).
+                if (!cutscene && (_hiddenElements & StockUiElement.Compass) == 0 && !session.LocalPlayer.IsServerFrozen && !_mapDrawn
+                    && !session.Chat.FullLogOpen)
                 {
                     DrawCompass(renderer, library, session, coverFrom, width, height);
                 }
@@ -484,14 +496,15 @@ namespace Gordian.App.Graphics
                 // A cursor over menus left on screen (Switch Target, #770) keeps the menu's own help bar (retail, 2026-12-03).
                 if (picking.Menus == Gordian.Engine.Actions.SubTargetMenus.Stay) return;
                 // All three lines confirmed as retail's (the maintainer's round 2 check, 2026-10-12); Trade brings its own
-                // "Select target to trade with." (retail on local LSB, 2026-12-03, #756).
+                // "Select target to trade with." (retail on local LSB, 2026-12-03, #756), and an item from the Items windows
+                // "Items" / "Select target to use item on." (#1090).
                 string line = picking.Help ?? picking.Kind switch
                 {
                     Gordian.Engine.Actions.ActionKind.Spell => "Select target of spell.",
                     Gordian.Engine.Actions.ActionKind.Item => "Select target of item.",
                     _ => "Select target of ability.",
                 };
-                StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, picking.Name, line, Layout.EffectiveScale, width, height);
+                StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, picking.HelpTitle ?? picking.Name, line, Layout.EffectiveScale, width, height);
                 return;
             }
             if (actions.Menus.Suspended || actions.Menus.OpenMenus.LastOrDefault(m => m.IsActionList) is not { } list) return;
@@ -553,11 +566,15 @@ namespace Gordian.App.Graphics
                 return;
             }
             if (menus.MapWindow is not { } map) return;
+            _mapDrawn = true;
             var loaded = LoadZoneMap(map.MapZone, map.MapNumber);
             string zoneName = _resources != null && _resources.TryGetString(DMsgCategory.ZoneNames, map.MapZone, out var name) ? name : string.Empty;
             StockUiMapWindow.Draw(renderer, library, font, _logFont, map, loaded?.Texture, zoneName, Layout.EffectiveScale, width, height, loaded?.Origin,
-                PlayerOnMap(session, map.MapZone, map.MapNumber));
+                PlayerOnMap(session, map.MapZone, map.MapNumber), CharacterGrid(session), menus.MarkerList);
         }
+
+        /// <summary>Whether the Map window's map was drawn this frame: the compass is not drawn over it (#1030).</summary>
+        private bool _mapDrawn;
 
         /// <summary>The zone maps the Map window and the event map have loaded, with where each one's image sits.</summary>
         private readonly Dictionary<(int Zone, int Map), (Gordian.Core.Resources.Graphics.DecodedTexture Texture, Gordian.Core.Resources.Tables.ZoneMapOrigin? Origin)?> _zoneMaps = new();
@@ -610,6 +627,7 @@ namespace Gordian.App.Graphics
         }
 
         private readonly List<StockUiCompassDot> _compassDots = new();
+        private readonly List<(WorldEntity Entity, StockUiCompass.DotKind Kind)> _radarEntities = new();
 
         /// <summary>
         /// The compass above the log (#485): hidden while a window sits in its place (the target command menu and the like),
@@ -629,12 +647,12 @@ namespace Gordian.App.Graphics
             string? grid = null;
             if (world.TryGetByServerId(session.LocalPlayer.ServerId, out var me) && me != null)
             {
-                foreach (var entity in world.GetEntitiesInRadius(me.Position, StockUiCompass.RangeYalms))
+                StockUiCompass.RadarDots(world.GetEntitiesInRadius(me.Position, StockUiCompass.RangeYalms), me, session.Party, _radarEntities);
+                foreach (var (entity, kind) in _radarEntities)
                 {
-                    if (ReferenceEquals(entity, me) || !entity.IsSpawned || !entity.IsDrawn) continue;
                     var offset = entity.Position - me.Position;
                     if (StockUiCompass.DotOffset(offset.X, offset.Z, CameraBearing) is { } at)
-                        _compassDots.Add(new StockUiCompassDot(at, StockUiCompass.Classify(entity.Type)));
+                        _compassDots.Add(new StockUiCompassDot(at, kind));
                 }
                 grid = CompassGrid(world, me.Position);
             }
@@ -655,13 +673,23 @@ namespace Gordian.App.Graphics
         private string? CharacterGrid(CharacterSession session) =>
             session.World.TryGetByServerId(session.LocalPlayer.ServerId, out var me) && me != null ? CompassGrid(session.World, me.Position) : null;
 
-        /// <summary>The character's world x / z when it stands in <paramref name="zone"/> on map <paramref name="mapNumber"/> (#481), else null.</summary>
-        private static (float X, float Z)? PlayerOnMap(CharacterSession session, int zone, int mapNumber)
+        /// <summary>
+        /// The character's world x / z and heading (wire radians, as drawn) when it stands in <paramref name="zone"/> on map
+        /// <paramref name="mapNumber"/> (#481), else null.
+        /// </summary>
+        private static (float X, float Z, float Heading)? PlayerOnMap(CharacterSession session, int zone, int mapNumber)
         {
             var world = session.World;
             if (world.CurrentZoneId != zone || !world.TryGetByServerId(session.LocalPlayer.ServerId, out var me) || me == null) return null;
-            return StockUiMap.FloorOf(world, me.Position) == mapNumber ? (me.Position.X, me.Position.Z) : null;
+            return StockUiMap.FloorOf(world, me.Position) == mapNumber ? (me.Position.X, me.Position.Z, me.RenderHeadingRadians) : null;
         }
+
+        /// <summary>The character's map point (map pixels) on map <paramref name="mapNumber"/> of <paramref name="zone"/>, when it stands there and the map has a known scale.</summary>
+        private (float U, float V)? PlayerMapPoint(CharacterSession session, int zone, int mapNumber) =>
+            PlayerOnMap(session, zone, mapNumber) is { } at && Gordian.Core.Resources.Tables.ZoneMapProjection.ScaleOf(zone, mapNumber) is float scale
+                && ZoneMapOrigin(zone, mapNumber) is { } origin
+                ? Gordian.Core.Resources.Tables.ZoneMapProjection.ToMap(origin, scale, at.X, at.Z)
+                : null;
 
         /// <summary>
         /// Where each zone map's image sits, read from its DAT without decoding the image (the compass's map square). Read from
@@ -694,7 +722,7 @@ namespace Gordian.App.Graphics
             if (_font is not { } font || menus.Suspended || !menus.IsAuctionOpen || menus.OpenMenus.LastOrDefault() is not { } top) return;
             if (menus.OpenMenus.Any(m => m.ItemListKind == StockUiItemListKind.AuctionSell)) return;
             var prompt = top.IsPrompt && menus.OpenMenus.Count > 1 ? top : null;
-            if (StockUiAuctionWindow.HelpBar(prompt != null && !prompt.IsAuctionWindow ? menus.OpenMenus[^2] : top, menus.MenuHelpText) is not { } bar) return;
+            if (StockUiAuctionWindow.HelpBar(prompt != null && !prompt.IsAuctionWindow ? menus.OpenMenus[^2] : top, menus.MenuHelpText, menus.MenuTitleText) is not { } bar) return;
             StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, bar.Title, bar.Help, Layout.EffectiveScale, width, height);
         }
 
@@ -755,9 +783,11 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// The macro palette in play while Ctrl / Alt (LT / RT) is held, and the help bar over it and over the macro windows
-        /// (#339): "Edit Macros" (or "MacroPalette" in play) and "Macro Set &lt;book&gt; (#&lt;set&gt;)", as the maintainer's retail
-        /// captures (2026-10-13) show; over a window whose selected entry has a help line (the book options, Line / Button
-        /// Edit), that line.
+        /// (#339): "MacroPalette" over the book windows, else the macro under the cursor or picked in play (#1081, retail on
+        /// local LSB 2026-12-11; "Edit Macros" in the editors and "MacroPalette" in play when it has no title, and "Edit Macros"
+        /// while a field is typed in), and "Macro Set &lt;book&gt; (#&lt;set&gt;)" beside it, empty over the macro editor, as
+        /// the maintainer's retail captures (2026-10-13) and #1081's show; over a window whose selected entry has a help line
+        /// (the book options, Line / Button Edit), that line.
         /// </summary>
         private void DrawMacros(StockUiRenderer renderer, UiResourceLibrary library, CharacterSession session, uint width, uint height)
         {
@@ -768,25 +798,27 @@ namespace Gordian.App.Graphics
             if (top != null)
             {
                 string? help = top.SelectedButton is { } button && top.HelpTextIdOf(button) >= 0 ? menus.MenuHelpText?.Invoke(top.HelpTextIdOf(button)) : null;
-                string title = top.MacroView is StockUiMacroView.BookList or StockUiMacroView.BookOptions ? StockUiMacroMenus.PaletteTitle : StockUiMacroMenus.EditTitle;
-                if (help == null && top.MacroView is not (StockUiMacroView.BookList or StockUiMacroView.BookOptions)) help = top.MacroSetCaption;
+                string title = top.MacroHelpTitle;
+                if (help == null && top.MacroView is not (StockUiMacroView.BookList or StockUiMacroView.BookOptions or StockUiMacroView.Editor)) help = top.MacroSetCaption;
                 StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, title, help, Layout.EffectiveScale, width, height);
                 return;
             }
             var macros = session.Macros;
             // The same rule as the input tick: the target command menu alone, which stays up while engaged, does not hide the
             // palette (round 2, A22: this check hid it whenever any menu was open, so never while engaged).
-            if (macros.ShownPalette == Gordian.Engine.Macros.MacroPalette.None
+            // One reading of the palette and its pick for the whole frame: the input tick changes them meanwhile.
+            var picked = macros.Picked;
+            if (picked.Palette == Gordian.Engine.Macros.MacroPalette.None
                 || Gordian.Engine.Macros.MacroController.IsBlockedBy(menus, session.Chat, session.ActionService.SubTargeting != null)) return;
             var settings = session.ActionService.UiSettings;
             bool compact = settings.GetValue(StockUiSettingKey.MacroPaletteSize) == 1;
             // Static: always shifted right; Dynamic: while engaged, when retail draws your own HP / MP / TP bars at its left.
             bool shifted = settings.GetValue(StockUiSettingKey.MacroPalettePosition) == 1 || session.ActionService.Combat?.IsEngaged == true;
             // The palette always shows with its help bar, so it goes below that bar at its own size (#621 round 3).
-            StockUiMacroWindow.DrawPlayPalette(renderer, library, font, macros, compact, shifted, Layout.EffectiveScale, width, height,
-                (frame, scale) => BelowHelpBarPush(renderer, library, frame, scale, width, height));
+            StockUiMacroWindow.DrawPlayPalette(renderer, library, font, _logFont, macros, picked, compact, shifted, Layout.EffectiveScale, width, height,
+                Stopwatch.GetTimestamp(), (frame, scale) => BelowHelpBarPush(renderer, library, frame, scale, width, height));
             var library2 = macros.Library;
-            StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, StockUiMacroMenus.PaletteTitle,
+            StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, macros.TitleOf(picked.Palette, picked.Key) ?? StockUiMacroMenus.PaletteTitle,
                 $"Macro Set {library2.GetBookTitle(library2.CurrentBook)} (#{library2.CurrentSet + 1})", Layout.EffectiveScale, width, height);
         }
 
@@ -1010,6 +1042,14 @@ namespace Gordian.App.Graphics
                         // A picker's count box keeps its authored place under the trade windows, in Current Gil's (retail 2026-12-07, #868).
                         y = Math.Max(0, StockUiWindowPlacement.BottomOf(new StockUiScreen(width, height, _window1Top), root.Scale) - frame.Height * root.Scale);
                     }
+                    else if (menu.Name.Equals(StockUiMenuEntries.ChatModeMenu, StringComparison.OrdinalIgnoreCase) && !rootMoved && _window1Top is { } chatLogTop)
+                    {
+                        // The chat modes stand on Window 1's top edge at their DAT offset from its left edge, as the command menu
+                        // does: Say level with Chat on the seven-row list, and following the log when it shrinks (retail on local
+                        // LSB, 2026-12-11, #1066). The DAT authors them 16 px lower (bottom at 312, the command menu's 296). A
+                        // command menu the player has moved keeps them at its offset, as its other lists.
+                        (x, y) = StockUiWindowPlacement.OnLog(frame, _window1Left.X, chatLogTop, root.Scale, width, height);
+                    }
                     else if (menu.PageRing.Count > 0)
                     {
                         // The main menu opened over the target command menu takes its own place, not the command menu's offset.
@@ -1072,7 +1112,8 @@ namespace Gordian.App.Graphics
                 }
                 int drawnBefore = renderer.DrawnWindows.Count;
                 StockUiMenuWindow.Draw(renderer, library, _font, menu, placement, timestamp, logFont: _logFont,
-                    screen: new StockUiScreen(width, height, _window1Top));
+                    screen: new StockUiScreen(width, height, _window1Top),
+                    treasureActionOpen: menu.IsTreasureList && HasTreasureAction(open));
                 // A confirm window beside the compass leaves it up (round 2 of the 2026-11-03 test: it only reaches the E's edge).
                 if (menu.IsPrompt && !StockUiWindowPlacement.KeepsOwnPlace(menu) && StockUiCompass.ClearsDial(placement.X, placement.Scale))
                     renderer.ForgetDrawnWindows(drawnBefore);
@@ -1140,6 +1181,38 @@ namespace Gordian.App.Graphics
             }
         }
 
+        /// <summary>
+        /// The windows an event shows beside its dialog: the item window, describing the open query's option under the cursor
+        /// when it names an item, else the item the script opened (opcode 0x93), above the query or else on Window 1's top edge
+        /// at its left (#1033; retail has the one item window: the Sparks exchange's list, and its "Are you sure" line 2 px above
+        /// the log), and the event timer (opcode 0xB4, #1035).
+        /// </summary>
+        private void DrawEventWindows(StockUiRenderer renderer, UiResourceLibrary library, CharacterSession session, StockUiMenuController menus,
+            uint width, uint height)
+        {
+            if (_font is not { } font) return;
+            var query = _menuPlacements.LastOrDefault(p => p.Menu is { IsQuery: true });
+            var described = query.Menu is { ShownDescriptionPage: not null } ? query.Menu : menus.EventItemWindow;
+            // Beside a query still opening, the item window comes with the query's contents (#698).
+            bool queryOpening = query.Menu != null
+                && !_windowEffects.Opening(query.Menu, Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency).ShowsContents;
+            if (!queryOpening && described?.ShownDescriptionPage is { } page)
+            {
+                float s = query.Menu != null ? query.Scale : Layout.EffectiveScale;
+                float h = StockUiItemInfoWindow.HeightOf(library, page, StockUiItemInfoWindow.ScaleOf(renderer, s));
+                float x = query.Menu != null ? query.X : _window1Left.X;
+                float bottom = query.Menu != null ? query.Y : StockUiWindowPlacement.BottomOf(new StockUiScreen(width, height, _window1Top), s);
+                var at = new StockUiPlacement(x, Math.Max(0, bottom - StockUiMenuWindow.QueryItemInfoGap * s - h), s, false);
+                StockUiItemInfoWindow.Draw(renderer, library, font, _logFont, described, at, fixedCorner: UiAnchor.BottomLeft);
+            }
+            if (session.Events.EventTimerFrames is int frames && library.TryGetMenu(StockUiEventTimer.MenuName, out var timer))
+            {
+                var f = timer.Frame;
+                var at = StockUiWindowPlacement.BelowHelpBar(renderer, f, StockUiLayout.Place(f.Anchor, f.X, StockUiEventTimerWindow.Top, f.Width, f.Height, Layout.EffectiveScale, width, height), height);
+                StockUiEventTimerWindow.Draw(renderer, font, timer, at, frames);
+            }
+        }
+
         /// <summary>The target window's (or, with no target, the party window's) left and top edge: the action info window sits on it.</summary>
         private (float X, float Top)? _actionInfoAnchor;
 
@@ -1181,12 +1254,7 @@ namespace Gordian.App.Graphics
             if (members.Count == 0) return new PartyGroups(false, Array.Empty<PartyMember>(), Array.Empty<IReadOnlyList<PartyMember>>());
 
             uint localId = session.LocalPlayer.ServerId;
-            byte ownParty = members.FirstOrDefault(m => m.ServerId == localId)?.PartyNumber ?? 0;
-            var byParty = members.GroupBy(m => m.PartyNumber)
-                .ToDictionary(g => g.Key, g => (IReadOnlyList<PartyMember>)g.OrderBy(m => m.MemberNumber).ToList());
-            var own = byParty.TryGetValue(ownParty, out var list) ? list : Array.Empty<PartyMember>();
-            var others = byParty.Where(kv => kv.Key != ownParty).OrderBy(kv => kv.Key).Select(kv => kv.Value).ToList();
-            return new PartyGroups(true, own, others);
+            return new PartyGroups(true, PartyWindowOrder.OwnParty(members, localId).ToList(), PartyWindowOrder.OtherParties(members, localId).ToList());
         }
 
         /// <summary>Your own party's server ids this frame (<see cref="Render"/>), for the name colours.</summary>
@@ -1389,19 +1457,35 @@ namespace Gordian.App.Graphics
             // The room below the rows of Window 1 or the full log: the input line and 1 px above it, else the padding.
             float bottomRoom = inputOnWindow1 ? inline.Frame.Height + 1 : StockUiChatWindow.BottomPadding;
 
+            // The help bar over the log (#1083, retail 2026-12-11): while the log is selected, "Log Window" and how to open the
+            // full-screen log; over the full-screen log, both boxes empty. Drawn here, under the full log's tabs.
+            bool helpBars = (_hiddenElements & StockUiElement.Menus) == 0 && _font != null;
+            float helpBarScale = renderer.ScaleOf(StockUiWindowIds.HelpBar, Layout.EffectiveScale);
+
             // The full-screen log (Confirm with the log selected) takes the log's place: Window 1's left edge and width,
-            // from near the top of the screen down to the log's bottom edge. An input line opened over it (Space, the chat
-            // key) takes its bottom as it takes Window 1's, and the log is drawn see-through while the line is open
-            // (retail, 2026-12-03, #780).
+            // from under the help bar down to the log's bottom edge. An input line opened over it (Space, the chat key) takes
+            // its bottom as it takes Window 1's (retail, 2026-12-03, #780).
             if (chat.FullLogOpen && logFont != null)
             {
-                int pageRows = StockUiChatWindow.DrawFullLog(renderer, library, logFont, chat, placement.X, logBottom, width1, s,
-                    Settings.GetValue(StockUiSettingKey.LogTimestamp), Settings, bottomRoom, inputOpen);
+                if (helpBars) StockUiHelpBar.DrawOnScreen(renderer, library, _font!, logFont, string.Empty, null, Layout.EffectiveScale, width, height);
+                float top = StockUiChatWindow.FullLogTop(library, helpBarScale, s, width, height);
+                int pageRows = StockUiChatWindow.DrawFullLog(renderer, library, logFont, chat, placement.X, top, logBottom, width1, s,
+                    Settings.GetValue(StockUiSettingKey.LogTimestamp), Settings, bottomRoom);
                 if (pageRows > 0) chat.FullLogPageLines = pageRows;
-                _window1Top = StockUiChatWindow.FullLogTop * s;
+                _window1Top = top;
                 _window1Left = (placement.X, s);
                 DrawInputLine();
                 return;
+            }
+            // Only while the selection has the keys: a menu opened over the selected log shows its own bar (#1083 round 3), and
+            // the input line takes the keys while it is open.
+            bool selectionHasKeys = chat.IsLogSelected && !input.IsOpen
+                && StockUiMenuController.LeaveSelectionTheKeys(session.ActionService.Menus, session.ActionService.SubTargeting != null);
+            if (helpBars && selectionHasKeys)
+            {
+                var menus = session.ActionService.Menus;
+                StockUiHelpBar.DrawOnScreen(renderer, library, _font!, logFont, menus.MenuTitleText?.Invoke(StockUiChatWindow.LogHelpTitle),
+                    menus.MenuHelpText?.Invoke(StockUiChatWindow.LogHelpText), Layout.EffectiveScale, width, height);
             }
 
             string modeLabel = StockUiChatInput.Label(input.Mode);
@@ -1418,6 +1502,8 @@ namespace Gordian.App.Graphics
                 DrawLog(renderer, library, chat.Log, 1, menu1, window1, width1, height1,
                     StockUiChatWindow.RowsThatFit(textBottom1, maxRows1), multi != 0 ? $"Window 1:{modeLabel}" : modeLabel,
                     chat.IsLogSelected, logFont, rise1);
+                // Selected, the log carries the pointer's arrow on its top-left corner (retail, 2026-12-11, #1083).
+                if (selectionHasKeys) StockUiMenuWindow.DrawSelectionPointer(renderer, window1.X, window1.Y, s);
                 Drag.Register(StockUiWindowIds.Log, place1.Frame, placement, window1.X, window1.Y, width1 * s, height1 * s);
                 _logWindowRects.Add((window1.X, window1.Y, width1 * s, height1 * s));
             }
@@ -1678,10 +1764,35 @@ namespace Gordian.App.Graphics
             return Math.Max(Math.Min(128, fullWidth), fullWidth * percent / 100f);
         }
 
+        /// <summary>A party or alliance window's Treasure Pool roll column, kept until the log is drawn.</summary>
+        private readonly record struct RollColumn(UiMenuDefinition Window, StockUiPlacement Placement, List<string> Texts, bool Label);
+
+        /// <summary>This frame's roll columns (<see cref="DrawRollColumns"/>).</summary>
+        private readonly List<RollColumn> _rollColumns = new();
+
         /// <summary>
-        /// The party window shows your own party: "ptw0" (titled Solo) outside a party and "ptw1".."ptw6" by member
-        /// count in one (or in an alliance).
+        /// The Treasure Pool's roll columns beside the party and alliance windows, drawn after the log windows: retail's
+        /// boxes stand over the log where it reaches them (local LSB, 2026-12-11, #1080).
         /// </summary>
+        private void DrawRollColumns(StockUiRenderer renderer)
+        {
+            if (_font is not { } font) return;
+            foreach (var column in _rollColumns)
+            {
+                StockUiTreasureWindow.DrawRollColumn(renderer, font, column.Window, column.Placement, column.Texts, column.Label);
+            }
+        }
+
+        /// <summary>Whether a Cast Lot / Pass window is among the open menus (a loop: this runs every frame the list is open).</summary>
+        private static bool HasTreasureAction(IReadOnlyList<StockUiOpenMenu> open)
+        {
+            for (int i = 0; i < open.Count; i++)
+            {
+                if (open[i].TreasureActionSlot != null) return true;
+            }
+            return false;
+        }
+
         /// <summary>
         /// The party window as drawn this frame: its placement, its frame, whether the player moved it, and the pet row to draw
         /// beside it once the log is drawn (null with no pet).
@@ -1702,6 +1813,10 @@ namespace Gordian.App.Graphics
             StockUiPartyWindow.DrawPetRow(renderer, font, pet.Name, pet.Hpp, pet.X, y, pet.Scale);
         }
 
+        /// <summary>
+        /// The party window shows your own party: "ptw0" (titled Solo) outside a party and "ptw1".."ptw6" by member
+        /// count in one (or in an alliance).
+        /// </summary>
         private PartyWindow? DrawPartyWindow(StockUiRenderer renderer, UiResourceLibrary library, CharacterSession session,
             PartyGroups groups, uint width, uint height)
         {
@@ -1729,9 +1844,10 @@ namespace Gordian.App.Graphics
                 string petName = string.IsNullOrEmpty(pet.Name) && session.World.TryGetByServerId(pet.ServerId, out var petEntity) && petEntity != null ? petEntity.Name : pet.Name;
                 result = result with { Pet = new PetRow(petName, pet.Hpp, petPlace.X, petPlace.Y, placement.Scale) };
             }
+            if (session.Treasure.Count > 0) StockUiTreasureWindow.DrawChest(renderer, font, placement);
             if (RollTexts(session, groups.InGroup ? groups.Own.Take(count).Select(m => m.ServerId) : new[] { session.LocalPlayer.ServerId }) is { } rolls)
             {
-                StockUiTreasureWindow.DrawRollColumn(renderer, font, menu, placement, rolls, label: true);
+                _rollColumns.Add(new RollColumn(menu, placement, rolls, Label: true));
             }
             if (Layout.ShowPartyStatusIcons && _statusIcons is { } icons)
             {
@@ -1769,7 +1885,7 @@ namespace Gordian.App.Graphics
                 DrawRowSelector(renderer, library, session, menu, placement, groups.Others[i].Take(6).Select(m => m.ServerId).ToList());
                 if (RollTexts(session, groups.Others[i].Take(6).Select(m => m.ServerId)) is { } rolls)
                 {
-                    StockUiTreasureWindow.DrawRollColumn(renderer, font, menu, placement, rolls, label: false);
+                    _rollColumns.Add(new RollColumn(menu, placement, rolls, Label: false));
                 }
             }
         }
