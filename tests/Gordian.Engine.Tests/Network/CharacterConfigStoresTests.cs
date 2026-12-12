@@ -77,6 +77,27 @@ namespace Gordian.Engine.Tests.Network
         }
 
         [Fact]
+        public void Session_EachSortableListGetsItsOwnStoredOrder_SharedByTheSameCharacter()
+        {
+            string name = UniqueName();
+            using var first = Session(name, "127.0.0.1");
+            using var second = Session(name, "127.0.0.1");
+            using var other = Session(name, "Retail");
+
+            // One order per list and file (#1071), not one per character that every list would write into.
+            var orders = new System.Collections.Generic.List<StockUiActionOrder>();
+            foreach (var (list, file) in StockUiActionOrder.Files)
+            {
+                var order = first.ActionService.Menus.OrderOf(list)!;
+                Assert.Same(StockUiActionOrderStore.GetForCharacter(first.Folder, file), order);
+                Assert.Same(order, second.ActionService.Menus.OrderOf(list));
+                Assert.NotSame(order, other.ActionService.Menus.OrderOf(list));
+                Assert.DoesNotContain(order, orders);
+                orders.Add(order);
+            }
+        }
+
+        [Fact]
         public void Macros_TheSameNameOnTwoServers_AreSeparate()
         {
             string name = UniqueName();

@@ -153,10 +153,10 @@ namespace Gordian.Engine.Tests.Ui
         public void OptionsWindow_IsBlusortwOnlyForABlueMage()
         {
             var h = new Harness();
-            Assert.Equal(StockUiBlueMagic.OptionsMenu, h.Menus.OptionsMenuFor(StockUiActionMenu.BlueMagicKind));
-            Assert.Equal(StockUiActionMenu.OptionsMenu, h.Menus.OptionsMenuFor(1));
+            Assert.Equal(StockUiBlueMagic.OptionsMenu, h.Menus.OptionsMenuFor(StockUiActionList.Spells, StockUiActionMenu.BlueMagicKind));
+            Assert.Equal(StockUiActionMenu.OptionsMenu, h.Menus.OptionsMenuFor(StockUiActionList.Spells, 1));
             h.Menus.BlueMagicState = () => null;
-            Assert.Equal(StockUiActionMenu.BlueOptionsMenu, h.Menus.OptionsMenuFor(StockUiActionMenu.BlueMagicKind));
+            Assert.Equal(StockUiActionMenu.BlueOptionsMenu, h.Menus.OptionsMenuFor(StockUiActionList.Spells, StockUiActionMenu.BlueMagicKind));
         }
 
         [Fact]

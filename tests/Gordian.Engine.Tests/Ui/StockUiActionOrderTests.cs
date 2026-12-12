@@ -1,4 +1,4 @@
-// tests/Gordian.Engine.Tests/Ui/StockUiSpellOrderTests.cs
+// tests/Gordian.Engine.Tests/Ui/StockUiActionOrderTests.cs
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -16,7 +16,7 @@ namespace Gordian.Engine.Tests.Ui
     /// magic), is a view of it; Manual in a list moves only that list's spells within their places; Auto resets the list's type
     /// (all magic: everything); newly learned spells take their Auto place; the order survives a relog.
     /// </summary>
-    public class StockUiSpellOrderTests
+    public class StockUiActionOrderTests
     {
         private const int White = 1, Black = 2, Ninjutsu = 4;
 
@@ -35,7 +35,7 @@ namespace Gordian.Engine.Tests.Ui
         /// A controller whose provider lists <paramref name="learned"/> by category (0: all), and from the "command menu"
         /// (<paramref name="usable"/> set) only the spells it names, as the command menu lists only what you can cast.
         /// </summary>
-        private static StockUiMenuController Controller(List<StockUiActionRow> learned, HashSet<ushort>? usable = null, StockUiSpellOrder? order = null)
+        private static StockUiMenuController Controller(List<StockUiActionRow> learned, HashSet<ushort>? usable = null, StockUiActionOrder? order = null)
         {
             var library = UiResourceLibrary.FromDefinitions(new[]
             {
@@ -48,7 +48,7 @@ namespace Gordian.Engine.Tests.Ui
                 ActionRowsProvider = (_, category, _) => learned
                     .Where(r => (category == 0 || r.SpellKind == category) && (usable == null || usable.Contains(r.Id))).ToList(),
             };
-            if (order != null) menus.SpellOrder = order;
+            if (order != null) menus.SetOrder(StockUiActionList.Spells, order);
             return menus;
         }
 
@@ -158,7 +158,7 @@ namespace Gordian.Engine.Tests.Ui
             menus.CloseAll();
             menus.OpenActionList(StockUiActionList.Spells, 0, null);
             Options(menus, StockUiActionMenu.OptionsAutoButton);
-            Assert.False(menus.SpellOrder.IsManual);
+            Assert.False(menus.OrderOf(StockUiActionList.Spells)!.IsManual);
             Assert.Equal(new[] { "Fire", "Fire II" }, Open(menus, Black));
         }
 
@@ -185,7 +185,7 @@ namespace Gordian.Engine.Tests.Ui
             string path = Path.Combine(dir, "spell_order.json");
             try
             {
-                var order = StockUiSpellOrder.LoadOrDefault(path);
+                var order = StockUiActionOrder.LoadOrDefault(path);
                 Assert.False(order.IsManual);
                 order.Changed += () => order.SaveToFile(path);
                 var menus = Controller(Learned(), order: order);
@@ -193,12 +193,12 @@ namespace Gordian.Engine.Tests.Ui
                 Assert.True(File.Exists(path));
 
                 // A relog: a new session, its order read from the file.
-                var relogged = Controller(Learned(), order: StockUiSpellOrder.LoadOrDefault(path));
+                var relogged = Controller(Learned(), order: StockUiActionOrder.LoadOrDefault(path));
                 Assert.Equal(new[] { "Cure", "Cure II", "Cure IV", "Utsusemi: Ni", "Refresh II", "Fire", "Fire II", "Utsusemi: Ichi" }, Open(relogged, 0));
 
                 // An unreadable file falls back to Auto and is kept aside.
                 File.WriteAllText(path, "{ not json");
-                Assert.False(StockUiSpellOrder.LoadOrDefault(path).IsManual);
+                Assert.False(StockUiActionOrder.LoadOrDefault(path).IsManual);
                 Assert.True(File.Exists(path + ".bad"));
             }
             finally

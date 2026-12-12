@@ -506,9 +506,13 @@ namespace Gordian.App.Graphics
             if (actions.Menus.Suspended || actions.Menus.OpenMenus.LastOrDefault(m => m.IsActionList) is not { } list) return;
             // Set Spells over the Magic list draws its own help bar; only one is ever drawn (round 1, N11, image-19).
             if (actions.Menus.OpenMenus.Any(m => m.IsBlueMagicWindow)) return;
+            // The Options window's bar is its own button's title and help, as any menu's ("Manual Sort" / "Manually rearrange
+            // abilities.", and the spell lists' "Auto-sort"; retail 2026-12-12, #1071).
+            if (actions.Menus.OpenMenus.LastOrDefault() is { IsActionOptions: true }) return;
             string title = list.ActionList == StockUiActionList.Spells ? "Magic List" : "Abilities";
-            // Manual sort shows the item lists' "Select item to move." (#476).
-            string? help = list.IsManualSort ? actions.Menus.MenuHelpText?.Invoke(StockUiItems.HelpSelectItemToMove) : list.SelectedActionRow?.Help;
+            // Manual sort: the list's own "Select ... to move.", then "... to switch places with." after the first pick (#1071).
+            string? help = list.IsManualSort ? actions.Menus.MenuHelpText?.Invoke(StockUiActionMenu.ManualSortHelp(list.ActionList, list.ManualSortFrom != null))
+                : list.SelectedActionRow?.Help;
             StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, title, help, Layout.EffectiveScale, width, height);
         }
 
@@ -986,8 +990,10 @@ namespace Gordian.App.Graphics
                 var menu = open[i];
                 bool covered = false;
                 for (int j = i + 1; j < open.Count && !covered; j++) covered = open[j].OverlapsAuthored(menu);
-                // A main-menu spell list puts its Options window where the Magic categories were (retail image-16).
-                for (int j = i + 1; j < open.Count && !covered; j++) covered = open[j].ShowsActionOptions && menu.Name.Equals(StockUiActionMenu.MagicCategoryMenu, StringComparison.OrdinalIgnoreCase);
+                // A main-menu spell list puts its Options window where the Magic categories were (retail image-16), and Job Abil.,
+                // Weapon Skl. and Mount theirs where the Abilities window was; Pet Command's lists leave it empty (retail 2026-12-12, #1071).
+                for (int j = i + 1; j < open.Count && !covered; j++) covered = open[j].HidesActionCategories && (menu.Name.Equals(StockUiActionMenu.MagicCategoryMenu, StringComparison.OrdinalIgnoreCase)
+                    || menu.Name.Equals(StockUiActionMenu.AbilityMenu, StringComparison.OrdinalIgnoreCase));
                 // A View House storage puts its Options window where the storage list was (#23, round 1 image-8).
                 for (int j = i + 1; j < open.Count && !covered; j++) covered = open[j].ItemListKind == StockUiItemListKind.Storage && menu.Name.Equals(StockUiViewHouse.MenuName, StringComparison.OrdinalIgnoreCase);
                 if (covered) continue;
@@ -1113,7 +1119,7 @@ namespace Gordian.App.Graphics
                     StockUiMacroWindow.DrawOptions(renderer, library, macroOptions, AtOwnPlace(f, placement.Scale));
                 }
                 if (menu.ShowsActionOptions && !open.Any(m => m.IsActionOptions)
-                    && library.TryGetMenu(menus.OptionsMenuFor(menu.ActionCategory), out var options))
+                    && library.TryGetMenu(menus.OptionsMenuFor(menu.ActionList, menu.ActionCategory), out var options))
                 {
                     var f = options.Frame;
                     renderer.DrawMenu(options, AtOwnPlace(f, placement.Scale), opaqueBody: true);

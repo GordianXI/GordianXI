@@ -116,7 +116,10 @@ CharConfig/
         ui_layout.json          StockUiLayoutStore
         ui_settings.json        StockUiSettingsStore (also the camera zoom, #680)
         synthesis_history.json  SynthesisHistoryStore
-        spell_order.json        StockUiSpellOrderStore (the one spell order, #897)
+        spell_order.json        StockUiActionOrderStore (the one spell order, #897)
+        job_ability_order.json  StockUiActionOrderStore (Job Abil., Weapon Skl. and Mount orders, #1071)
+        weapon_skill_order.json
+        mount_order.json
   127.0.0.1_54331/      (a second server on the same host, another port, #683)
     ...
   Retail/

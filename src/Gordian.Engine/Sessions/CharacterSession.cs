@@ -317,8 +317,8 @@ namespace Gordian.Engine.Sessions
             ActionService.LocalPlayerMoved += (pos, dir) => NetworkManager.SetLocalPosition(pos, dir);
             ActionService.UiLayout = Ui.StockUiLayoutStore.GetForCharacter(Folder);
             ActionService.UiSettings = Ui.StockUiSettingsStore.GetForCharacter(Folder);
-            // One spell order per character, kept across relogs (#897).
-            ActionService.Menus.SpellOrder = Ui.StockUiSpellOrderStore.GetForCharacter(Folder);
+            // One spell order per character, kept across relogs (#897), and one each for Job Abil., Weapon Skl. and Mount (#1071).
+            foreach (var (list, file) in Ui.StockUiActionOrder.Files) ActionService.Menus.SetOrder(list, Ui.StockUiActionOrderStore.GetForCharacter(Folder, file));
             Macros = new Gordian.Engine.Macros.MacroController(Gordian.Engine.Macros.MacroStore.GetForCharacter(Folder));
             // Every character runs on its own copy of the user's input profile (#314); see InputProfileHub.
             Locomotion = new Input.PlayerLocomotionController(

@@ -791,20 +791,36 @@ namespace Gordian.Engine.Ui
             else if (menu.IsItemOptions && menu.Parent is { ItemListKind: StockUiItemListKind.Items }) _lastItemOptionsButton = menu.SelectedButtonId;
         }
 
-        /// <summary>Cancel in Manual sort leaves the mode (the list stays open); true when it did.</summary>
         /// <summary>
-        /// Cancel in Manual sort (called under the lock): leaves the mode and returns the cursor to the options with Manual
-        /// under it; a second Cancel then closes the options and returns to the list (the maintainer's round 1, 2026-10-12).
+        /// Cancel in Manual sort (called under the lock), true when it applied: leaves the mode and returns the cursor to the
+        /// options with Manual under it; a second Cancel then closes the options and returns to the list (the maintainer's
+        /// round 1, 2026-10-12). In an action list a Cancel after the first pick only drops the pick, and the mode stays
+        /// (retail's Trust list on local LSB, 2026-12-12, #1071: "Select a spell or song to move." again).
         /// </summary>
         private bool CancelItemMode(StockUiOpenMenu top)
         {
             if (!top.IsManualSort) return false;
+            if (top.IsActionList && top.ManualSortFrom != null)
+            {
+                top.ManualSortFrom = null;
+                return true;
+            }
             top.IsManualSort = false;
             top.ManualSortFrom = null;
             var library = _library;
-            if (library != null && library.TryGetMenu(top.IsActionList ? OptionsMenuFor(top.ActionCategory) : OptionsMenuOf(top), out var definition))
+            if (library == null) return true;
+            if (top.IsActionList)
             {
-                var options = new StockUiOpenMenu(definition, top, Array.Empty<string>(), null) { IsItemOptions = !top.IsActionList, IsActionOptions = top.IsActionList, ItemOwner = this };
+                if (library.TryGetMenu(OptionsMenuFor(top.ActionList, top.ActionCategory), out var actionOptions))
+                {
+                    var options = NewActionOptions(actionOptions, top);
+                    options.SelectedButtonId = ManualButtonOf(options);
+                    PushOpen(options);
+                }
+            }
+            else if (library.TryGetMenu(OptionsMenuOf(top), out var definition))
+            {
+                var options = new StockUiOpenMenu(definition, top, Array.Empty<string>(), null) { IsItemOptions = true, ItemOwner = this };
                 options.SelectedButtonId = StockUiItems.ManualSortButton;
                 PushOpen(options);
             }
