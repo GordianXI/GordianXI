@@ -239,22 +239,28 @@ namespace Gordian.Engine.Ui
         };
 
         /// <summary>
-        /// The fixed colour of lines without a Font Colors row (half scale): violet, about (200, 100, 255), for server
-        /// text sent as chat (the welcome message, a retail capture 2026-09-27); client notices pale blue (GordianXI's own
-        /// lines); client errors pink, about (255, 134, 191), retail's "There is no map for this area." (capture of
-        /// 2026-11-07, Selbina's home point list on Pso'Xja #1; other client errors are taken to share it); white otherwise.
+        /// The fixed colour of lines without a Font Colors row (half scale). The log adds its glyphs to the window behind them
+        /// (#849), so each retail sample below is the drawn colour minus the backdrop under it, halved. Server text sent as chat
+        /// (the welcome message, kind 6 notices and their banner) is violet: (196-209, 98-111, 255) over (35-46, 33-42,
+        /// 52-56), so (160, 65, 200+) of its own (local LSB 2026-12-11). Client errors are pink: retail's "There is no map for
+        /// this area." was about (255, 134, 191) over a log backdrop of about (38, 36, 60) (capture of 2026-11-07, Selbina's
+        /// home point list on Pso'Xja #1; other client errors are taken to share it). Client notices are GordianXI's own lines:
+        /// pale blue, about (208, 224, 255) over the log. White otherwise.
         /// </summary>
         public static UiColor FixedColor(ChatLogChannel channel) => channel switch
         {
-            ChatLogChannel.ServerMessage => new UiColor(0x64, 0x32, 0x7F, 0x7F),
-            ChatLogChannel.Notice => new UiColor(0x68, 0x70, 0x7F, 0x7F),
-            // /echo and /recast: pale yellow, the timestamps' colour (glyph bodies FFFFE0-FFFFF0, edges FFFF9A-FFFFC5, in the
-            // maintainer's retail captures 2026-10-13 of "/echo 9999/9999" and "[Provoke] 0:00"; round 1 sampled the help bar's
-            // lavender by mistake). No Font Colors row has this colour, so it is fixed (#362). Shop and guild purchases and sales
-            // take it too: (255, 255, 225-228) in retail, local LSB 2026-12-10 (#1016).
-            ChatLogChannel.Echo => new UiColor(0x7F, 0x7F, 0x72, 0x7F),
-            ChatLogChannel.Error => new UiColor(0x7F, 0x43, 0x60, 0x7F),
-            _ => new UiColor(0x7F, 0x7F, 0x7F, 0x7F),
+            ChatLogChannel.ServerMessage => new UiColor(0x50, 0x20, 0x80, 0x80),
+            ChatLogChannel.Notice => new UiColor(0x55, 0x5E, 0x62, 0x80),
+            // /echo and /recast: pale yellow, the timestamps' colour (#362). No Font Colors row has it, so it is fixed. Retail
+            // draws "/echo" lines (255, 255, 223-246) over a log backdrop of B 57-72, (255, 255, 166) of its own, a little
+            // above the Basic system messages row's 160 measured beside it (local LSB 2026-12-11, #849). Shop and guild
+            // purchases and sales take it too: (255, 255, 225-228) over the log in retail, local LSB 2026-12-10 (#1016).
+            ChatLogChannel.Echo => EchoColor,
+            ChatLogChannel.Error => new UiColor(0x80, 0x31, 0x42, 0x80),
+            _ => new UiColor(0x80, 0x80, 0x80, 0x80),
         };
+
+        /// <summary>The <c>/echo</c> lines' and the timestamps' pale yellow (<see cref="FixedColor"/>).</summary>
+        public static readonly UiColor EchoColor = new(0x80, 0x80, 0x53, 0x80);
     }
 }

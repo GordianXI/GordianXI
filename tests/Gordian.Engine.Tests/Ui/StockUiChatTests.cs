@@ -330,6 +330,23 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(new[] { "Cybin now has learned 25 of 835 spells." }, Texts(chat.Log, 1));
         }
 
+        /// <summary>
+        /// A GM command's reply (kind 29, <c>!pos</c>) takes the Basic system messages row; a kind 6 notice and its banner keep
+        /// the server message violet (retail on local LSB, 2026-12-11, #1098).
+        /// </summary>
+        [Fact]
+        public void Chat_DrawsKind29InTheBasicSystemRow_AndKind6InTheServerViolet()
+        {
+            var chat = new StockUiChat();
+            chat.OnChatMessage(Incoming(ChatMessageType.System3, "Gemini", "Gemini: X -100.0000  Y 1.0000  Z -40.0000"));
+            chat.OnChatMessage(Incoming(ChatMessageType.System1, "Gemini", "Key item 3 was given to Gemini."));
+            var lines = new List<ChatLogLine>();
+            chat.Log.CopyVisible(1, 100, lines);
+            Assert.Equal(StockUiFontColorId.BasicSystem, lines[0].FontColor);
+            Assert.Equal(new StockUiFontColorId?[] { null, null }, new[] { lines[1].FontColor, lines[2].FontColor });
+            Assert.All(lines, l => Assert.Equal(ChatLogChannel.ServerMessage, l.Channel));
+        }
+
         [Theory]
         [InlineData(ChatMessageType.SayCopy24)]
         [InlineData(ChatMessageType.SayCopy25)]

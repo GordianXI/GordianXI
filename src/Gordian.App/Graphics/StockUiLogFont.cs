@@ -15,7 +15,9 @@ namespace Gordian.App.Graphics
     /// cell is drawn at the pen and the pen moves to two pixels past the glyph's rightmost ink; a space is 7 px, and
     /// every digit takes the widest digit's advance (retail spaces digits evenly, so timestamps line up). Fourteen glyphs
     /// take retail's own advance instead, a pixel or two off the rule (<see cref="RetailAdvances"/>, #823).
-    /// Retail draws the text with a dark outline, added here as a one-pixel dilation of the mask under the glyph.
+    /// The atlas carries a dark outline, a one-pixel dilation of the mask under the glyph, for the windows that draw it
+    /// alpha-blended. Retail's log draws its text additively with no outline at all (#849), and so does <see cref="Draw"/>
+    /// with <see cref="UiBlendMode.Add"/>; the other windows' text is not yet measured against retail.
     /// The ASCII cells are copied into a small atlas of their own (with room for the outline) that the stock UI
     /// renderer draws like any other texture. The atlas keeps a transparent <see cref="Gutter"/> between its cells: a glyph
     /// drawn at any scale but 1 is filtered bilinearly, and at its quad's edges that filter reads the texel just outside the
@@ -135,9 +137,21 @@ namespace Gordian.App.Graphics
         /// Draws a line whose row (16 layout pixels) starts at (<paramref name="x"/>, <paramref name="y"/>) in screen
         /// pixels; returns the pen position after the last glyph. Each glyph snaps to a whole pixel unless
         /// <paramref name="snap"/> is false (text that moves smoothly, like the help bar's scrolling title).
+        /// <para>
+        /// <paramref name="blend"/> <see cref="UiBlendMode.Add"/> adds the glyphs to what is behind them, as retail draws the log
+        /// and the Font Colors samples (#849): the drawn colour is the setting doubled plus the backdrop, and the outline adds
+        /// nothing, its texels being black, so that text has none, like retail's. Each channel stops at the glyph's own shade
+        /// (0x80): retail's "Obtained key item:" (the Messages row, <c>A0 D0 D0</c>) is as heavy as its white Say lines, where a
+        /// larger factor brightened the sheet's grey edge texels (85, 170) and drew it bold (local LSB 2026-12-11).
+        /// </para>
         /// </summary>
-        public float Draw(StockUiRenderer renderer, ReadOnlySpan<char> text, float x, float y, float scale, UiColor color, bool snap = true)
+        public float Draw(StockUiRenderer renderer, ReadOnlySpan<char> text, float x, float y, float scale, UiColor color, bool snap = true,
+            UiBlendMode blend = UiBlendMode.Alpha)
         {
+            if (blend == UiBlendMode.Add)
+            {
+                color = new UiColor(Math.Min(color.R, (byte)0x80), Math.Min(color.G, (byte)0x80), Math.Min(color.B, (byte)0x80), color.A);
+            }
             int cell = _atlasCell;
             float size = cell / _sourceScale * scale, pad = _pad / _sourceScale * scale;
             float pen = x;
@@ -147,7 +161,7 @@ namespace Gordian.App.Graphics
                 {
                     var (cx, cy) = CellOrigin(i);
                     renderer.DrawTextureRegion(CacheKey, Atlas, cx, cy, cell, cell,
-                        snap ? MathF.Round(pen - pad) : pen - pad, MathF.Round(y - pad), size, size, color);
+                        snap ? MathF.Round(pen - pad) : pen - pad, MathF.Round(y - pad), size, size, color, blend);
                 }
                 pen += GetAdvance(c) * scale;
             }

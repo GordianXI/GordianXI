@@ -495,13 +495,14 @@ namespace Gordian.Engine.Ui
                 return; // an unreadable reference: retail prints no value list either
             }
 
+            var fontColor = FontColorOf(msg.Type);
             if (HasSystemBanner(msg.Type)) Log.Add(channel, SystemMessageBanner);
             if (lines == null)
             {
-                Log.Add(new ChatLogLine(channel, PhraseText(FormatIncoming(msg.Type, msg.Sender, msg.Message), msg.Message, msg.Phrases), DateTime.Now));
+                Log.Add(new ChatLogLine(channel, PhraseText(FormatIncoming(msg.Type, msg.Sender, msg.Message), msg.Message, msg.Phrases), DateTime.Now, fontColor));
                 return;
             }
-            foreach (string line in lines) Log.Add(channel, line);
+            foreach (string line in lines) Log.Add(new ChatLogLine(channel, line, DateTime.Now, fontColor));
         }
 
         /// <summary>
@@ -793,6 +794,15 @@ namespace Gordian.Engine.Ui
             ChatInputMode.AssistE => ChatSendKind.AssistE,
             _ => ChatSendKind.Say,
         };
+
+        /// <summary>
+        /// The Font Colors row of a server text kind drawn otherwise than its channel: kind 29 (LSB's GM command replies such as
+        /// <c>!pos</c>) takes the Basic system messages row. Retail draws a <c>!pos</c> reply (255, 255, 214-243) over a log
+        /// backdrop of B 54-82, the row's (255, 255, 160) plus the backdrop (#849), while kind 6 (<c>!addkeyitem</c>'s "Key item
+        /// 3 was given to ...", its banner too) stays the server message violet (local LSB 2026-12-11, #1098, kinds from the packet log).
+        /// </summary>
+        public static StockUiFontColorId? FontColorOf(ChatMessageType type) =>
+            type == ChatMessageType.System3 ? StockUiFontColorId.BasicSystem : null;
 
         public static ChatLogChannel ChannelOf(ChatMessageType type) => type switch
         {

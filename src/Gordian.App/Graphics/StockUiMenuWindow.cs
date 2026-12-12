@@ -1016,7 +1016,7 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// The box above a Font Colors list (<c>textcol2</c>, authored 58 px above <c>textcol1</c>): its frame, and the
-        /// selected row's sample in the row's colour.
+        /// selected row's sample in the row's colour, added to the box like the log's text (#849).
         /// </summary>
         private static void DrawFontColorBox(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont,
             StockUiOpenMenu list, StockUiPlacement placement)
@@ -1027,7 +1027,8 @@ namespace Gordian.App.Graphics
             var at = StockUiWindowPlacement.Beside(placement, listFrame, box.Frame);
             renderer.DrawMenu(box, at, includeButtons: false, opaqueBody: true);
             if (list.SelectedFontColorSample is not { } sample || sample.Text.Length == 0) return;
-            if (logFont != null) logFont.Draw(renderer, sample.Text, at.X + SampleTextX * s, at.Y + (box.Frame.Height - StockUiLogFont.CellHeight) * 0.5f * s, s, sample.Color);
+            if (logFont != null) logFont.Draw(renderer, sample.Text, at.X + SampleTextX * s, at.Y + (box.Frame.Height - StockUiLogFont.CellHeight) * 0.5f * s, s, sample.Color,
+                blend: UiBlendMode.Add);
             else renderer.DrawText(font, sample.Text, at.X + SampleTextX * s, at.Y + (box.Frame.Height * s - font.LineHeight * s) * 0.5f, s, sample.Color);
         }
         internal const float ListClipInset = 8;

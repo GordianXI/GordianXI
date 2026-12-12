@@ -111,8 +111,11 @@ namespace Gordian.App.Graphics
             return scroll.OffsetRows;
         }
 
-        /// <summary>Timestamp colour: pale yellow, about (255, 255, 228), in a retail capture (2026-09-27).</summary>
-        public static readonly UiColor TimestampColor = new(0x7F, 0x7F, 0x72, 0x7F);
+        /// <summary>
+        /// Timestamp colour: the <c>/echo</c> lines' pale yellow (<see cref="StockUiFontColors.EchoColor"/>); about
+        /// (255, 255, 228) over the log in a retail capture (2026-09-27).
+        /// </summary>
+        public static readonly UiColor TimestampColor = StockUiFontColors.EchoColor;
 
         /// <summary>
         /// A log window's height (layout px, title band included) for a fractional line count: the frame "logN" is 22 px
@@ -249,7 +252,8 @@ namespace Gordian.App.Graphics
         /// <summary>
         /// Draws one wrapped row of a log line from <paramref name="x"/>: the timestamp in its own colour on the first row
         /// (retail draws it pale yellow whatever the line's colour), then the text run by run: a run's colour, else the
-        /// line's; auto-translate markers as their gaiji images (8 px each). Returns the pen position after the row.
+        /// line's; auto-translate markers as their gaiji images (8 px each). Returns the pen position after the row. The glyphs
+        /// are added to the window behind them, as retail draws its log (#849).
         /// </summary>
         public static float DrawRow(StockUiRenderer renderer, UiResourceLibrary library, StockUiLogFont logFont, ChatLogLine line, ChatLogRow row,
             int timestampMode, float x, float y, float s, StockUiSettings? settings)
@@ -264,7 +268,7 @@ namespace Gordian.App.Graphics
                 var span = text.AsSpan(piece.Start, piece.Length);
                 if (piece.Timestamp)
                 {
-                    x = logFont.Draw(renderer, span, x, y, s, TimestampColor);
+                    x = logFont.Draw(renderer, span, x, y, s, TimestampColor, blend: UiBlendMode.Add);
                     continue;
                 }
                 if (piece.Run is { Kind: not ChatLogRunKind.Text } marker)
@@ -278,11 +282,11 @@ namespace Gordian.App.Graphics
                     else
                     {
                         x = logFont.Draw(renderer, span, x, y, s,
-                            marker.Kind == ChatLogRunKind.AutoTranslateOpen ? FallbackOpenColor : FallbackCloseColor);
+                            marker.Kind == ChatLogRunKind.AutoTranslateOpen ? FallbackOpenColor : FallbackCloseColor, blend: UiBlendMode.Add);
                     }
                     continue;
                 }
-                x = logFont.Draw(renderer, span, x, y, s, piece.Run?.Color ?? lineColor);
+                x = logFont.Draw(renderer, span, x, y, s, piece.Run?.Color ?? lineColor, blend: UiBlendMode.Add);
             }
             return x;
         }

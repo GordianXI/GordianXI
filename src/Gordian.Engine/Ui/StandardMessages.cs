@@ -97,8 +97,12 @@ namespace Gordian.Engine.Ui
         /// <summary>The system table's opening colour codes whose retail colour is known (see <see cref="TableLine"/>).</summary>
         public const byte PaleYellowCode = 121, ErrorPinkCode = 123, LavenderCode = 208;
 
-        /// <summary>Code 208's lavender, half scale: retail's "Bevel examines you." glyph cores, (243, 218, 255).</summary>
-        public static readonly Gordian.Core.Resources.Ui.UiColor Lavender = new(0x79, 0x6D, 0x7F, 0x7F);
+        /// <summary>
+        /// Code 208's lavender, half scale. The log adds its text to the backdrop (#849): retail's "Caliper examines you." glyph
+        /// cores are (240, 207, 255) over a log backdrop of (47, 46, 85), so (193, 161, 255) of its own (local LSB, 2026-12-12;
+        /// the first sample, "Bevel examines you." at (243, 218, 255), has no backdrop recorded).
+        /// </summary>
+        public static readonly Gordian.Core.Resources.Ui.UiColor Lavender = new(0x60, 0x50, 0x80, 0x80);
 
         /// <summary>Reads the first two numbers of a "Para0 n Para1 m" parameter string.</summary>
         public static bool TryGetNumbers(string parameters, out uint first, out uint second)
