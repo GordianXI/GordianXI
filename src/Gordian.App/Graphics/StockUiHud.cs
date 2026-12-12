@@ -772,9 +772,11 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// The macro palette in play while Ctrl / Alt (LT / RT) is held, and the help bar over it and over the macro windows
-        /// (#339): "Edit Macros" (or "MacroPalette" in play) and "Macro Set &lt;book&gt; (#&lt;set&gt;)", as the maintainer's retail
-        /// captures (2026-10-13) show; over a window whose selected entry has a help line (the book options, Line / Button
-        /// Edit), that line.
+        /// (#339): "MacroPalette" over the book windows, else the macro under the cursor or picked in play (#1081, retail on
+        /// local LSB 2026-12-11; "Edit Macros" in the editors and "MacroPalette" in play when it has no title, and "Edit Macros"
+        /// while a field is typed in), and "Macro Set &lt;book&gt; (#&lt;set&gt;)" beside it, empty over the macro editor, as
+        /// the maintainer's retail captures (2026-10-13) and #1081's show; over a window whose selected entry has a help line
+        /// (the book options, Line / Button Edit), that line.
         /// </summary>
         private void DrawMacros(StockUiRenderer renderer, UiResourceLibrary library, CharacterSession session, uint width, uint height)
         {
@@ -785,8 +787,8 @@ namespace Gordian.App.Graphics
             if (top != null)
             {
                 string? help = top.SelectedButton is { } button && top.HelpTextIdOf(button) >= 0 ? menus.MenuHelpText?.Invoke(top.HelpTextIdOf(button)) : null;
-                string title = top.MacroView is StockUiMacroView.BookList or StockUiMacroView.BookOptions ? StockUiMacroMenus.PaletteTitle : StockUiMacroMenus.EditTitle;
-                if (help == null && top.MacroView is not (StockUiMacroView.BookList or StockUiMacroView.BookOptions)) help = top.MacroSetCaption;
+                string title = top.MacroHelpTitle;
+                if (help == null && top.MacroView is not (StockUiMacroView.BookList or StockUiMacroView.BookOptions or StockUiMacroView.Editor)) help = top.MacroSetCaption;
                 StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, title, help, Layout.EffectiveScale, width, height);
                 return;
             }
@@ -800,10 +802,10 @@ namespace Gordian.App.Graphics
             // Static: always shifted right; Dynamic: while engaged, when retail draws your own HP / MP / TP bars at its left.
             bool shifted = settings.GetValue(StockUiSettingKey.MacroPalettePosition) == 1 || session.ActionService.Combat?.IsEngaged == true;
             // The palette always shows with its help bar, so it goes below that bar at its own size (#621 round 3).
-            StockUiMacroWindow.DrawPlayPalette(renderer, library, font, macros, compact, shifted, Layout.EffectiveScale, width, height,
-                (frame, scale) => BelowHelpBarPush(renderer, library, frame, scale, width, height));
+            StockUiMacroWindow.DrawPlayPalette(renderer, library, font, _logFont, macros, compact, shifted, Layout.EffectiveScale, width, height,
+                Stopwatch.GetTimestamp(), (frame, scale) => BelowHelpBarPush(renderer, library, frame, scale, width, height));
             var library2 = macros.Library;
-            StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, StockUiMacroMenus.PaletteTitle,
+            StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, macros.SelectedTitle ?? StockUiMacroMenus.PaletteTitle,
                 $"Macro Set {library2.GetBookTitle(library2.CurrentBook)} (#{library2.CurrentSet + 1})", Layout.EffectiveScale, width, height);
         }
 

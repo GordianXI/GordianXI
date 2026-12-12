@@ -11,18 +11,30 @@ namespace Gordian.App.Graphics
     /// Draws the macro windows' client content (#339) over their DAT frames (<see cref="StockUiMacroMenus"/>): the book
     /// list's book names, the palettes' macro titles on their keys, the macro editor's key label, title and lines, and the
     /// field being typed in with its caret. Also the palette shown in play while Ctrl / Alt (LT / RT) is held.
-    /// Layout is ours where no capture shows it (PROVISIONAL): titles in <c>fontshp</c> at 7/8 from a key's top left, lines in
-    /// the log font 6 px into their boxes, the editor's key label centred in its box (BG-Wiki's editor screenshot).
+    /// Key titles, the editor's key label and its lines are upright in the white log font, as retail draws them (#1081, retail
+    /// on local LSB 2026-12-11, side by side): the titles at 7/8 (<see cref="KeyTitleScale"/>) and, with the key label, added
+    /// so the font's dark edge does not show. The title and lines sit <see cref="TitleTextX"/> / <see cref="LineTextX"/> into their
+    /// boxes (retail side by side) and the key label is centred in its box.
     /// </summary>
     public static class StockUiMacroWindow
     {
         private static readonly UiColor White = new(0x80, 0x80, 0x80, 0x80);
 
-        /// <summary>The macro title on a palette key: 4 px in from the key's top left.</summary>
-        private const float KeyTitleX = 4, KeyTitleY = 3;
+        /// <summary>The macro title on a palette key: in from the key's top left (retail side by side, #1081, to about a pixel).</summary>
+        private const float KeyTitleX = 3, KeyTitleY = 2;
 
-        /// <summary>Text inside the editor's boxes and the book rows.</summary>
-        private const float FieldTextX = 6, BookTextX = 10;
+        /// <summary>
+        /// The size of the titles on the palette keys: retail's "Find" is 26 px wide and its capitals about 9.5 px tall where
+        /// the log font at full size gives 30.5 and 11 (local LSB 2026-12-11, #1081), so 7/8. The editor's key label is full size.
+        /// </summary>
+        private const float KeyTitleScale = 0.875f;
+
+        /// <summary>
+        /// Text inside the editor's title box, its line boxes and the book rows. In retail the title's first ink is 5 px into its
+        /// box and a line's ("/echo") 12 px into its box (local LSB 2026-12-11, #1081, side by side; a pen 6 px into each box
+        /// drew the lines 4 px left and the title 2 px right of that).
+        /// </summary>
+        private const float TitleTextX = 4, LineTextX = 10, BookTextX = 10;
 
         /// <summary>The caret blinks every half second, as the chat input line's.</summary>
         private const double CaretBlinkSeconds = 0.5;
@@ -39,7 +51,7 @@ namespace Gordian.App.Graphics
                     DrawBookList(renderer, library, font, menu, macros, placement, timestamp);
                     break;
                 case StockUiMacroView.PaletteEditor:
-                    DrawKeyTitles(renderer, font, menu.Menu, placement, macros.GetSet(menu.MacroBook, menu.MacroSet));
+                    DrawKeyTitles(renderer, font, logFont, menu.Menu, placement, macros.GetSet(menu.MacroBook, menu.MacroSet));
                     break;
                 case StockUiMacroView.Editor:
                     DrawEditor(renderer, font, logFont, menu, macros, placement, timestamp);
@@ -84,17 +96,16 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>The macro titles on a palette's keys (buttons 1-10 Ctrl, 11-20 Alt of a set's 20 macros).</summary>
-        private static void DrawKeyTitles(StockUiRenderer renderer, UiFont font, UiMenuDefinition definition, StockUiPlacement placement, Macro[] set,
-            int firstButton = 1, int count = MacroLibrary.MacrosPerSet)
+        private static void DrawKeyTitles(StockUiRenderer renderer, UiFont font, StockUiLogFont? logFont, UiMenuDefinition definition, StockUiPlacement placement,
+            Macro[] set, int firstButton = 1, int count = MacroLibrary.MacrosPerSet)
         {
             float s = placement.Scale;
-            float ts = s * StockUiPartyWindow.TextScale;
             for (int i = 0; i < count && i < set.Length; i++)
             {
                 if (set[i].Title.Length == 0 || definition.FindButton(firstButton + i) is not { } button) continue;
                 float x = placement.X + (button.X + KeyTitleX) * s, y = placement.Y + (button.Y + KeyTitleY) * s;
                 renderer.SetClip(placement.X + button.X * s, placement.Y + button.Y * s, button.Width * s, button.Height * s);
-                renderer.DrawText(font, set[i].Title, x, y, ts);
+                DrawLine(renderer, font, logFont, set[i].Title, x, y, s * KeyTitleScale, UiBlendMode.Add);
                 renderer.ClearClip();
             }
         }
@@ -109,39 +120,79 @@ namespace Gordian.App.Graphics
             // The key ("Ctrl 1") centred in its box.
             string key = (slot.Palette == MacroPalette.Alt ? "Alt " : "Ctrl ") + ((slot.Key + 1) % 10).ToString(System.Globalization.CultureInfo.InvariantCulture);
             var keyBox = StockUiMacroMenus.KeyBox;
-            renderer.DrawText(font, key, placement.X + (keyBox.X + (keyBox.Width - font.MeasureWidth(key)) * 0.5f) * s,
-                placement.Y + (keyBox.Y + (keyBox.Height - font.LineHeight) * 0.5f) * s, s);
+            renderer.DrawTextureRect("colorbal", 7, 23, 1, 1, placement.X + keyBox.X * s, placement.Y + keyBox.Y * s, keyBox.Width * s, keyBox.Height * s,
+                KeyBoxLift);
+            float keyWidth = logFont?.MeasureWidth(key) ?? font.MeasureWidth(key);
+            DrawLine(renderer, font, logFont, key, placement.X + (keyBox.X + (keyBox.Width - keyWidth) * 0.5f) * s,
+                placement.Y + (keyBox.Y + (keyBox.Height - StockUiLogFont.CellHeight) * 0.5f) * s, s, UiBlendMode.Add);
 
             var field = menu.MacroField;
             bool editing(int button) => menu.MacroFieldButton == button && field is { IsOpen: true };
+            DrawSelectedField(renderer, menu.SelectedButtonId, placement);
 
             var titleBox = StockUiMacroMenus.TitleBox;
             float titleY = placement.Y + (titleBox.Y + (titleBox.Height - StockUiLogFont.CellHeight) * 0.5f) * s;
-            float titleX = placement.X + (titleBox.X + FieldTextX) * s;
+            float titleX = placement.X + (titleBox.X + TitleTextX) * s;
             if (editing(StockUiMacroMenus.EditorTitle)) DrawField(renderer, font, logFont, field!, titleX, titleY, s, timestamp);
             else DrawLine(renderer, font, logFont, macro.Title, titleX, titleY, s);
 
             for (int line = 0; line < MacroLibrary.LinesPerMacro; line++)
             {
                 var box = StockUiMacroMenus.LineBox(line);
-                float x = placement.X + (box.X + FieldTextX) * s;
+                float x = placement.X + (box.X + LineTextX) * s;
                 float y = placement.Y + (box.Y + (box.Height - StockUiLogFont.CellHeight) * 0.5f) * s;
                 renderer.SetClip(placement.X + box.X * s, placement.Y + box.Y * s, box.Width * s, box.Height * s);
-                if (editing(StockUiMacroMenus.EditorFirstLine + line)) DrawField(renderer, font, logFont, field!, x, y, s, timestamp, box.Width - 2 * FieldTextX);
+                if (editing(StockUiMacroMenus.EditorFirstLine + line)) DrawField(renderer, font, logFont, field!, x, y, s, timestamp, box.Width - 2 * LineTextX);
                 else DrawLine(renderer, font, logFont, macro.Lines[line], x, y, s);
                 renderer.ClearClip();
             }
         }
+
+        /// <summary>
+        /// The macro editor's field with the cursor (the title or a line, typed in or not) shows blue in its black box: retail
+        /// on local LSB (2026-12-11, #1081) measured the selected box at about (0, 14, 76) .. (0, 18, 105) against (0, 0, 10) ..
+        /// (0, 0, 39) unselected, the same box, so the blue is added over the field (<see cref="SelectedFieldGlow"/>). The fields
+        /// are the DAT's black <c>frames</c> #63 / #62, <see cref="FieldInset"/> inside the title and line boxes.
+        /// </summary>
+        private static void DrawSelectedField(StockUiRenderer renderer, int selected, StockUiPlacement placement)
+        {
+            float s = placement.Scale;
+            (int X, int Y, int Width, int Height) box;
+            if (selected == StockUiMacroMenus.EditorTitle) box = StockUiMacroMenus.TitleBox;
+            else if (selected is >= StockUiMacroMenus.EditorFirstLine and < StockUiMacroMenus.EditorFirstLine + MacroLibrary.LinesPerMacro)
+                box = StockUiMacroMenus.LineBox(selected - StockUiMacroMenus.EditorFirstLine);
+            else return;
+            renderer.DrawTextureRect("colorbal", 7, 23, 1, 1, placement.X + (box.X + FieldInset) * s, placement.Y + (box.Y + FieldInset) * s,
+                (box.Width - 2 * FieldInset) * s, (box.Height - 2 * FieldInset) * s, SelectedFieldGlow, SelectedFieldGlow, UiBlendMode.Add);
+        }
+
+        /// <summary>How far the black field (<c>frames</c> #63 / #62, 120 x 24 and 336 x 24) sits inside its box (124 x 28, 340 x 28).</summary>
+        private const int FieldInset = 2;
+
+        /// <summary>
+        /// Lightens the editor's key label box (the frame's <c>itemslot</c> at 18..94 x 30..58): retail's is brighter than the
+        /// same DAT box drawn as authored, (73, 70, 98) against our (50, 48, 67) over the same frame (local LSB 2026-12-11,
+        /// #1081). This lavender over the box measured (70, 68, 92) in game.
+        /// </summary>
+        private static readonly UiColor KeyBoxLift = new(0x40, 0x3E, 0x5A, 0x48);
+
+        /// <summary>The blue added over the selected field: measured (0, 16, 78) in game over (0, 0, 18), as above.</summary>
+        private static readonly UiColor SelectedFieldGlow = new(0x00, 0x0B, 0x2E, 0x80);
 
         /// <summary>The field being typed in (<see cref="StockUiTextFieldView"/>).</summary>
         private static void DrawField(StockUiRenderer renderer, UiFont font, StockUiLogFont? logFont, StockUiTextField field, float x, float y, float s,
             long timestamp, float maxWidth = float.MaxValue) =>
             StockUiTextFieldView.Draw(renderer, font, logFont, field, x, y, s, timestamp, maxWidth);
 
-        private static void DrawLine(StockUiRenderer renderer, UiFont font, StockUiLogFont? logFont, string text, float x, float y, float s)
+        /// <summary>
+        /// Text in the log font, white. <paramref name="blend"/> Add for the text on the keys and the key label: retail draws it
+        /// without the font's dark edge and outline, and a picked key's title takes on its orange (#1081, local LSB 2026-12-11).
+        /// </summary>
+        private static void DrawLine(StockUiRenderer renderer, UiFont font, StockUiLogFont? logFont, string text, float x, float y, float s,
+            UiBlendMode blend = UiBlendMode.Alpha)
         {
             if (text.Length == 0) return;
-            if (logFont != null) logFont.Draw(renderer, text, x, y, s, White);
+            if (logFont != null) logFont.Draw(renderer, text, x, y, s, White, blend: blend);
             else renderer.DrawText(font, text, x, y + 2 * s, s);
         }
 
@@ -191,11 +242,12 @@ namespace Gordian.App.Graphics
         /// The palette in play (#339): the held palette's row (Full <c>mcr1long</c> / <c>mcr2long</c>, or the Compact
         /// <c>mcr1pall</c> / <c>mcr2pall</c>) at its authored place (16,48), moved <see cref="CombatShift"/> right when Misc. 2
         /// "Macro Palette Position" says so (Static always, Dynamic while engaged), with each key's macro title and the key picked
-        /// with Left / Right (the d-pad on a pad) highlighted as a selected menu entry. <paramref name="helpBarPush"/> gives how far
+        /// with Left / Right (the d-pad on a pad) highlighted as a selected menu entry, the hand cursor at its left. <paramref name="helpBarPush"/> gives how far
         /// (screen px) the palette moves down to clear a larger help bar (#621 round 3). Returns where it was drawn.
         /// </summary>
-        public static StockUiPlacement? DrawPlayPalette(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, MacroController macros,
-            bool compact, bool shifted, float scale, uint width, uint height, Func<UiMenuFrame, float, float>? helpBarPush = null)
+        public static StockUiPlacement? DrawPlayPalette(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont,
+            MacroController macros, bool compact, bool shifted, float scale, uint width, uint height, long timestamp,
+            Func<UiMenuFrame, float, float>? helpBarPush = null)
         {
             var palette = macros.ShownPalette;
             if (palette == MacroPalette.None || !library.TryGetMenu(StockUiMacroMenus.PaletteMenu(palette, compact), out var definition)) return null;
@@ -217,7 +269,9 @@ namespace Gordian.App.Graphics
             var set = macros.Library.GetSet(macros.Library.CurrentBook, macros.Library.CurrentSet);
             var row = new Macro[MacroLibrary.KeysPerPalette];
             Array.Copy(set, palette == MacroPalette.Alt ? MacroLibrary.KeysPerPalette : 0, row, 0, row.Length);
-            DrawKeyTitles(renderer, font, definition, at, row, 1, MacroLibrary.KeysPerPalette);
+            DrawKeyTitles(renderer, font, logFont, definition, at, row, 1, MacroLibrary.KeysPerPalette);
+            // The hand cursor on the picked key, as on a menu entry (#1081: retail points at it, local LSB 2026-12-11).
+            if (definition.FindButton(selected) is { } picked) StockUiMenuWindow.DrawMenuCursor(renderer, library, definition.Frame, picked, at, timestamp);
             return at;
         }
     }

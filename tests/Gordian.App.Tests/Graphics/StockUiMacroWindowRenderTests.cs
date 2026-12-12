@@ -36,9 +36,9 @@ namespace Gordian.App.Tests.Graphics
             StockUiPlacement? full = null, compact = null;
             var shot = screen.Render(r =>
             {
-                full = StockUiMacroWindow.DrawPlayPalette(r, screen.Library, screen.Font, controller, compact: false, shifted: false, 1, screen.Width, screen.Height);
-                compact = StockUiMacroWindow.DrawPlayPalette(r, screen.Library, screen.Font, controller, compact: true, shifted: true, 1, screen.Width, screen.Height);
-                StockUiHelpBar.DrawOnScreen(r, screen.Library, screen.Font, screen.LogFont, StockUiMacroMenus.PaletteTitle, "Macro Set WAR (#1)", 1, screen.Width, screen.Height);
+                full = StockUiMacroWindow.DrawPlayPalette(r, screen.Library, screen.Font, screen.LogFont, controller, compact: false, shifted: false, 1, screen.Width, screen.Height, 0);
+                compact = StockUiMacroWindow.DrawPlayPalette(r, screen.Library, screen.Font, screen.LogFont, controller, compact: true, shifted: true, 1, screen.Width, screen.Height, 0);
+                StockUiHelpBar.DrawOnScreen(r, screen.Library, screen.Font, screen.LogFont, controller.SelectedTitle ?? StockUiMacroMenus.PaletteTitle, "Macro Set WAR (#1)", 1, screen.Width, screen.Height);
             }, "gpu_macro_palette.png");
             Assert.NotNull(full);
             Assert.NotNull(compact);
@@ -80,7 +80,7 @@ namespace Gordian.App.Tests.Graphics
             screen.Render(r =>
             {
                 StockUiMenuWindow.Draw(r, screen.Library, screen.Font, palette, Place(palette), 0, logFont: screen.LogFont);
-                StockUiHelpBar.DrawOnScreen(r, screen.Library, screen.Font, screen.LogFont, StockUiMacroMenus.EditTitle, palette.MacroSetCaption, 1, screen.Width, screen.Height);
+                StockUiHelpBar.DrawOnScreen(r, screen.Library, screen.Font, screen.LogFont, palette.MacroHelpTitle, palette.MacroSetCaption, 1, screen.Width, screen.Height);
                 Assert.True(screen.Library.TryGetMenu(StockUiMacroMenus.ButtonOptions, out var buttonEdit));
                 StockUiMacroWindow.DrawOptions(r, screen.Library, buttonEdit, Place(menus.Top!) with { X = screen.Width - 128, Y = 134 });
             }, "gpu_macro_palette_editor.png");
@@ -88,6 +88,8 @@ namespace Gordian.App.Tests.Graphics
             menus.Activate(); // Ctrl1
             var editor = menus.Top!;
             Assert.Equal(StockUiMacroView.Editor, editor.MacroView);
+            menus.Move(InputAction.MenuDown); // from Prev to the title
+            menus.Move(InputAction.MenuDown);
             menus.Move(InputAction.MenuDown); // the second line
             menus.Activate();
             menus.MacroField.InsertText(" <wait 1>");

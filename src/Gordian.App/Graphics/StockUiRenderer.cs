@@ -500,7 +500,7 @@ void main()
         /// atlas), cached under <paramref name="cacheKey"/>.
         /// </summary>
         public void DrawTextureRegion(string cacheKey, DecodedTexture texture, float srcX, float srcY, float srcWidth, float srcHeight,
-            float x, float y, float width, float height, UiColor color)
+            float x, float y, float width, float height, UiColor color, UiBlendMode blend = UiBlendMode.Alpha)
         {
             if (width <= 0 || height <= 0) return;
             if (!_textures.TryGetValue(cacheKey, out var entry))
@@ -511,7 +511,7 @@ void main()
             if (entry is not { } e) return;
             float u0 = srcX / texture.Width, v0 = srcY / texture.Height, u1 = (srcX + srcWidth) / texture.Width, v1 = (srcY + srcHeight) / texture.Height;
             uint c = Pack(color, null);
-            AddQuad(e.Set, UiBlendMode.Alpha,
+            AddQuad(e.Set, blend,
                 new UiVertex { Position = new Vector2(x, y), TexCoord = new Vector2(u0, v0), Color = c },
                 new UiVertex { Position = new Vector2(x + width, y), TexCoord = new Vector2(u1, v0), Color = c },
                 new UiVertex { Position = new Vector2(x, y + height), TexCoord = new Vector2(u0, v1), Color = c },

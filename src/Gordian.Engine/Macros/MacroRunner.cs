@@ -16,15 +16,20 @@ namespace Gordian.Engine.Macros
     /// <item>a line that opens the sub-target cursor (<c>&lt;st&gt;</c> ...) holds the next line until the target is chosen or
     /// the cursor cancelled (BG-Wiki: "the line after the subtarget runs once the player confirms").</item>
     /// </list>
-    /// Waits accept decimals and are capped at <see cref="MaxWaitSeconds"/>. Starting a macro while another is still
+    /// Waits accept decimals and are not capped: retail waits the whole time a line asks for (#1082). Starting a macro while another is still
     /// running stops the first (PROVISIONAL: the retail behaviour is not documented; to check in retail). Retail runs
     /// lines on a tick of about 0.42 s (BG-Wiki, third-party timing), which snaps waits to that tick; GordianXI runs
     /// lines back to back and waits exactly the time given.
     /// </summary>
     public sealed class MacroRunner
     {
-        /// <summary>Longest pause a line can ask for (PROVISIONAL: retail's limit is not documented).</summary>
-        public const double MaxWaitSeconds = 60;
+        /// <summary>
+        /// Longest pause a line can ask for. Retail has no cap we have seen: a <c>/wait 600</c> line waited the full 600 s
+        /// (retail client on local LSB, 2026-12-11, chat log 20:15:04 to 20:25:04; #1082; an earlier <c>/wait 90</c> waited
+        /// 90 s). This bound only keeps the timer's milliseconds within an <c>int</c> (about 24.8 days), well inside what
+        /// <see cref="Task.Delay(TimeSpan, CancellationToken)"/> takes; a longer wait is that long.
+        /// </summary>
+        public const double MaxWaitSeconds = int.MaxValue / 1000.0 - 1;
 
         /// <summary>How often a held line checks whether the sub-target cursor has closed.</summary>
         public static readonly TimeSpan SubTargetPoll = TimeSpan.FromMilliseconds(50);

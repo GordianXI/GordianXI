@@ -134,9 +134,12 @@ namespace Gordian.App.Graphics
         /// <summary>
         /// Draws a line whose row (16 layout pixels) starts at (<paramref name="x"/>, <paramref name="y"/>) in screen
         /// pixels; returns the pen position after the last glyph. Each glyph snaps to a whole pixel unless
-        /// <paramref name="snap"/> is false (text that moves smoothly, like the help bar's scrolling title).
+        /// <paramref name="snap"/> is false (text that moves smoothly, like the help bar's scrolling title). Drawn with
+        /// <see cref="UiBlendMode.Add"/>, the glyph's dark edge and outline add nothing, so the text shows without them and takes
+        /// on the colour under it (the macro keys' titles, #1081).
         /// </summary>
-        public float Draw(StockUiRenderer renderer, ReadOnlySpan<char> text, float x, float y, float scale, UiColor color, bool snap = true)
+        public float Draw(StockUiRenderer renderer, ReadOnlySpan<char> text, float x, float y, float scale, UiColor color, bool snap = true,
+            UiBlendMode blend = UiBlendMode.Alpha)
         {
             int cell = _atlasCell;
             float size = cell / _sourceScale * scale, pad = _pad / _sourceScale * scale;
@@ -147,7 +150,7 @@ namespace Gordian.App.Graphics
                 {
                     var (cx, cy) = CellOrigin(i);
                     renderer.DrawTextureRegion(CacheKey, Atlas, cx, cy, cell, cell,
-                        snap ? MathF.Round(pen - pad) : pen - pad, MathF.Round(y - pad), size, size, color);
+                        snap ? MathF.Round(pen - pad) : pen - pad, MathF.Round(y - pad), size, size, color, blend);
                 }
                 pen += GetAdvance(c) * scale;
             }

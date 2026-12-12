@@ -381,7 +381,9 @@ namespace Gordian.App.Graphics
             // selection; the picker and its count prompt hide theirs under the prompt (#913 follow-up).
             bool hidden = (menu.IsTradeWindow && menu.TradeActiveSide == StockUiTradeSide.None) || menu.HidesTradeCursor || menu.HidesAuctionCursor
                 // A shop list draws its cursor under its rows (DrawShopList); the shop's count shows none (retail, #1010).
-                || (font != null && menu.IsShopList) || (menu.IsQuantity && menu.ShopSide != null);
+                || (font != null && menu.IsShopList) || (menu.IsQuantity && menu.ShopSide != null)
+                // The macro editor shows no cursor while a line or the title is typed in (retail on local LSB 2026-12-11, #1081).
+                || (menu.MacroView == StockUiMacroView.Editor && menu.MacroFieldButton != 0 && menu.MacroField is { IsOpen: true });
             if (selected != null && !hidden) DrawMenuCursor(renderer, library, frame, selected, placement, timestamp, cursorGroup);
         }
 

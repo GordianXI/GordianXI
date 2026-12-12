@@ -8,7 +8,8 @@ namespace Gordian.Engine.Ui
     /// <summary>
     /// A one-line text field a stock window edits in place (the macro editor's title and lines, a macro book's name; #339;
     /// an equipment set's Change Name, #400). While open it owns the keyboard as the chat input line does (the viewport
-    /// feeds it keys and text): Enter keeps the text; Escape keeps it too for a macro line (retail keeps a line on Escape:
+    /// feeds it keys and text): Enter keeps the text, and in the macro editor goes on typing in the field below
+    /// (<see cref="EnterStep"/>); Escape keeps it too for a macro line (retail keeps a line on Escape:
     /// maintainer's retail check 2026-10-13) but drops it for Change Name (<see cref="EscapeKeepsText"/>, in-game B33);
     /// Up / Down keep the text and ask to move to the field above / below (<see cref="VerticalMoves"/>); a field that passes the
     /// game's keys on (<see cref="PassesGameKeys"/>, the Auction House's Price Set) leaves the arrows to the game input and lets
@@ -51,6 +52,12 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public bool OwnsKeyboard(bool chatOpen) => IsOpen && !(PassesGameKeys && chatOpen);
 
+        /// <summary>
+        /// The step Enter (and the gamepad's confirm, <see cref="Confirm"/>) passes on: 0 stays on the field; +1 asks to go on
+        /// typing in the field below, as the macro editor's title and lines do (#1081, retail on local LSB 2026-12-11).
+        /// </summary>
+        public int EnterStep { get; private set; }
+
         /// <summary>Longest text the field takes.</summary>
         public int MaxLength { get; private set; }
 
@@ -69,15 +76,16 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Starts editing <paramref name="text"/> with the caret at its end. <paramref name="commit"/> gets the kept text and
-        /// a step: 0 for Enter, -1 / +1 for Up / Down. <paramref name="passGameKeys"/> leaves the arrow keys and "/" to the game
-        /// (<see cref="PassesGameKeys"/>).
+        /// a step: <paramref name="enterStep"/> for Enter (0 for Escape), -1 / +1 for Up / Down. <paramref name="passGameKeys"/>
+        /// leaves the arrow keys and "/" to the game (<see cref="PassesGameKeys"/>).
         /// </summary>
         public void Open(string text, int maxLength, Action<string, int> commit, bool escapeKeepsText = true, bool verticalMoves = true,
-            bool passGameKeys = false)
+            bool passGameKeys = false, int enterStep = 0)
         {
             ArgumentNullException.ThrowIfNull(commit);
             lock (_sync)
             {
+                EnterStep = enterStep;
                 EscapeKeepsText = escapeKeepsText;
                 VerticalMoves = verticalMoves;
                 PassesGameKeys = passGameKeys;
@@ -114,7 +122,10 @@ namespace Gordian.Engine.Ui
             OpenChanged?.Invoke(false);
         }
 
-        /// <summary>Keeps the edit (Enter, or the gamepad's confirm).</summary>
+        /// <summary>Enter, or the gamepad's confirm: keeps the edit with the field's <see cref="EnterStep"/>.</summary>
+        public void Confirm() => Commit(EnterStep);
+
+        /// <summary>Keeps the edit, passing <paramref name="step"/> on.</summary>
         public void Commit(int step = 0)
         {
             Action<string, int>? commit;
@@ -160,7 +171,7 @@ namespace Gordian.Engine.Ui
                 if (PassesGameKeys && key is GordianKey.Up or GordianKey.Down or GordianKey.Left or GordianKey.Right) return false;
                 switch (key)
                 {
-                    case GordianKey.Enter or GordianKey.NumPadEnter: commitStep = 0; break;
+                    case GordianKey.Enter or GordianKey.NumPadEnter: commitStep = EnterStep; break;
                     case GordianKey.Up when VerticalMoves: commitStep = -1; break;
                     case GordianKey.Down when VerticalMoves: commitStep = 1; break;
                     case GordianKey.Escape: escape = true; break;

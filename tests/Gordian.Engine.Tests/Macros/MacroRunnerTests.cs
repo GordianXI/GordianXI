@@ -58,10 +58,20 @@ namespace Gordian.Engine.Tests.Macros
         {
             var recorder = new Recorder();
             var runner = new MacroRunner { SubmitLine = recorder.Submit, Delay = recorder.Delay };
-            var macro = new Macro("Test", new[] { "/equip main \"Joyeuse\"", "/wait 1.5", "", "/lastsynth <wait19>", "/echo done", "/wait 999" });
+            var macro = new Macro("Test", new[] { "/equip main \"Joyeuse\"", "/wait 1.5", "", "/lastsynth <wait19>", "/echo done", "/wait 600" });
             await runner.Run(macro);
-            Assert.Equal(new[] { "/equip main \"Joyeuse\"", "wait 1.5", "/lastsynth", "wait 19", "/echo done", "wait 60" }, recorder.Events);
+            Assert.Equal(new[] { "/equip main \"Joyeuse\"", "wait 1.5", "/lastsynth", "wait 19", "/echo done", "wait 600" }, recorder.Events);
             Assert.False(runner.IsRunning);
+        }
+
+        [Fact]
+        public async Task Run_AVeryLongWaitStaysWithinTheTimersRange()
+        {
+            var recorder = new Recorder();
+            var runner = new MacroRunner { SubmitLine = recorder.Submit, Delay = recorder.Delay };
+            await runner.Run(new Macro("Long", new[] { "/wait 99999999999" }));
+            Assert.Equal(new[] { $"wait {TimeSpan.FromSeconds(MacroRunner.MaxWaitSeconds).TotalSeconds:0.##}" }, recorder.Events);
+            Assert.True(TimeSpan.FromSeconds(MacroRunner.MaxWaitSeconds).TotalMilliseconds <= int.MaxValue);
         }
 
         [Fact]
@@ -181,6 +191,46 @@ namespace Gordian.Engine.Tests.Macros
             Assert.Equal(5, library.CurrentSet);
             controller.Update(input, blocked: true);
             Assert.Equal(MacroPalette.None, controller.ShownPalette);
+        }
+
+        [Fact]
+        public void Controller_KeepsEachPalettesPickBetweenHolds()
+        {
+            var library = new MacroLibrary();
+            library.Set(new MacroSlot(0, 0, MacroPalette.Ctrl, 3), new Macro("Link", new[] { "/echo link" }));
+            var controller = new MacroController(library);
+            var profile = InputProfile.CreateCompact();
+            var input = new InputState();
+
+            void Tick(params GordianKey[] down)
+            {
+                foreach (var key in down) input.SetKeyDown(key);
+                input.Update(profile, TimeSpan.FromMilliseconds(16));
+                controller.Update(input, blocked: false);
+                foreach (var key in down) if (key is not (GordianKey.LeftCtrl or GordianKey.LeftAlt)) input.SetKeyUp(key);
+            }
+
+            Tick(GordianKey.LeftCtrl);
+            Assert.Null(controller.SelectedTitle); // Ctrl1 is empty: the help bar says "MacroPalette"
+            for (int i = 0; i < 3; i++)
+            {
+                Tick(GordianKey.Right);
+                Tick();
+            }
+            Assert.Equal(3, controller.SelectedKey);
+            Assert.Equal("Link", controller.SelectedTitle);
+            input.SetKeyUp(GordianKey.LeftCtrl);
+            Tick();
+            Assert.Null(controller.SelectedTitle);
+
+            // The Alt palette has its own pick; Ctrl held again is still on Ctrl4 (#1081, retail on local LSB 2026-12-11).
+            Tick(GordianKey.LeftAlt);
+            Assert.Equal(0, controller.SelectedKey);
+            input.SetKeyUp(GordianKey.LeftAlt);
+            Tick();
+            Tick(GordianKey.LeftCtrl);
+            Assert.Equal(3, controller.SelectedKey);
+            Assert.Equal("Link", controller.SelectedTitle);
         }
 
         [Fact]
