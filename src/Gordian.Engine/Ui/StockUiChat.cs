@@ -220,7 +220,14 @@ namespace Gordian.Engine.Ui
         {
             Log.MultiWindow = multiWindow;
             if (SelectedLogWindow > 1) SelectedLogWindow = 1;
+            if (!HasFullLogTab(FullLogTab)) (FullLogTab, FullLogScroll) = (StockUiLogTab.Window1, 0);
         }
+
+        /// <summary>
+        /// Whether the full-screen log shows <paramref name="tab"/>: every tab but Window 2, which shows only while the log is
+        /// split (retail with Multi-window off, 2026-12-11, #1083).
+        /// </summary>
+        public bool HasFullLogTab(StockUiLogTab tab) => tab != StockUiLogTab.Window2 || Log.MultiWindow;
 
         /// <summary>
         /// 1 while the log is selected, 0 otherwise. Retail's selection cycle (keypad +, gamepad Y; the maintainer's
@@ -279,7 +286,7 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public bool FullLogOpen { get; private set; }
 
-        /// <summary>The full-screen log's tab (Window 1, Window 2, then the chat types in retail's order).</summary>
+        /// <summary>The full-screen log's tab (Window 1, Window 2 when split, then the chat types in retail's order).</summary>
         public StockUiLogTab FullLogTab { get; private set; }
 
         /// <summary>How many lines the full-screen log is scrolled back from the tab's newest.</summary>
@@ -290,14 +297,15 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// The next step of the selection cycle: the log, the status icons when there are any, then none; with the
-        /// full-screen log open, its next tab (wrapping).
+        /// full-screen log open, its next tab (wrapping, and passing over Window 2 while the log is not split).
         /// </summary>
         public void CycleLogWindow()
         {
             if (FullLogOpen)
             {
                 int count = Enum.GetValues<StockUiLogTab>().Length;
-                FullLogTab = (StockUiLogTab)(((int)FullLogTab + 1) % count);
+                do FullLogTab = (StockUiLogTab)(((int)FullLogTab + 1) % count);
+                while (!HasFullLogTab(FullLogTab));
                 FullLogScroll = 0;
                 return;
             }

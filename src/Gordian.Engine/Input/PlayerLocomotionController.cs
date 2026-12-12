@@ -664,7 +664,7 @@ namespace Gordian.Engine.Input
                 // The engaged target command menu alone (always up in combat) does not keep keypad + / Y from selecting the
                 // log or the status icons, nor the selection from taking the keys (round 4: retail lets you read back and
                 // cancel a buff mid-fight). Any other open menu keeps + / Y for itself (item options, Button / Line Edit).
-                bool chatGated = menuOpen && !(menus is { OpenMenus.Count: 1 } && menus.Top is { IsCommandMenu: true } && !subTargeting);
+                bool chatGated = !Ui.StockUiMenuController.LeaveSelectionTheKeys(menus, subTargeting);
                 if (_inputState.WasActionTriggered(InputAction.CycleLogWindow) && !chatGated) chat.CycleLogWindow();
                 if (chat.FullLogOpen && !chatGated)
                 {

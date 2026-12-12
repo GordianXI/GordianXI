@@ -575,9 +575,7 @@ namespace Gordian.Engine.Tests.Ui
             var lines = new List<ChatLogLine>();
             Assert.Equal(34, chat.Log.CopyTab(StockUiLogTab.Window1, 0, 100, lines)); // one window: everything
 
-            chat.CycleLogWindow();                     // keypad + / Y: the next tab
-            Assert.Equal(StockUiLogTab.Window2, chat.FullLogTab);
-            chat.CycleLogWindow();
+            chat.CycleLogWindow();                     // keypad + / Y: the next tab; no Window 2 with one window (#1083)
             Assert.Equal(StockUiLogTab.Say, chat.FullLogTab);
             Assert.Equal(31, chat.Log.CopyTab(StockUiLogTab.Say, 0, 100, lines));
             Assert.All(lines, l => Assert.Equal(ChatLogChannel.Say, l.Channel));
@@ -594,6 +592,12 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(1, chat.Log.CopyTab(StockUiLogTab.Shout, 0, 100, lines));   // Shout keeps Yell
             for (int i = 0; i < 9; i++) chat.CycleLogWindow();
             Assert.Equal(StockUiLogTab.Window1, chat.FullLogTab);                     // the tabs wrap
+
+            chat.SetMultiWindow(true);                 // split: Window 2 is the second tab
+            chat.CycleLogWindow();
+            Assert.Equal(StockUiLogTab.Window2, chat.FullLogTab);
+            chat.SetMultiWindow(false);                // unsplit on Window 2: back to Window 1
+            Assert.Equal(StockUiLogTab.Window1, chat.FullLogTab);
 
             chat.CloseFullLog();                       // Cancel: back to the selected log
             Assert.False(chat.FullLogOpen);

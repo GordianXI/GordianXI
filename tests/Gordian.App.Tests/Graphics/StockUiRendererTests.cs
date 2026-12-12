@@ -1222,13 +1222,12 @@ namespace Gordian.App.Tests.Graphics
                 chat.Log.Add(new ChatLogLine(ChatLogChannel.Tell, "Cybin>> hello", t.AddSeconds(70)));
                 chat.CycleLogWindow();
                 chat.OpenFullLog();
-                chat.CycleLogWindow();
-                chat.CycleLogWindow();                                         // Window 1 -> Window 2 -> Say
+                chat.CycleLogWindow();                                         // Window 1 -> Say (one window: no Window 2 tab)
                 Assert.Equal(StockUiLogTab.Say, chat.FullLogTab);
 
                 using var renderer = new StockUiRenderer(gd, framebuffer.OutputDescription);
                 renderer.Begin(library);
-                int rows = StockUiChatWindow.DrawFullLog(renderer, library, logFont, chat, 8, height - 8, 600, 1, 2, null);
+                int rows = StockUiChatWindow.DrawFullLog(renderer, library, logFont, chat, 8, 22, height - 8, 600, 1, 2, null);
                 renderer.End(framebuffer, width, height);
                 Assert.True(rows > 20, $"{rows} rows");
 
@@ -1252,22 +1251,32 @@ namespace Gordian.App.Tests.Graphics
                 }
                 Assert.True(orange, "selected tab orange");
 
-                // The input line opened over the full log (#780) takes its bottom: the rows end above it, and the log is
-                // see-through: an empty spot of its body sits closer to the scene's colour than the opaque log's did.
+                // The input line opened over the full log (#780) takes its bottom: the rows end above it.
                 cl.Begin();
                 cl.SetFramebuffer(framebuffer);
                 cl.ClearColorTarget(0, new NeoVeldrid.RgbaFloat(0.2f, 0.19f, 0.18f, 1.0f));
                 cl.End();
                 gd.SubmitCommands(cl);
                 renderer.Begin(library);
-                int typingRows = StockUiChatWindow.DrawFullLog(renderer, library, logFont, chat, 8, height - 8, 600, 1, 2, null,
-                    bottomRoom: 23, seeThrough: true);
+                int typingRows = StockUiChatWindow.DrawFullLog(renderer, library, logFont, chat, 8, 22, height - 8, 600, 1, 2, null, bottomRoom: 23);
                 renderer.End(framebuffer, width, height);
                 Assert.Equal(rows - 1, typingRows); // 570 px tall: 34 rows, 33 above the line
-                var typing = ReadBack(gd, color, width, height);
+
+                // The full log is see-through (#780, #1083): an empty spot of its body sits closer to the scene's colour than
+                // the same frame drawn opaque.
+                cl.Begin();
+                cl.SetFramebuffer(framebuffer);
+                cl.ClearColorTarget(0, new NeoVeldrid.RgbaFloat(0.2f, 0.19f, 0.18f, 1.0f));
+                cl.End();
+                gd.SubmitCommands(cl);
+                renderer.Begin(library);
+                Assert.True(library.TryGetMenu(StockUiChatWindow.FullLogMenu, out var fullLogFrame));
+                renderer.DrawMenu(fullLogFrame, new StockUiPlacement(8, 22, 1, false), includeButtons: false, 600, opaqueBody: true, frameHeight: height - 30);
+                renderer.End(framebuffer, width, height);
+                var opaque = ReadBack(gd, color, width, height);
                 static int FromScene((byte R, byte G, byte B) p) => Math.Abs(p.R - 51) + Math.Abs(p.G - 48) + Math.Abs(p.B - 46);
-                var opaqueBody = Pixel(pixels, width, 500, 300);
-                var seeThroughBody = Pixel(typing, width, 500, 300);
+                var seeThroughBody = Pixel(pixels, width, 500, 300);
+                var opaqueBody = Pixel(opaque, width, 500, 300);
                 Assert.True(FromScene(seeThroughBody) < FromScene(opaqueBody), $"see-through {seeThroughBody}, opaque {opaqueBody}");
                 framebuffer.Dispose(); color.Dispose(); cl.Dispose();
             }

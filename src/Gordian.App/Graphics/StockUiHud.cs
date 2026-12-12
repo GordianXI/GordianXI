@@ -376,7 +376,9 @@ namespace Gordian.App.Graphics
                 if (!cutscene && Drag.Unlocked) DrawResizePlaceholders(renderer, library, session, width, height);
                 // The server's FreezeFlag (S2C 0x037) removes the compass while it holds the player (XiPackets, #511).
                 // Nor is it drawn over the Map window's map (#1030: retail).
-                if (!cutscene && (_hiddenElements & StockUiElement.Compass) == 0 && !session.LocalPlayer.IsServerFrozen && !_mapDrawn)
+                // The full-screen log covers it (retail, 2026-12-11, #1083).
+                if (!cutscene && (_hiddenElements & StockUiElement.Compass) == 0 && !session.LocalPlayer.IsServerFrozen && !_mapDrawn
+                    && !session.Chat.FullLogOpen)
                 {
                     DrawCompass(renderer, library, session, coverFrom, width, height);
                 }
@@ -1402,19 +1404,35 @@ namespace Gordian.App.Graphics
             // The room below the rows of Window 1 or the full log: the input line and 1 px above it, else the padding.
             float bottomRoom = inputOnWindow1 ? inline.Frame.Height + 1 : StockUiChatWindow.BottomPadding;
 
+            // The help bar over the log (#1083, retail 2026-12-11): while the log is selected, "Log Window" and how to open the
+            // full-screen log; over the full-screen log, both boxes empty. Drawn here, under the full log's tabs.
+            bool helpBars = (_hiddenElements & StockUiElement.Menus) == 0 && _font != null;
+            float helpBarScale = renderer.ScaleOf(StockUiWindowIds.HelpBar, Layout.EffectiveScale);
+
             // The full-screen log (Confirm with the log selected) takes the log's place: Window 1's left edge and width,
-            // from near the top of the screen down to the log's bottom edge. An input line opened over it (Space, the chat
-            // key) takes its bottom as it takes Window 1's, and the log is drawn see-through while the line is open
-            // (retail, 2026-12-03, #780).
+            // from under the help bar down to the log's bottom edge. An input line opened over it (Space, the chat key) takes
+            // its bottom as it takes Window 1's (retail, 2026-12-03, #780).
             if (chat.FullLogOpen && logFont != null)
             {
-                int pageRows = StockUiChatWindow.DrawFullLog(renderer, library, logFont, chat, placement.X, logBottom, width1, s,
-                    Settings.GetValue(StockUiSettingKey.LogTimestamp), Settings, bottomRoom, inputOpen);
+                if (helpBars) StockUiHelpBar.DrawOnScreen(renderer, library, _font!, logFont, string.Empty, null, Layout.EffectiveScale, width, height);
+                float top = StockUiChatWindow.FullLogTop(library, helpBarScale, s, width, height);
+                int pageRows = StockUiChatWindow.DrawFullLog(renderer, library, logFont, chat, placement.X, top, logBottom, width1, s,
+                    Settings.GetValue(StockUiSettingKey.LogTimestamp), Settings, bottomRoom);
                 if (pageRows > 0) chat.FullLogPageLines = pageRows;
-                _window1Top = StockUiChatWindow.FullLogTop * s;
+                _window1Top = top;
                 _window1Left = (placement.X, s);
                 DrawInputLine();
                 return;
+            }
+            // Only while the selection has the keys: a menu opened over the selected log shows its own bar (#1083 round 3), and
+            // the input line takes the keys while it is open.
+            bool selectionHasKeys = chat.IsLogSelected && !input.IsOpen
+                && StockUiMenuController.LeaveSelectionTheKeys(session.ActionService.Menus, session.ActionService.SubTargeting != null);
+            if (helpBars && selectionHasKeys)
+            {
+                var menus = session.ActionService.Menus;
+                StockUiHelpBar.DrawOnScreen(renderer, library, _font!, logFont, menus.MenuTitleText?.Invoke(StockUiChatWindow.LogHelpTitle),
+                    menus.MenuHelpText?.Invoke(StockUiChatWindow.LogHelpText), Layout.EffectiveScale, width, height);
             }
 
             string modeLabel = StockUiChatInput.Label(input.Mode);
@@ -1431,6 +1449,8 @@ namespace Gordian.App.Graphics
                 DrawLog(renderer, library, chat.Log, 1, menu1, window1, width1, height1,
                     StockUiChatWindow.RowsThatFit(textBottom1, maxRows1), multi != 0 ? $"Window 1:{modeLabel}" : modeLabel,
                     chat.IsLogSelected, logFont, rise1);
+                // Selected, the log carries the pointer's arrow on its top-left corner (retail, 2026-12-11, #1083).
+                if (selectionHasKeys) StockUiMenuWindow.DrawArrowPointer(renderer, window1.X, window1.Y);
                 Drag.Register(StockUiWindowIds.Log, place1.Frame, placement, window1.X, window1.Y, width1 * s, height1 * s);
                 _logWindowRects.Add((window1.X, window1.Y, width1 * s, height1 * s));
             }

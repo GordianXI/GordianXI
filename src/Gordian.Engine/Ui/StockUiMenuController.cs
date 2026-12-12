@@ -502,6 +502,18 @@ namespace Gordian.Engine.Ui
 
         public bool IsOpen => _open.Length > 0;
 
+        /// <summary>
+        /// Whether a selection of the log, the status icons or the full-screen log has the keys: no menu, sub-target cursor
+        /// (<paramref name="subTargeting"/>) or Mog House layout has taken them, the engaged target command menu alone
+        /// excepted (#339 round 4: retail lets you read back and cancel a buff mid-fight). <paramref name="menus"/> is null
+        /// while the menus are hidden. The input and the selected log's help bar and pointer (#1083) both follow it.
+        /// </summary>
+        public static bool LeaveSelectionTheKeys(StockUiMenuController? menus, bool subTargeting)
+        {
+            bool menuOpen = (menus?.IsOpen ?? false) || subTargeting || (menus?.MogHouseLayout.Active ?? false);
+            return !menuOpen || (menus is { OpenMenus.Count: 1 } && menus.Top is { IsCommandMenu: true } && !subTargeting);
+        }
+
         public StockUiOpenMenu? Top
         {
             get

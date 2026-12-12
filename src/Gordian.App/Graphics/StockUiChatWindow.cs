@@ -292,11 +292,45 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// The full-screen log's tab strip (retail capture 2026-10-04): the <c>fep</c> chat-mode pills (64 x 12) along the
-        /// window's top edge from 5 px in, 11 px above it; the selected tab orange and whole, the others grey and 30 px
-        /// apart, each covering the right of the one before (so their labels show cut: "Wind", "Part", "Assi"), and the
-        /// window's top 22 px below the screen's.
+        /// window's top edge, the selected tab orange and whole, the others grey and 30 px apart, each covering the right of
+        /// the one before (so their labels show cut: "Wind", "Part", "Assi"). The strip starts at the window's left edge and
+        /// 9 px above its top (retail 1:1 at 1920 x 1080, 2026-12-11, #1083: the selected pill at x 16-77, y 39-50 over a
+        /// window whose top border is at y 48-50).
         /// </summary>
-        public const float FullLogTop = 22, TabStripLeft = 5, TabStripRaise = 11, TabPitch = 30, SelectedTabWidth = 64;
+        public const float TabStripLeft = 0, TabStripRaise = 9, TabPitch = 30, SelectedTabWidth = 64;
+
+        /// <summary>
+        /// The most rows the full-screen log shows at once. Retail at 1920 x 1080 (local LSB, 2026-12-11, #1083) showed the
+        /// newest 50 of 70 lines with the window's top 13 rows empty and the scroll bar up.
+        /// </summary>
+        public const int FullLogMaxRows = 50;
+
+        /// <summary>
+        /// The full-screen log's body: the <c>fulllog</c> gradient twice over its authored 384 px and opaque below
+        /// (<see cref="StockUiRenderer.DrawMenu"/>'s <c>bodyLayers</c>), which fits retail's opacity at 1920 x 1080 within
+        /// 0.03 row by row (2026-12-11, #1083): see-through at the top, the scene gone a third of the way down.
+        /// </summary>
+        public const int FullLogBodyLayers = 2;
+
+        /// <summary>
+        /// The help bar while the log is selected (#1083): the title "Log Window" (ROM/165/76 #72) and "Press the confirm
+        /// button to display full-screen log window." (ROM/165/75 #298), as retail shows them (local LSB, 2026-12-11).
+        /// </summary>
+        public const int LogHelpTitle = 72, LogHelpText = 298;
+
+        /// <summary>
+        /// The full-screen log's top edge on the screen: the <c>fulllog</c> window's authored y (48, 2 px under the help bar,
+        /// which stays up over it), kept under the help bar when that bar is drawn larger (#621). Retail at 1920 x 1080
+        /// (2026-12-11, #1083) draws the tabs at y 39-50 and the window from y 48.
+        /// </summary>
+        public static float FullLogTop(UiResourceLibrary library, float helpBarScale, float scale, uint width, uint height)
+        {
+            if (!library.TryGetMenu(FullLogMenu, out var menu)) return 0;
+            var f = menu.Frame;
+            float top = StockUiLayout.Place(f.Anchor, f.X, f.Y, f.Width, f.Height, scale, width, height).Y;
+            if (StockUiHelpBar.AuthoredEdges(library) is not { } edges) return top;
+            return top + StockUiWindowPlacement.HelpBarPush(StockUiHelpBar.OnScreenBottom(library, helpBarScale, width, height), edges.Top, edges.Bottom, f, scale);
+        }
 
         /// <summary>The <c>fep</c> images of each full-log tab: (grey, orange). Read from the group's sheet (10-32).</summary>
         public static (int Grey, int Orange) TabImages(StockUiLogTab tab) => tab switch
@@ -318,29 +352,29 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// Draws the full-screen log (Confirm while the log is selected): the <c>fulllog</c> frame from
-        /// <see cref="FullLogTop"/> down to the log's bottom edge at <paramref name="width"/> (Window 1's width), opaque,
-        /// the tab strip over its top edge, the tab's lines from the bottom up (timestamps and colours as the log
-        /// windows draw them) and a scrollbar on the right. Returns the rows shown (the page size).
+        /// <paramref name="top"/> (<see cref="FullLogTop"/>) down to the log's bottom edge at <paramref name="width"/> (Window 1's
+        /// width), see-through at the top as retail draws it (<see cref="FullLogBodyLayers"/>; 2026-12-03, #780, and 2026-12-11, #1083), the
+        /// tab strip over its top edge (no Window 2 tab unless the log is split), the tab's lines from the bottom up (timestamps
+        /// and colours as the log windows draw them, at most <see cref="FullLogMaxRows"/>) and, while the tab has lines out of
+        /// view, a scrollbar on the right. Returns the rows shown (the page size).
         /// The rows end <paramref name="bottomRoom"/> above the bottom edge (<see cref="BottomPadding"/>, or the input line's
-        /// room when it is open over the log). With the line open the frame is drawn see-through (<paramref name="seeThrough"/>),
-        /// as retail draws it while you type (2026-12-03, #780).
+        /// room when it is open over the log).
         /// </summary>
         public static int DrawFullLog(StockUiRenderer renderer, UiResourceLibrary library, StockUiLogFont logFont, StockUiChat chat,
-            float x, float bottom, float width, float scale, int timestampMode, StockUiSettings? settings, float bottomRoom = BottomPadding,
-            bool seeThrough = false)
+            float x, float top, float bottom, float width, float scale, int timestampMode, StockUiSettings? settings, float bottomRoom = BottomPadding)
         {
             if (!library.TryGetMenu(FullLogMenu, out var frame)) return 0;
             float s = scale;
-            float top = FullLogTop * s;
             float height = Math.Max(RowTop + RowPitch, (bottom - top) / s);
             var placement = new StockUiPlacement(x, top, s, false);
-            renderer.DrawMenu(frame, placement, includeButtons: false, width, opaqueBody: !seeThrough, frameHeight: height);
+            renderer.DrawMenu(frame, placement, includeButtons: false, width, frameHeight: height, bodyLayers: FullLogBodyLayers);
 
             if (library.TryGetGroup("fep", out var fep))
             {
                 float tx = x + TabStripLeft * s, ty = top - TabStripRaise * s;
                 foreach (var tab in Enum.GetValues<StockUiLogTab>())
                 {
+                    if (!chat.HasFullLogTab(tab)) continue;
                     bool selected = tab == chat.FullLogTab;
                     var (grey, orange) = TabImages(tab);
                     int image = selected ? orange : grey;
@@ -349,26 +383,29 @@ namespace Gordian.App.Graphics
                 }
             }
 
-            int rows = Math.Max(1, (int)Math.Floor((height - RowTop - bottomRoom) / RowPitch));
+            var (fit, rows) = FullLogPage(height, bottomRoom);
+            float rowsTop = top + (RowTop + (fit - rows) * RowPitch) * s;
             float textWidth = width - TextLeft - TextRight - ScrollbarRoom;
             int total = chat.Log.CopyTab(chat.FullLogTab, chat.FullLogScroll, rows, FullLogLines);
             var visible = new List<(ChatLogRow Row, ChatLogLine Line)>(rows);
+            int wholeLines = 0;
             for (int i = FullLogLines.Count - 1; i >= 0 && visible.Count < rows; i--)
             {
                 var wrapped = StockUiChatLog.GetWrappedRows(FullLogLines[i], logFont.GetAdvance, textWidth, timestampMode);
+                if (visible.Count + wrapped.Count <= rows) wholeLines++;
                 for (int r = wrapped.Count - 1; r >= 0 && visible.Count < rows; r--) visible.Add((wrapped[r], FullLogLines[i]));
             }
             for (int k = 0; k < visible.Count; k++)
             {
-                float rx = x + TextLeft * s, ry = top + (RowTop + (rows - 1 - k) * RowPitch) * s;
+                float rx = x + TextLeft * s, ry = rowsTop + (rows - 1 - k) * RowPitch * s;
                 DrawRow(renderer, library, logFont, visible[k].Line, visible[k].Row, timestampMode, rx, ry, s, settings);
             }
 
             // The scrollbar (retail: a pale pink thumb at the right edge): the track over the text area, the thumb as
-            // long as the rows' share of the tab's lines, at the scroll position.
-            if (total > 0)
+            // long as the rows' share of the tab's lines, at the scroll position. None while every line is in view (#1083).
+            if (ShowsFullLogScrollbar(total, wholeLines, chat.FullLogScroll))
             {
-                float trackX = x + (width - ScrollbarInset) * s, trackY = top + RowTop * s, trackH = rows * RowPitch * s;
+                float trackX = x + (width - ScrollbarInset) * s, trackY = top + RowTop * s, trackH = fit * RowPitch * s;
                 renderer.DrawTextureRect(CaretTexture, 30, 3, 1, 1, trackX, trackY, ScrollbarWidth * s, trackH, ScrollTrackTint);
                 float share = Math.Min(1f, rows / (float)total);
                 float thumbH = Math.Max(4 * s, trackH * share);
@@ -379,6 +416,23 @@ namespace Gordian.App.Graphics
             }
             return rows;
         }
+
+        /// <summary>
+        /// The full-screen log's page in a window <paramref name="height"/> layout px tall: the rows that fit above
+        /// <paramref name="bottomRoom"/> (<c>Fit</c>), and the rows used (<c>Rows</c>, at most <see cref="FullLogMaxRows"/>), which
+        /// are held against the bottom, the top <c>Fit - Rows</c> left empty as retail leaves them.
+        /// </summary>
+        internal static (int Fit, int Rows) FullLogPage(float height, float bottomRoom)
+        {
+            int fit = Math.Max(1, (int)Math.Floor((height - RowTop - bottomRoom) / RowPitch));
+            return (fit, Math.Min(fit, FullLogMaxRows));
+        }
+
+        /// <summary>
+        /// Whether the full-screen log draws its scrollbar: while any of the tab's <paramref name="total"/> lines is not wholly on
+        /// the page (only <paramref name="wholeLines"/> are) or the page is scrolled back (#1083).
+        /// </summary>
+        internal static bool ShowsFullLogScrollbar(int total, int wholeLines, int scroll) => total > wholeLines || scroll > 0;
 
         private const float ScrollbarWidth = 6, ScrollbarInset = 4, ScrollbarRoom = 8;
         private static readonly UiColor ScrollTrackTint = new(0x80, 0x80, 0x80, 0x30);

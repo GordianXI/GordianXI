@@ -617,11 +617,13 @@ void main()
         /// unselected log, the help bar and the engaged vitals block, #454); without it the authored translucent gradient
         /// is kept (those three, #442). <paramref name="topBorderGap"/> breaks the
         /// top border line for a title. <paramref name="border"/> false leaves out the client's border lines (the lobby's
-        /// screens and prompts, whose frames carry their own edges).
+        /// screens and prompts, whose frames carry their own edges). <paramref name="bodyLayers"/> above 0 draws the background
+        /// as the full-screen log's: that many times over, its authored gradient kept at the authored height from the top edge
+        /// and opaque below when the frame is taller (<see cref="DrawLayeredBody"/>).
         /// </summary>
         public void DrawMenu(UiMenuDefinition menu, StockUiPlacement placement, bool includeButtons = true, float? frameWidth = null,
             Predicate<UiSpritePart>? excludeFramePart = null, bool opaqueBody = false, float? frameHeight = null,
-            (float Start, float End)? topBorderGap = null, UiImage? frameImage = null, bool border = true)
+            (float Start, float End)? topBorderGap = null, UiImage? frameImage = null, bool border = true, int bodyLayers = 0)
         {
             if (_library == null || placement.Hidden) return;
             var stretch = frameWidth is { } w ? UiStretch.Horizontal(menu.Frame.Width, w) : default;
@@ -670,7 +672,8 @@ void main()
                 foreach (var part in image.Parts)
                 {
                     if (!IsBackground(part)) continue;
-                    DrawPart(part, placement.X, placement.Y, placement.Scale, null, stretch);
+                    if (bodyLayers > 0) DrawLayeredBody(part, placement.X, placement.Y, placement.Scale, stretch, bodyLayers);
+                    else DrawPart(part, placement.X, placement.Y, placement.Scale, null, stretch);
                     // A window asked to be opaque (every stock window but an unselected log, the help bar and the engaged
                     // vitals block) is drawn again with full alpha and the authored colour gradient, from its top edge:
                     // retail's menus, party, target and alliance windows are as opaque as its selected log (#454). The DAT
@@ -880,6 +883,47 @@ void main()
                 new UiVertex { Position = tr, TexCoord = new Vector2(u1, v0), Color = Pack(Opaque(part.ColorTopRight), null) },
                 new UiVertex { Position = bl, TexCoord = new Vector2(u0, v1), Color = Pack(Opaque(part.ColorBottomLeft), null) },
                 new UiVertex { Position = br, TexCoord = new Vector2(u1, v1), Color = Pack(Opaque(part.ColorBottomRight), null) });
+        }
+
+        /// <summary>
+        /// A background part drawn as retail draws the full-screen log (2026-12-11, #1083): <paramref name="layers"/> times, so its
+        /// alpha gradient compounds, at its authored height when <paramref name="stretch"/> makes it taller (the gradient stays
+        /// where it is authored), and the rows below that opaque in its bottom colour, the texture running on. A window no taller
+        /// than authored is the layered part squeezed to it. Retail's full log at 1920 x 1080 read 0.77 opaque 12 px under its
+        /// top, 0.86 at 132, 0.96 at 252 and 1.0 from about 330 on; the 0x40 -> 0x7F gradient over 384 px drawn twice gives 0.77,
+        /// 0.89, 0.97 and 1.0.
+        /// </summary>
+        private void DrawLayeredBody(UiSpritePart part, float x, float y, float scale, UiStretch stretch, int layers)
+        {
+            var (across, below) = LayeredBodyParts(part, stretch);
+            for (int i = 0; i < layers; i++) DrawPart(part, x, y, scale, null, across);
+            if (below != null) DrawBodyPlate(below, x, y, scale, across);
+        }
+
+        /// <summary>
+        /// <see cref="DrawLayeredBody"/>'s geometry: the stretch the layered part is drawn with (horizontal only when
+        /// <paramref name="stretch"/> makes it taller, so it keeps its authored height), and the part for the rows below it,
+        /// drawn opaque: from the part's bottom edge down by the extra height, in its bottom colours, its source rows running on
+        /// from the part's (the stripes continue). No part below for a frame no taller than authored.
+        /// </summary>
+        internal static (UiStretch Across, UiSpritePart? Below) LayeredBodyParts(UiSpritePart part, UiStretch stretch)
+        {
+            float quadHeight = part.BottomLeft.Y - part.TopLeft.Y;
+            if (stretch.ExtraY <= 0 || quadHeight <= 0) return (stretch, null);
+            var across = stretch with { PivotY = float.MaxValue, ExtraY = 0 };
+            float rest = MathF.Ceiling(stretch.ExtraY);
+            var below = new UiSpritePart
+            {
+                TopLeft = part.BottomLeft, TopRight = part.BottomRight,
+                BottomLeft = part.BottomLeft with { Y = (short)Math.Min(short.MaxValue, part.BottomLeft.Y + rest) },
+                BottomRight = part.BottomRight with { Y = (short)Math.Min(short.MaxValue, part.BottomRight.Y + rest) },
+                SourceX = part.SourceX, SourceY = (ushort)(part.SourceY + part.SourceHeight), SourceWidth = part.SourceWidth,
+                SourceHeight = (ushort)Math.Min(ushort.MaxValue, MathF.Ceiling(rest * part.SourceHeight / quadHeight)),
+                Flags = part.Flags, TextureAttributes = part.TextureAttributes, TextureName = part.TextureName,
+                ColorTopLeft = part.ColorBottomLeft, ColorTopRight = part.ColorBottomRight,
+                ColorBottomLeft = part.ColorBottomLeft, ColorBottomRight = part.ColorBottomRight,
+            };
+            return (across, below);
         }
 
         private static UiColor Opaque(UiColor c) => c with { A = 0x80 };
