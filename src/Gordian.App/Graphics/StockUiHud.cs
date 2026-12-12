@@ -372,6 +372,7 @@ namespace Gordian.App.Graphics
                     DrawVitals(renderer, library, session, width, height);
                     // Last: the help bar for an open menu whose window drew none of its own (#313).
                     DrawMenuHelpBar(renderer, library, session, width, height);
+                    DrawLingeringHelpBar(renderer, library, session, width, height);
                 }
                 if (!cutscene && Drag.Unlocked) DrawResizePlaceholders(renderer, library, session, width, height);
                 // The server's FreezeFlag (S2C 0x037) removes the compass while it holds the player (XiPackets, #511).
@@ -542,6 +543,46 @@ namespace Gordian.App.Graphics
             var (title, help) = StockUiMenuHelpBar.Of(top, menus.MenuTitleText, menus.MenuHelpText);
             if (title == null && help == null) return;
             StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, title, help, Layout.EffectiveScale, width, height);
+        }
+
+        /// <summary>When a help bar was last drawn (seconds, the <see cref="Stopwatch"/> clock), or NaN before any.</summary>
+        private double _helpBarLastDrawn = double.NaN;
+
+        /// <summary>The character whose help bar <see cref="_helpBarLastDrawn"/> times: another one on screen starts with none.</summary>
+        private CharacterSession? _helpBarSession;
+
+        /// <summary>
+        /// The help bar drawn empty for <see cref="StockUiHelpBar.LingerSeconds"/> after the last one went away (#1127): retail
+        /// keeps the title and help boxes up, empty, after a menu or the macro palette goes, then takes them down at once.
+        /// </summary>
+        private void DrawLingeringHelpBar(StockUiRenderer renderer, UiResourceLibrary library, CharacterSession session, uint width, uint height)
+        {
+            var menus = session.ActionService.Menus;
+            // Not while the menus are put away (the chat line over them): their own bar goes with them (DrawMenuHelpBar).
+            bool hidden = menus.Suspended || session.Chat.HidesMenus;
+            double now = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
+            if (!HelpBarLingers(session, renderer.HelpBarsDrawn, hidden, now) || _font is not { } font) return;
+            StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, string.Empty, null, Layout.EffectiveScale, width, height);
+        }
+
+        /// <summary>
+        /// Times the empty help bar for <paramref name="session"/> at <paramref name="now"/> (seconds) after a frame's other bars
+        /// (<paramref name="helpBarsDrawn"/>): any bar restarts the hold, another character on screen starts with none, and while
+        /// the menus are put away (<paramref name="menusHidden"/>) none lingers. Returns whether to draw it this frame.
+        /// </summary>
+        internal bool HelpBarLingers(CharacterSession session, int helpBarsDrawn, bool menusHidden, double now)
+        {
+            if (!ReferenceEquals(session, _helpBarSession))
+            {
+                _helpBarSession = session;
+                _helpBarLastDrawn = double.NaN;
+            }
+            if (helpBarsDrawn > 0)
+            {
+                _helpBarLastDrawn = now;
+                return false;
+            }
+            return !menusHidden && StockUiHelpBar.Lingers(now - _helpBarLastDrawn);
         }
 
         /// <summary>The Map window's zone map and help bar under the open <c>map0</c> list (#23); maps decode once and stay cached.</summary>
@@ -1343,7 +1384,7 @@ namespace Gordian.App.Graphics
             // Reactive sizing picks each window's line count (and so its frame) from the lines arriving; it shows the
             // maximum while the player reads the window (selected, scrolled back, typing, or placing the UI).
             double now = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
-            UpdateLogSizing(_logSizing, chat, Settings, Drag.Unlocked, multi, now, DialogFloors(session, chat, _logFont, _logTextWidth),
+            UpdateLogSizing(_logSizing, chat, Settings, Drag.Unlocked, QuestionOpen(session), multi, now, DialogFloors(session, chat, _logFont, _logTextWidth),
                 NewestRows(chat, _logFont, _logTextWidth, Settings.GetValue(StockUiSettingKey.LogTimestamp)));
             // The drawn height follows the line count smoothly: the frame is the next whole line count up, drawn
             // shorter, its rows held against the bottom edge (StockUiChatWindow.DrawLog's riseRows).
@@ -1560,15 +1601,24 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// Advances a log's reactive sizing (Window 2's only while the log is split); it shows the maximum while the player
-        /// reads the window (selected, scrolled back, typing, or placing the UI).
+        /// Whether an event question (the query window, opcode 0x24) is open: Window 1, which it stands on, stays at its full size
+        /// meanwhile (#1125). Retail on local LSB (2026-12-12, Northern San d'Oria) kept the whole log up under the Seekers of
+        /// Adoulin prompt for minutes on the black screen, so the prompt stood over the compass and hid it; GordianXI's reactive
+        /// log had shut, leaving the prompt alone at the bottom with the compass and clock beside it. PROVISIONAL: an NPC's
+        /// question in play is assumed to keep the log up the same way (not seen in retail past the log's own idle time).
         /// </summary>
-        private static void UpdateLogSizing(StockUiLogSizing[] sizing, StockUiChat chat, StockUiSettings settings, bool unlocked, int multi, double now, (int Window1, int Window2) dialogFloor,
+        private static bool QuestionOpen(CharacterSession session) => session.ActionService.Menus.OpenMenus.Any(m => m.IsQuery);
+
+        /// <summary>
+        /// Advances a log's reactive sizing (Window 2's only while the log is split); it shows the maximum while the player
+        /// reads the window (selected, scrolled back, typing, or placing the UI), and Window 1's under an event question.
+        /// </summary>
+        private static void UpdateLogSizing(StockUiLogSizing[] sizing, StockUiChat chat, StockUiSettings settings, bool unlocked, bool question, int multi, double now, (int Window1, int Window2) dialogFloor,
             Func<int, int, int>? newestRows)
         {
             // Window 2 is a copy of Window 1 with its own settings: one routine, configured per window (#369: an NPC line
             // waiting for Confirm keeps either window up, whichever the dialog channel is routed to).
-            UpdateWindowSizing(sizing[0], 1, chat, settings, unlocked || chat.Input.IsOpen, now, dialogFloor.Window1, newestRows,
+            UpdateWindowSizing(sizing[0], 1, chat, settings, unlocked || question || chat.Input.IsOpen, now, dialogFloor.Window1, newestRows,
                 StockUiSettingKey.Window1ReactiveSizing, StockUiSettingKey.Window1MinLines, StockUiSettingKey.Window1MaxLines, StockUiSettingKey.Window1ResizeTime);
             if (multi != 0)
             {
@@ -1640,7 +1690,7 @@ namespace Gordian.App.Graphics
             var settings = session.ActionService.UiSettings;
             int multi = settings.GetValue(StockUiSettingKey.LogMultiWindow);
             session.Chat.SetMultiWindow(multi != 0);
-            UpdateLogSizing(LogSizingFor(session), session.Chat, settings, session.ActionService.UiDrag.Unlocked, multi,
+            UpdateLogSizing(LogSizingFor(session), session.Chat, settings, session.ActionService.UiDrag.Unlocked, QuestionOpen(session), multi,
                 Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency, DialogFloors(session, session.Chat, _logFont, _logTextWidth),
                 NewestRows(session.Chat, _logFont, _logTextWidth, settings.GetValue(StockUiSettingKey.LogTimestamp)));
         }
