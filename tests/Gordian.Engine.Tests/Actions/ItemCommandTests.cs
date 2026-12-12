@@ -95,7 +95,7 @@ namespace Gordian.Engine.Tests.Actions
         public async Task Item_UnknownItemSendsNothing()
         {
             var result = await _actions.ExecuteCommandAsync("/item \"Elixir\"");
-            Assert.Equal(PlayerActionResultKind.Warning, result.Kind);
+            Assert.Equal(PlayerActionResultKind.CommandError, result.Kind); // retail: /item "Fooxyz" (#1064)
             Assert.Empty(_sent);
         }
 
@@ -146,13 +146,15 @@ namespace Gordian.Engine.Tests.Actions
             Assert.DoesNotContain(_sent, p => (BinaryPrimitives.ReadUInt16LittleEndian(p) & 0x1FF) == 0x050);
         }
 
+        /// <summary>A slot that is no slot is retail's command error (<c>/equip foo</c>, #1064); an item that does not fit the slot is GordianXI's warning.</summary>
         [Theory]
-        [InlineData("/equip hat \"Bronze Cap\"")]
-        [InlineData("/equip body \"Bronze Cap\"")]
-        public async Task Equip_WrongSlotSendsNothing(string input)
+        [InlineData("/equip hat \"Bronze Cap\"", PlayerActionResultKind.CommandError)]
+        [InlineData("/equip", PlayerActionResultKind.CommandError)]
+        [InlineData("/equip body \"Bronze Cap\"", PlayerActionResultKind.Warning)]
+        public async Task Equip_WrongSlotSendsNothing(string input, PlayerActionResultKind kind)
         {
             var result = await _actions.ExecuteCommandAsync(input);
-            Assert.Equal(PlayerActionResultKind.Warning, result.Kind);
+            Assert.Equal(kind, result.Kind);
             Assert.Empty(_sent);
         }
     }

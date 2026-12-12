@@ -126,7 +126,7 @@ namespace Gordian.App.ViewModels
 
             // Welcome banner
             AddEntry(CommandConsoleItemViewModel.CreateSystem("GordianXI Interactive Command Console (CLI) initialized."));
-            AddEntry(CommandConsoleItemViewModel.CreateInfo("Type '/help' for standard commands, '/gmhelp' for GM commands, or '/moveto x height y'."));
+            AddEntry(CommandConsoleItemViewModel.CreateInfo("Type '/commands' for standard commands, '/gmhelp' for GM commands, or '/moveto x height y'."));
         }
 
         public void AddEntry(CommandConsoleItemViewModel entry)
@@ -190,10 +190,14 @@ namespace Gordian.App.ViewModels
 
                 DispatchToUi(() =>
                 {
+                    // A command retail answers with nothing (an unknown one, #1064) adds no row; the input row above already
+                    // echoes a refused line, and retail's lead line comes before its command error.
+                    if (string.IsNullOrEmpty(result.Message)) return;
+                    if (result.Preface.Length > 0) AddEntry(CommandConsoleItemViewModel.CreateWarning(result.Preface));
                     var item = result.Kind switch
                     {
                         PlayerActionResultKind.Success => CommandConsoleItemViewModel.CreateSuccess(result.Message),
-                        PlayerActionResultKind.Warning => CommandConsoleItemViewModel.CreateWarning(result.Message),
+                        PlayerActionResultKind.Warning or PlayerActionResultKind.CommandError => CommandConsoleItemViewModel.CreateWarning(result.Message),
                         PlayerActionResultKind.Error => CommandConsoleItemViewModel.CreateError(result.Message),
                         _ => CommandConsoleItemViewModel.CreateInfo(result.Message)
                     };

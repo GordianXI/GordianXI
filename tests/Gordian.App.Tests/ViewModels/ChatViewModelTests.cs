@@ -2,6 +2,7 @@
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using System.Text;
 using System.Threading.Tasks;
@@ -349,6 +350,28 @@ namespace Gordian.App.Tests.ViewModels
             var notice = _vm.AllMessages.Last();
             Assert.Equal("[Party]", notice.BadgeText);
             Assert.Contains("Invited Tarudrake to join the party", notice.Message);
+        }
+
+        /// <summary>
+        /// #1064, #1045: the desktop chat panel echoes a refused line and prints retail's command error, puts retail's lead line
+        /// first for <c>/pcmd leader</c>, and prints nothing for an unknown command.
+        /// </summary>
+        [Theory]
+        [InlineData("/tell", new[] { ">> /tell", "...A command error occurred." })]
+        [InlineData("/pcmd leader", new[] { "Spelling of name is incorrect.", ">> /pcmd leader", "...A command error occurred." })]
+        [InlineData("/t <tp>", new[] { ">> /t 0", "...A command error occurred." })] // the echo fills placeholders in
+        [InlineData("/foo", new string[0])]
+        public async Task SlashCommand_RetailCommandErrors(string line, string[] expected)
+        {
+            var netManager = new SessionNetworkManager("127.0.0.1", 54230);
+            var session = new CharacterSession("Cybin", 12345, "user1", netManager);
+            _registry.RegisterSession(session);
+
+            _vm.OutgoingMessage = line;
+            await _vm.ExecuteSendMessageAsync();
+
+            Assert.Equal(expected, _vm.AllMessages.Select(m => m.Message));
+            Assert.Equal(string.Empty, _vm.OutgoingMessage);
         }
 
         [Fact]

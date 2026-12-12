@@ -257,7 +257,7 @@ Still missing in cutscenes (not built):
 
 ## Debug commands
 
-Temporary, client-only commands for listening to files directly; never sent to the server (`ChatCommandRouter` → `PlayerActionService.DebugAudioCommand` → `GameAudioService.HandleDebugCommand`), listed under "Debug" in `/help`:
+Temporary, client-only commands for listening to files directly; never sent to the server (`ChatCommandRouter` → `PlayerActionService.DebugAudioCommand` → `GameAudioService.HandleDebugCommand`), listed under "Debug" in `/commands`:
 
 - `/playsound <id>` plays `seNNNNNN.spw` centred on the Effects bus and replies with its format and whether it loops. A looped file loops until `/playsound stop`, so its seam can be checked (the 13 looped ATRAC3 effects: 36108 36124 36125 36128 36138 41017 41031 41035 41044 41045 41046 41052 41057).
 - `/playmusic <n>` plays `musicNNN.bgw` in place of the zone's music (the director's override, as an event's would); `/playmusic stop` returns to the zone music. Unlike LandSandBoat's `!setmusic` it involves no server.

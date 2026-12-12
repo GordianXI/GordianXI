@@ -212,7 +212,7 @@ namespace Gordian.Engine.Tests.Ui
             var service = CreateService();
             var without = await service.ExecuteCommandAsync("/capture status", ChatSendKind.Say);
             Assert.False(without.Success);
-            Assert.Equal("Command '/capture' is not recognized.", without.Message);
+            Assert.Equal(string.Empty, without.Message); // as any unknown command (#1064)
 
             string? received = null;
             service.CaptureCommand = args => { received = args; return "Capture: armed."; };

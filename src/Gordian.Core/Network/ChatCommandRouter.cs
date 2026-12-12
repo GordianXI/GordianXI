@@ -175,7 +175,28 @@ namespace Gordian.Core.Network
         /// 0x0DC <c>AnonymityFlg</c>, #802); no mode toggles it. <see cref="ChatCommandResult.Rest"/> is the mode. The command and its subcommands are the
         /// retail client's own (its help text in <c>ROM/119/65.DAT</c>); the flag from XiPackets world/client/0x00DC.
         /// </summary>
-        Anonymity
+        Anonymity,
+        /// <summary>
+        /// A line the retail client refuses itself (#1064, #1045): a missing or wrong argument. The log echoes the typed line as
+        /// "&gt;&gt; /tell" and prints "...A command error occurred.", both white, and nothing is sent (<c>PlayerActionResult.CommandError</c>).
+        /// <see cref="ChatCommandResult.Message"/>, when set, is a line retail prints before the echo.
+        /// </summary>
+        CommandError,
+        /// <summary>
+        /// A line of a command the retail client knows that it takes and does nothing with, printing nothing (#1064): <c>/kick</c>
+        /// with no name, <c>/pcmd foo</c>. Handled as <see cref="Unrecognized"/> is; kept apart so a known verb is not reported unknown.
+        /// </summary>
+        Ignored,
+        /// <summary><c>/autotarget [on|off]</c>: the Config's "Auto-target during battle" (#1062); <see cref="ChatCommandResult.Rest"/> is the mode, <see cref="RestMode.Toggle"/> for none, which shows the setting.</summary>
+        AutoTarget,
+        /// <summary>
+        /// <c>/invite [on|off]</c>: retail's Seek Party flag (C2S 0x0DC <c>InviteFlg</c>), no mode toggling it, and nothing printed;
+        /// any other word does nothing (retail on local LSB with a packet log, 2026-12-11, #1064). A party invite is
+        /// <c>/pcmd add &lt;name&gt;</c>. <see cref="ChatCommandResult.Rest"/> is the mode.
+        /// </summary>
+        SeekParty,
+        /// <summary><c>/clock</c>: prints the Vana'diel and Earth date and time and the moon phase (#1062); any argument is ignored.</summary>
+        Clock
     }
 
     public sealed class ChatCommandResult
@@ -210,7 +231,7 @@ namespace Gordian.Core.Network
         /// </summary>
         /// <param name="input">The raw text entered by the user.</param>
         /// <param name="defaultSpeechKind">The default speech channel if no slash command is used.</param>
-        /// <param name="world">Active WorldState to look up entities for targeted commands (e.g. /invite).</param>
+        /// <param name="world">Active WorldState to look up entities for targeted commands (e.g. /pcmd add, /check).</param>
         public static ChatCommandResult Parse(string input, ChatSendKind defaultSpeechKind = ChatSendKind.Say, WorldState? world = null)
         {
             if (string.IsNullOrWhiteSpace(input))
@@ -259,7 +280,9 @@ namespace Gordian.Core.Network
                     "decline" or "refuse" => new ChatCommandResult { Kind = ChatCommandResultKind.PartyDecline },
                     "leave" or "break" => new ChatCommandResult { Kind = ChatCommandResultKind.PartyLeave },
                     "disband" or "breakup" => new ChatCommandResult { Kind = ChatCommandResultKind.PartyDisband },
-                    "invite" => ParseInvite(args, world),
+                    "invite" => TryParseRestMode(args.Trim(), out var seekMode)
+                        ? new ChatCommandResult { Kind = ChatCommandResultKind.SeekParty, Rest = seekMode }
+                        : Ignored(), // retail's /invite Name sends nothing and prints nothing (#1064)
                     "kick" => ParseKick(args, world),
                     "pcmd" => ParsePartyCmd(args, world),
 
@@ -283,7 +306,8 @@ namespace Gordian.Core.Network
                     "mount" => new ChatCommandResult { Kind = ChatCommandResultKind.Mount, Message = args.Trim() },
                     "dismount" => new ChatCommandResult { Kind = ChatCommandResultKind.Dismount },
                     "blockaid" => ParseBlockaid(args),
-                    "callforhelp" or "cfh" => new ChatCommandResult { Kind = ChatCommandResultKind.CallForHelp },
+                    // Retail's /help calls for help, whatever follows it (retail on local LSB, 2026-12-11, #1064).
+                    "help" or "callforhelp" or "cfh" => new ChatCommandResult { Kind = ChatCommandResultKind.CallForHelp },
                     "monsterskill" or "ms" => ParseMonsterSkill(args, world),
                     "homepoint" => new ChatCommandResult { Kind = ChatCommandResultKind.HomePoint },
                     "acceptraise" => ParseReviveAnswer(ChatCommandResultKind.RaiseAnswer, "acceptraise", args),
@@ -312,11 +336,11 @@ namespace Gordian.Core.Network
                     "actionfreeze" or "freeze" => new ChatCommandResult { Kind = ChatCommandResultKind.ActionFreezeToggle, Message = args },
 
                     // Resting, sitting, dice, votes and wide scan
-                    "heal" => ParseRest(ChatCommandResultKind.Heal, "heal", args),
-                    "sit" => ParseRest(ChatCommandResultKind.Sit, "sit", args),
+                    "heal" => ParseRest(ChatCommandResultKind.Heal, args),
+                    "sit" => ParseRest(ChatCommandResultKind.Sit, args),
                     "sitchair" => ParseSitChair(args),
-                    "logout" => ParseRest(ChatCommandResultKind.Logout, "logout", args),
-                    "shutdown" => ParseRest(ChatCommandResultKind.Shutdown, "shutdown", args),
+                    "logout" => ParseRest(ChatCommandResultKind.Logout, args),
+                    "shutdown" => ParseRest(ChatCommandResultKind.Shutdown, args),
                     "screenshot" => ParseScreenshot(args),
                     "random" or "rand" => new ChatCommandResult { Kind = ChatCommandResultKind.Random, Message = args },
                     "nominate" or "propose" => ParsePropose(args, defaultSpeechKind),
@@ -331,10 +355,14 @@ namespace Gordian.Core.Network
                     "jobmasterdisp" => ParseJobMasterDisplay(args),
                     "mentor" => TryParseRestMode(args.Trim(), out var mentorMode)
                         ? new ChatCommandResult { Kind = ChatCommandResultKind.Mentor, Rest = mentorMode }
-                        : new ChatCommandResult { Kind = ChatCommandResultKind.LocalNotice, Message = "Usage: /mentor [on|off]" },
+                        : Ignored(), // retail prints nothing for /mentor foo (#1064)
                     "anon" => TryParseRestMode(args.Trim(), out var anonMode)
                         ? new ChatCommandResult { Kind = ChatCommandResultKind.Anonymity, Rest = anonMode }
-                        : new ChatCommandResult { Kind = ChatCommandResultKind.LocalNotice, Message = "Usage: /anon [on|off]" },
+                        : Ignored(), // retail prints nothing for /anon foo (#1064)
+                    "autotarget" => TryParseRestMode(args.Trim(), out var autoTargetMode)
+                        ? new ChatCommandResult { Kind = ChatCommandResultKind.AutoTarget, Rest = autoTargetMode }
+                        : CommandError(),
+                    "clock" => new ChatCommandResult { Kind = ChatCommandResultKind.Clock },
 
                     // Macros and their commands (#339, #362)
                     "macro" => new ChatCommandResult { Kind = ChatCommandResultKind.Macro, Message = args },
@@ -382,16 +410,13 @@ namespace Gordian.Core.Network
                     "reloaddats" or "reloaddat" => new ChatCommandResult { Kind = ChatCommandResultKind.ReloadDats, Message = args },
 
                     // Command Discovery & Help
-                    "help" or "commands" or "cmds" or "?" => args.Equals("gm", StringComparison.OrdinalIgnoreCase)
+                    "commands" or "cmds" or "?" => args.Equals("gm", StringComparison.OrdinalIgnoreCase)
                         ? new ChatCommandResult { Kind = ChatCommandResultKind.DiscoverGmCommands, Message = string.Empty }
                         : new ChatCommandResult { Kind = ChatCommandResultKind.DiscoverCommands, Message = args },
                     "gmhelp" or "gmcommands" or "gmcmds" => new ChatCommandResult { Kind = ChatCommandResultKind.DiscoverGmCommands, Message = args },
 
-                    _ => new ChatCommandResult
-                    {
-                        Kind = ChatCommandResultKind.Unrecognized,
-                        Message = $"Command '/{verb}' is not recognized."
-                    }
+                    // Retail prints nothing for a command it does not know (#1064).
+                    _ => new ChatCommandResult { Kind = ChatCommandResultKind.Unrecognized }
                 };
             }
 
@@ -415,12 +440,16 @@ namespace Gordian.Core.Network
             }
         }
 
-        /// <summary><c>/heal</c> and <c>/sit</c>: no argument toggles, <c>on</c> and <c>off</c> force the state.</summary>
-        private static ChatCommandResult ParseRest(ChatCommandResultKind kind, string verb, string args)
+        /// <summary>
+        /// <c>/heal</c>, <c>/sit</c>, <c>/logout</c> and <c>/shutdown</c>: no argument toggles, <c>on</c> and <c>off</c> force the
+        /// state. Retail ignores any other word after <c>/heal</c> and <c>/sit</c> and toggles (on local LSB, 2026-12-11, #1064);
+        /// after <c>/logout</c> and <c>/shutdown</c> it is a command error here (PROVISIONAL: not tried on retail).
+        /// </summary>
+        private static ChatCommandResult ParseRest(ChatCommandResultKind kind, string args)
         {
-            if (!TryParseRestMode(args.Trim(), out var mode))
+            if (!TryParseRestMode(args.Trim(), out var mode) && kind is ChatCommandResultKind.Logout or ChatCommandResultKind.Shutdown)
             {
-                return new ChatCommandResult { Kind = ChatCommandResultKind.LocalNotice, Message = $"Usage: /{verb} [on|off]" };
+                return CommandError();
             }
             return new ChatCommandResult { Kind = kind, Rest = mode };
         }
@@ -449,27 +478,26 @@ namespace Gordian.Core.Network
             return new ChatCommandResult { Kind = ChatCommandResultKind.Screenshot, ActionParam = (ushort)(hide ? 1 : 0), Message = name };
         }
 
-        /// <summary><c>/jobmasterdisp [on|off]</c>: without a mode it toggles, as retail's does (#1063).</summary>
+        /// <summary>
+        /// <c>/jobmasterdisp [on|off]</c>: without a mode it toggles, as retail's does (#1063), and any other word is ignored:
+        /// retail's <c>/jobmasterdisp foo</c> toggled it (local LSB, 2026-12-11, #1064).
+        /// </summary>
         private static ChatCommandResult ParseJobMasterDisplay(string args)
         {
-            if (!TryParseRestMode(args.Trim(), out var mode))
-            {
-                return new ChatCommandResult { Kind = ChatCommandResultKind.LocalNotice, Message = "Usage: /jobmasterdisp [on|off]" };
-            }
+            TryParseRestMode(args.Trim(), out var mode);
             return new ChatCommandResult { Kind = ChatCommandResultKind.JobMasterDisplay, Rest = mode };
         }
 
-        /// <summary><c>/sitchair [n] [on|off]</c>: chair 0 (the default) is the plain chair, 1 to 11 the unlockable ones.</summary>
+        /// <summary><c>/sitchair [n] [on|off]</c>: chair 0 (the default) is the plain chair, 1 to 20 the unlockable ones.</summary>
         private static ChatCommandResult ParseSitChair(string args)
         {
-            const string Usage = "Usage: /sitchair [chair 0-20] [on|off]";
             ushort chair = 0;
             var mode = RestMode.Toggle;
             foreach (string part in args.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             {
                 if (ushort.TryParse(part, out ushort number) && number <= 20) chair = number;
                 else if (TryParseRestMode(part, out var parsed) && parsed != RestMode.Toggle) mode = parsed;
-                else return new ChatCommandResult { Kind = ChatCommandResultKind.LocalNotice, Message = Usage };
+                // Retail ignores any other word: /sitchair foo and /sitchair 99 sat in the plain chair, printing nothing (#1064).
             }
             return new ChatCommandResult { Kind = ChatCommandResultKind.SitChair, ActionParam = chair, Rest = mode };
         }
@@ -516,7 +544,7 @@ namespace Gordian.Core.Network
             var parts = args.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             if (parts.Length == 0 || !byte.TryParse(parts[0], out byte option) || option is < 1 or > 8)
             {
-                return new ChatCommandResult { Kind = ChatCommandResultKind.LocalNotice, Message = "Usage: /vote <option 1-8> [proposer]" };
+                return CommandError(); // retail: /vote 9 (#1064)
             }
             return new ChatCommandResult
             {
@@ -526,26 +554,15 @@ namespace Gordian.Core.Network
             };
         }
 
+        /// <summary><c>/tell &lt;player&gt; &lt;message&gt;</c>; without a name or a message, retail's command error (#1064).</summary>
         private static ChatCommandResult ParseTell(string args)
         {
-            if (string.IsNullOrWhiteSpace(args))
-            {
-                return new ChatCommandResult { Kind = ChatCommandResultKind.LocalNotice, Message = "Usage: /tell <player> <message>" };
-            }
-
             int spaceIdx = args.IndexOf(' ');
-            if (spaceIdx < 0)
-            {
-                return new ChatCommandResult { Kind = ChatCommandResultKind.LocalNotice, Message = "Usage: /tell <player> <message>" };
-            }
+            if (spaceIdx < 0) return CommandError();
 
             string recipient = args.Substring(0, spaceIdx).Trim();
             string message = args.Substring(spaceIdx + 1).Trim();
-
-            if (string.IsNullOrWhiteSpace(recipient) || string.IsNullOrWhiteSpace(message))
-            {
-                return new ChatCommandResult { Kind = ChatCommandResultKind.LocalNotice, Message = "Usage: /tell <player> <message>" };
-            }
+            if (string.IsNullOrWhiteSpace(recipient) || string.IsNullOrWhiteSpace(message)) return CommandError();
 
             return new ChatCommandResult
             {
@@ -559,7 +576,7 @@ namespace Gordian.Core.Network
         {
             if (string.IsNullOrWhiteSpace(name))
             {
-                return new ChatCommandResult { Kind = ChatCommandResultKind.LocalNotice, Message = "Usage: /invite <player>" };
+                return Ignored(); // PROVISIONAL: /pcmd add alone not tried on retail; nothing, as /kick alone (#1064)
             }
 
             string targetName = name.Trim();
@@ -587,7 +604,7 @@ namespace Gordian.Core.Network
         {
             if (string.IsNullOrWhiteSpace(name))
             {
-                return new ChatCommandResult { Kind = ChatCommandResultKind.LocalNotice, Message = "Usage: /kick <player>" };
+                return Ignored(); // retail prints nothing for /kick alone (#1064)
             }
 
             string targetName = name.Trim();
@@ -615,7 +632,7 @@ namespace Gordian.Core.Network
         {
             if (string.IsNullOrWhiteSpace(args))
             {
-                return new ChatCommandResult { Kind = ChatCommandResultKind.LocalNotice, Message = "Usage: /pcmd <add|leave|breakup|kick|leader|accept|decline> [player]" };
+                return Ignored(); // retail prints nothing for /pcmd alone (#1064)
             }
 
             int spaceIdx = args.IndexOf(' ');
@@ -631,20 +648,22 @@ namespace Gordian.Core.Network
                 "breakup" or "disband" => new ChatCommandResult { Kind = ChatCommandResultKind.PartyDisband },
                 "kick" => ParseKick(subArgs, world),
                 "leader" => subArgs.Length == 0
-                    ? new ChatCommandResult { Kind = ChatCommandResultKind.LocalNotice, Message = "Usage: /pcmd leader <player>" }
+                    // Retail: "Spelling of name is incorrect.", then the command error (local LSB, 2026-12-11, #1064).
+                    ? new ChatCommandResult { Kind = ChatCommandResultKind.CommandError, Message = NameMisspeltText }
                     : new ChatCommandResult { Kind = ChatCommandResultKind.PartyLeader, TargetName = subArgs.Trim('"') },
-                _ => new ChatCommandResult
-                {
-                    Kind = ChatCommandResultKind.LocalNotice,
-                    Message = $"Unknown party command: /pcmd {subVerb}. Valid options: add, leave, breakup, kick, leader, accept, decline."
-                }
+                _ => Ignored() // retail prints nothing for /pcmd foo (#1064)
             };
         }
 
+        /// <summary>
+        /// A command that takes a target: a placeholder or a name, looked up here. A name nobody here has is retail's command
+        /// error for <c>/check</c>, and nothing at all for <c>/attack</c> and <c>/assist</c> (retail on local LSB, 2026-12-11, #1064).
+        /// </summary>
         private static ChatCommandResult ParseCombatTargetCommand(ChatCommandResultKind kind, string args, WorldState? world)
         {
             string targetName = args.Trim();
-            if (targetName.StartsWith('<') && targetName.EndsWith('>'))
+            bool placeholder = targetName.StartsWith('<') && targetName.EndsWith('>');
+            if (placeholder)
             {
                 targetName = targetName.Substring(1, targetName.Length - 2).Trim();
             }
@@ -661,6 +680,11 @@ namespace Gordian.Core.Network
                         TargetName = entity.Name
                     };
                 }
+                if (!placeholder)
+                {
+                    if (kind == ChatCommandResultKind.Check) return CommandError();
+                    if (kind is ChatCommandResultKind.CombatAttack or ChatCommandResultKind.CombatAssist) return Ignored();
+                }
             }
 
             return new ChatCommandResult
@@ -672,14 +696,9 @@ namespace Gordian.Core.Network
 
         private static ChatCommandResult ParseCombatActionCommand(ChatCommandResultKind kind, string args, WorldState? world)
         {
-            if (string.IsNullOrWhiteSpace(args))
-            {
-                return new ChatCommandResult
-                {
-                    Kind = ChatCommandResultKind.LocalNotice,
-                    Message = $"Usage: /{kind switch { ChatCommandResultKind.CombatCast => "magic <spell> [target]", ChatCommandResultKind.CombatWeaponskill => "ws <skill> [target]", _ => "ja <ability> [target]" }}"
-                };
-            }
+            // Nothing to use: retail's command error, which the action service gives (a weapon skill out of battle has its own
+            // line there; #1064).
+            if (string.IsNullOrWhiteSpace(args)) return new ChatCommandResult { Kind = kind };
 
             var (actionName, targetPart) = SplitActionArguments(args);
 
@@ -772,7 +791,7 @@ namespace Gordian.Core.Network
             };
             return mode is { } m
                 ? new ChatCommandResult { Kind = ChatCommandResultKind.Blockaid, ActionParam = (ushort)m }
-                : new ChatCommandResult { Kind = ChatCommandResultKind.LocalNotice, Message = "Usage: /blockaid [on|off]" };
+                : new ChatCommandResult { Kind = ChatCommandResultKind.Blockaid, ActionParam = (ushort)BlockaidMode.Toggle }; // retail takes /blockaid foo as /blockaid (#1064)
         }
 
         private static ChatCommandResult ParseMonsterSkill(string args, WorldState? world)
@@ -782,7 +801,7 @@ namespace Gordian.Core.Network
             string idPart = space >= 0 ? trimmed.Substring(0, space) : trimmed;
             if (!ushort.TryParse(idPart, out ushort skillId))
             {
-                return new ChatCommandResult { Kind = ChatCommandResultKind.LocalNotice, Message = "Usage: /monsterskill <skill_id> [target]" };
+                return CommandError();
             }
 
             var target = ParseCombatTargetCommand(ChatCommandResultKind.MonsterSkill, space >= 0 ? trimmed.Substring(space + 1) : string.Empty, world);
@@ -798,14 +817,8 @@ namespace Gordian.Core.Network
 
         private static ChatCommandResult ParseBuffCancel(string args)
         {
-            if (string.IsNullOrWhiteSpace(args) || !ushort.TryParse(args.Trim(), out ushort buffId))
-            {
-                return new ChatCommandResult
-                {
-                    Kind = ChatCommandResultKind.LocalNotice,
-                    Message = "Usage: /cancel <buffId>"
-                };
-            }
+            // Retail prints nothing for /cancel alone or with a word it does not take (#1064).
+            if (string.IsNullOrWhiteSpace(args) || !ushort.TryParse(args.Trim(), out ushort buffId)) return Ignored();
 
             return new ChatCommandResult
             {
@@ -821,25 +834,24 @@ namespace Gordian.Core.Network
         /// </summary>
         private static ChatCommandResult ParseEmote(string args)
         {
-            if (string.IsNullOrWhiteSpace(args))
-            {
-                return new ChatCommandResult
-                {
-                    Kind = ChatCommandResultKind.LocalNotice,
-                    Message = "Usage: /em <text>"
-                };
-            }
+            if (string.IsNullOrWhiteSpace(args)) return CommandError(); // retail: /emote alone (#1064)
 
             return new ChatCommandResult { Kind = ChatCommandResultKind.SendChat, SpeechKind = ChatSendKind.Emote, Message = args };
         }
 
         /// <summary>
-        /// The line retail prints for a <c>/jobemote</c> or <c>/bell</c> it cannot send.
+        /// A line retail refuses with its command error (<see cref="ChatCommandResultKind.CommandError"/>): a missing or wrong
+        /// argument, as <c>/tell</c> alone, <c>/emote</c> alone or <c>/vote 9</c> (retail on local LSB, 2026-12-11, #1064).
         /// **Beyond XiPackets:** retail printed "...A command error occurred." for <c>/jobemote</c> with no or an unknown job
         /// and for <c>/bell</c> with an unknown note (retail packet log, 2026-12-10).
         /// </summary>
-        private static ChatCommandResult CommandError() =>
-            new ChatCommandResult { Kind = ChatCommandResultKind.LocalNotice, Message = "...A command error occurred." };
+        private static ChatCommandResult CommandError() => new ChatCommandResult { Kind = ChatCommandResultKind.CommandError };
+
+        /// <summary>Retail's line before the command error of <c>/pcmd leader</c> and <c>/acmd leader</c> with no name (retail on local LSB, 2026-12-11, #1064).</summary>
+        public const string NameMisspeltText = "Spelling of name is incorrect.";
+
+        /// <summary>A line retail takes and does nothing with (<see cref="ChatCommandResultKind.Ignored"/>).</summary>
+        private static ChatCommandResult Ignored() => new ChatCommandResult { Kind = ChatCommandResultKind.Ignored };
 
         /// <summary>
         /// Takes an emote command's trailing mode word (<c>motion</c>, <c>text</c> or <c>both</c>, any case) off its

@@ -446,7 +446,7 @@ namespace Gordian.Engine.Tests.Network
         [InlineData("/jobmasterdisp on", ChatCommandResultKind.JobMasterDisplay, RestMode.On)]
         [InlineData("/jobmasterdisp off", ChatCommandResultKind.JobMasterDisplay, RestMode.Off)]
         [InlineData("/jobmasterdisp", ChatCommandResultKind.JobMasterDisplay, RestMode.Toggle)]
-        [InlineData("/jobmasterdisp maybe", ChatCommandResultKind.LocalNotice, RestMode.Toggle)]
+        [InlineData("/jobmasterdisp maybe", ChatCommandResultKind.JobMasterDisplay, RestMode.Toggle)] // retail toggles (#1064)
         public void Router_JobMasterDisplayTakesOnOffOrNothing(string input, ChatCommandResultKind kind, RestMode mode)
         {
             var result = ChatCommandRouter.Parse(input);
