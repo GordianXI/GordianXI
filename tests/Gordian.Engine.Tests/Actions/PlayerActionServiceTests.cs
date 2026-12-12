@@ -610,6 +610,19 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Equal(0, _localPlayer.MainTargetIndex);
         }
 
+        /// <summary>#1020: the player's own head turns toward its main target, as other clients turn it.</summary>
+        [Fact]
+        public void SetTarget_TurnsThePlayersOwnHeadTowardIt()
+        {
+            Assert.True(_world.TryGetByServerId(0x01020304, out var self));
+
+            _actionService.SetTargetByName("Forest_Hare");
+            Assert.Equal(25, self!.FaceTargetIndex);
+
+            _actionService.ClearTarget();
+            Assert.Equal(0, self.FaceTargetIndex);
+        }
+
         [Fact]
         public void TargetDespawning_ResetsTheTargetIndexForThePositionPacket()
         {

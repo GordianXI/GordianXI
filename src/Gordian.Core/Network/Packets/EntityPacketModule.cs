@@ -326,8 +326,9 @@ namespace Gordian.Core.Network.Packets
                     player.GeoIndiAura = pc.GeoIndiAura;
                 }
             }
-            // facetarget is written with the position (LandSandBoat char_update.cpp); the local player's own head is left alone.
-            if (pc.HasPosition) player.FaceTargetIndex = pc.UniqueNo == _localPlayer.ServerId ? (ushort)0 : pc.FaceTargetIndex;
+            // facetarget is written with the position (LandSandBoat char_update.cpp). The local player's own comes from its main
+            // target, which the engine sets when the target changes (#1020), not from the server's echo of it.
+            if (pc.HasPosition && pc.UniqueNo != _localPlayer.ServerId) player.FaceTargetIndex = pc.FaceTargetIndex;
             // The mode bits the client reflects back in C2S 0x015 come with the position too (#723).
             if (pc.HasPosition && pc.UniqueNo == _localPlayer.ServerId) _localPlayer.ApplyPositionModes(pc);
             if (pc.HasPosition) player.IgnoresWorldCollision = pc.IgnoresWorldCollision;

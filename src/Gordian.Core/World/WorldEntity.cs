@@ -1172,7 +1172,8 @@ namespace Gordian.Core.World
 
         /// <summary>
         /// The server's <c>facetarget</c> (Flags0 bits 17-31): the target index of the entity whose way this entity's head turns,
-        /// or 0 for none. The renderer turns the head as for an event look while no event look is set.
+        /// or 0 for none. The renderer turns the head as for an event look while no event look is set. The local player's is
+        /// its main target (<see cref="LocalPlayerState.MainTargetIndex"/>), set by the engine when the target changes (#1020).
         /// </summary>
         public ushort FaceTargetIndex { get; set; }
 

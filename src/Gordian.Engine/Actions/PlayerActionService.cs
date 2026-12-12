@@ -709,6 +709,8 @@ namespace Gordian.Engine.Actions
                 if (Menus.CommandMenuTarget is { } open && open.TargetServerId != target?.ServerId) Menus.CloseCommandMenu();
                 CurrentTarget = target;
                 _localPlayer.MainTargetIndex = target?.TargetIndex ?? 0; // C2S 0x015 facetarget (#723)
+                // The player's own head turns toward its target as the server turns it for other clients (#1020).
+                if (LocalEntity() is { } self) self.FaceTargetIndex = _localPlayer.MainTargetIndex;
                 if (target == null)
                 {
                     SetLockOn(false);

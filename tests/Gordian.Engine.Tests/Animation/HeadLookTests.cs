@@ -61,30 +61,53 @@ namespace Gordian.Engine.Tests.Animation
         {
             var from = Vector3.Zero;
             var east = new Vector3(5, 0, 0);
-            Assert.True(HeadLook.TryTargetYaw(0f, from, east, out float yaw));
+            Assert.True(HeadLook.TryTargetYaw(0f, from, east, HeadLook.FaceTargetFollowRange, out float yaw));
             Assert.Equal(0f, yaw, 4);
-            Assert.True(HeadLook.TryTargetYaw(0.2f, from, east, out yaw));
+            Assert.True(HeadLook.TryTargetYaw(0.2f, from, east, HeadLook.FaceTargetFollowRange, out yaw));
             Assert.Equal(-0.2f, yaw, 4);
-            Assert.True(HeadLook.TryTargetYaw(MathF.Tau - 0.1f, from, east, out yaw)); // across the wrap
+            Assert.True(HeadLook.TryTargetYaw(MathF.Tau - 0.1f, from, east, HeadLook.FaceTargetFollowRange, out yaw)); // across the wrap
             Assert.Equal(0.1f, yaw, 4);
-            Assert.True(HeadLook.TryTargetYaw(1f, from, from, out yaw));
+            Assert.True(HeadLook.TryTargetYaw(1f, from, from, HeadLook.FaceTargetFollowRange, out yaw));
             Assert.Equal(0f, yaw);
         }
 
         [Fact]
-        public void TargetYaw_BeyondFortyFiveDegrees_LooksAhead()
+        public void TargetYaw_HeldAtTheLimitWithinNinetyDegrees_AheadBeyond()
         {
-            // #402: a target past about 45 degrees of the body's heading is not followed, not clamped to the limit.
+            // #1020, retail: a target up to 90 degrees round holds the head at the 45 degree limit; past 90 the head looks ahead.
             Assert.Equal(MathF.PI / 4f, HeadLook.MaxYaw, 4);
-            Assert.Equal(40f * MathF.PI / 180f, HeadLook.MaxPitch, 4); // round 1: 45 degrees of tilt looked too high
+            Assert.Equal(MathF.PI / 2f, HeadLook.FaceTargetFollowRange, 4);
+            Assert.Equal(40f * MathF.PI / 180f, HeadLook.MaxPitch, 4); // #402 round 1: 45 degrees of tilt looked too high
             var from = Vector3.Zero;
             var east = new Vector3(5, 0, 0);
-            Assert.True(HeadLook.TryTargetYaw(0.7f, from, east, out float yaw)); // 40 degrees: followed
-            Assert.Equal(-0.7f, yaw, 4);
-            Assert.False(HeadLook.TryTargetYaw(0.9f, from, east, out yaw)); // 52 degrees: straight ahead
+            static float Deg(float d) => d * MathF.PI / 180f;
+            Assert.True(HeadLook.TryTargetYaw(Deg(40), from, east, HeadLook.FaceTargetFollowRange, out float yaw)); // inside the limit: the bearing itself
+            Assert.Equal(-Deg(40), yaw, 4);
+            Assert.True(HeadLook.TryTargetYaw(Deg(60), from, east, HeadLook.FaceTargetFollowRange, out yaw)); // past the limit: held at it
+            Assert.Equal(-HeadLook.MaxYaw, yaw, 4);
+            Assert.True(HeadLook.TryTargetYaw(-Deg(88), from, east, HeadLook.FaceTargetFollowRange, out yaw)); // the other side, retail's 88 degrees
+            Assert.Equal(HeadLook.MaxYaw, yaw, 4);
+            Assert.False(HeadLook.TryTargetYaw(Deg(92), from, east, HeadLook.FaceTargetFollowRange, out yaw)); // retail's 92 degrees: straight ahead
             Assert.Equal(0f, yaw);
-            Assert.False(HeadLook.TryTargetYaw(WorldEntity.HeadingOf(0, 1), from, east, out _)); // a quarter turn
-            Assert.False(HeadLook.TryTargetYaw(MathF.PI, from, east, out _)); // behind
+            Assert.False(HeadLook.TryTargetYaw(-Deg(92), from, east, HeadLook.FaceTargetFollowRange, out _));
+            Assert.False(HeadLook.TryTargetYaw(MathF.PI, from, east, HeadLook.FaceTargetFollowRange, out _)); // behind
+        }
+
+        [Fact]
+        public void EventLook_FollowedOnlyWithinTheTurnLimit()
+        {
+            // #402: an event look past the 45 degree limit is not followed; the face target's 90 degree range (#1020) is not
+            // retail's rule for event looks (event 37's hand self-look, #1020 review).
+            Assert.Equal(HeadLook.MaxYaw, HeadLook.EventFollowRange, 4);
+            var from = Vector3.Zero;
+            var east = new Vector3(5, 0, 0);
+            static float Deg(float d) => d * MathF.PI / 180f;
+            Assert.True(HeadLook.TryTargetYaw(Deg(40), from, east, HeadLook.EventFollowRange, out float yaw));
+            Assert.Equal(-Deg(40), yaw, 4);
+            Assert.False(HeadLook.TryTargetYaw(Deg(52), from, east, HeadLook.EventFollowRange, out yaw));
+            Assert.Equal(0f, yaw);
+            Assert.True(HeadLook.TryTargetYaw(Deg(52), from, east, HeadLook.FaceTargetFollowRange, out yaw));
+            Assert.Equal(-HeadLook.MaxYaw, yaw, 4);
         }
 
         [Fact]
@@ -260,11 +283,11 @@ namespace Gordian.Engine.Tests.Animation
             var headServer = new Vector3(10f, -1.6f, 5f);
             var pointServer = new Vector3(11.5f, -0.9f, 7f); // ahead and to one side, at hand height
             static Vector3 Display(Vector3 server) => new(-server.X, -server.Y, server.Z);
-            Assert.True(HeadLook.TryTargetYaw(heading, headServer, pointServer, out float serverYaw));
-            Assert.True(HeadLook.TryLookAngles(heading, Display(headServer), Display(pointServer), out var angles));
+            Assert.True(HeadLook.TryTargetYaw(heading, headServer, pointServer, HeadLook.FaceTargetFollowRange, out float serverYaw));
+            Assert.True(HeadLook.TryLookAngles(heading, Display(headServer), Display(pointServer), HeadLook.FaceTargetFollowRange, out var angles));
             Assert.Equal(serverYaw, angles.X, 4);
             Assert.Equal(-MathF.Atan2(0.7f, 2.5f), angles.Y, 4); // 0.7 lower, 2.5 away: down
-            Assert.False(HeadLook.TryLookAngles(heading, Display(headServer), Display(new Vector3(10f, -1.6f, 1f)), out _));
+            Assert.False(HeadLook.TryLookAngles(heading, Display(headServer), Display(new Vector3(10f, -1.6f, 1f)), HeadLook.FaceTargetFollowRange, out _));
         }
 
         /// <summary>
