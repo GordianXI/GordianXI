@@ -71,7 +71,7 @@ GordianXI type: `CliActionId`; every request goes through `CombatPacketBuilder.B
 | 0x02 | Attack | `/attack`, command menu Attack; not on a player, NPC, door, Trust or your own pet, and the engagement starts with the server's 0x037 ([#739](https://github.com/GordianXI/GordianXI/issues/739)) |
 | 0x03 | CastMagic | `/magic` (adds the ground-target offset) |
 | 0x04 | AttackOff | `/attackoff`; the let-go of an engaged target, or a selected monster, that turns untargetable, naming the character itself (`PlayerActionService.LetGoOfUntargetableTarget`, [#710](https://github.com/GordianXI/GordianXI/issues/710)) |
-| 0x05 | Help | `/callforhelp` (`/cfh`) |
+| 0x05 | Help | `/help` (retail's), `/callforhelp` (`/cfh`) |
 | 0x07 | Weaponskill | `/ws` |
 | 0x09 | JobAbility | `/ja` |
 | 0x0B | HomepointMenu | the dead window's Back to Home Point, `/homepoint`; `ActionBuf[0]` = `HomepointMenuChoice` 0 home point, 1 / 2 Monstrosity Cancel / Retry ([#103](https://github.com/GordianXI/GordianXI/issues/103)) |

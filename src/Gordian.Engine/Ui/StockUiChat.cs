@@ -59,8 +59,8 @@ namespace Gordian.Engine.Ui
         public Func<ChatCommandResult, ChatText, Task<PlayerActionResult>>? ExecuteRich { get; set; }
 
         /// <summary>
-        /// The refusal for a line the character can't use now, or null (<see cref="PlayerActionService.RefuseWhileUnconscious"/>,
-        /// #843). A line with phrases is checked here, since it skips <see cref="Execute"/>, which checks its own.
+        /// The refusal for a line the character can't use now, or null (<see cref="PlayerActionService.Refuse"/>,
+        /// #843, #1043). A line with phrases is checked here, since it skips <see cref="Execute"/>, which checks its own.
         /// </summary>
         public Func<ChatCommandResult, PlayerActionResult?>? Refuse { get; set; }
 
@@ -574,11 +574,20 @@ namespace Gordian.Engine.Ui
                 return;
             }
 
+            if (command && (result.Kind == PlayerActionResultKind.CommandError || (result.Kind == PlayerActionResultKind.Warning && string.IsNullOrEmpty(result.Message))))
+            {
+                // Retail prints nothing or only its command error for these (#1064); the log keeps why, with the verb only so a
+                // mistyped tell's text stays out of it.
+                int space = raw.IndexOf(' ');
+                GordianLog.Info(LogCategories.ChatUi, $"Typed command not run: {(space < 0 ? raw : raw[..space])} ({result.CommandKind}, {result.Kind}).");
+            }
             if (result.Kind == PlayerActionResultKind.CommandError)
             {
-                // Retail echoes the line it refused, then its error, both white (#1015).
-                Log.Add(ChatLogChannel.System, $">> {raw}");
-                Log.Add(ChatLogChannel.System, result.Message);
+                // Retail echoes the line it refused with its placeholders filled in ("/t <r>" as "/t Needle") (#1015, #1064).
+                foreach (string row in PlayerActionResult.CommandErrorLines(result.Preface, ExpandTokens is { } fill ? fill(raw) : raw))
+                {
+                    Log.Add(ChatLogChannel.System, row);
+                }
                 return;
             }
             if (string.IsNullOrEmpty(result.Message)) return;
@@ -778,9 +787,14 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public static string InviteLine(string inviterName) => $"{inviterName} invites you to join a party.";
 
-        /// <summary>The commands whose replies are the server's answers (<c>/sea</c>, <c>/itemsearch</c>, <c>/blacklist</c>), logged as system text.</summary>
+        /// <summary>
+        /// The commands whose replies are the server's answers (<c>/sea</c>, <c>/itemsearch</c>, <c>/blacklist</c>) or the
+        /// retail client's own lines (<c>/autotarget</c>, <c>/clock</c>), logged as system text.
+        /// </summary>
         public static bool IsSystemReply(ChatCommandResultKind kind) =>
-            kind is ChatCommandResultKind.PlayerSearch or ChatCommandResultKind.ItemSearch or ChatCommandResultKind.Blacklist;
+            kind is ChatCommandResultKind.PlayerSearch or ChatCommandResultKind.ItemSearch or ChatCommandResultKind.Blacklist
+                // The retail client's own lines for /autotarget and /clock, white as its system lines (#1062).
+                or ChatCommandResultKind.AutoTarget or ChatCommandResultKind.Clock;
 
         public static ChatSendKind SendKindOf(ChatInputMode mode) => mode switch
         {

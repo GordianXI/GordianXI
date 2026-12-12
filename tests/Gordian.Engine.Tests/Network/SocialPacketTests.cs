@@ -574,6 +574,20 @@ namespace Gordian.Engine.Tests.Network
             Assert.Contains("Inventory (12)", result.Message);
         }
 
+        /// <summary>#1064: <c>/itemsearch</c> with no name is retail's command error and sends nothing.</summary>
+        [Fact]
+        public async Task ItemSearchCommand_WithoutAName_IsTheCommandError()
+        {
+            var sent = new List<byte[]>();
+            var parser = NewParser(out _, sent);
+            var actions = Gordian.Engine.Actions.PlayerActionService.ForParser(parser);
+
+            var result = await actions.ItemSearchAsync(" ");
+
+            Assert.Equal(Gordian.Engine.Actions.PlayerActionResultKind.CommandError, result.Kind);
+            Assert.Empty(sent);
+        }
+
         [Fact]
         public async Task BlacklistCommand_AddsAndListsFromTheState()
         {
@@ -589,8 +603,9 @@ namespace Gordian.Engine.Tests.Network
             var listed = await actions.BlacklistAsync("list");
             Assert.Contains("Ayame, Cybin", listed.Message);
 
-            var usage = await actions.BlacklistAsync("add");
-            Assert.Contains("Usage", usage.Message);
+            // Retail prints nothing for /blacklist foo (#1064).
+            Assert.Equal(string.Empty, (await actions.BlacklistAsync("add")).Message);
+            Assert.Equal(string.Empty, (await actions.BlacklistAsync("foo")).Message);
         }
     }
 }

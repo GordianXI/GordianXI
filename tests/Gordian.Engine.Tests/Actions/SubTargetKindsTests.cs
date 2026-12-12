@@ -201,7 +201,7 @@ namespace Gordian.Engine.Tests.Actions
         [Fact]
         public async Task PartyWalk_LeavesYouOut_ForAnAction()
         {
-            await _service.ExecuteCommandAsync("/ma \"Curaga\"");
+            await _service.ExecuteCommandAsync("/ma \"Curaga\" <stpt>");
             Assert.Equal(SelfId, _service.SubTargeting!.Current.ServerId);
             Assert.Equal(FriendId, _service.StepPartySubTarget(1));
             Assert.True(_service.MoveSubTarget(FriendId));

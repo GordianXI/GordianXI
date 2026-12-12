@@ -103,6 +103,52 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(new[] { StockUiSoundCue.Select }, cues);
         }
 
+        [Theory]
+        [InlineData(false, -1, StockUiSoundCue.Unavailable)]
+        [InlineData(true, 255, StockUiSoundCue.MenuCancel)]
+        public void CancelByKey_ClosesTheQuery_OrBuzzesWhereTheEventRefusesCancel(bool cancellable, int expectedAnswer, StockUiSoundCue expectedCue)
+        {
+            // Retail, Escape on Keturah's "Square your love?" (event 546, which runs 0x42): se4 and the question stays;
+            // on Arva's "What would you like to know?" (event 3): se3 and it closes (#1076, 2026-12-11).
+            var menus = Controller();
+            var cues = new List<StockUiSoundCue>();
+            menus.SoundCue += cues.Add;
+            int answer = -1;
+            menus.OpenQuery(new[] { "Square your love?" }, Options("Let's play.", "Not today."), 0, n => answer = n, refusesCancel: !cancellable);
+            var profile = InputProfile.CreateCompact();
+            var input = new InputState();
+            var dt = TimeSpan.FromMilliseconds(16);
+            input.SetKeyDown(GordianKey.Escape);
+            input.MenuContext = menus.IsOpen;
+            input.Update(profile, dt);
+            menus.ProcessInput(input, dt);
+
+            Assert.Equal(expectedAnswer, answer);
+            Assert.Equal(!cancellable, menus.IsOpen);
+            Assert.Equal(new[] { expectedCue }, cues);
+
+            menus.CloseTop(); // closing it directly is refused too; only the event closes it
+            Assert.Equal(!cancellable, menus.IsOpen);
+        }
+
+        [Fact]
+        public void RightClick_OnAQueryThatRefusesCancel_BuzzesAndKeepsIt()
+        {
+            // A right click is the Cancel key (#1075), so it is refused the same way (#1076; not checked on retail).
+            var menus = Controller();
+            int answer = -1;
+            menus.OpenQuery(new[] { "Square your love?" }, Options("Let's play.", "Not today."), 0, n => answer = n, refusesCancel: true);
+            menus.SetScreenPlacements(new[] { new StockUiMenuPlacement(menus.Top!, 0, 0, 1) });
+            var cues = new List<StockUiSoundCue>();
+            menus.SoundCue += cues.Add;
+
+            Assert.True(menus.OnMouseDown(MouseButton.Right, 30, 10));
+
+            Assert.True(menus.IsOpen);
+            Assert.Equal(-1, answer);
+            Assert.Equal(new[] { StockUiSoundCue.Unavailable }, cues);
+        }
+
         [Fact]
         public void MaxRows_ShowsMoreRowsAtOnce_AndAGreyedOptionIgnoresConfirm()
         {

@@ -1419,7 +1419,9 @@ namespace Gordian.Engine.Events
             }
             _queryStart = Environment.TickCount;
             _dialogMessageId = messageId;
-            _queryMenu = menus.OpenQuery(comments, options, cursor, result => _queryResult = result);
+            // An event that forbids cancelling its lines (0x42) forbids backing out of its questions too (#1076).
+            bool refusesCancel = _scene is { MessageCancelAllowed: false };
+            _queryMenu = menus.OpenQuery(comments, options, cursor, result => _queryResult = result, refusesCancel: refusesCancel);
             if (_queryMenu == null) _queryResult = 255;
         }
 

@@ -252,6 +252,12 @@ namespace Gordian.Engine.Ui
         public bool Pinned { get; init; }
 
         /// <summary>
+        /// An event query the event won't let the player back out of (opcode 0x42, #1076): Cancel only buzzes (se4) and
+        /// leaves it open, as retail does on Keturah's "Square your love?" (Bastok Mines event 546).
+        /// </summary>
+        public bool RefusesCancel { get; init; }
+
+        /// <summary>
         /// Client text drawn after the frame's title at <see cref="TitleSuffixX"/> (layout px from the frame's left), read
         /// every frame (the dead window's time left); null for other windows.
         /// </summary>
@@ -552,11 +558,17 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Cancel (the key, or a right click over a menu): closes the top window with the cancel sound. A pinned window stays, and
-        /// so does the command menu while fighting (the maintainer's round 1 note, 2026-10-12).
+        /// so does the command menu while fighting (the maintainer's round 1 note, 2026-10-12). An event query that refuses Cancel
+        /// stays too, with the buzz (<see cref="StockUiOpenMenu.RefusesCancel"/>, #1076).
         /// </summary>
         private void CancelWithCue()
         {
             if (Top is { Pinned: true }) return;
+            if (Top is { RefusesCancel: true })
+            {
+                SoundCue?.Invoke(StockUiSoundCue.Unavailable);
+                return;
+            }
             if (_open.Length == 1 && Top is { IsCommandMenu: true } && InCombat?.Invoke() == true) return;
             CloseTop();
             // Retail plays se3, not "Close Menu" (se15), when Cancel closes the main or the command menu (#705), and for a right
@@ -783,7 +795,7 @@ namespace Gordian.Engine.Ui
             {
                 if (_open.Length == 0) return;
                 closed = _open[^1];
-                if (closed.Pinned) return;
+                if (closed.Pinned || closed.RefusesCancel) return;
                 if (CancelItemMode(closed) || CancelSynthesisHistoryGrid(closed))
                 {
                     closed = null;
@@ -971,10 +983,12 @@ namespace Gordian.Engine.Ui
         /// Opens an event query (opcode 0x24): a window built from the "query" DAT frame with one row per shown
         /// option (up to <paramref name="maxRows"/>, by default <see cref="QueryMaxRows"/>, then scrolling) under the comment
         /// lines; with one comment and three rows it is the authored 366 x 88 window. Confirm answers with
-        /// the option's number, Cancel with 255, through <paramref name="completed"/>. Returns the open menu, or null
-        /// when the UI is not loaded (the caller then treats the query as cancelled).
+        /// the option's number, Cancel with 255, through <paramref name="completed"/>; with <paramref name="refusesCancel"/>
+        /// Cancel only buzzes (<see cref="StockUiOpenMenu.RefusesCancel"/>). Returns the open menu, or null when the UI is
+        /// not loaded (the caller then treats the query as cancelled).
         /// </summary>
-        public StockUiOpenMenu? OpenQuery(IReadOnlyList<string> comments, IReadOnlyList<StockUiQueryOption> options, int cursorIndex, Action<int> completed, int maxRows = QueryMaxRows)
+        public StockUiOpenMenu? OpenQuery(IReadOnlyList<string> comments, IReadOnlyList<StockUiQueryOption> options, int cursorIndex, Action<int> completed,
+            int maxRows = QueryMaxRows, bool refusesCancel = false)
         {
             var library = _library;
             if (library == null || options.Count == 0 || !library.TryGetMenu(QueryMenu, out var template)) return null;
@@ -1023,7 +1037,7 @@ namespace Gordian.Engine.Ui
             var rows = new List<StockUiListRow>(options.Count);
             foreach (var option in options) rows.Add(new StockUiListRow(rows.Count + 1, option.Text, false));
 
-            var menu = new StockUiOpenMenu(definition, Top, Array.Empty<string>(), null, visible) { QueryCompleted = completed, ItemLookup = ItemLookup };
+            var menu = new StockUiOpenMenu(definition, Top, Array.Empty<string>(), null, visible) { QueryCompleted = completed, ItemLookup = ItemLookup, RefusesCancel = refusesCancel };
             menu.Comments = comments;
             menu.QueryOptions = options;
             menu.Rows = rows;
@@ -2460,16 +2474,8 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public static string DescribeCurrentTime(DateTime utcNow, VanaClock? clock = null)
         {
-            long vanaSeconds = clock?.GetVanadielSeconds(utcNow) ?? VanaTime.GetVanadielSeconds(utcNow);
-            long day = vanaSeconds / VanaTime.SecondsPerVanadielDay;
-            int hour = (int)(vanaSeconds % VanaTime.SecondsPerVanadielDay / 3600);
-            int minute = (int)(vanaSeconds % 3600 / 60);
-            long year = day / 360 + 886; // the Vana'diel epoch (2002-01-01 Earth) is C.E. 886
-            int month = (int)(day % 360 / 30) + 1;
-            int dayOfMonth = (int)(day % 30) + 1;
-            string[] days = { "Firesday", "Earthsday", "Watersday", "Windsday", "Iceday", "Lightningday", "Lightsday", "Darksday" };
-            string weekday = days[day % 8];
-            return $"Vana'diel time: {weekday}, {year}/{month}/{dayOfMonth} {hour:00}:{minute:00}. Earth time: {utcNow.ToLocalTime():HH:mm:ss}.";
+            var (year, month, dayOfMonth, weekday, hour, minute) = VanaTime.GetDate(clock?.GetVanadielSeconds(utcNow) ?? VanaTime.GetVanadielSeconds(utcNow));
+            return $"Vana'diel time: {VanaTime.WeekdayNames[weekday]}, {year}/{month}/{dayOfMonth} {hour:00}:{minute:00}. Earth time: {utcNow.ToLocalTime():HH:mm:ss}.";
         }
 
         #endregion

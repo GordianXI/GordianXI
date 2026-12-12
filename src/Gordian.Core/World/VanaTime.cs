@@ -170,6 +170,21 @@ namespace Gordian.Core.World
             return daysMod < 42L ? 1 : 2;
         }
 
+        /// <summary>The weekday names in <see cref="GetDayOfWeekIndex(DateTime)"/> order.</summary>
+        public static readonly string[] WeekdayNames = { "Firesday", "Earthsday", "Watersday", "Windsday", "Iceday", "Lightningday", "Lightsday", "Darksday" };
+
+        /// <summary>
+        /// The calendar date and time of <paramref name="vanadielSeconds"/> since the epoch: 360-day years from C.E. 886 (the
+        /// epoch, 2002-01-01 Earth), 30-day months, eight weekdays (<see cref="WeekdayNames"/>).
+        /// Calendar referenced from LandSandBoat (https://github.com/LandSandBoat/server).
+        /// </summary>
+        public static (long Year, int Month, int Day, int Weekday, int Hour, int Minute) GetDate(long vanadielSeconds)
+        {
+            long day = vanadielSeconds / SecondsPerVanadielDay;
+            return (day / 360 + 886, (int)(day % 360 / 30) + 1, (int)(day % 30) + 1, (int)(day % 8),
+                (int)(vanadielSeconds % SecondsPerVanadielDay / 3600), (int)(vanadielSeconds % 3600 / 60));
+        }
+
         /// <summary>
         /// Computes the Vana'diel day of the week (0 = Firesday, 1 = Earthsday, 2 = Watersday, 3 = Windsday,
         /// 4 = Iceday, 5 = Lightningday, 6 = Lightsday, 7 = Darksday) as whole days since the epoch modulo 8.

@@ -17,7 +17,8 @@ namespace Gordian.Engine.Tests.Events
 {
     /// <summary>
     /// An event's query through the controller (#1033, #1035): a row that names an item keeps its item and its colour run,
-    /// and opcode 0xB4 sub 6 answers the open query with the option under the cursor.
+    /// and opcode 0xB4 sub 6 answers the open query with the option under the cursor; an event that forbids cancelling
+    /// (0x42) opens its query refusing Cancel (#1076).
     /// </summary>
     public class EventQueryItemTests
     {
@@ -92,6 +93,23 @@ namespace Gordian.Engine.Tests.Events
             for (int i = 0; i < 90 && controller.IsActive; i++) controller.Tick(Frame);
             Assert.False(menus.IsOpen);
             Assert.False(controller.IsActive);
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void Query_RefusesCancel_AfterOpcode42(bool forbid)
+        {
+            // [42] ; 24 msg 0 (default 0, hidden 0) ; 25 (wait) ; 21. Keturah's event 546 runs 0x42 first and retail keeps
+            // its question on Escape; Arva's event 3 never touches the flag and retail closes it (#1076, 2026-12-11).
+            var query = new byte[] { 0x24 }.Concat(Ref(0)).Concat(Ref(0)).Concat(Ref(0)).Concat(new byte[] { 0x25, 0x21 });
+            var code = (forbid ? new byte[] { 0x42 }.Concat(query) : query).ToArray();
+            var (controller, menus) = Start(code, new uint[] { 0 });
+            for (int i = 0; i < 10 && !(menus.Top?.IsQuery ?? false); i++) controller.Tick(Frame);
+
+            var open = Assert.IsType<StockUiOpenMenu>(menus.Top);
+            Assert.True(open.IsQuery);
+            Assert.Equal(forbid, open.RefusesCancel);
         }
     }
 }

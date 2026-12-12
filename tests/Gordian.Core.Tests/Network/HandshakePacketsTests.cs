@@ -506,5 +506,20 @@ namespace Gordian.Core.Tests.Network
             parser.Dispatcher.Dispatch(new Gordian.Core.Network.Packets.PacketHeader(0x00A, 1, (ushort)payload.Length), payload);
             Assert.Null(parser.Progression.ActiveEvent);
         }
+
+        [Fact]
+        public void S2C_0x00A_LoginAck_EndsAnEventLeftRunning()
+        {
+            // A GM !zone during an event: the client drops the event without its 0x05B, and the zone-in ends it, so commands
+            // refused during the event run again (#1043).
+            var parser = new PacketParser(new SessionProfile(), (chunk, enc) => Task.CompletedTask);
+            parser.Progression.StartEvent(0x010EA0AB, 171, 234, 546, 0);
+            byte[] payload = new byte[144];
+            BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(44, 2), 230);
+
+            parser.Dispatcher.Dispatch(new Gordian.Core.Network.Packets.PacketHeader(0x00A, 1, (ushort)payload.Length), payload);
+
+            Assert.False(parser.Progression.IsInEvent);
+        }
     }
 }

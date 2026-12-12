@@ -441,6 +441,43 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         /// <summary>
+        /// #1064: the echo carries the line's placeholders filled in, as retail's <c>&gt;&gt; /t Needle</c> for <c>/t &lt;r&gt;</c>,
+        /// and a line retail does nothing with (an unknown command) prints nothing.
+        /// </summary>
+        [Fact]
+        public async Task Chat_CommandError_EchoesTheLineWithItsPlaceholdersFilledIn()
+        {
+            var chat = new StockUiChat
+            {
+                ExpandTokens = line => line.Replace("<r>", "Needle", StringComparison.Ordinal),
+                Execute = (line, _) => Task.FromResult(line.StartsWith("/t ")
+                    ? PlayerActionResult.CommandError()
+                    : PlayerActionResult.Warn(string.Empty, ChatCommandResultKind.Unrecognized)),
+            };
+
+            await chat.SubmitAsync("/foo", ChatInputMode.Say);
+            await chat.SubmitAsync("/t <r>", ChatInputMode.Say);
+
+            Assert.Equal(new[] { ">> /t Needle", "...A command error occurred." }, GetLines(chat.Log).Select(l => l.Text));
+        }
+
+        /// <summary>#1064: retail's "Spelling of name is incorrect." comes before the echo of <c>/pcmd leader</c> with no name.</summary>
+        [Fact]
+        public async Task Chat_CommandError_PrintsItsPrefaceFirst()
+        {
+            var chat = new StockUiChat
+            {
+                Execute = (_, _) => Task.FromResult(PlayerActionResult.CommandError(preface: PlayerActionResult.NameMisspeltText)),
+            };
+
+            await chat.SubmitAsync("/pcmd leader", ChatInputMode.Say);
+
+            var lines = GetLines(chat.Log);
+            Assert.Equal(new[] { "Spelling of name is incorrect.", ">> /pcmd leader", "...A command error occurred." }, lines.Select(l => l.Text));
+            Assert.All(lines, l => Assert.Equal(ChatLogChannel.System, l.Channel));
+        }
+
+        /// <summary>
         /// #1063: a line retail's client prints after a command (<c>PlayerActionResult.SystemLine</c>) is white system text,
         /// not GordianXI's notice colour.
         /// </summary>

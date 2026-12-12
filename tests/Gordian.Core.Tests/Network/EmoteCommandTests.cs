@@ -26,9 +26,9 @@ namespace Gordian.Core.Tests.Network
         }
 
         [Fact]
-        public void Em_WithoutText_IsAUsageNotice()
+        public void Em_WithoutText_IsACommandError()
         {
-            Assert.Equal(ChatCommandResultKind.LocalNotice, ChatCommandRouter.Parse("/em").Kind);
+            Assert.Equal(ChatCommandResultKind.CommandError, ChatCommandRouter.Parse("/em").Kind); // retail: /emote alone (#1064)
         }
 
         [Theory]
@@ -91,9 +91,7 @@ namespace Gordian.Core.Tests.Network
         [InlineData("/bell x")]
         public void JobEmoteAndBell_WithABadArgument_AreACommandError(string input)
         {
-            var res = ChatCommandRouter.Parse(input);
-            Assert.Equal(ChatCommandResultKind.LocalNotice, res.Kind);
-            Assert.Equal("...A command error occurred.", res.Message);
+            Assert.Equal(ChatCommandResultKind.CommandError, ChatCommandRouter.Parse(input).Kind);
         }
 
         [Fact]

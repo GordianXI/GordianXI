@@ -1,5 +1,6 @@
 // tests/Gordian.App.Tests/ViewModels/CommandConsoleViewModelTests.cs
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 using Gordian.App.ViewModels;
 using Gordian.Core.Config;
@@ -165,11 +166,27 @@ namespace Gordian.App.Tests.ViewModels
             var session = new CharacterSession("Cybin", 0x01020304, "user1", netManager);
             _registry.RegisterSession(session);
 
-            await _vm.ExecuteSlashCommandAsync("/help");
+            await _vm.ExecuteSlashCommandAsync("/commands");
 
             var lastEntry = _vm.Entries[^1];
             Assert.Equal(ConsoleEntryKind.Info, lastEntry.Kind);
             Assert.Contains("Available Client Commands", lastEntry.Message);
+        }
+
+        /// <summary>#1064: an unknown command adds only its input row; a command error adds retail's error under it.</summary>
+        [Fact]
+        public async Task ExecuteCommand_UnknownAddsNothing_CommandErrorEchoesTheLine()
+        {
+            var netManager = new SessionNetworkManager("127.0.0.1", 54230);
+            var session = new CharacterSession("Cybin", 0x01020304, "user1", netManager);
+            _registry.RegisterSession(session);
+            int before = _vm.Entries.Count;
+
+            await _vm.ExecuteSlashCommandAsync("/foo");
+            Assert.Equal(before + 1, _vm.Entries.Count);
+
+            await _vm.ExecuteSlashCommandAsync("/pcmd leader");
+            Assert.Equal(new[] { "Spelling of name is incorrect.", "...A command error occurred." }, _vm.Entries.Skip(before + 2).Select(e => e.Message));
         }
 
         [Fact]

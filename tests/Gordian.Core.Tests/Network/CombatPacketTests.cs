@@ -606,12 +606,12 @@ namespace Gordian.Core.Tests.Network
             Assert.Equal((ushort)BlockaidMode.Toggle, res.ActionParam);
             Assert.Equal((ushort)BlockaidMode.Enable, ChatCommandRouter.Parse("/blockaid on").ActionParam);
             Assert.Equal((ushort)BlockaidMode.Disable, ChatCommandRouter.Parse("/blockaid off").ActionParam);
-            Assert.Equal(ChatCommandResultKind.LocalNotice, ChatCommandRouter.Parse("/blockaid maybe").Kind);
+            Assert.Equal((ushort)BlockaidMode.Toggle, ChatCommandRouter.Parse("/blockaid maybe").ActionParam); // retail ignores the word (#1064)
             res = ChatCommandRouter.Parse("/monsterskill 12 Goblin", ChatSendKind.Say, world);
             Assert.Equal(ChatCommandResultKind.MonsterSkill, res.Kind);
             Assert.Equal(12, res.ActionParam);
             Assert.Equal(0x20001234u, res.TargetServerId);
-            Assert.Equal(ChatCommandResultKind.LocalNotice, ChatCommandRouter.Parse("/ms").Kind);
+            Assert.Equal(ChatCommandResultKind.CommandError, ChatCommandRouter.Parse("/ms").Kind);
             res = ChatCommandRouter.Parse("/refa all");
             Assert.Equal(ChatCommandResultKind.ReleaseTrust, res.Kind);
             Assert.Equal("all", res.Message);

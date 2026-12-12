@@ -23,7 +23,7 @@ Code: `Gordian.Engine.Capture` (clock, timeline, gate, stamp text, run windows, 
 
 It needs ffmpeg 5.1 or newer (for `-fps_mode`) built with libx264. A capture option without `--capture` does nothing. The run folder is created at start; when it cannot be, the log says so and no run is recorded. The settings options are the `/capture` commands of the same name and take the same values (`--capture-arm off` is `disarm`, `--capture-lossless` is `lossless on`). A value the command refuses is logged and left at its default. `pre` is at most 10 s (`CaptureSettings.MaxPreSeconds`): the pre-roll holds that many seconds of full frames in memory.
 
-`/capture` exists only in capture mode; without `--capture` it answers like an unknown command and is not in `/help`. `/capture` or `/capture status` prints whether capture is armed, the run in progress and its frame count, the runs finished, the last event and the settings. The rest: `arm`, `disarm`, `mode gated|hold N|manual`, `hold N`, `choices 2,1`, `choose N` (adds an answer, for a query that waits), `stamp on|off`, `lossless on|off` (from the next run), `pre S`, `post S`, `grace S`.
+`/capture` exists only in capture mode; without `--capture` it answers like an unknown command (nothing) and is not in `/commands`. `/capture` or `/capture status` prints whether capture is armed, the run in progress and its frame count, the runs finished, the last event and the settings. The rest: `arm`, `disarm`, `mode gated|hold N|manual`, `hold N`, `choices 2,1`, `choose N` (adds an answer, for a query that waits), `stamp on|off`, `lossless on|off` (from the next run), `pre S`, `post S`, `grace S`.
 
 ## Frames and the game clock
 

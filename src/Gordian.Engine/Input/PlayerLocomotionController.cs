@@ -725,7 +725,9 @@ namespace Gordian.Engine.Input
 
             // 4b. Lock-on works with a stock menu open too (the command menu stays up while engaged in retail, 2026-10-03
             //     recording); before #137 it sat behind the menu gate below, so T / NumPad * did nothing while it was open.
-            UpdateLockOnToggle();
+            //     Not during an event: retail's H, NumPad * and T printed and sent nothing with Keturah's question open
+            //     (local LSB with a packet log, 2026-12-11, #1043).
+            if (_actionService?.IsInEvent != true) UpdateLockOnToggle();
 
             // 5. Evaluate Action Triggers (Targeting, Selection); a menu takes Confirm/Cancel and targeting keys.
             if (!_menuOpen) UpdateActionTriggers();

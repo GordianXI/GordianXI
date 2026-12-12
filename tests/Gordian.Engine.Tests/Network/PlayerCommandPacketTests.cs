@@ -484,17 +484,29 @@ namespace Gordian.Engine.Tests.Network
             Assert.Equal(mode, result.Rest);
         }
 
+        /// <summary>
+        /// Retail on local LSB, 2026-12-11 (#1064): <c>/vote 9</c> is its command error, and <c>/heal foo</c>, <c>/sit foo</c> and
+        /// <c>/sitchair foo</c> ignore the word and toggle.
+        /// </summary>
         [Theory]
-        [InlineData("/heal maybe")]
-        [InlineData("/sit sideways")]
-        [InlineData("/sitchair 99")]
-        [InlineData("/sitchair x")]
+        [InlineData("/heal maybe", ChatCommandResultKind.Heal)]
+        [InlineData("/sit sideways", ChatCommandResultKind.Sit)]
+        [InlineData("/sitchair 99", ChatCommandResultKind.SitChair)]
+        [InlineData("/sitchair x", ChatCommandResultKind.SitChair)]
+        public void Router_IgnoresAWordItDoesNotTake_AndToggles(string input, ChatCommandResultKind kind)
+        {
+            var result = ChatCommandRouter.Parse(input);
+            Assert.Equal((kind, RestMode.Toggle, (ushort)0), (result.Kind, result.Rest, result.ActionParam));
+        }
+
+        [Theory]
         [InlineData("/vote")]
         [InlineData("/vote 9")]
         [InlineData("/vote x")]
-        public void Router_RejectsBadArguments(string input)
+        [InlineData("/logout foo")]
+        public void Router_BadVoteOrLogout_IsTheCommandError(string input)
         {
-            Assert.Equal(ChatCommandResultKind.LocalNotice, ChatCommandRouter.Parse(input).Kind);
+            Assert.Equal(ChatCommandResultKind.CommandError, ChatCommandRouter.Parse(input).Kind);
         }
 
         [Theory]

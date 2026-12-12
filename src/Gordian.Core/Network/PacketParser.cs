@@ -97,6 +97,13 @@ namespace Gordian.Core.Network
                 // Trusts are dismissed by every zone change and the server never tells the client (#373, PartyState.RemoveTrusts).
                 int trusts = _party.RemoveTrusts();
                 if (trusts > 0) GordianLog.Info(LogCategories.Party, $"Zone-in: dismissed {trusts} Trust(s) from the party.");
+                // No event outlives a zone-in: one the client dropped without its 0x05B (a GM !zone mid-event) would otherwise
+                // keep commands refused (#1043). A zone-in event starts after this (ZoneInEventReceived).
+                if (_progression.ActiveEvent is { } stale)
+                {
+                    GordianLog.Info(LogCategories.Event, $"Zone-in: event {stale.EventPara} ended without its 0x05B.");
+                    _progression.EndEvent();
+                }
                 // The S2C 0x00A login position (set just before) is settled onto this zone's floor once its collision loads (#350).
                 _localPlayer.RequestGroundSettle();
                 // The server resends every container after the zone-in; a visit swaps the Mog Safes for the host's furniture (#509).

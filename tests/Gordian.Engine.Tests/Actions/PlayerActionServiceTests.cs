@@ -81,6 +81,66 @@ namespace Gordian.Engine.Tests.Actions
             });
         }
 
+        /// <summary>#1064: retail prints nothing for a command it does not know, a target name nobody has, or a word a command doesn't take; nothing is sent.</summary>
+        [Theory]
+        [InlineData("/foo")]
+        [InlineData("/target Nobodyxyz")]
+        [InlineData("/kick")]
+        [InlineData("/pcmd foo")]
+        [InlineData("/track foo")]
+        [InlineData("/acmd")]
+        [InlineData("/acmd foo")]
+        [InlineData("/acmd add")]
+        public async Task ExecuteCommand_RetailSilence_PrintsAndSendsNothing(string line)
+        {
+            var silent = await _actionService.ExecuteCommandAsync(line);
+            Assert.Equal(string.Empty, silent.Message);
+            Assert.Empty(_sentChunks);
+        }
+
+        /// <summary>#1064: retail refuses these with its command error and sends nothing.</summary>
+        [Theory]
+        [InlineData("/recast")]
+        [InlineData("/recast Fooability")]
+        [InlineData("/mount")]
+        [InlineData("/item")]
+        [InlineData("/tell")]
+        [InlineData("/equipset x")]
+        [InlineData("/refa foo")]
+        [InlineData("/logout foo")]
+        public async Task ExecuteCommand_Malformed_IsTheCommandError(string line)
+        {
+            var refused = await _actionService.ExecuteCommandAsync(line);
+            Assert.Equal((PlayerActionResultKind.CommandError, PlayerActionResult.CommandErrorText), (refused.Kind, refused.Message));
+            Assert.Empty(_sentChunks);
+        }
+
+        /// <summary>#1062: <c>/clock</c> prints retail's three lines through the action service, as system text.</summary>
+        [Fact]
+        public async Task ExecuteCommand_Clock_PrintsThreeLines()
+        {
+            var clock = await _actionService.ExecuteCommandAsync("/clock 1");
+            Assert.Equal((PlayerActionResultKind.Notice, ChatCommandResultKind.Clock), (clock.Kind, clock.CommandKind));
+            string[] lines = clock.Message.Split('\n');
+            Assert.Equal(3, lines.Length);
+            Assert.StartsWith("Vana'diel: ", lines[0]);
+            Assert.EndsWith("%)", lines[1]);
+            Assert.StartsWith("Earth: ", lines[2]);
+            Assert.True(StockUiChat.IsSystemReply(clock.CommandKind));
+        }
+
+        /// <summary>#1064: <c>/help</c> calls for help, as retail's does, and prints nothing of its own (the server answers).</summary>
+        [Fact]
+        public async Task ExecuteCommand_Help_CallsForHelp()
+        {
+            var help = await _actionService.ExecuteCommandAsync("/help");
+            Assert.True(help.Success);
+            Assert.Equal(string.Empty, help.Message);
+            byte[] packet = Assert.Single(_sentChunks);
+            Assert.True(PacketHeader.TryParse(packet, out var header));
+            Assert.Equal(0x01A, header.PacketId);
+        }
+
         /// <summary>
         /// #1077: inviting, joining, declining, leaving and disbanding send their packet and print nothing; retail's only
         /// lines are the invitee's "X invites you to join a party." and the server's decline notice.
@@ -526,7 +586,7 @@ namespace Gordian.Engine.Tests.Actions
 
             _sentChunks.Clear();
             res = await _actionService.ExecuteCommandAsync("/refa Prishe");
-            Assert.False(res.Success);
+            Assert.Equal(PlayerActionResultKind.CommandError, res.Kind); // retail: /refa foo (#1064)
             Assert.Empty(_sentChunks);
         }
 
@@ -749,7 +809,7 @@ namespace Gordian.Engine.Tests.Actions
         [Fact]
         public async Task ExecuteCommand_Help_ListsCommands_FilteredByPolicy()
         {
-            var resAllow = await _actionService.ExecuteCommandAsync("/help");
+            var resAllow = await _actionService.ExecuteCommandAsync("/commands");
             Assert.True(resAllow.Success);
             Assert.Contains("[Restrictions: None]", resAllow.Message);
             Assert.Contains("/pos", resAllow.Message);
@@ -766,12 +826,12 @@ namespace Gordian.Engine.Tests.Actions
         [Fact]
         public async Task ExecuteCommand_Help_SpecificCommand_ReflectsPolicy()
         {
-            var resAllow = await _actionService.ExecuteCommandAsync("/help moveto");
+            var resAllow = await _actionService.ExecuteCommandAsync("/commands moveto");
             Assert.True(resAllow.Success);
             Assert.Contains("Usage: /moveto", resAllow.Message);
 
             _profile.Restrict(FeatureRestrictions.Movement);
-            var resVanilla = await _actionService.ExecuteCommandAsync("/help moveto");
+            var resVanilla = await _actionService.ExecuteCommandAsync("/commands moveto");
             Assert.True(resVanilla.Success);
             Assert.Contains("blocked by server feature restrictions (Movement)", resVanilla.Message);
         }
@@ -788,7 +848,7 @@ namespace Gordian.Engine.Tests.Actions
             var resCmds = await _actionService.ExecuteCommandAsync("/gmcommands");
             Assert.Equal("You are not a GM.", resCmds.Message);
 
-            var resHelpGm = await _actionService.ExecuteCommandAsync("/help gm");
+            var resHelpGm = await _actionService.ExecuteCommandAsync("/commands gm");
             Assert.Equal("You are not a GM.", resHelpGm.Message);
         }
 
@@ -825,6 +885,7 @@ namespace Gordian.Engine.Tests.Actions
         [InlineData("/lockstyle", LockstyleMode.Query)]
         [InlineData("/lockstyle on", LockstyleMode.Enable)]
         [InlineData("/lockstyle OFF", LockstyleMode.Disable)]
+        [InlineData("/lockstyle maybe", LockstyleMode.Query)] // retail takes any other word as none (#1064)
         [InlineData("/lockstyleset", LockstyleMode.Enable)]
         public async Task ExecuteCommand_Lockstyle_Sends0x053WithRetailMode(string input, LockstyleMode mode)
         {
@@ -890,8 +951,8 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Empty(_sentChunks);
         }
 
+        /// <summary><c>/lockstyleset 3</c> with no equipment sets loaded sends nothing.</summary>
         [Theory]
-        [InlineData("/lockstyle maybe")]
         [InlineData("/lockstyleset 3")]
         public async Task ExecuteCommand_Lockstyle_UnsupportedArgumentsSendNothing(string input)
         {

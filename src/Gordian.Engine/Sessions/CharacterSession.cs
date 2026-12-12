@@ -366,7 +366,7 @@ namespace Gordian.Engine.Sessions
             Chat.PageSize = window => ActionService.UiSettings.GetValue(
                 window == 2 ? Ui.StockUiSettingKey.Window2MaxLines : Ui.StockUiSettingKey.Window1MaxLines);
             Chat.Execute = (line, kind) => ActionService.ExecuteCommandAsync(line, kind);
-            Chat.Refuse = ActionService.RefuseWhileUnconscious;
+            Chat.Refuse = ActionService.Refuse;
             Chat.ExecuteRich = async (parsed, text) =>
             {
                 if (parsed.Kind == ChatCommandResultKind.SendTell) await ChatModule.SendTellAsync(parsed.Recipient, text).ConfigureAwait(false);

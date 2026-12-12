@@ -891,11 +891,13 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(PlayerActionResultKind.Warning, missing.Kind);
             Assert.Contains("Lauan Shield", missing.Message);
             Assert.Empty(h.Sent);
-            foreach (string bad in new[] { "/equipset", "/equipset 0", "/equipset 201", "/equipset x", "/equipset 2" })
+            // Retail: no set, a word and a number out of range are its command error (#1064); an empty set is GordianXI's warning.
+            foreach (string bad in new[] { "/equipset", "/equipset 0", "/equipset 201", "/equipset x" })
             {
                 var result = await h.Service.ExecuteCommandAsync(bad);
-                Assert.Equal(PlayerActionResultKind.Warning, result.Kind);
+                Assert.Equal(PlayerActionResultKind.CommandError, result.Kind);
             }
+            Assert.Equal(PlayerActionResultKind.Warning, (await h.Service.ExecuteCommandAsync("/equipset 2")).Kind);
             Assert.Empty(h.Sent);
         }
 
@@ -923,7 +925,7 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(StyleLockStatus.On, h.Service.StyleLock);
 
             h.Sent.Clear();
-            Assert.Equal(PlayerActionResultKind.Warning, (await h.Service.ExecuteCommandAsync("/lockstyleset 7 loud")).Kind);
+            Assert.Equal(PlayerActionResultKind.CommandError, (await h.Service.ExecuteCommandAsync("/lockstyleset 7 loud")).Kind);
             Assert.Equal(PlayerActionResultKind.Warning, (await h.Service.ExecuteCommandAsync("/lockstyleset 8")).Kind); // empty
             Assert.Empty(h.Sent);
         }

@@ -227,7 +227,7 @@ namespace Gordian.Engine.Tests.Network
         [Fact]
         public void Router_RejectsABadLogoutArgument()
         {
-            Assert.Equal(ChatCommandResultKind.LocalNotice, ChatCommandRouter.Parse("/shutdown now").Kind);
+            Assert.Equal(ChatCommandResultKind.CommandError, ChatCommandRouter.Parse("/shutdown now").Kind);
         }
 
         [Theory]

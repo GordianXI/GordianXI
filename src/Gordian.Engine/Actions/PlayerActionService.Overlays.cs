@@ -120,7 +120,7 @@ namespace Gordian.Engine.Actions
         {
             var handler = CaptureCommand;
             return handler is null
-                ? PlayerActionResult.Warn("Command '/capture' is not recognized.", ChatCommandResultKind.Unrecognized)
+                ? PlayerActionResult.Warn(string.Empty, ChatCommandResultKind.Unrecognized) // as any unknown command: nothing (#1064)
                 : PlayerActionResult.Info(handler(args), ChatCommandResultKind.CaptureControl);
         }
 

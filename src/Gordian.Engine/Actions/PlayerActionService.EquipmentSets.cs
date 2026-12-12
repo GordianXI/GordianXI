@@ -116,7 +116,7 @@ namespace Gordian.Engine.Actions
             if (!TryParseSetNumber(words[0], out int number) || words.Length > 2
                 || (words.Length == 2 && !words[1].Equals("echo", StringComparison.OrdinalIgnoreCase)))
             {
-                return PlayerActionResult.Warn(LockstyleSetUsage, ChatCommandResultKind.LockstyleSet);
+                return PlayerActionResult.CommandError(ChatCommandResultKind.LockstyleSet); // retail: /lockstyleset foo (#1064)
             }
             return await LockstyleSetAsync(number, words.Length == 2).ConfigureAwait(false);
         }
@@ -124,7 +124,7 @@ namespace Gordian.Engine.Actions
         /// <summary>Locks the appearance to equipment set <paramref name="number"/> (C2S 0x053 Set).</summary>
         public async Task<PlayerActionResult> LockstyleSetAsync(int number, bool echo = false)
         {
-            if (!EquipmentSetBook.IsValidNumber(number)) return PlayerActionResult.Warn(LockstyleSetUsage, ChatCommandResultKind.LockstyleSet);
+            if (!EquipmentSetBook.IsValidNumber(number)) return PlayerActionResult.CommandError(ChatCommandResultKind.LockstyleSet);
             var set = EquipmentSets.Get(number);
             if (set.IsEmpty) return PlayerActionResult.Warn($"Equipment set {number} ({set.Name}) is empty.", ChatCommandResultKind.LockstyleSet);
             var module = InventoryModule;
@@ -145,14 +145,15 @@ namespace Gordian.Engine.Actions
         public async Task<PlayerActionResult> EquipsetAsync(string args)
         {
             string[] words = args.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            if (words.Length != 1 || !TryParseSetNumber(words[0], out int number)) return PlayerActionResult.Warn(EquipsetUsage, ChatCommandResultKind.Equipset);
+            // Retail: /equipset alone, /equipset foo and /equipset 999 are its command error (#1064).
+            if (words.Length != 1 || !TryParseSetNumber(words[0], out int number)) return PlayerActionResult.CommandError(ChatCommandResultKind.Equipset);
             return await EquipsetAsync(number).ConfigureAwait(false);
         }
 
         /// <summary>Equips equipment set <paramref name="number"/> (C2S 0x051).</summary>
         public async Task<PlayerActionResult> EquipsetAsync(int number)
         {
-            if (!EquipmentSetBook.IsValidNumber(number)) return PlayerActionResult.Warn(EquipsetUsage, ChatCommandResultKind.Equipset);
+            if (!EquipmentSetBook.IsValidNumber(number)) return PlayerActionResult.CommandError(ChatCommandResultKind.Equipset);
             var set = EquipmentSets.Get(number);
             if (set.IsEmpty) return PlayerActionResult.Warn($"Equipment set {number} ({set.Name}) is empty.", ChatCommandResultKind.Equipset);
             var module = InventoryModule;

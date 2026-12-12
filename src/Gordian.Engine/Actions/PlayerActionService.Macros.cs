@@ -64,9 +64,11 @@ namespace Gordian.Engine.Actions
             }
         }
 
-        private const string MacroUsage = "Usage: /macro book <1-40> | /macro set <1-10>";
-
-        /// <summary><c>/macro book n</c> (1-40) and <c>/macro set n</c> (1-10) change the current book or set (BG-Wiki).</summary>
+        /// <summary>
+        /// <c>/macro book n</c> (1-40) and <c>/macro set n</c> (1-10) change the current book or set (BG-Wiki). Anything else
+        /// is retail's command error, and a number out of range does nothing (retail on local LSB, 2026-12-11: <c>/macro foo</c>,
+        /// <c>/macro book 99</c>; #1064).
+        /// </summary>
         public PlayerActionResult MacroCommand(string args)
         {
             const ChatCommandResultKind kind = ChatCommandResultKind.Macro;
@@ -75,32 +77,31 @@ namespace Gordian.Engine.Actions
             var parts = args.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             if (parts.Length != 2 || !int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int number))
             {
-                return PlayerActionResult.Warn(MacroUsage, kind);
+                return PlayerActionResult.CommandError(kind);
             }
             switch (parts[0].ToLowerInvariant())
             {
                 case "book":
-                    if (number is < 1 or > MacroLibrary.BookCount) return PlayerActionResult.Warn(MacroUsage, kind);
+                    if (number is < 1 or > MacroLibrary.BookCount) return PlayerActionResult.Warn(string.Empty, kind);
                     library.SelectBook(number - 1);
                     return PlayerActionResult.Ok(string.Empty, kind);
                 case "set":
-                    if (number is < 1 or > MacroLibrary.SetsPerBook) return PlayerActionResult.Warn(MacroUsage, kind);
+                    if (number is < 1 or > MacroLibrary.SetsPerBook) return PlayerActionResult.Warn(string.Empty, kind);
                     library.SelectSet(library.CurrentBook, number - 1);
                     return PlayerActionResult.Ok(string.Empty, kind);
                 default:
-                    return PlayerActionResult.Warn(MacroUsage, kind);
+                    return PlayerActionResult.CommandError(kind);
             }
         }
 
         /// <summary>
-        /// <c>/recast "name"</c>: a spell's or job ability's time to ready (BG-Wiki). The wording is GordianXI's
-        /// (PROVISIONAL: retail's reply is not documented).
+        /// <c>/recast "name"</c>: a spell's or job ability's time to ready (BG-Wiki). With no name or one that is neither,
+        /// retail's command error (retail on local LSB, 2026-12-11, #1064).
         /// </summary>
         public PlayerActionResult RecastCommand(string name)
         {
             const ChatCommandResultKind kind = ChatCommandResultKind.Recast;
-            if (name.Length == 0) return PlayerActionResult.Warn("Usage: /recast \"<spell or ability>\"", kind);
-            if (FindRecast(name) is not { } found) return PlayerActionResult.Warn($"Unknown spell or ability: \"{name}\".", kind);
+            if (FindRecast(name) is not { } found) return PlayerActionResult.CommandError(kind);
             // Retail: "[Provoke] 0:00" (maintainer retail capture 2026-10-13).
             return PlayerActionResult.Info($"[{found.Name}] {ChatTextTokens.Recast(found.Left)}", kind);
         }
@@ -212,13 +213,13 @@ namespace Gordian.Engine.Actions
             const ChatCommandResultKind kind = ChatCommandResultKind.PartyLeader;
             if (ChatCommandRouter.IsTargetToken(name) && ResolveTargetToken(name[1..^1].ToLowerInvariant(), out _) is { } entity) name = entity.Name;
             else if (_world.TryGetByName(name, out var found) && found != null) name = found.Name;
-            if (name.Length == 0) return PlayerActionResult.Warn("Usage: /pcmd leader <player>", kind);
+            if (name.Length == 0) return PlayerActionResult.CommandError(kind, PlayerActionResult.NameMisspeltText);
             await _partyModule.SendGroupChange2Async(name, 0, 0).ConfigureAwait(false);
             return PlayerActionResult.Ok($"Passed party leadership to {name}.", kind);
         }
 
         /// <summary>
-        /// Invites a player who is not in this zone (<c>/pcmd add</c>, <c>/invite</c>, <c>/acmd add</c>). C2S 0x06E carries no
+        /// Invites a player who is not in this zone (<c>/pcmd add</c>, <c>/acmd add</c>). C2S 0x06E carries no
         /// name, only the invitee's character id (<c>UniqueNo</c>) and, in the same zone only, their target index; with the
         /// index 0 the server finds the character by id, in its own zone or through the message server on another map server
         /// (XiPackets <c>world/client/0x006E</c>: "ActIndex ... is only set if the target player is within the same zone";
@@ -251,20 +252,21 @@ namespace Gordian.Engine.Actions
             }
         }
 
-        private const string AllianceUsage = "Usage: /acmd <add|leave|breakup|kick|leader> [name]";
-
         /// <summary>
         /// <c>/acmd</c> (BG-Wiki): <c>add name</c> invites a party leader's party into the alliance (C2S 0x06E kind 5),
         /// <c>leave</c> (0x06F kind 5), <c>breakup</c> (0x070 kind 5), <c>kick name</c> (0x071 kind 5) and <c>leader name</c>
         /// (0x077 kind 5, change kind 1 SetAllianceLeader). Kinds from LandSandBoat <c>packets/c2s/0x071_group_strike.h</c> and
-        /// <c>0x077_group_change2.h</c> (https://github.com/LandSandBoat/server).
+        /// <c>0x077_group_change2.h</c> (https://github.com/LandSandBoat/server). Retail prints nothing for <c>/acmd</c> alone or
+        /// <c>/acmd foo</c>, and "Spelling of name is incorrect." and its command error for <c>/acmd leader</c> alone (retail on
+        /// local LSB, 2026-12-11, #1064); a missing name after <c>add</c> or <c>kick</c> is nothing, as <c>/kick</c> alone is
+        /// (PROVISIONAL: not tried with <c>/acmd</c>).
         /// </summary>
         public async Task<PlayerActionResult> AllianceCommandAsync(string args)
         {
             const ChatCommandResultKind kind = ChatCommandResultKind.AllianceCommand;
             const byte AllianceKind = (byte)PartyKind.Alliance, SetAllianceLeader = 1;
             var parts = args.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            if (parts.Length == 0) return PlayerActionResult.Warn(AllianceUsage, kind);
+            if (parts.Length == 0) return PlayerActionResult.Warn(string.Empty, kind);
             string name = parts.Length > 1 ? parts[1].Trim('"') : string.Empty;
             WorldEntity? named = null;
             if (name.Length > 0 && ChatCommandRouter.IsTargetToken(name)) named = ResolveTargetToken(name[1..^1].ToLowerInvariant(), out _);
@@ -274,7 +276,7 @@ namespace Gordian.Engine.Actions
             switch (parts[0].ToLowerInvariant())
             {
                 case "add" or "invite":
-                    if (name.Length == 0) return PlayerActionResult.Warn(AllianceUsage, kind);
+                    if (name.Length == 0) return PlayerActionResult.Warn(string.Empty, kind);
                     if (named == null) return await InviteOutOfZoneAsync(name, PartyKind.Alliance, kind).ConfigureAwait(false);
                     await _partyModule.SendInviteAsync(named.ServerId, named.TargetIndex, PartyKind.Alliance).ConfigureAwait(false);
                     return PlayerActionResult.Ok($"Invited {name}'s party to the alliance.", kind);
@@ -285,15 +287,15 @@ namespace Gordian.Engine.Actions
                     await _partyModule.DisbandPartyAsync(PartyKind.Alliance).ConfigureAwait(false);
                     return PlayerActionResult.Ok("Disbanded the alliance.", kind);
                 case "kick":
-                    if (name.Length == 0) return PlayerActionResult.Warn(AllianceUsage, kind);
+                    if (name.Length == 0) return PlayerActionResult.Warn(string.Empty, kind);
                     await _partyModule.KickMemberAsync(named?.ServerId ?? 0, named?.TargetIndex ?? 0, name, AllianceKind).ConfigureAwait(false);
                     return PlayerActionResult.Ok($"Removed {name}'s party from the alliance.", kind);
                 case "leader":
-                    if (name.Length == 0) return PlayerActionResult.Warn(AllianceUsage, kind);
+                    if (name.Length == 0) return PlayerActionResult.CommandError(kind, PlayerActionResult.NameMisspeltText);
                     await _partyModule.SendGroupChange2Async(name, AllianceKind, SetAllianceLeader).ConfigureAwait(false);
                     return PlayerActionResult.Ok($"Passed alliance leadership to {name}.", kind);
                 default:
-                    return PlayerActionResult.Warn(AllianceUsage, kind);
+                    return PlayerActionResult.Warn(string.Empty, kind);
             }
         }
 

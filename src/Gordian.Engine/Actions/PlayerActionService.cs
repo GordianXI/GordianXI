@@ -51,6 +51,13 @@ namespace Gordian.Engine.Actions
         public string Message { get; init; } = string.Empty;
         public ChatCommandResultKind CommandKind { get; init; }
 
+        /// <summary>
+        /// A line retail prints before the echo of a command it refuses (<see cref="PlayerActionResultKind.CommandError"/>), white
+        /// as the echo: "Spelling of name is incorrect." for <c>/pcmd leader</c> and <c>/acmd leader</c> with no name (retail on
+        /// local LSB, 2026-12-11, #1064). Empty for none.
+        /// </summary>
+        public string Preface { get; init; } = string.Empty;
+
         public static PlayerActionResult Ok(string message, ChatCommandResultKind cmdKind = ChatCommandResultKind.LocalNotice)
             => new PlayerActionResult { Success = true, Kind = PlayerActionResultKind.Success, Message = message, CommandKind = cmdKind };
 
@@ -73,9 +80,23 @@ namespace Gordian.Engine.Actions
         /// </summary>
         public const string CommandErrorText = "...A command error occurred.";
 
-        /// <summary>A command refused by the client, as retail refuses it (<see cref="PlayerActionResultKind.CommandError"/>).</summary>
-        public static PlayerActionResult CommandError(ChatCommandResultKind cmdKind)
-            => new PlayerActionResult { Success = false, Kind = PlayerActionResultKind.CommandError, Message = CommandErrorText, CommandKind = cmdKind };
+        /// <summary>A command refused by the client, as retail refuses it (<see cref="PlayerActionResultKind.CommandError"/>), after <paramref name="preface"/> when retail prints one (<see cref="Preface"/>).</summary>
+        public static PlayerActionResult CommandError(ChatCommandResultKind cmdKind = ChatCommandResultKind.CommandError, string preface = "")
+            => new PlayerActionResult { Success = false, Kind = PlayerActionResultKind.CommandError, Message = CommandErrorText, CommandKind = cmdKind, Preface = preface };
+
+        /// <summary>
+        /// The log lines of a refused command, as retail prints them, all white: <paramref name="preface"/> when there is one,
+        /// the typed line with its placeholders filled in after "&gt;&gt; ", then <see cref="CommandErrorText"/> (#1015, #1064).
+        /// </summary>
+        public static IEnumerable<string> CommandErrorLines(string preface, string echoedLine)
+        {
+            if (preface.Length > 0) yield return preface;
+            yield return $">> {echoedLine}";
+            yield return CommandErrorText;
+        }
+
+        /// <summary>Retail's line before the command error of <c>/pcmd leader</c> and <c>/acmd leader</c> with no name (<see cref="Preface"/>).</summary>
+        public const string NameMisspeltText = ChatCommandRouter.NameMisspeltText;
     }
 
     /// <summary>
@@ -1165,7 +1186,13 @@ namespace Gordian.Engine.Actions
                     if (Combat is { IsEngaged: true }) OpenTargetCommandMenu();
                     return check;
                 case StockUiMenuCommand.ReleaseTrust:
-                    return await ReleaseTrustAsync(entity.Name).ConfigureAwait(false);
+                {
+                    // The command error is for a typed /refa; the menu names what it can't release (#1064).
+                    var release = await ReleaseTrustAsync(entity.Name).ConfigureAwait(false);
+                    return release.Kind == PlayerActionResultKind.CommandError
+                        ? PlayerActionResult.Warn($"No Trust named '{entity.Name}' in your party.", ChatCommandResultKind.ReleaseTrust)
+                        : release;
+                }
                 case StockUiMenuCommand.ChocoboDig:
                     return await ChocoboDigAsync().ConfigureAwait(false);
                 case StockUiMenuCommand.Dismount:
@@ -1450,7 +1477,7 @@ namespace Gordian.Engine.Actions
         {
             const ChatCommandResultKind Kind = ChatCommandResultKind.Mount;
             name = name.Trim();
-            if (name.Length == 0) return Task.FromResult(PlayerActionResult.Warn("Usage: /mount <name>", Kind));
+            if (name.Length == 0) return Task.FromResult(PlayerActionResult.CommandError(Kind)); // retail: /mount alone (#1064)
             var names = MountName;
             foreach (int id in UnlockedMounts)
             {
@@ -1525,7 +1552,8 @@ namespace Gordian.Engine.Actions
             try
             {
                 await _combatModule.RequestActionAsync(CliActionId.Help, targetId, targetIndex).ConfigureAwait(false);
-                return PlayerActionResult.Ok("Called for help.", ChatCommandResultKind.CallForHelp);
+                // The server's "X calls for help!" (or "You cannot call for help at this time.") is the only line (#1064).
+                return PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.CallForHelp);
             }
             catch (Exception ex)
             {
@@ -1586,7 +1614,11 @@ namespace Gordian.Engine.Actions
         {
             const ChatCommandResultKind kind = ChatCommandResultKind.ReleaseTrust;
             var trusts = GetOwnTrusts();
-            if (trusts.Count == 0) return PlayerActionResult.Warn("You have no Trusts to release.", kind);
+            if (trusts.Count == 0)
+            {
+                // Retail: /refa foo with no Trust is its command error (local LSB, 2026-12-11, #1064).
+                return string.IsNullOrWhiteSpace(args) ? PlayerActionResult.Warn("You have no Trusts to release.", kind) : PlayerActionResult.CommandError(kind);
+            }
 
             string arg = (args ?? string.Empty).Trim();
             try
@@ -1604,12 +1636,7 @@ namespace Gordian.Engine.Actions
                     ? trusts.Find(t => t.ServerId == CurrentTarget?.ServerId)
                     : trusts.Find(t => t.Name.Equals(arg, StringComparison.OrdinalIgnoreCase))
                       ?? trusts.Find(t => t.Name.StartsWith(arg, StringComparison.OrdinalIgnoreCase));
-                if (trust == null)
-                {
-                    return arg.Length == 0
-                        ? PlayerActionResult.Warn("Usage: /refa <name|all>", kind)
-                        : PlayerActionResult.Warn($"No Trust named '{arg}' in your party.", kind);
-                }
+                if (trust == null) return PlayerActionResult.CommandError(kind); // retail: /refa foo (#1064)
 
                 await _combatModule.RequestActionAsync(CliActionId.Talk, trust.ServerId, trust.TargetIndex, 1).ConfigureAwait(false);
                 return PlayerActionResult.Ok($"Released {trust.Name}.", kind);
@@ -1905,8 +1932,12 @@ namespace Gordian.Engine.Actions
                         return "Usage: /dismount - Get off your mount.";
                     case "blockaid":
                         return "Usage: /blockaid [on|off] - Refuse or accept aid from outside your party; toggles without an argument.";
-                    case "callforhelp" or "cfh":
-                        return "Usage: /callforhelp - Call for help against the monster you are fighting.";
+                    case "help" or "callforhelp" or "cfh":
+                        return "Usage: /help - Call for help against the monster you are fighting (/callforhelp).";
+                    case "autotarget":
+                        return "Usage: /autotarget [on|off] - Turn Auto-target during battle on or off; without an argument, show the setting.";
+                    case "clock":
+                        return "Usage: /clock - Show the Vana'diel and Earth date and time and the moon phase.";
                     case "monsterskill" or "ms":
                         return "Usage: /monsterskill <skill_id> [target] - Use a Monstrosity monster skill.";
                     case "homepoint":
@@ -1932,7 +1963,7 @@ namespace Gordian.Engine.Actions
                     case "echo":
                         return "Usage: /echo <message> - Print local message to console.";
                     case "invite":
-                        return "Usage: /invite <player> - Invite player to party.";
+                        return "Usage: /invite [on|off] - Seek Party: show others you are looking for a party; without an argument, toggle it. /pcmd add <player> invites.";
                     case "join" or "accept":
                         return "Usage: /accept - Accept party invitation.";
                     case "decline" or "refuse":
@@ -1991,8 +2022,8 @@ namespace Gordian.Engine.Actions
                         return ItemUsage;
                     case "equip" or "eq":
                         return EquipUsage;
-                    case "help" or "commands":
-                        return "Usage: /help [command] - Show available client commands or detailed help.";
+                    case "commands" or "cmds":
+                        return "Usage: /commands [command] - Show available client commands or detailed help.";
                     case "gmhelp" or "gmcommands":
                         return "Usage: /gmhelp - Show Game Master administrative commands (requires GM status).";
                     default:
@@ -2041,7 +2072,9 @@ namespace Gordian.Engine.Actions
             sb.AppendLine("  /assist [target]          - Assist target (/as)");
             sb.AppendLine("  /cancel <buff_id>         - Cancel active buff");
             sb.AppendLine("  /jump                     - Perform jump action");
-            sb.AppendLine("  /callforhelp              - Call for help against your monster (/cfh)");
+            sb.AppendLine("  /help                     - Call for help against your monster (/callforhelp, /cfh)");
+            sb.AppendLine("  /autotarget [on|off]      - Auto-target during battle; without an argument, show it");
+            sb.AppendLine("  /clock                    - Vana'diel and Earth date and time, and the moon phase");
             sb.AppendLine("  /blockaid [on|off]        - Refuse aid from outside your party");
             sb.AppendLine("  /refa <name|all>          - Release Trusts (/returnfaith)");
             sb.AppendLine("  /monsterskill <id> [target] - Monstrosity monster skill (/ms)");
@@ -2076,14 +2109,15 @@ namespace Gordian.Engine.Actions
             sb.AppendLine("  /linkshell <msg>          - Send chat to Linkshell (/l, /l1, /l2)");
             sb.AppendLine("  /echo <msg>               - Print local echo message");
             sb.AppendLine("[Party Management]");
-            sb.AppendLine("  /invite <player>          - Invite player to party");
+            sb.AppendLine("  /pcmd add <player>        - Invite player to party");
+            sb.AppendLine("  /invite [on|off]          - Seek Party (toggles without an argument)");
             sb.AppendLine("  /accept                   - Accept party invite (/join)");
             sb.AppendLine("  /decline                  - Decline party invite (/refuse)");
             sb.AppendLine("  /leave                    - Leave party (/break)");
             sb.AppendLine("  /disband                  - Disband party (/breakup)");
             sb.AppendLine("  /kick <player>            - Kick member from party");
             sb.AppendLine("[Discovery]");
-            sb.AppendLine("  /help [command]           - Show available commands (/commands)");
+            sb.AppendLine("  /commands [command]       - Show available commands (/cmds, /?)");
             sb.AppendLine("  /gmhelp                   - Show Game Master commands (GM only)");
 
             return sb.ToString().TrimEnd();
@@ -2106,14 +2140,13 @@ namespace Gordian.Engine.Actions
         /// </summary>
         public async Task<PlayerActionResult> LockstyleAsync(string args)
         {
+            // Retail takes any other word as no argument: /lockstyle foo printed the style lock's state (#1064).
             LockstyleMode? mode = args.Trim().ToLowerInvariant() switch
             {
-                "" => LockstyleMode.Query,
                 "on" => LockstyleMode.Enable,
                 "off" => LockstyleMode.Disable,
-                _ => null,
+                _ => LockstyleMode.Query,
             };
-            if (mode is null) return PlayerActionResult.Warn(LockstyleUsage, ChatCommandResultKind.Lockstyle);
 
             var module = InventoryModule;
             if (module == null) return PlayerActionResult.Fail("Style lock is unavailable: no inventory module.", ChatCommandResultKind.Lockstyle);
@@ -2135,12 +2168,12 @@ namespace Gordian.Engine.Actions
         public async Task<PlayerActionResult> UseItemCommandAsync(string args)
         {
             var (name, targetText) = StockUiItems.SplitName(args);
-            if (name.Length == 0) return PlayerActionResult.Warn(ItemUsage, ChatCommandResultKind.ItemUse);
+            if (name.Length == 0) return PlayerActionResult.CommandError(ChatCommandResultKind.ItemUse); // retail: /item alone (#1064)
             var inventory = Menus.Inventory;
             var module = InventoryModule;
             if (inventory == null || module == null) return PlayerActionResult.Fail("/item is unavailable: no inventory.", ChatCommandResultKind.ItemUse);
             var item = StockUiItems.FindItem(inventory, Menus.ItemLookup, name, StockUiItems.UsableContainers);
-            if (item == null) return PlayerActionResult.Warn($"You do not have any {name}.", ChatCommandResultKind.ItemUse);
+            if (item == null) return PlayerActionResult.CommandError(ChatCommandResultKind.ItemUse); // retail: /item "Fooxyz" (#1064)
             var record = StockUiShop.Lookup(Menus.ItemLookup, item.ItemId);
             bool worn = StockUiItems.EquippedSlots(inventory).Contains((item.Container, item.Slot));
             if (!StockUiItems.IsUsable(record, worn)) return PlayerActionResult.Warn($"{record.Name} cannot be used.", ChatCommandResultKind.ItemUse);
@@ -2174,7 +2207,7 @@ namespace Gordian.Engine.Actions
             int space = trimmed.IndexOf(' ');
             string slotWord = space < 0 ? trimmed : trimmed[..space];
             string name = space < 0 ? string.Empty : StockUiItems.SplitName(trimmed[(space + 1)..], nameIsRest: true).Name;
-            if (!StockUiItems.TryParseSlot(slotWord, out var slot)) return PlayerActionResult.Warn(EquipUsage, ChatCommandResultKind.Equip);
+            if (!StockUiItems.TryParseSlot(slotWord, out var slot)) return PlayerActionResult.CommandError(ChatCommandResultKind.Equip); // retail: /equip, /equip foo (#1064)
             var inventory = Menus.Inventory;
             var module = InventoryModule;
             if (inventory == null || module == null) return PlayerActionResult.Fail("/equip is unavailable: no inventory.", ChatCommandResultKind.Equip);
@@ -2397,7 +2430,7 @@ namespace Gordian.Engine.Actions
 
             if (target == null || target.TargetIndex == 0)
             {
-                return PlayerActionResult.Warn("Usage: /track <index|name|off> (or target something first)", Kind);
+                return PlayerActionResult.Warn(string.Empty, Kind); // retail prints nothing for /track foo (#1064)
             }
             ushort actIndex = target.TargetIndex;
             return await SendCommandAsync(Kind, "track", $"Tracking {(target.Name.Length > 0 ? target.Name : "#" + actIndex)} requested.", m => m.SendTrackingStartAsync(actIndex)).ConfigureAwait(false);
@@ -2446,6 +2479,26 @@ namespace Gordian.Engine.Actions
         }
 
         /// <summary>
+        /// <c>/autotarget [on|off]</c> (#1062): turns the Config's "Auto-target during battle" on or off, which sends the same
+        /// C2S 0x0DC <c>AutoTargetOffFlg</c> as the Config row, and prints retail's "Auto-target: ON." / "Auto-target: OFF.".
+        /// Without an argument it only prints the setting (retail on local LSB, 2026-12-11: <c>/autotarget</c> twice after
+        /// <c>/autotarget off</c> printed "Auto-target: OFF." both times).
+        /// </summary>
+        public PlayerActionResult AutoTargetCommand(RestMode mode)
+        {
+            const ChatCommandResultKind Kind = ChatCommandResultKind.AutoTarget;
+            if (mode != RestMode.Toggle) _uiSettings.SetValue(StockUiSettingKey.AutoTarget, mode == RestMode.On ? 1 : 0);
+            return PlayerActionResult.Info(_uiSettings.IsOn(StockUiSettingKey.AutoTarget) ? "Auto-target: ON." : "Auto-target: OFF.", Kind);
+        }
+
+        /// <summary>
+        /// <c>/invite [on|off]</c> (#1064): retail's Seek Party flag, the Party menu's Seek Party (C2S 0x0DC <c>InviteFlg</c>);
+        /// no mode toggles it. Retail prints nothing (local LSB with a packet log, 2026-12-11).
+        /// </summary>
+        public Task<PlayerActionResult> SeekPartyAsync(RestMode mode)
+            => SetConfigFlagCommandAsync("/invite", ChatCommandResultKind.SeekParty, PlayerConfigFlags.Invite, mode, _ => string.Empty);
+
+        /// <summary>
         /// <c>/mentor [on|off]</c> (#557): sets the mentor flag with C2S 0x0DC. LandSandBoat changes it only for a character with
         /// mentor status unlocked (0x0B4 <c>MentorUnlocked</c>), then answers with S2C 0x0B4, 0x037 (the player's own plate) and a
         /// General entity update (everyone else's), so the "M" follows the server. Without the unlock nothing is sent or printed, as on retail (#1063).
@@ -2467,7 +2520,7 @@ namespace Gordian.Engine.Actions
             SetConfigFlagCommandAsync("/anon", ChatCommandResultKind.Anonymity, PlayerConfigFlags.Anonymity, mode, _ => string.Empty);
 
         /// <summary>
-        /// The <c>on|off|&lt;none = toggle&gt;</c> commands that set one C2S 0x0DC flag (<c>/mentor</c>, <c>/anon</c>): refused until
+        /// The <c>on|off|&lt;none = toggle&gt;</c> commands that set one C2S 0x0DC flag (<c>/mentor</c>, <c>/anon</c>, <c>/invite</c>): refused until
         /// the server's 0x0B4 has arrived, since a toggle needs the flag's current value.
         /// </summary>
         private async Task<PlayerActionResult> SetConfigFlagCommandAsync(string command, ChatCommandResultKind kind, PlayerConfigFlags flag, RestMode mode, Func<bool, string> doneMessage)
@@ -2504,7 +2557,7 @@ namespace Gordian.Engine.Actions
             const ChatCommandResultKind Kind = ChatCommandResultKind.ItemSearch;
             var module = SocialModule;
             if (module == null) return PlayerActionResult.Fail("/itemsearch is unavailable: no social module.", Kind);
-            if (string.IsNullOrWhiteSpace(itemName)) return PlayerActionResult.Warn("Usage: /itemsearch <item name>", Kind);
+            if (string.IsNullOrWhiteSpace(itemName)) return PlayerActionResult.CommandError(Kind); // retail: /itemsearch alone (#1064)
 
             var answered = new TaskCompletionSource<ItemSearchResult>(TaskCreationOptions.RunContinuationsAsynchronously);
             void OnResult(ItemSearchResult r) => answered.TrySetResult(r);
@@ -2816,7 +2869,7 @@ namespace Gordian.Engine.Actions
                             : PlayerActionResult.Info($"Blacklist ({entries.Count}): {string.Join(", ", entries.Select(e => e.Name))}.", Kind);
                     }
                     default:
-                        return PlayerActionResult.Warn("Usage: /blacklist add <name> | delete <name> | list", Kind);
+                        return PlayerActionResult.Warn(string.Empty, Kind); // retail prints nothing for /blacklist foo (#1064)
                 }
             }
             catch (Exception ex)
@@ -3044,7 +3097,7 @@ namespace Gordian.Engine.Actions
             {
                 if (!byte.TryParse(args.Trim(), out byte index) || index >= TreasurePoolState.SlotCount)
                 {
-                    return PlayerActionResult.Warn($"Usage: /{verb} [slot 0-{TreasurePoolState.SlotCount - 1}]", kind);
+                    return PlayerActionResult.Warn(string.Empty, kind); // retail prints nothing for /lot 99 (#1064)
                 }
                 var slot = pool.GetSlot(index);
                 if (slot == null) return PlayerActionResult.Warn($"Treasure pool slot {index} is empty.", kind);
@@ -3459,13 +3512,28 @@ namespace Gordian.Engine.Actions
         /// <summary>The line retail prints, in the error colour, for a command it refuses while the character is unconscious (#843).</summary>
         public const string UnconsciousRefusal = "You cannot use that command while unconscious.";
 
+        /// <summary>The line retail prints, in the error colour, for a command it refuses while an event runs (#1043).</summary>
+        public const string EventRefusal = "You cannot use that command at this time.";
+
+        /// <summary>Whether the server has an event running for the character (<see cref="ProgressionState.IsInEvent"/>, #1043).</summary>
+        public bool IsInEvent => ProgressionModule?.State.IsInEvent == true;
+
         /// <summary>
-        /// The refusal for a parsed line while the character is unconscious and the line is not one retail still
-        /// takes (<see cref="UsableWhileUnconscious"/>), or null when it may run (#843). Typed lines, macros and the
-        /// command console come here through <see cref="ExecuteCommandAsync"/>; lines with auto-translate phrases
-        /// through the chat's own check, and the desktop chat panel, which dispatches on its own, calls it directly.
+        /// The refusal for a parsed line the character can't use now, or null when it may run: while unconscious, the lines
+        /// <see cref="UsableWhileUnconscious"/> refuses (#843); while an event runs, those <see cref="UsableDuringEvent"/>
+        /// refuses (#1043). Typed lines, macros and the command console come here through <see cref="ExecuteCommandAsync"/>;
+        /// lines with auto-translate phrases through the chat's own check, and the desktop chat panel, which dispatches on
+        /// its own, calls it directly.
         /// </summary>
-        public PlayerActionResult? RefuseWhileUnconscious(ChatCommandResult cmd)
+        public PlayerActionResult? Refuse(ChatCommandResult cmd)
+        {
+            if (RefuseWhileUnconscious(cmd) is { } refused) return refused;
+            if (!IsInEvent || UsableDuringEvent(cmd)) return null;
+            GordianLog.Info(LogCategories.Action, $"Refused {cmd.Kind} during an event.");
+            return PlayerActionResult.Fail(EventRefusal, cmd.Kind);
+        }
+
+        private PlayerActionResult? RefuseWhileUnconscious(ChatCommandResult cmd)
         {
             if (!_localPlayer.IsDead || UsableWhileUnconscious(cmd)) return null;
             GordianLog.Info(LogCategories.Action, $"Refused {cmd.Kind} while unconscious.");
@@ -3505,14 +3573,12 @@ namespace Gordian.Engine.Actions
         /// </list>
         /// GordianXI's other names for a retail command go with it (<c>/leave</c>, <c>/breakup</c> and <c>/kick</c> are
         /// <c>/pcmd</c>'s, <c>/aoff</c> is <c>/attackoff</c>, <c>/callforhelp</c> is retail's <c>/help</c>), and so do
-        /// the other spellings of a refused verb (the help listings <c>/commands</c>, <c>/cmds</c>, <c>/?</c>, <c>/help gm</c>
-        /// and <c>/gmhelp</c>, which share <c>/help</c>'s kinds). Commands
-        /// retail doesn't have stand in for its menus, which stay shut while KO'd, so the game actions among them are
-        /// refused (<c>/lot</c>, <c>/pass</c>, <c>/widescan</c>, <c>/track</c>, <c>/conquest</c>, <c>/moveto</c>,
-        /// <c>/synth</c>, <c>/guild</c>). <c>/cancel</c>, <c>/screenshot</c> and
-        /// <c>/wait</c> stay usable, as do GordianXI's own client commands, which send nothing (readouts, overlays,
-        /// layout, camera, debug), and the death-menu commands <c>/homepoint</c>, <c>/acceptraise</c> and
-        /// <c>/accepttractor</c>.
+        /// the other spellings of a refused verb. Commands retail doesn't have stand in for its menus, which stay shut
+        /// while KO'd, so the game actions among them are refused (<c>/lot</c>, <c>/pass</c>, <c>/widescan</c>,
+        /// <c>/track</c>, <c>/conquest</c>, <c>/moveto</c>, <c>/synth</c>, <c>/guild</c>). <c>/clock</c>,
+        /// <c>/autotarget</c> and <c>/invite</c> (Seek Party) are refused with the rest (PROVISIONAL for the first two: not
+        /// tried KO'd on retail; #1062). The death-menu commands <c>/homepoint</c>, <c>/acceptraise</c> and
+        /// <c>/accepttractor</c> stay usable, as do the lines <see cref="IsAlwaysUsable"/> takes.
         /// </summary>
         public static bool UsableWhileUnconscious(ChatCommandResult cmd) => cmd.Kind switch
         {
@@ -3521,20 +3587,53 @@ namespace Gordian.Engine.Actions
             ChatCommandResultKind.SendTell
                 or ChatCommandResultKind.Blockaid or ChatCommandResultKind.Lockstyle or ChatCommandResultKind.LockstyleSet
                 or ChatCommandResultKind.ItemSearch or ChatCommandResultKind.ServerMessage
-                // Not retail commands, and no game action a KO'd character can't take.
-                or ChatCommandResultKind.CombatBuffCancel or ChatCommandResultKind.Screenshot or ChatCommandResultKind.Wait
                 // The death menus' commands.
-                or ChatCommandResultKind.HomePoint or ChatCommandResultKind.RaiseAnswer or ChatCommandResultKind.TractorAnswer
-                // GordianXI's client commands, and the router's own notices.
-                or ChatCommandResultKind.InspectPos or ChatCommandResultKind.InspectTargetInfo or ChatCommandResultKind.InspectNearby
-                or ChatCommandResultKind.InspectVitals
-                or ChatCommandResultKind.CollisionToggle or ChatCommandResultKind.AnchorToggle or ChatCommandResultKind.ActionFreezeToggle
-                or ChatCommandResultKind.UiLayout or ChatCommandResultKind.StockUiVisibility or ChatCommandResultKind.PerformanceOverlay
-                or ChatCommandResultKind.PositionOverlay or ChatCommandResultKind.CameraPose or ChatCommandResultKind.CaptureControl
-                or ChatCommandResultKind.DebugPlaySound or ChatCommandResultKind.DebugPlayMusic or ChatCommandResultKind.DebugPlayRoutine
-                or ChatCommandResultKind.ReloadDats or ChatCommandResultKind.LocalNotice or ChatCommandResultKind.Unrecognized => true,
-            _ => false
+                or ChatCommandResultKind.HomePoint or ChatCommandResultKind.RaiseAnswer or ChatCommandResultKind.TractorAnswer => true,
+            _ => IsAlwaysUsable(cmd.Kind)
         };
+
+        /// <summary>
+        /// Whether a line still works while an event runs (#1043). Retail refuses every command it knows but chat, a few
+        /// client commands and <c>/random</c>, with <see cref="EventRefusal"/> (retail client under Ashita on LandSandBoat,
+        /// 2026-12-11, with Keturah's question (Bastok Mines event 546) open and on a line of Leonie's talk):
+        /// <list type="bullet">
+        /// <item>Taken: a plain line, <c>/sh</c>, <c>/p</c>, <c>/l</c>, <c>/t</c>, GM <c>!</c> commands (sent as chat),
+        /// <c>/echo</c>, <c>/random</c> (C2S 0x0A2 went out), <c>/macro</c> (<c>/macro set 5</c> changed the palette) and
+        /// <c>/chatmode</c>.</item>
+        /// <item>Refused: emotes, <c>/check</c>, <c>/target</c>, <c>/lockon</c>, <c>/attack</c>, <c>/attackoff</c>,
+        /// <c>/ma</c>, <c>/ja</c>, <c>/item</c>, <c>/equip</c>, <c>/equipset</c>, <c>/lockstyle</c>, <c>/lockstyleset</c>,
+        /// <c>/heal</c>, <c>/sit</c>, <c>/recast</c>, <c>/sea</c>, <c>/itemsearch</c>, <c>/servmes</c>, <c>/blockaid</c>,
+        /// <c>/pcmd</c>, <c>/invite</c>, <c>/help</c>, <c>/clock</c>, <c>/autotarget</c> and <c>/ignorepet</c>.</item>
+        /// </list>
+        /// The other chat channels go with the ones tried (PROVISIONAL: <c>/yell</c>, <c>/unity</c>, <c>/l2</c>), and the
+        /// commands not tried with the refused ones, as while unconscious. GordianXI's own client commands stay usable
+        /// (<see cref="IsAlwaysUsable"/>).
+        /// </summary>
+        public static bool UsableDuringEvent(ChatCommandResult cmd) => cmd.Kind switch
+        {
+            ChatCommandResultKind.SendChat or ChatCommandResultKind.SendTell or ChatCommandResultKind.ServerCommand
+                or ChatCommandResultKind.LocalEcho or ChatCommandResultKind.Random or ChatCommandResultKind.Macro => true,
+            _ => IsAlwaysUsable(cmd.Kind)
+        };
+
+        /// <summary>
+        /// The lines neither unconsciousness nor an event refuses: GordianXI's client commands, which send nothing
+        /// (readouts, overlays, layout, camera, debug), <c>/cancel</c>, <c>/screenshot</c> and <c>/wait</c> (not retail
+        /// commands), a malformed line's command error and a line retail does nothing with (PROVISIONAL: whether retail
+        /// checks the arguments or the state first is not known; #1064).
+        /// </summary>
+        private static bool IsAlwaysUsable(ChatCommandResultKind kind) => kind
+            is ChatCommandResultKind.CombatBuffCancel or ChatCommandResultKind.Screenshot or ChatCommandResultKind.Wait
+            or ChatCommandResultKind.InspectPos or ChatCommandResultKind.InspectTargetInfo or ChatCommandResultKind.InspectNearby
+            or ChatCommandResultKind.InspectVitals
+            // GordianXI's command lists (#1064: no longer retail's /help).
+            or ChatCommandResultKind.DiscoverCommands or ChatCommandResultKind.DiscoverGmCommands
+            or ChatCommandResultKind.CollisionToggle or ChatCommandResultKind.AnchorToggle or ChatCommandResultKind.ActionFreezeToggle
+            or ChatCommandResultKind.UiLayout or ChatCommandResultKind.StockUiVisibility or ChatCommandResultKind.PerformanceOverlay
+            or ChatCommandResultKind.PositionOverlay or ChatCommandResultKind.CameraPose or ChatCommandResultKind.CaptureControl
+            or ChatCommandResultKind.DebugPlaySound or ChatCommandResultKind.DebugPlayMusic or ChatCommandResultKind.DebugPlayRoutine
+            or ChatCommandResultKind.ReloadDats or ChatCommandResultKind.LocalNotice or ChatCommandResultKind.Unrecognized
+            or ChatCommandResultKind.CommandError or ChatCommandResultKind.Ignored;
 
         /// <summary>
         /// Parses and executes a raw slash command, server !command, or speech line.
@@ -3547,7 +3646,7 @@ namespace Gordian.Engine.Actions
             }
 
             var cmd = ChatCommandRouter.Parse(rawInput, defaultSpeechKind, _world);
-            if (RefuseWhileUnconscious(cmd) is { } refused) return refused;
+            if (Refuse(cmd) is { } refused) return refused;
 
             switch (cmd.Kind)
             {
@@ -3596,7 +3695,7 @@ namespace Gordian.Engine.Actions
                         return PlayerActionResult.Ok($"Targeted {CurrentTarget?.Name}.", cmd.Kind);
                     }
 
-                    return PlayerActionResult.Warn($"Target '{cmd.TargetName}' not found in area.", cmd.Kind);
+                    return PlayerActionResult.Warn(string.Empty, cmd.Kind); // retail prints nothing for /target Nobody (#1064)
                 }
 
                 // Targeting & Lock-On
@@ -3892,9 +3991,23 @@ namespace Gordian.Engine.Actions
                 case ChatCommandResultKind.LocalNotice:
                     return PlayerActionResult.Info(cmd.Message, cmd.Kind);
 
+                case ChatCommandResultKind.CommandError:
+                    return PlayerActionResult.CommandError(preface: cmd.Message);
+
+                case ChatCommandResultKind.SeekParty:
+                    return await SeekPartyAsync(cmd.Rest).ConfigureAwait(false);
+
+                case ChatCommandResultKind.AutoTarget:
+                    return AutoTargetCommand(cmd.Rest);
+
+                case ChatCommandResultKind.Clock:
+                    return PlayerActionResult.Info(ClockCommand.Text(DateTime.UtcNow, _world.Clock, DateTime.Now), cmd.Kind);
+
+                // Retail prints nothing for a command it does not know, or one it takes and does nothing with (#1064).
+                case ChatCommandResultKind.Ignored:
                 case ChatCommandResultKind.Unrecognized:
                 default:
-                    return PlayerActionResult.Warn(cmd.Message, cmd.Kind);
+                    return PlayerActionResult.Warn(string.Empty, cmd.Kind);
             }
         }
 

@@ -63,8 +63,11 @@ namespace Gordian.Engine.Tests.Macros
             Assert.True((await _service.ExecuteCommandAsync("/macro book 12")).Success);
             Assert.True((await _service.ExecuteCommandAsync("/macro set 10")).Success);
             Assert.Equal((11, 9), (library.CurrentBook, library.CurrentSet));
-            Assert.False((await _service.ExecuteCommandAsync("/macro book 41")).Success);
-            Assert.False((await _service.ExecuteCommandAsync("/macro page 1")).Success);
+            // Retail: a number out of range does nothing, anything else is its command error (#1064).
+            var outOfRange = await _service.ExecuteCommandAsync("/macro book 41");
+            Assert.Equal(string.Empty, outOfRange.Message);
+            Assert.Equal((11, 9), (library.CurrentBook, library.CurrentSet));
+            Assert.Equal(PlayerActionResultKind.CommandError, (await _service.ExecuteCommandAsync("/macro page 1")).Kind);
         }
 
         [Fact]
@@ -84,7 +87,10 @@ namespace Gordian.Engine.Tests.Macros
             Assert.True(result.Success);
             var packet = _sent[^1];
             Assert.Equal(0x77, packet[0] | ((packet[1] & 0x01) << 8));
-            Assert.Contains("Usage", (await _service.ExecuteCommandAsync("/pcmd leader")).Message);
+            // Retail: "Spelling of name is incorrect.", then the echo and its command error (#1064).
+            var noName = await _service.ExecuteCommandAsync("/pcmd leader");
+            Assert.Equal((PlayerActionResultKind.CommandError, PlayerActionResult.NameMisspeltText), (noName.Kind, noName.Preface));
+            Assert.Equal(PlayerActionResult.NameMisspeltText, (await _service.ExecuteCommandAsync("/acmd leader")).Preface);
         }
 
         [Fact]
