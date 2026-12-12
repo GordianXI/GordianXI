@@ -644,6 +644,28 @@ namespace Gordian.Engine.Tests.Graphics
             Assert.False(instance.HasParticles);
         }
 
+        /// <summary>
+        /// #939: an Indi- aura's bubble starts some frames after the aura appears, as retail's does; the whole chain, burst and
+        /// lasting part, waits that long.
+        /// </summary>
+        [Fact]
+        public void PlayChain_WithADelay_HoldsTheWholeChainBack()
+        {
+            var instance = new ActorEffectInstance(ActorEffectLoader.Load(BuildBubbleDat())!);
+            var frame = new ZoneParticleFrame(new Vector3(0f, -1f, 5f), 0.5f, Vector3.One);
+            var burst = instance.Emitters.Single(e => e.Layer.Name == "brst").Emitter;
+            var keep = instance.Emitters.Single(e => e.Layer.Name == "keep").Emitter;
+
+            Assert.True(instance.PlayChain(GeomancyModels.BubbleRoutine, GeomancyModels.IndiAuraStartDelayFrames));
+            for (int i = 0; i < 18 + GeomancyModels.IndiAuraStartDelayFrames - 10; i++) instance.Update(1f, frame);
+            Assert.Empty(keep.Particles);
+            Assert.Empty(burst.Particles);
+
+            for (int i = 0; i < 10; i++) instance.Update(1f, frame);
+            Assert.NotEmpty(keep.Particles);
+            Assert.NotEmpty(burst.Particles);
+        }
+
         [Fact]
         public void PlayChain_WithoutTheRoutine_ReturnsFalse()
         {

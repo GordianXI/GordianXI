@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using System.Threading;
 using System.Threading.Tasks;
 using Gordian.Engine.Input;
 using Gordian.Engine.Macros;
@@ -50,6 +51,55 @@ namespace Gordian.Engine.Tests.Macros
             var lines = new List<ChatLogLine>();
             session.Chat.Log.CopyVisible(1, 20, lines);
             Assert.Contains(lines, l => l.Text == "engaged ok" && l.Channel == ChatLogChannel.Echo);
+        }
+
+        /// <summary>A session whose Ctrl1 echoes, waits ten minutes, then echoes again; the macro is started and left waiting.</summary>
+        private static async Task<CharacterSession> SessionWaitingInAMacro()
+        {
+            var net = new SessionNetworkManager("127.0.0.1", 54231) { CurrentState = SessionState.ActiveInWorld };
+            var session = new CharacterSession("MacroWaitTester" + Guid.NewGuid().ToString("N")[..6], 78, "acct", net);
+            var library = new MacroLibrary();
+            library.ReplaceAll(new[] { new[] { new Macro("Wait", new[] { "/echo before", "/wait 600", "/echo after" }) } }, null, 0, 0);
+            session.Macros.Library = library;
+            session.World.CurrentZoneId = 230;
+            var waiting = new TaskCompletionSource();
+            session.Macros.Runner.Delay = async (time, token) =>
+            {
+                waiting.TrySetResult();
+                await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            };
+            session.Macros.RunKey(MacroPalette.Ctrl, 0);
+            await waiting.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(session.Macros.Runner.IsRunning);
+            return session;
+        }
+
+        private static List<string> Echoes(CharacterSession session)
+        {
+            var lines = new List<ChatLogLine>();
+            session.Chat.Log.CopyVisible(1, 20, lines);
+            return lines.Where(l => l.Channel == ChatLogChannel.Echo).Select(l => l.Text).ToList();
+        }
+
+        [Fact]
+        public async Task ZoneChange_StopsAWaitingMacro()
+        {
+            var session = await SessionWaitingInAMacro();
+            session.World.CurrentZoneId = 231;
+            await session.Macros.Runner.Current.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(session.Macros.Runner.IsRunning);
+            Assert.Equal(new[] { "before" }, Echoes(session));
+            session.Dispose();
+        }
+
+        [Fact]
+        public async Task Dispose_StopsAWaitingMacro()
+        {
+            var session = await SessionWaitingInAMacro();
+            session.Dispose();
+            await session.Macros.Runner.Current.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(session.Macros.Runner.IsRunning);
+            Assert.Equal(new[] { "before" }, Echoes(session));
         }
     }
 }

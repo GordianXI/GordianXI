@@ -13,8 +13,11 @@ namespace Gordian.App.Graphics
     /// <para>
     /// Spacing is proportional (checked against a retail capture of every keyboard character, 2026-09-27): each
     /// cell is drawn at the pen and the pen moves to two pixels past the glyph's rightmost ink; a space is 7 px, and
-    /// every digit takes the widest digit's advance (retail spaces digits evenly, so timestamps line up).
-    /// Retail draws the text with a dark outline, added here as a one-pixel dilation of the mask under the glyph.
+    /// every digit takes the widest digit's advance (retail spaces digits evenly, so timestamps line up). Fourteen glyphs
+    /// take retail's own advance instead, a pixel or two off the rule (<see cref="RetailAdvances"/>, #823).
+    /// The atlas carries a dark outline, a one-pixel dilation of the mask under the glyph, for the windows that draw it
+    /// alpha-blended. Retail's log draws its text additively with no outline at all (#849), and so does <see cref="Draw"/>
+    /// with <see cref="UiBlendMode.Add"/>; the other windows' text is not yet measured against retail.
     /// The ASCII cells are copied into a small atlas of their own (with room for the outline) that the stock UI
     /// renderer draws like any other texture. The atlas keeps a transparent <see cref="Gutter"/> between its cells: a glyph
     /// drawn at any scale but 1 is filtered bilinearly, and at its quad's edges that filter reads the texel just outside the
@@ -134,9 +137,21 @@ namespace Gordian.App.Graphics
         /// Draws a line whose row (16 layout pixels) starts at (<paramref name="x"/>, <paramref name="y"/>) in screen
         /// pixels; returns the pen position after the last glyph. Each glyph snaps to a whole pixel unless
         /// <paramref name="snap"/> is false (text that moves smoothly, like the help bar's scrolling title).
+        /// <para>
+        /// <paramref name="blend"/> <see cref="UiBlendMode.Add"/> adds the glyphs to what is behind them, as retail draws the log
+        /// and the Font Colors samples (#849): the drawn colour is the setting doubled plus the backdrop, and the outline adds
+        /// nothing, its texels being black, so that text has none, like retail's. Each channel stops at the glyph's own shade
+        /// (0x80): retail's "Obtained key item:" (the Messages row, <c>A0 D0 D0</c>) is as heavy as its white Say lines, where a
+        /// larger factor brightened the sheet's grey edge texels (85, 170) and drew it bold (local LSB 2026-12-11).
+        /// </para>
         /// </summary>
-        public float Draw(StockUiRenderer renderer, ReadOnlySpan<char> text, float x, float y, float scale, UiColor color, bool snap = true)
+        public float Draw(StockUiRenderer renderer, ReadOnlySpan<char> text, float x, float y, float scale, UiColor color, bool snap = true,
+            UiBlendMode blend = UiBlendMode.Alpha)
         {
+            if (blend == UiBlendMode.Add)
+            {
+                color = new UiColor(Math.Min(color.R, (byte)0x80), Math.Min(color.G, (byte)0x80), Math.Min(color.B, (byte)0x80), color.A);
+            }
             int cell = _atlasCell;
             float size = cell / _sourceScale * scale, pad = _pad / _sourceScale * scale;
             float pen = x;
@@ -146,7 +161,7 @@ namespace Gordian.App.Graphics
                 {
                     var (cx, cy) = CellOrigin(i);
                     renderer.DrawTextureRegion(CacheKey, Atlas, cx, cy, cell, cell,
-                        snap ? MathF.Round(pen - pad) : pen - pad, MathF.Round(y - pad), size, size, color);
+                        snap ? MathF.Round(pen - pad) : pen - pad, MathF.Round(y - pad), size, size, color, blend);
                 }
                 pen += GetAdvance(c) * scale;
             }
@@ -271,8 +286,33 @@ namespace Gordian.App.Graphics
             float digit = 0;
             for (char c = '0'; c <= '9'; c++) digit = Math.Max(digit, font._advances[c - FirstChar]);
             for (char c = '0'; c <= '9'; c++) font._advances[c - FirstChar] = digit;
+
+            // The glyphs retail spaces otherwise than the ink rule, where the sheet's glyph is the native one (its ink gives
+            // the advance the table expects): a font mod's or a synthetic sheet's glyph keeps its own measure.
+            if (!antiAliased && sourceCell == NativeCell)
+            {
+                foreach (var (c, inkAdvance, retailAdvance) in RetailAdvances)
+                {
+                    if (font._advances[c - FirstChar] == inkAdvance) font._advances[c - FirstChar] = retailAdvance;
+                }
+            }
             return font;
         }
+
+        /// <summary>
+        /// The ASCII glyphs whose retail advance is not the ink rule's (rightmost ink + 2), with the advance the native sheet's
+        /// ink gives and retail's (#823). Measured on the retail client under Ashita on local LSB (2026-12-10): every printable
+        /// character echoed six times in a row (<c>/echo !!!!!!   """"""   ...</c>), the advance read as the period of each
+        /// run in the log, and the same lines in GordianXI, whose periods matched the ink rule for every glyph. These fourteen
+        /// differ, the rest match; the space (7) and the digits (9) match too. With the ink rule the item info window's lines
+        /// ran a few pixels longer than retail's (the Apkallufa's first line 5 px: one "w", three "r", one "l") and broke
+        /// where retail's fit.
+        /// </summary>
+        private static readonly (char Char, int InkAdvance, int RetailAdvance)[] RetailAdvances =
+        {
+            ('!', 6, 7), ('(', 7, 8), (')', 7, 8), ('.', 4, 5), ('[', 7, 8), ('\\', 7, 8), (']', 7, 8), ('`', 6, 7), ('|', 4, 6),
+            ('l', 6, 5), ('r', 7, 6), ('V', 12, 11), ('W', 15, 14), ('w', 12, 11),
+        };
 
         /// <summary>Whether any pixel of the sheet's ASCII cells has an alpha between 0 and 255 (an anti-aliased font mod).</summary>
         private static bool HasSoftAlpha(DecodedTexture moji, int sourceCell)

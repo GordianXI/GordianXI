@@ -28,7 +28,7 @@ namespace Gordian.App.Graphics
         private const float NameX = 8, NameY = 6;
 
         public static void Draw(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont, StockUiOpenMenu menu,
-            StockUiPlacement placement, long timestamp, StockUiScreen screen)
+            StockUiPlacement placement, StockUiScreen screen)
         {
             var definition = menu.Menu;
             var frame = definition.Frame;
@@ -62,7 +62,7 @@ namespace Gordian.App.Graphics
             if (!listOpen && library.TryGetMenu(StockUiItems.ListMenu, out var list))
             {
                 var at = StockUiWindowPlacement.Beside(placement, frame, StockUiTrade.ListX, list.Frame.Y);
-                StockUiItemWindow.DrawCompanion(renderer, library, font, menu, list, at, menu.CompanionRows);
+                StockUiItemWindow.DrawCompanion(renderer, library, font, logFont, menu, list, at, menu.CompanionRows);
             }
             if (menu.ItemHelpBar is { } bar) StockUiItemWindow.DrawHelpBar(renderer, library, font, logFont, menu, bar, placement, screen);
             // "Current Gil" (the gil held, not less the offer) and the description beside it stay under the windows while the
@@ -72,7 +72,7 @@ namespace Gordian.App.Graphics
                 StockUiMenuWindow.DrawGilWindow(renderer, font, gil, StockUiWindowPlacement.Beside(placement, frame, gil.Frame), inventory.Gil);
             if (listOpen || promptOver) return;
             StockUiItemInfoWindow.Draw(renderer, library, font, logFont, menu,
-                StockUiWindowPlacement.Beside(placement, frame, StockUiTrade.DescriptionX, StockUiItemInfoWindow.DefaultTop), timestamp, emptyWhenNone: true);
+                StockUiWindowPlacement.Beside(placement, frame, StockUiTrade.DescriptionX, StockUiItemInfoWindow.DefaultTop), emptyWhenNone: true);
         }
 
         /// <summary>One side's offer at a placement of the trade frame: the slot icons and counts, the gil, OK lit when pressed.</summary>

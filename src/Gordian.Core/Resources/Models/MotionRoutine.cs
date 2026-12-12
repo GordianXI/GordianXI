@@ -123,18 +123,19 @@ namespace Gordian.Core.Resources.Models
         public override string ToString() => $"MotionRoutine [{Name}] {Segments.Count} clip(s), {TotalTicks} ticks";
 
         /// <summary>
-        /// A copy whose result ticks (<see cref="HitTicks"/>, <see cref="HitTargetStepTicks"/>) go through
-        /// <paramref name="map"/>, everything else as it is: an action on several targets shows its results on a faster clock
-        /// while its clips keep their ticks (<see cref="Animation.TargetPasses.SeveralTargetsTimeScale"/>, #773).
+        /// A copy on another clock: its result ticks (<see cref="HitTicks"/>, <see cref="HitTargetStepTicks"/>) go through
+        /// <paramref name="map"/>, and its clip steps through <paramref name="segments"/> when given, everything else as it
+        /// is: an action on several targets shows its results, and plays the presentation's own clips, on a faster clock
+        /// (<see cref="Animation.TargetPasses.SeveralTargetsTimeScale"/>, #773, #888).
         /// </summary>
-        public MotionRoutine WithResultTicks(Func<int, int> map)
+        public MotionRoutine Retimed(Func<int, int> map, Func<MotionSegment, MotionSegment>? segments = null)
         {
             ArgumentNullException.ThrowIfNull(map);
             return new MotionRoutine
             {
                 Name = Name,
                 TotalTicks = TotalTicks,
-                Segments = Segments,
+                Segments = segments == null ? Segments : Segments.Select(segments).ToArray(),
                 HitTicks = HitTicks.Select(map).ToArray(),
                 HitTargetStepTicks = map(HitTargetStepTicks),
                 FlinchTicks = FlinchTicks,
@@ -298,9 +299,11 @@ namespace Gordian.Core.Resources.Models
     /// <see cref="TargetSide"/>: a sound generator that rides the action's target (attach types 2, 4 and 6, as its effects
     /// are drawn there); with the target sound commands (<see cref="AtTarget"/>) it plays where that pass's target stands
     /// (#875: retail plays Fire IV's <c>gs00</c> sound 3035 at its target, the chant and release at the caster).
+    /// <see cref="FadeTicks"/>: for a sound generator's spawn or kill, the generator's particle life in frames, over which
+    /// its sound dies away once killed (#876), else 0.
     /// </summary>
     public sealed record RoutineSoundCue(int Tick, IReadOnlyList<int> Choices, byte Op, string TargetRoutine = "", bool Held = false,
-        string Generator = "", string SharedPointer = "", int TargetStepTicks = 0, bool TargetSide = false, int Pass = 0)
+        string Generator = "", string SharedPointer = "", int TargetStepTicks = 0, bool TargetSide = false, int Pass = 0, int FadeTicks = 0)
     {
         /// <summary>
         /// Whether the sound plays at the action's target: a target-side sound generator, or sound command 0x0B (at the

@@ -35,6 +35,11 @@ namespace Gordian.App.Tests.Graphics
         [InlineData(19320, "021000000500F40100000000000000000000000000000000", new string[0], "<5 No. 00500>")]
         [InlineData(26423, "020B00000102C40901000000000000000000000000000000", new[] { "Synthesis success rate -5", "For craftsmanship upgrade:", "Craft between 6:00 and 17:59" }, "<Craftsmanship: 83.33%>")]
         [InlineData(2783, "780406000000000000000000000000000000000000000000", new[] { "Vs. dragons: Rng. Acc.+5" }, "<{FIR}▼4>")]
+        // The resistances break after the fifth icon at v 1 and 31 (2026-12-05), which sets StockUiAugments.IconWrapExtraPx.
+        [InlineData(16465, "0203190B1A0B1B0B1C0B0000000000000000000000000000", new[] { "{FIR}+2 {ICE}+4 {WND}+2 {ERT}+4 {LTG}+2", "{WTR}+4 {LIT}+2 {DKN}+4" }, "")]
+        [InlineData(16465, "020319FB1AFB1BFB1CFB0000000000000000000000000000", new[] { "{FIR}+32 {ICE}+64 {WND}+32 {ERT}+64 {LTG}+32", "{WTR}+64 {LIT}+32 {DKN}+64" }, "")]
+        [InlineData(16465, "02031D0B1E0B1F0B200B0000000000000000000000000000", new[] { "{FIR}-2 {ICE}-2 {WND}-2 {ERT}-2 {LTG}-2", "{WTR}-2 {LIT}-2 {DKN}-2" }, "")]
+        [InlineData(16465, "02031DFB1EFB1FFB20FB0000000000000000000000000000", new[] { "{FIR}-32 {ICE}-32 {WND}-32 {ERT}-32 {LTG}-32", "{WTR}-32 {LIT}-32 {DKN}-32" }, "")]
         public void MatchesTheRetailClient(int itemId, string hex, string[] lines, string footer)
         {
             var rm = new ResourceManager(RetailData.SkipIfMissing());

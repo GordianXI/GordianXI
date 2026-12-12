@@ -255,7 +255,7 @@ public class ViewportKeyboardRoutingTests
             using var shell = new Shell(session);
             session.World.UpsertEntity(new WorldEntity(Npc, (ushort)(Npc & 0x3FF), EntityType.Npc));
             session.NetworkManager.Progression.StartEvent(Npc, 0x60, 0, 155, 0);
-            session.Locomotion.Update(Tick);
+            session.StepGame(Tick);
             Assert.True(session.Events.IsActive);
 
             SpaceOpensChatThenEscapeClosesIt(session, shell.Window);

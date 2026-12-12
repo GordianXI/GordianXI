@@ -137,6 +137,8 @@ namespace Gordian.Engine.Tests.Ui
         [InlineData("/perf", ChatCommandResultKind.PerformanceOverlay, "")]
         [InlineData("/coords on", ChatCommandResultKind.PositionOverlay, "on")]
         [InlineData("/coords", ChatCommandResultKind.PositionOverlay, "")]
+        [InlineData("/capture mode hold 20", ChatCommandResultKind.CaptureControl, "mode hold 20")]
+        [InlineData("/CAPTURE", ChatCommandResultKind.CaptureControl, "")]
         public void Router_RecognizesTheCommands(string input, ChatCommandResultKind kind, string args)
         {
             var result = ChatCommandRouter.Parse(input);
@@ -202,6 +204,22 @@ namespace Gordian.Engine.Tests.Ui
             Assert.True(with.Success);
             Assert.Equal("on", received);
             Assert.Equal("Position overlay: shown.", with.Message);
+        }
+
+        [Fact]
+        public async Task CaptureCommand_IsUnknownOutsideCaptureMode_AndGoesToItsHandlerInIt()
+        {
+            var service = CreateService();
+            var without = await service.ExecuteCommandAsync("/capture status", ChatSendKind.Say);
+            Assert.False(without.Success);
+            Assert.Equal(string.Empty, without.Message); // as any unknown command (#1064)
+
+            string? received = null;
+            service.CaptureCommand = args => { received = args; return "Capture: armed."; };
+            var with = await service.ExecuteCommandAsync("/capture arm", ChatSendKind.Say);
+            Assert.True(with.Success);
+            Assert.Equal("arm", received);
+            Assert.Equal("Capture: armed.", with.Message);
         }
     }
 }

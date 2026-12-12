@@ -281,10 +281,17 @@ namespace Gordian.Engine.Tests.Ui
         [InlineData(ChatMessageType.Linkshell, "<Cybin> hello")]
         [InlineData(ChatMessageType.Linkshell2, "[2]<Cybin> hello")]
         [InlineData(ChatMessageType.Unity, "{Cybin} hello")]
-        [InlineData(ChatMessageType.Emotion, "hello")]
+        [InlineData(ChatMessageType.Emotion, "Cybin hello")]
         public void FormatsIncomingLinesLikeRetail(ChatMessageType type, string expected)
         {
             Assert.Equal(expected, StockUiChat.FormatIncoming(type, "Cybin", "hello"));
+        }
+
+        /// <summary>Your own <c>/em</c> line names you, as retail prints it ("Metronome looks around", 2026-12-10, #1019).</summary>
+        [Fact]
+        public void FormatsOwnEmoteLineWithTheName()
+        {
+            Assert.Equal("Cybin looks around", StockUiChat.FormatOutgoing(ChatSendKind.Emote, "Cybin", "looks around"));
         }
 
         private static ChatMessage Incoming(ChatMessageType type, string sender, string text, byte attr = 0,
@@ -321,6 +328,23 @@ namespace Gordian.Engine.Tests.Ui
             var chat = new StockUiChat();
             chat.OnChatMessage(Incoming(type, string.Empty, "Cybin now has learned 25 of 835 spells."));
             Assert.Equal(new[] { "Cybin now has learned 25 of 835 spells." }, Texts(chat.Log, 1));
+        }
+
+        /// <summary>
+        /// A GM command's reply (kind 29, <c>!pos</c>) takes the Basic system messages row; a kind 6 notice and its banner keep
+        /// the server message violet (retail on local LSB, 2026-12-11, #1098).
+        /// </summary>
+        [Fact]
+        public void Chat_DrawsKind29InTheBasicSystemRow_AndKind6InTheServerViolet()
+        {
+            var chat = new StockUiChat();
+            chat.OnChatMessage(Incoming(ChatMessageType.System3, "Gemini", "Gemini: X -100.0000  Y 1.0000  Z -40.0000"));
+            chat.OnChatMessage(Incoming(ChatMessageType.System1, "Gemini", "Key item 3 was given to Gemini."));
+            var lines = new List<ChatLogLine>();
+            chat.Log.CopyVisible(1, 100, lines);
+            Assert.Equal(StockUiFontColorId.BasicSystem, lines[0].FontColor);
+            Assert.Equal(new StockUiFontColorId?[] { null, null }, new[] { lines[1].FontColor, lines[2].FontColor });
+            Assert.All(lines, l => Assert.Equal(ChatLogChannel.ServerMessage, l.Channel));
         }
 
         [Theory]
@@ -412,6 +436,89 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(ChatLogChannel.Notice, lines[3].Channel);
             Assert.Equal(ChatLogChannel.Error, lines[4].Channel);
         }
+
+        /// <summary>
+        /// #1015: a command the client refuses itself echoes the line as typed, then retail's "...A command error occurred.",
+        /// both in white system text; a command that prints nothing adds no line.
+        /// </summary>
+        [Fact]
+        public async Task Chat_CommandError_EchoesTheLineAndTheError()
+        {
+            var chat = new StockUiChat
+            {
+                Execute = (line, _) => Task.FromResult(line.StartsWith("/check")
+                    ? PlayerActionResult.CommandError(ChatCommandResultKind.Check)
+                    : PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.ToggleLockOn)),
+            };
+
+            await chat.SubmitAsync("/lockon", ChatInputMode.Say);
+            await chat.SubmitAsync("/check", ChatInputMode.Say);
+
+            var lines = GetLines(chat.Log);
+            Assert.Equal(new[] { ">> /check", "...A command error occurred." }, lines.Select(l => l.Text));
+            Assert.All(lines, l => Assert.Equal(ChatLogChannel.System, l.Channel));
+        }
+
+        /// <summary>
+        /// #1064: the echo carries the line's placeholders filled in, as retail's <c>&gt;&gt; /t Needle</c> for <c>/t &lt;r&gt;</c>,
+        /// and a line retail does nothing with (an unknown command) prints nothing.
+        /// </summary>
+        [Fact]
+        public async Task Chat_CommandError_EchoesTheLineWithItsPlaceholdersFilledIn()
+        {
+            var chat = new StockUiChat
+            {
+                ExpandTokens = line => line.Replace("<r>", "Needle", StringComparison.Ordinal),
+                Execute = (line, _) => Task.FromResult(line.StartsWith("/t ")
+                    ? PlayerActionResult.CommandError()
+                    : PlayerActionResult.Warn(string.Empty, ChatCommandResultKind.Unrecognized)),
+            };
+
+            await chat.SubmitAsync("/foo", ChatInputMode.Say);
+            await chat.SubmitAsync("/t <r>", ChatInputMode.Say);
+
+            Assert.Equal(new[] { ">> /t Needle", "...A command error occurred." }, GetLines(chat.Log).Select(l => l.Text));
+        }
+
+        /// <summary>#1064: retail's "Spelling of name is incorrect." comes before the echo of <c>/pcmd leader</c> with no name.</summary>
+        [Fact]
+        public async Task Chat_CommandError_PrintsItsPrefaceFirst()
+        {
+            var chat = new StockUiChat
+            {
+                Execute = (_, _) => Task.FromResult(PlayerActionResult.CommandError(preface: PlayerActionResult.NameMisspeltText)),
+            };
+
+            await chat.SubmitAsync("/pcmd leader", ChatInputMode.Say);
+
+            var lines = GetLines(chat.Log);
+            Assert.Equal(new[] { "Spelling of name is incorrect.", ">> /pcmd leader", "...A command error occurred." }, lines.Select(l => l.Text));
+            Assert.All(lines, l => Assert.Equal(ChatLogChannel.System, l.Channel));
+        }
+
+        /// <summary>
+        /// #1063: a line retail's client prints after a command (<c>PlayerActionResult.SystemLine</c>) is white system text,
+        /// not GordianXI's notice colour.
+        /// </summary>
+        [Fact]
+        public async Task Chat_RetailsOwnCommandLine_IsSystemText()
+        {
+            var chat = new StockUiChat
+            {
+                Execute = (_, _) => Task.FromResult(PlayerActionResult.SystemLine("Equipment removed.", ChatCommandResultKind.Equip)),
+            };
+
+            await chat.SubmitAsync("/equip head", ChatInputMode.Say);
+
+            var line = Assert.Single(GetLines(chat.Log));
+            Assert.Equal("Equipment removed.", line.Text);
+            Assert.Equal(ChatLogChannel.System, line.Channel);
+        }
+
+        /// <summary>#1077: the invitee's line is retail's, with no /join hint.</summary>
+        [Fact]
+        public void InviteLine_IsRetailsWithoutAHint()
+            => Assert.Equal("Gauge invites you to join a party.", StockUiChat.InviteLine("Gauge"));
 
         [Fact]
         public async Task Chat_TellModeNeedsARecipient()
@@ -548,9 +655,7 @@ namespace Gordian.Engine.Tests.Ui
             var lines = new List<ChatLogLine>();
             Assert.Equal(34, chat.Log.CopyTab(StockUiLogTab.Window1, 0, 100, lines)); // one window: everything
 
-            chat.CycleLogWindow();                     // keypad + / Y: the next tab
-            Assert.Equal(StockUiLogTab.Window2, chat.FullLogTab);
-            chat.CycleLogWindow();
+            chat.CycleLogWindow();                     // keypad + / Y: the next tab; no Window 2 with one window (#1083)
             Assert.Equal(StockUiLogTab.Say, chat.FullLogTab);
             Assert.Equal(31, chat.Log.CopyTab(StockUiLogTab.Say, 0, 100, lines));
             Assert.All(lines, l => Assert.Equal(ChatLogChannel.Say, l.Channel));
@@ -567,6 +672,12 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(1, chat.Log.CopyTab(StockUiLogTab.Shout, 0, 100, lines));   // Shout keeps Yell
             for (int i = 0; i < 9; i++) chat.CycleLogWindow();
             Assert.Equal(StockUiLogTab.Window1, chat.FullLogTab);                     // the tabs wrap
+
+            chat.SetMultiWindow(true);                 // split: Window 2 is the second tab
+            chat.CycleLogWindow();
+            Assert.Equal(StockUiLogTab.Window2, chat.FullLogTab);
+            chat.SetMultiWindow(false);                // unsplit on Window 2: back to Window 1
+            Assert.Equal(StockUiLogTab.Window1, chat.FullLogTab);
 
             chat.CloseFullLog();                       // Cancel: back to the selected log
             Assert.False(chat.FullLogOpen);
@@ -677,6 +788,18 @@ namespace Gordian.Engine.Tests.Ui
             Assert.True(chat.Input.IsOpen);
             Assert.Equal(ChatInputMode.Say, chat.Input.Mode); // the default mode is left alone
             Assert.Equal("/sh ", chat.Input.Text);
+        }
+
+        /// <summary>#1066: the command menu's Chat types "/tell name " and leaves the default chat mode alone (retail, 2026-12-11).</summary>
+        [Fact]
+        public void OpenTell_TypesTheTell_DefaultModeUnchanged()
+        {
+            var chat = new StockUiChat();
+            chat.Input.SetMode(ChatInputMode.Party);
+            chat.OpenTell("Bevel");
+            Assert.True(chat.Input.IsOpen);
+            Assert.Equal("/tell Bevel ", chat.Input.Text);
+            Assert.Equal(ChatInputMode.Party, chat.Input.Mode);
         }
     }
 }

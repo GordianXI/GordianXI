@@ -272,7 +272,8 @@ namespace Gordian.Engine.Tests.Events
             Assert.True(pc.IsEventHidden);
             Assert.False(standIn.IsEventHidden);
 
-            for (int i = 0; i < 6; i++) controller.Tick(Frame);
+            // The script runs from the frame after the start, and its first tick counts no time (#989): 0x03 runs on the ninth.
+            for (int i = 0; i < 7; i++) controller.Tick(Frame);
             Assert.True(controller.IsActive);
             Assert.False(jourdenaux.IsEventHidden); // 0x03 drops NO_NPCS
             Assert.True(pc.IsEventHidden);          // and keeps NO_PCS
@@ -367,6 +368,7 @@ namespace Gordian.Engine.Tests.Events
 
             parser.Progression.StartEvent(StandIn, 0x60, 0, 155, 0);
             controller.Tick(Frame);
+            controller.Tick(Frame); // the script runs from the frame after the start (#989)
             Assert.True(jourdenaux.IsEventHidden);
             for (int i = 0; i < 9; i++) controller.Tick(Frame);
             Assert.True(controller.IsActive);

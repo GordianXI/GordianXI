@@ -27,7 +27,7 @@ namespace Gordian.Engine.Events
     /// character is held still, as in retail; Confirm (or Cancel) dismisses a line that waits for the player.
     /// </para>
     /// </summary>
-    public sealed class EventDialogController : IEventVmHost
+    public sealed partial class EventDialogController : IEventVmHost
     {
         /// <summary>Reads a DAT by file id (the app's resource manager, <see cref="ZoneDatLoader"/>); without it events end at once.</summary>
         public static Func<int, byte[]?>? DatLoader
@@ -197,6 +197,21 @@ namespace Gordian.Engine.Events
         private int _waitingMissing;
         private double _waitingIdleSeconds;
         private bool _waitingAnyArrived;
+
+        /// <summary>The target index of the NPC a waiting start asked for last (C2S 0x016); 0 before the first.</summary>
+        private ushort _waitingRequested;
+
+        /// <summary>Seconds since <see cref="_waitingRequested"/> was asked for.</summary>
+        private double _waitingRequestSeconds;
+
+        /// <summary>
+        /// How long a waiting start waits for the NPC it asked for before asking again: two of GordianXI's 250 ms datagrams,
+        /// so an answer to the first request has come before a second goes. Retail asks again in each outgoing datagram
+        /// while the NPC is still missing, and does not move on to the next (#986: the Bastok Markets intro's zone-in asked
+        /// for 0x010EB001 in its datagrams at 15.60, 16.83 and 18.88 s after the zone change, while the zone loaded, and asked
+        /// for the next once it came at 19.73 s).
+        /// </summary>
+        public const double EntityRequestRepeatSeconds = 0.5;
 
         /// <summary>
         /// Poses and hide flags the running event gave entities that were not in the zone yet (game tick thread only);
@@ -486,8 +501,11 @@ namespace Gordian.Engine.Events
         /// <summary>Advances the running event; starts a queued one.</summary>
         public void Tick(TimeSpan elapsed)
         {
+            // The event timer counts before the script reads it this frame (0xB4 sub 0x0C, #1035).
+            TickEventTimer(elapsed);
             // A line in the chat log, each time the cursor comes to it (round 2 of the 2026-11-03 test).
             if (_eventMap.CameToNoMap(SelectedQueryOption, ref _mapOptionShown)) _chat?.Log.Add(ChatLogChannel.Error, EventMapFocus.NoMapText);
+            var running = _scene;
             CutsceneEventInfo? start;
             lock (_sync)
             {
@@ -522,7 +540,8 @@ namespace Gordian.Engine.Events
             {
                 _waitingSeconds += elapsed.TotalSeconds;
                 _waitingIdleSeconds += elapsed.TotalSeconds;
-                int missing = MissingEntities(_waitingStart, request: false);
+                _waitingRequestSeconds += elapsed.TotalSeconds;
+                int missing = MissingEntities(_waitingStart);
                 if (missing < _waitingMissing)
                 {
                     _waitingMissing = missing;
@@ -536,8 +555,11 @@ namespace Gordian.Engine.Events
                 {
                     var waiting = _waitingStart;
                     _waitingStart = null;
+                    // Those still missing are asked for together, so they can join the running event when they come.
+                    if (missing > 0) RequestMissing(waiting, all: true);
                     StartEvent(waiting);
                 }
+                else RequestMissing(_waitingStart, all: false);
             }
             // After a start (whose 0x034 numbers a later 0x05C replaces) and before the script runs on.
             ApplyPendingParameters();
@@ -545,7 +567,8 @@ namespace Gordian.Engine.Events
             if (scene == null) return;
             SortArrivals(scene);
             bool wasWaiting = scene.IsWaitingForConfirm;
-            if (!scene.IsFinished) scene.Tick(elapsed);
+            // An event begins on the frame it starts (tick 0) and runs its script from the next (#989, EventScene.Tick).
+            if (!scene.IsFinished && scene == running) scene.Tick(elapsed);
             ApplyEventMode(scene);
             StartDueSceneMotions(elapsed.TotalSeconds);
             if (wasWaiting && !scene.IsWaitingForConfirm) StopTalker();
@@ -596,13 +619,13 @@ namespace Gordian.Engine.Events
 
         /// <summary>
         /// Starts an event, or holds it until the NPCs whose blocks carry it are in the zone: retail asks the server
-        /// for a missing one (C2S 0x016) and starts once all are there (XiEvents InitEvent2).
+        /// for the first one missing (C2S 0x016), one at a time, and starts once all are there (XiEvents InitEvent2).
         /// </summary>
         private void BeginStart(CutsceneEventInfo info)
         {
             _waitingStart = null;
             EnsureZoneData(_world?.CurrentZoneId ?? 0);
-            int missing = MissingEntities(info, request: true);
+            int missing = MissingEntities(info);
             if (missing == 0)
             {
                 StartEvent(info);
@@ -614,26 +637,54 @@ namespace Gordian.Engine.Events
             _waitingIdleSeconds = 0;
             _waitingMissing = missing;
             _waitingAnyArrived = false;
+            _waitingRequested = 0;
+            RequestMissing(info, all: false);
+        }
+
+        /// <summary>Counts the NPCs whose blocks carry the event but that are not in the zone.</summary>
+        private int MissingEntities(CutsceneEventInfo info)
+        {
+            int missing = 0;
+            foreach (ushort _ in MissingEntityIndices(info)) missing++;
+            return missing;
         }
 
         /// <summary>
-        /// Counts the NPCs whose blocks carry the event but that are not in the zone, asking the server for each when
-        /// <paramref name="request"/> is set.
+        /// Asks the server for missing NPCs of the event (C2S 0x016, by target index), in its block order. With
+        /// <paramref name="all"/> unset, only for the first one, again every <see cref="EntityRequestRepeatSeconds"/> until
+        /// it comes, and then for the next: retail's InitEvent2 stops at the first entity that is not there and asks for it
+        /// (XiEvents, Event VM Functions), and the request goes in the client's next outgoing datagram, so the NPCs come
+        /// one per datagram (#986: the Bastok
+        /// Markets intro's event 7 asked for its four NPCs one after another, 0.41 s apart, and started on the frame the
+        /// last arrived, 44-49 frames after its 0x032 at 30 fps; event 0's zone-in start asked for 14 the same way).
         /// </summary>
-        private int MissingEntities(CutsceneEventInfo info, bool request)
+        private void RequestMissing(CutsceneEventInfo info, bool all)
+        {
+            foreach (ushort index in MissingEntityIndices(info))
+            {
+                if (!all && index == _waitingRequested && _waitingRequestSeconds < EntityRequestRepeatSeconds) return;
+                _requestEntity?.Invoke(index);
+                if (!all)
+                {
+                    _waitingRequested = index;
+                    _waitingRequestSeconds = 0;
+                    return;
+                }
+            }
+        }
+
+        /// <summary>The target indices of the NPCs whose blocks carry the event but that are not in the zone, in block order.</summary>
+        private IEnumerable<ushort> MissingEntityIndices(CutsceneEventInfo info)
         {
             var script = _script;
             var world = _world;
-            if (script == null || world == null) return 0;
-            int missing = 0;
+            if (script == null || world == null) yield break;
             foreach (var block in script.Blocks)
             {
                 if ((block.ActorId & 0xFF000000) == 0 || block.ActorId >= 0x7F000000 || block.IndexOf(info.EventPara) < 0) continue;
                 if (world.TryGetByServerId(block.ActorId, out _)) continue;
-                missing++;
-                if (request) _requestEntity?.Invoke((ushort)(block.ActorId & 0x3FF));
+                yield return (ushort)(block.ActorId & 0x3FF);
             }
-            return missing;
         }
 
         private void StartEvent(CutsceneEventInfo info)
@@ -665,9 +716,11 @@ namespace Gordian.Engine.Events
             _receivePending = false;
             _recipePending = false;
             _scene = scene;
+            _dialogMessageId = null;
             MarkParticipants(scene);
             ApplyCutsceneFlags(scene, (CutsceneFlags)info.Mode);
             if (_player != null) _player.IsMovementLocked = true;
+            EventBegan?.Invoke(scene, info);
             Changed?.Invoke();
         }
 
@@ -1007,9 +1060,11 @@ namespace Gordian.Engine.Events
         private void FinishEvent(EventScene scene)
         {
             var info = _info;
+            if (info != null) EventEnded?.Invoke(info, scene.IsCancelled ? EventEndReason.Player : EventEndReason.Finished);
             _scene = null;
             _info = null;
             CloseQueryMenu();
+            CloseEventWindows();
             _eventMap = EventMapState.Closed;
             ReleaseParticipants();
             KeepPlayerEventPlacement();
@@ -1063,9 +1118,11 @@ namespace Gordian.Engine.Events
 
         private void DropEvent()
         {
+            if (_scene != null && _info is { } dropped) EventEnded?.Invoke(dropped, EventEndReason.Server);
             _scene = null;
             _info = null;
             CloseQueryMenu();
+            CloseEventWindows();
             _eventMap = EventMapState.Closed;
             ReleaseParticipants();
             ClearStaging();
@@ -1224,7 +1281,6 @@ namespace Gordian.Engine.Events
         private string? DialogActionName(byte code, int id) =>
             DialogActionName(code, id, (_actionCatalog ?? Gordian.Engine.Actions.ActionCatalog.Provider)?.Invoke());
 
-        /// <summary>Prints the lines of a message; the first carries the speaker's name when there is one.</summary>
         /// <summary>
         /// How many lines each log window had received (<see cref="StockUiChatLog.AddedCount"/>) before the event line now waiting
         /// for Confirm was printed: the lines after it are that dialog, which the log never shrinks below (#369).
@@ -1233,6 +1289,13 @@ namespace Gordian.Engine.Events
 
         private long _dialogMark1, _dialogMark2;
 
+        /// <summary>
+        /// Where a named speaker's line breaks, retail starts each following line two spaces in, under the name (#1014:
+        /// Olwyn and Visala in Bastok Markets, Pulloie in #519, local LSB). Lines with no speaker shown stay at the edge.
+        /// </summary>
+        public const string SpeechContinuationIndent = "  ";
+
+        /// <summary>Prints the lines of a message; the first carries the speaker's name when there is one, the rest are indented under it.</summary>
         private void PrintLines(IReadOnlyList<ChatLogText> lines, string? speaker, ChatLogChannel channel)
         {
             var chat = _chat;
@@ -1242,9 +1305,10 @@ namespace Gordian.Engine.Events
                 Volatile.Write(ref _dialogMark1, chat.Log.AddedCount(1));
                 Volatile.Write(ref _dialogMark2, chat.Log.AddedCount(2));
             }
+            bool named = !string.IsNullOrEmpty(speaker);
             for (int i = 0; i < lines.Count; i++)
             {
-                var line = i == 0 && !string.IsNullOrEmpty(speaker) ? lines[i].Prefixed($"{speaker} : ") : lines[i];
+                var line = !named ? lines[i] : lines[i].Prefixed(i == 0 ? $"{speaker} : " : SpeechContinuationIndent);
                 chat.Log.Add(new ChatLogLine(channel, line, DateTime.Now));
             }
         }
@@ -1316,6 +1380,8 @@ namespace Gordian.Engine.Events
             }
             int length = 0;
             foreach (string line in lines) length += line.Length;
+            _dialogMessageId = messageId;
+            _dialogPrompt = decoded.AutoCloseSeconds == null && decoded.HasPrompt;
             GordianLog.Debug(LogCategories.Dialog, $"Event message {messageId} ({length} chars, prompt={decoded.HasPrompt}, closes after {decoded.AutoCloseSeconds?.ToString() ?? "-"} s): {(lines.Count > 0 ? lines[0] : string.Empty)}");
             // A timed message (0x7F 0x34 n) closes by itself; a prompt waits for Confirm.
             if (decoded.AutoCloseSeconds is int seconds) return seconds;
@@ -1333,15 +1399,18 @@ namespace Gordian.Engine.Events
                 _queryResult = 255;
                 return;
             }
-            var (richComments, choices) = EventMessageFormatter.FormatRichQuery(decoded, EventContext(string.Empty), quoteKeyItems: true);
-            var comments = richComments.ConvertAll(c => c.Text);
+            var (richComments, choices) = EventMessageFormatter.FormatQueryOptions(decoded, EventContext(string.Empty));
+            var comments = new List<string>(richComments.Count);
+            foreach (var comment in richComments) comments.Add(comment.Text);
             var options = new List<StockUiQueryOption>();
             int cursor = 0;
             for (int i = 0; i < choices.Count; i++)
             {
                 if (((hiddenMask >> i) & 1) != 0) continue;
                 if (i == defaultIndex) cursor = options.Count;
-                options.Add(new StockUiQueryOption(i + 1, choices[i].Text, Runs: choices[i].Runs.Count > 0 ? choices[i].Runs : null));
+                var (text, itemId) = choices[i];
+                // An item's name keeps its colour (green) and the option its item, for the item info window (#1033).
+                options.Add(new StockUiQueryOption(i + 1, text.Text, Runs: text.Runs, ItemId: itemId));
             }
             if (options.Count == 0)
             {
@@ -1349,11 +1418,84 @@ namespace Gordian.Engine.Events
                 return;
             }
             _queryStart = Environment.TickCount;
-            _queryMenu = menus.OpenQuery(comments, options, cursor, result => _queryResult = result);
+            _dialogMessageId = messageId;
+            // An event that forbids cancelling its lines (0x42) forbids backing out of its questions too (#1076).
+            bool refusesCancel = _scene is { MessageCancelAllowed: false };
+            _queryMenu = menus.OpenQuery(comments, options, cursor, result => _queryResult = result, refusesCancel: refusesCancel);
             if (_queryMenu == null) _queryResult = 255;
         }
 
         int IEventVmHost.QueryResult => _queryResult;
+
+        void IEventVmHost.PressQuery()
+        {
+            if (_queryMenu is { } query && _menus?.PressQuery(query) == true)
+            {
+                GordianLog.Info(LogCategories.Dialog, $"Query {_dialogMessageId} answered by the event ({_queryResult}).");
+            }
+            else
+            {
+                // No open query, or its cursor on no option or a greyed one: the query stays open (as Confirm would leave it).
+                GordianLog.Debug(LogCategories.Dialog, $"Event's query press refused: query {_dialogMessageId}, open {_queryMenu != null}.");
+            }
+        }
+
+        void IEventVmHost.ShowItemInfo(ushort itemId) => _menus?.ShowEventItem(itemId);
+
+        /// <summary>Whether the event timer window is open (opcode 0xB4 sub 0x0A, #1035).</summary>
+        private volatile bool _timerOpen;
+
+        /// <summary>The frames the timer started from (event thread).</summary>
+        private int _timerStartFrames;
+
+        /// <summary>The seconds since the timer opened (event thread).</summary>
+        private double _timerSeconds;
+
+        /// <summary>The timer's frames left, published for the HUD.</summary>
+        private volatile int _timerFramesLeft;
+
+        /// <summary>
+        /// The event timer's frames left (60 a second) while its window is open, else null (#1035: the Rune Fencer quiz's ten
+        /// seconds). Read by the HUD each frame.
+        /// </summary>
+        public int? EventTimerFrames => _timerOpen ? _timerFramesLeft : null;
+
+        void IEventVmHost.OpenEventTimer(int frames)
+        {
+            if (_timerOpen) return;
+            _timerStartFrames = Math.Max(0, frames);
+            _timerSeconds = 0;
+            _timerFramesLeft = _timerStartFrames;
+            _timerOpen = true;
+            GordianLog.Info(LogCategories.Dialog, $"Event timer opened: {_timerStartFrames} frames.");
+        }
+
+        void IEventVmHost.CloseEventTimer() => CloseEventTimer();
+
+        int IEventVmHost.EventTimerFrames => EventTimerFrames ?? 0;
+
+        private void CloseEventTimer()
+        {
+            if (!_timerOpen) return;
+            _timerOpen = false;
+            _timerFramesLeft = 0;
+            GordianLog.Info(LogCategories.Dialog, "Event timer closed.");
+        }
+
+        /// <summary>Counts the open event timer down by <paramref name="elapsed"/>, never below 0.</summary>
+        private void TickEventTimer(TimeSpan elapsed)
+        {
+            if (!_timerOpen) return;
+            _timerSeconds += elapsed.TotalSeconds;
+            _timerFramesLeft = Math.Max(0, _timerStartFrames - (int)Math.Floor(_timerSeconds * StockUiEventTimer.FramesPerSecond));
+        }
+
+        /// <summary>Closes the windows an event opened that outlive its queries: the item window (0x93) and the timer (0xB4).</summary>
+        private void CloseEventWindows()
+        {
+            _menus?.ShowEventItem(0);
+            CloseEventTimer();
+        }
 
         void IEventVmHost.CloseQuery() => CloseQueryMenu();
 
@@ -1554,6 +1696,23 @@ namespace Gordian.Engine.Events
         /// null in tests, where both opcodes go on without sending.
         /// </summary>
         public LifecyclePacketModule? Lifecycle { get; set; }
+
+        /// <summary>
+        /// Plays a magic scheduler on its actors (the session's <c>SchedulerPlayback.PlayMagic</c>, which plays the server's
+        /// S2C 0x03A), for event opcode 0x73; null in tests, where the opcode goes on without playing anything.
+        /// </summary>
+        public Action<MagicSchedulerRequest>? PlayMagic { get; set; }
+
+        void IEventVmHost.StartMagicTask(int animation, uint casterServerId, uint targetServerId)
+        {
+            uint player = _player?.ServerId ?? 0;
+            if (casterServerId == 0) casterServerId = player;
+            if (targetServerId == 0) targetServerId = player;
+            GordianLog.Debug(LogCategories.Event, $"Event casts spell animation {animation} from {casterServerId:X8} on {targetServerId:X8}.");
+            if (animation is <= 0 or > ushort.MaxValue) return;
+            PlayMagic?.Invoke(new MagicSchedulerRequest(_world?.CurrentZoneId ?? 0, (ushort)animation, (byte)MagicSchedulerType.CastSpell,
+                casterServerId, targetServerId, 0, 0));
+        }
 
         void IEventVmHost.OpenIndoorRoom(int room)
         {
@@ -2118,19 +2277,34 @@ namespace Gordian.Engine.Events
 
         void IEventVmHost.SetEventCamera(bool held) => Presentation.SetCameraHeld(held);
 
+        bool IEventVmHost.LoadEntityMotion(uint serverId, EventMotionSource source, int resource)
+        {
+            if (serverId == 0) serverId = _player?.ServerId ?? 0;
+            return _world != null && _world.TryGetByServerId(serverId, out var entity) && LoadEntityMotion(entity, source, resource);
+        }
+
+        /// <summary>Puts the motion resource of a 0x5B / 0x66 on the entity; true when it was not there yet in this event.</summary>
+        private bool LoadEntityMotion(WorldEntity entity, EventMotionSource source, int resource)
+        {
+            var bank = source switch
+            {
+                EventMotionSource.Bank => LoadMotionBank(resource),
+                EventMotionSource.Package => LoadMotionPackage(resource),
+                _ => null,
+            };
+            bool added = bank != null && entity.Animation.AddEventMotionBank(bank);
+            if (!_banked.Contains(entity)) _banked.Add(entity);
+            return added;
+        }
+
         int IEventVmHost.PlayEntityMotion(uint serverId, EventMotionSource source, int resource, string routine, uint targetServerId)
         {
             if (serverId == 0) serverId = _player?.ServerId ?? 0;
             if (_world == null || !_world.TryGetByServerId(serverId, out var entity)) return 0;
-            if (source == EventMotionSource.Bank)
-            {
-                if (LoadMotionBank(resource) is { } bank) entity.Animation.AddEventMotionBank(bank);
-            }
-            else if (source == EventMotionSource.Package)
-            {
-                if (LoadMotionPackage(resource) is { } package) entity.Animation.AddEventMotionBank(package);
-            }
-            if (!_banked.Contains(entity)) _banked.Add(entity);
+            // A turn routine only where the model has one (the race bases; not a monster's or fixed NPC's model): a request
+            // it can't resolve would still end the action playing and wait in the queue (#969).
+            if (source == EventMotionSource.Turn && entity.Animation.GetRoutineFrames(routine) <= 0) return 0;
+            LoadEntityMotion(entity, source, resource);
             // A name of no letters (0xFEFEFE00 in Jade Sepulcher's event 4) only loads the bank onto the actor: it starts no
             // gesture, so it neither stops the one playing nor drops one still waiting for this bank (#459 round 3, the Wivre's
             // hil2). *Inferred from that scene.*
@@ -2144,6 +2318,7 @@ namespace Gordian.Engine.Events
                 ActorId = serverId,
                 Motion = ActionMotion.EventMotion,
                 Routine = routine,
+                IsScriptGesture = true,
                 // Where the model's generators the motion brings play their target side (ActionEffectTracker), as 0x038's.
                 TargetId = targetServerId,
                 ReceivedTimestamp = System.Diagnostics.Stopwatch.GetTimestamp(),

@@ -59,6 +59,85 @@ namespace Gordian.Core.Tests.Animation
             for (int i = 0; i < ticks; i++) state.Advance(Tick, category, 0, model);
         }
 
+        private static ActionRequest ScriptGesture(string routine) => new()
+        {
+            Motion = ActionMotion.EventMotion,
+            Routine = routine,
+            IsScriptGesture = true,
+            ReceivedTimestamp = Stopwatch.GetTimestamp(),
+        };
+
+        /// <summary>
+        /// A script's event gesture shows its tick 0 on the frame it starts and plays from the next (#966); a swing and an
+        /// event gesture no script asked for advance on their start frame as before.
+        /// </summary>
+        [Fact]
+        public void EventMotion_ShowsTickZeroOnItsStartFrame()
+        {
+            var model = Model([("at0", 2f)], Swing("ati0", "at0", 120, 60));
+            var bank = new EventMotionBank(32174, [Clip("tl10", 0.6f)],
+                [MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(40, MotionRoutineBuilder.PlayClip("tl1?", 0, 40, 4, 4, 1)), "tlk0")!]);
+            var state = new EntityAnimationState();
+            state.Advance(0f, AnimationCategory.Idle, 0, model);
+            state.AddEventMotionBank(bank);
+
+            state.EnqueueAction(ScriptGesture("tlk0"));
+            state.Advance(2 * Tick, AnimationCategory.Idle, 0, model);
+            Assert.Equal("tlk0", state.ActiveRoutine!.Name);
+            Assert.Equal(0f, state.ActionTicks);
+            state.Advance(2 * Tick, AnimationCategory.Idle, 0, model);
+            Assert.Equal(2f, state.ActionTicks, 3);
+
+            // A swing, and an event gesture no script asked for (a mount transition, another character's emote), advance on it.
+            foreach (var request in new[] { Request(ActionMotion.Swing), Request(ActionMotion.EventMotion, routine: "tlk0") })
+            {
+                var other = new EntityAnimationState();
+                other.Advance(0f, AnimationCategory.Idle, 0, model);
+                other.AddEventMotionBank(bank);
+                other.EnqueueAction(request);
+                other.Advance(2 * Tick, AnimationCategory.Idle, 0, model);
+                Assert.True(other.ActionTicks > 0f);
+            }
+        }
+
+        /// <summary>
+        /// An event gesture that replaces another blends from the looping clip as it plays (#968): the looping clip, long past
+        /// its own length, blends on as a loop instead of jumping to its last frame; one played once blends from where it holds.
+        /// </summary>
+        [Fact]
+        public void EventMotion_ReplacingALoopingGesture_BlendsFromTheLoopAsItPlays()
+        {
+            var model = Model([]);
+            var bank = new EventMotionBank(32174, [Clip("tk00", 0.5f), Clip("kn00", 0.5f), Clip("or00", 0.6f)],
+            [
+                MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(30, MotionRoutineBuilder.PlayClip("tk0?", 0, 30, 0, 0, 0)), "tlk0")!,
+                MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(30, MotionRoutineBuilder.PlayClip("kn0?", 0, 30, 0, 0, 1)), "kesu")!,
+                MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(36, MotionRoutineBuilder.PlayClip("or0?", 0, 36, 10, 0, 1)), "oro0")!,
+            ]);
+            var state = new EntityAnimationState();
+            state.Advance(0f, AnimationCategory.Idle, 0, model);
+            state.AddEventMotionBank(bank);
+
+            state.EnqueueAction(ScriptGesture("tlk0"));
+            Run(state, model, AnimationCategory.Idle, 100); // the 30-tick talk clip, three loops and more in
+            float elapsed = state.ElapsedSeconds;
+            Assert.True(elapsed > 1.5f);
+
+            state.EnqueueAction(ScriptGesture("oro0"));
+            state.Advance(Tick, AnimationCategory.Idle, 0, model);
+            Assert.Equal("tk00", state.PreviousClip!.Name);
+            Assert.True(state.PreviousClipLoops);
+            Assert.Equal(elapsed + Tick, state.PreviousElapsedSeconds, 4); // the talk loop plays on through the start frame
+            Assert.Equal(0f, state.BlendWeight); // tick 0 of the blend on the start frame
+
+            state.EnqueueAction(ScriptGesture("kesu"));
+            Run(state, model, AnimationCategory.Idle, 3);
+            state.EnqueueAction(ScriptGesture("oro0"));
+            Run(state, model, AnimationCategory.Idle, 1);
+            Assert.Equal("kn00", state.PreviousClip!.Name);
+            Assert.False(state.PreviousClipLoops);
+        }
+
         /// <summary>
         /// An event gesture (#165) plays from the event motion bank loaded onto the entity, with the bank's clip, cutting
         /// off the action that was playing; a named stop ends it.
@@ -116,6 +195,34 @@ namespace Gordian.Core.Tests.Animation
             Assert.Equal(one.Segments, several.Segments);
             Assert.Same(one, bank.BuildOnModel(model, ActionAsset.MainRoutine));
             Assert.Same(several, bank.BuildOnModel(model, ActionAsset.MainRoutine, severalTargets: true));
+        }
+
+        /// <summary>
+        /// #888: on the several-target clock a presentation's own clips speed up with it (Healing Ruby II's leap, file
+        /// 49396: <c>wr10</c> from tick 68, <c>wr20</c> from 188); an actor's own clip between them starts on the faster
+        /// clock too, so the steps stay in order, but keeps its length.
+        /// </summary>
+        [Fact]
+        public void SeveralTargets_SpeedUpThePresentationsOwnClips()
+        {
+            var model = Model([("mw1", 1f)]);
+            var main = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(320,
+                MotionRoutineBuilder.PlayClip("wr00", 60, 68, 10, 0, 1),
+                MotionRoutineBuilder.PlayClip("mw1?", 8, 60, 10, 10, 1),
+                MotionRoutineBuilder.PlayClip("wr10", 120, 20, 0, 0, 6),
+                MotionRoutineBuilder.PlayClip("wr20", 0, 76, 0, 20, 1)), "main")!;
+            var own = new[] { "wr00", "wr10", "wr20" }.Select(n => new AnimationClip { Name = n, KeyFrameDuration = 1f, NumFrames = 11 }).ToArray();
+            var bank = new EventMotionBank(49396, own, [main]);
+
+            var one = bank.BuildOnModel(model, ActionAsset.MainRoutine)!.Segments;
+            var several = bank.BuildOnModel(model, ActionAsset.MainRoutine, severalTargets: true)!.Segments;
+            Assert.Equal(new[] { "wr00", "mw1", "wr10", "wr20" }, several.Select(x => x.ClipName).ToArray());
+            Assert.Equal((68, 20, 1f), (one[2].StartTick, one[2].DurationTicks, one[2].Speed));
+            Assert.Equal((49, 14, 0, 0, 6), (several[2].StartTick, several[2].DurationTicks, several[2].BlendInTicks, several[2].BlendOutTicks, several[2].Loops));
+            Assert.Equal(1f / TargetPasses.SeveralTargetsTimeScale, several[2].Speed, 4);
+            Assert.Equal((135, 55, 14), (several[3].StartTick, several[3].DurationTicks, several[3].BlendOutTicks));
+            // The actor's own clip (tick 60) starts on the faster clock, before the bank's wr10, and keeps its length and speed.
+            Assert.Equal(one[1] with { StartTick = 43 }, several[1]);
         }
 
         /// <summary>
@@ -372,6 +479,66 @@ namespace Gordian.Core.Tests.Animation
             state.Advance(Tick, AnimationCategory.Death, 0, model);
             Assert.False(state.IsPlayingAction);
             Assert.Equal(1, sink2.Deliveries);
+        }
+
+        /// <summary>
+        /// #885: a presentation gives the body back once its last clip step's clip has played, though the step runs on. Yonin
+        /// (file 4630) plays <c>mn2?</c>, 40 ticks, in a 99-tick step from tick 60; retail is back at idle by 2.0 s.
+        /// </summary>
+        [Fact]
+        public void Presentation_EndsWhenItsLastClipHasPlayed()
+        {
+            var model = Model([("mn1", 1f), ("mn2", 40 / 60f)],
+                ("mot0", MotionRoutineBuilder.Routine(159,
+                    MotionRoutineBuilder.PlayClip("mn1?", 60, 60, 10, 0, 1),
+                    MotionRoutineBuilder.PlayClip("mn2?", 99, 99, 4, 0, 1))));
+            var bank = new EventMotionBank(4630, [],
+            [
+                MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(150, MotionRoutineBuilder.Link(0x03, "mot0", 0)), "main")!
+            ]);
+            var state = new EntityAnimationState();
+            Run(state, model, AnimationCategory.Combat, 1);
+            state.EnqueueAction(new ActionRequest
+            {
+                Motion = ActionMotion.Ability,
+                Category = ActionCategory.AbilityFinish,
+                Asset = new ActionAsset(ActionAssetKind.JobAbility, 218, 4630, bank, null),
+                ReceivedTimestamp = Stopwatch.GetTimestamp()
+            });
+            Run(state, model, AnimationCategory.Combat, 1);
+            Assert.Equal("mn1", state.CurrentClip?.Name);
+            Run(state, model, AnimationCategory.Combat, 97);
+            Assert.True(state.IsPlayingAction);
+            Run(state, model, AnimationCategory.Combat, 4);
+            Assert.False(state.IsPlayingAction);
+        }
+
+        /// <summary>
+        /// #885: the last-clip end applies to job abilities only (where Yonin and Innin were compared); a weapon skill with the
+        /// same routine keeps its body to the step's length.
+        /// </summary>
+        [Fact]
+        public void Presentation_OtherThanAJobAbility_HoldsItsLastStep()
+        {
+            var model = Model([("mn1", 1f), ("mn2", 40 / 60f)],
+                ("mot0", MotionRoutineBuilder.Routine(159,
+                    MotionRoutineBuilder.PlayClip("mn1?", 60, 60, 10, 0, 1),
+                    MotionRoutineBuilder.PlayClip("mn2?", 99, 99, 4, 0, 1))));
+            var bank = new EventMotionBank(4630, [],
+            [
+                MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(150, MotionRoutineBuilder.Link(0x03, "mot0", 0)), "main")!
+            ]);
+            var state = new EntityAnimationState();
+            Run(state, model, AnimationCategory.Combat, 1);
+            state.EnqueueAction(new ActionRequest
+            {
+                Motion = ActionMotion.Swing,
+                Category = ActionCategory.SkillFinish,
+                Asset = new ActionAsset(ActionAssetKind.WeaponSkill, 218, 4630, bank, null),
+                ReceivedTimestamp = Stopwatch.GetTimestamp()
+            });
+            Run(state, model, AnimationCategory.Combat, 110);
+            Assert.True(state.IsPlayingAction);
         }
 
         /// <summary>A KO'd character's get-up: the raise presentation links its <c>stnd</c>, the <c>std?</c> clip for 200 ticks (#812).</summary>

@@ -597,6 +597,59 @@ namespace Gordian.Engine.Tests.Events
         }
 
         /// <summary>
+        /// A start waiting for missing NPCs asks the server (C2S 0x016) for the first one missing in block order only, and
+        /// again only once a different one is first (the one asked for arrived); at the timeout those still missing are asked
+        /// for together on the frame the event starts (#986: retail's InitEvent2 stops at the first missing entity; the Bastok
+        /// Markets intro's event 7 asked for its four NPCs one after another). Synthetic script, no game data needed.
+        /// </summary>
+        [Fact]
+        public void MissingNpcs_AreRequestedOneAtATimeInBlockOrder_AgainUntilTheyCome_ThenTheRestTogetherAtTheTimeout()
+        {
+            // Blocks carrying event 155 in this order: the talker (in the zone, waits 30 frames), then 0x...04, 0x...02,
+            // 0x...03, none in the zone.
+            const uint Talker = 0x010E6001, Fourth = 0x010E6004, Second = 0x010E6002, Third = 0x010E6003;
+            var script = Gordian.Tests.Shared.EventDatBuilder.Build(
+                (Talker, new ushort[] { 155 }, new ushort[] { 0 }, new uint[] { 30 }, new byte[] { 0x1C, 0x00, 0x80, 0x00 }),
+                (Fourth, new ushort[] { 155 }, new ushort[] { 0 }, Array.Empty<uint>(), new byte[] { 0x00 }),
+                (Second, new ushort[] { 155 }, new ushort[] { 0 }, Array.Empty<uint>(), new byte[] { 0x00 }),
+                (Third, new ushort[] { 155 }, new ushort[] { 0 }, Array.Empty<uint>(), new byte[] { 0x00 }));
+            var parser = new Gordian.Core.Network.PacketParser(new Gordian.Core.Config.SessionProfile(), (_, _) => System.Threading.Tasks.Task.CompletedTask);
+            var controller = new EventDialogController(id => id == ZoneEventScript.GetFileId(0) ? script : null);
+            var requested = new List<ushort>();
+            controller.Attach(parser.Progression, parser.ProgressionModule, parser.World, parser.LocalPlayer, new Gordian.Engine.Ui.StockUiChat(),
+                new Gordian.Engine.Ui.StockUiMenuController(), () => "Akaden", requestEntity: requested.Add);
+            void Arrive(uint id) => parser.World.UpsertEntity(new Gordian.Core.World.WorldEntity(id, (ushort)(id & 0x3FF), Gordian.Core.World.EntityType.Npc));
+            Arrive(Talker);
+
+            parser.Progression.StartEvent(Talker, 1, 0, 155, 0);
+            controller.Tick(Frame);
+            Assert.False(controller.IsActive);
+            Assert.Equal(new ushort[] { 4 }, requested); // the first missing in block order, not the lowest index
+
+            // Asked again, and only it, while it is still the first missing: once per EntityRequestRepeatSeconds.
+            int repeatFrames = (int)Math.Round(60 * EventDialogController.EntityRequestRepeatSeconds);
+            for (int i = 0; i < repeatFrames - 2; i++) controller.Tick(Frame);
+            Assert.Equal(new ushort[] { 4 }, requested);
+            for (int i = 0; i < 4; i++) controller.Tick(Frame);
+            Assert.Equal(new ushort[] { 4, 4 }, requested);
+
+            // It arrives: the next one missing is asked for on the next frame.
+            Arrive(Fourth);
+            controller.Tick(Frame);
+            Assert.Equal(new ushort[] { 4, 4, 2 }, requested);
+
+            // Nothing else comes: 2 is asked for again until the timeout, then the two still missing together as the
+            // event starts.
+            int waited = 0;
+            while (!controller.IsActive && waited++ < 600) controller.Tick(Frame);
+            Assert.True(controller.IsActive);
+            Assert.InRange(waited, 60 * EventDialogController.EntityWaitSeconds - 2, 60 * EventDialogController.EntityWaitSeconds + 2);
+            Assert.Equal(new ushort[] { 2, 3 }, requested.Skip(requested.Count - 2));
+            Assert.All(requested.Skip(2).SkipLast(1), index => Assert.Equal(2, index));
+            Assert.InRange(requested.Count(i => i == 2), 3, 5); // the first ask, about two repeats in 1.5 s, the timeout's
+        }
+
+        /// <summary>
         /// The Southern San d'Oria intro (230, event 503) as the maintainer's retail recording showed it (2026-09-30): it
         /// comes with the zone, its NPCs arrive seconds later (the start waits for them, and one arriving after the start
         /// still joins the event with the place its script gave it), the narration shows on the screen in the event message

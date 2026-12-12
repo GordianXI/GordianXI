@@ -106,14 +106,15 @@ namespace Gordian.Engine.Tests.Events
                 (kind, id) => (kind, id) == ((byte)'3', 2541) ? "elite Training: Introduction" : null);
             var message = EventMessageDecoder.Decode(raw);
 
-            var (_, choices) = EventMessageFormatter.FormatRichQuery(message, context, quoteKeyItems: true);
-            Assert.Equal("\"Elite Training: Introduction\"(100).", choices[1].Text);
-            var keyItem = Assert.Single(choices[1].Runs);
+            var (_, options) = EventMessageFormatter.FormatQueryOptions(message, context);
+            var choice = options[1].Text;
+            Assert.Equal("\"Elite Training: Introduction\"(100).", choice.Text);
+            var keyItem = Assert.Single(choice.Runs);
             Assert.Equal((0, 30, ChatLogRunCategory.KeyItem), (keyItem.Start, keyItem.Length, keyItem.Category));
             Assert.Equal(StockUiTextColors.ForCategory(ChatLogRunCategory.KeyItem), keyItem.Color);
 
             // The log keeps the name without quotes ("Obtained key item: Blue acidity tester.").
-            Assert.Equal("Elite Training: Introduction(100).", EventMessageFormatter.FormatRichQuery(message, context).Choices[1].Text);
+            Assert.Equal("Elite Training: Introduction(100).", EventMessageFormatter.FormatLines(message, context)[2]);
         }
 
         [Fact]
@@ -128,8 +129,8 @@ namespace Gordian.Engine.Tests.Events
             Assert.Equal(new[] { "Obtained: Fire Crystal.", "Gemini gets 2 of Zeruhn Report." }, lines.Select(l => l.Text));
             Assert.Equal((10, 12, ChatLogRunCategory.Item), lines[0].Runs.Select(r => (r.Start, r.Length, r.Category)).Single());
             // Retail on local LSB (2026-12-04): the item's name green, the key item's lavender blue; names and numbers keep the line's.
-            Assert.Equal(new Gordian.Core.Resources.Ui.UiColor(0x50, 0x80, 0x14, 0x80), lines[0].Runs[0].Color);
-            Assert.Equal(new Gordian.Core.Resources.Ui.UiColor(0x52, 0x4F, 0x80, 0x80), lines[1].Runs[2].Color);
+            Assert.Equal(new Gordian.Core.Resources.Ui.UiColor(0x41, 0x80, 0x02, 0x80), lines[0].Runs[0].Color);
+            Assert.Equal(new Gordian.Core.Resources.Ui.UiColor(0x41, 0x41, 0x80, 0x80), lines[1].Runs[2].Color);
             Assert.Null(lines[1].Runs[0].Color);
             Assert.Null(lines[1].Runs[1].Color);
             Assert.Equal(new[] { (0, 6, ChatLogRunCategory.Name), (12, 1, ChatLogRunCategory.Number), (17, 13, ChatLogRunCategory.KeyItem) },

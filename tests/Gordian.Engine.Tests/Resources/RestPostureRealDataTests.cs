@@ -81,26 +81,30 @@ namespace Gordian.Engine.Tests.Resources
         }
 
         /// <summary>
-        /// The first-person eye height is the eyelid joints' height in the idle (yalms, before the size scale), between the
-        /// head joint and the top of the head.
+        /// The first-person eye height (#933) is retail's per race (yalms, before the size scale); without its race the same
+        /// model falls back to its eyelid joints in the idle, between the head joint and the top of the head.
         /// </summary>
         [Theory]
-        [InlineData(CharacterRace.HumeMale, 1.657f)]
-        [InlineData(CharacterRace.HumeFemale, 1.544f)]
-        [InlineData(CharacterRace.ElvaanMale, 1.943f)]
-        [InlineData(CharacterRace.ElvaanFemale, 1.801f)]
-        [InlineData(CharacterRace.TaruMale, 0.708f)]
-        [InlineData(CharacterRace.TaruFemale, 0.708f)]
-        [InlineData(CharacterRace.Mithra, 1.535f)]
-        [InlineData(CharacterRace.Galka, 2.138f)]
-        public void FirstPersonEye_IsAtTheEyelids(CharacterRace race, float expected)
+        [InlineData(CharacterRace.HumeMale, 1.649f, 1.657f)]
+        [InlineData(CharacterRace.HumeFemale, 1.531f, 1.544f)]
+        [InlineData(CharacterRace.ElvaanMale, 1.904f, 1.943f)]
+        [InlineData(CharacterRace.ElvaanFemale, 1.795f, 1.801f)]
+        [InlineData(CharacterRace.TaruMale, 0.913f, 0.708f)]
+        [InlineData(CharacterRace.TaruFemale, 0.913f, 0.708f)]
+        [InlineData(CharacterRace.Mithra, 1.532f, 1.535f)]
+        [InlineData(CharacterRace.Galka, 2.095f, 2.138f)]
+        public void FirstPersonEye_IsTheRacesHeight_ElseAtTheEyelids(CharacterRace race, float expected, float eyelids)
         {
             var rm = Retail();
             if (rm == null) return;
             var model = Assemble(rm, race);
+            Assert.Equal(race, model.Race);
+            Assert.Equal(expected, FirstPersonEye.HeightOf(model)!.Value, 3);
+
+            model.Race = CharacterRace.Unknown;
             float? eye = FirstPersonEye.HeightOf(model);
             Assert.NotNull(eye);
-            Assert.Equal(expected, eye!.Value, 2);
+            Assert.Equal(eyelids, eye!.Value, 2);
 
             var idle = SkeletonPoseEvaluator.EvaluatePose(model.Skeleton!, model.Animations["idl"], 0f, true);
             float head = -idle.Translations[HeadLook.HeadJoint(model.Skeleton!)].Y;

@@ -73,6 +73,26 @@ namespace Gordian.Core.Network.Packets
         RuneFencer = 22
     }
 
+    /// <summary>
+    /// The three-letter job codes the chat commands take (<c>/sea</c>'s job filter, <c>/jobemote</c>): <c>war</c> ...
+    /// <c>run</c>, any case.
+    /// </summary>
+    public static class JobCodes
+    {
+        private static readonly System.Collections.Generic.Dictionary<string, JobId> Codes = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["war"] = JobId.Warrior, ["mnk"] = JobId.Monk, ["whm"] = JobId.WhiteMage, ["blm"] = JobId.BlackMage,
+            ["rdm"] = JobId.RedMage, ["thf"] = JobId.Thief, ["pld"] = JobId.Paladin, ["drk"] = JobId.DarkKnight,
+            ["bst"] = JobId.Beastmaster, ["brd"] = JobId.Bard, ["rng"] = JobId.Ranger, ["sam"] = JobId.Samurai,
+            ["nin"] = JobId.Ninja, ["drg"] = JobId.Dragoon, ["smn"] = JobId.Summoner, ["blu"] = JobId.BlueMage,
+            ["cor"] = JobId.Corsair, ["pup"] = JobId.Puppetmaster, ["dnc"] = JobId.Dancer, ["sch"] = JobId.Scholar,
+            ["geo"] = JobId.Geomancer, ["run"] = JobId.RuneFencer
+        };
+
+        /// <summary>The job a code names; false for anything else.</summary>
+        public static bool TryParse(string code, out JobId job) => Codes.TryGetValue(code ?? string.Empty, out job);
+    }
+
     #endregion
 
     #region Inbound Decoders (readonly ref struct)

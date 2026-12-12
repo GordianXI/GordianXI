@@ -453,7 +453,7 @@ namespace Gordian.App.Tests.Graphics
                 var menus = new StockUiMenuController { Library = library };
                 var dead = menus.OpenPinned(StockUiDeathMenu.MenuName, () => "59:30", StockUiDeathMenu.TimeLeftX);
                 Assert.NotNull(dead);
-                Assert.NotNull(menus.OpenYesNo(StockUiDeathMenu.RaiseQuestion, defaultYes: true, _ => { }));
+                Assert.NotNull(menus.OpenYesNoWindow(StockUiDeathMenu.RaiseMenu, null, defaultYes: true, _ => { }));
 
                 var layout = new StockUiLayout();
                 using var renderer = new StockUiRenderer(gd, framebuffer.OutputDescription);
@@ -691,7 +691,7 @@ namespace Gordian.App.Tests.Graphics
                     HasLinkshell = slot => slot == 1,
                 };
                 Assert.True(menus.OpenCommandMenu(new StockUiTargetContext(StockUiTargetKind.Self, 1, "Me")));
-                menus.Activate(); // Chat -> the chat-mode list
+                menus.Move(Gordian.Engine.Input.InputAction.MenuRight); // Chat ▶ -> the chat-mode list
                 Assert.Equal(2, menus.OpenMenus.Count);
                 menus.Move(Gordian.Engine.Input.InputAction.MenuDown); // Tell
 
@@ -726,13 +726,14 @@ namespace Gordian.App.Tests.Graphics
                 var below = Pixel(pixels, width, (int)placement.X + 4, (int)(placement.Y + command.Menu.Frame.Height) + 1);
                 Assert.True(below.G > below.B + 10, $"window plate extends past the composed frame: {below}");
 
-                // The tell partner's name is drawn after the red arrow (light glyph pixels right of x 81 on Tell's row).
+                // The tell partner's name is drawn after the red arrow (light glyph pixels right of x 81 on Tell's row), in pale
+                // gold (184, 183, 97) since #1066, so blue is not checked.
                 bool name = false;
                 int tellY = (int)modesPlacement.Y + 21 + 8;
                 for (int x = (int)modesPlacement.X + 101; x < (int)modesPlacement.X + 140 && !name; x++)
                 {
                     var p = Pixel(pixels, width, x, tellY);
-                    name = p.R > 180 && p.G > 180 && p.B > 180;
+                    name = p.R > 150 && p.G > 150;
                 }
                 Assert.True(name, "no tell partner name after the arrow");
 
@@ -1222,13 +1223,12 @@ namespace Gordian.App.Tests.Graphics
                 chat.Log.Add(new ChatLogLine(ChatLogChannel.Tell, "Cybin>> hello", t.AddSeconds(70)));
                 chat.CycleLogWindow();
                 chat.OpenFullLog();
-                chat.CycleLogWindow();
-                chat.CycleLogWindow();                                         // Window 1 -> Window 2 -> Say
+                chat.CycleLogWindow();                                         // Window 1 -> Say (one window: no Window 2 tab)
                 Assert.Equal(StockUiLogTab.Say, chat.FullLogTab);
 
                 using var renderer = new StockUiRenderer(gd, framebuffer.OutputDescription);
                 renderer.Begin(library);
-                int rows = StockUiChatWindow.DrawFullLog(renderer, library, logFont, chat, 8, height - 8, 600, 1, 2, null);
+                int rows = StockUiChatWindow.DrawFullLog(renderer, library, logFont, chat, 8, 22, height - 8, 600, 1, 2, null);
                 renderer.End(framebuffer, width, height);
                 Assert.True(rows > 20, $"{rows} rows");
 
@@ -1252,22 +1252,33 @@ namespace Gordian.App.Tests.Graphics
                 }
                 Assert.True(orange, "selected tab orange");
 
-                // The input line opened over the full log (#780) takes its bottom: the rows end above it, and the log is
-                // see-through: an empty spot of its body sits closer to the scene's colour than the opaque log's did.
+                // The input line opened over the full log (#780) takes its bottom: the rows end above it.
                 cl.Begin();
                 cl.SetFramebuffer(framebuffer);
                 cl.ClearColorTarget(0, new NeoVeldrid.RgbaFloat(0.2f, 0.19f, 0.18f, 1.0f));
                 cl.End();
                 gd.SubmitCommands(cl);
                 renderer.Begin(library);
-                int typingRows = StockUiChatWindow.DrawFullLog(renderer, library, logFont, chat, 8, height - 8, 600, 1, 2, null,
-                    bottomRoom: 23, seeThrough: true);
+                int typingRows = StockUiChatWindow.DrawFullLog(renderer, library, logFont, chat, 8, 22, height - 8, 600, 1, 2, null, bottomRoom: 23);
                 renderer.End(framebuffer, width, height);
                 Assert.Equal(rows - 1, typingRows); // 570 px tall: 34 rows, 33 above the line
-                var typing = ReadBack(gd, color, width, height);
+
+                // The full log is see-through (#780, #1083): an empty spot of its body sits closer to the scene's colour than
+                // the same frame drawn opaque.
+                cl.Begin();
+                cl.SetFramebuffer(framebuffer);
+                cl.ClearColorTarget(0, new NeoVeldrid.RgbaFloat(0.2f, 0.19f, 0.18f, 1.0f));
+                cl.End();
+                gd.SubmitCommands(cl);
+                renderer.Begin(library);
+                Assert.True(library.TryGetMenu(StockUiChatWindow.FullLogMenu, out var fullLogFrame));
+                renderer.DrawMenu(fullLogFrame, new StockUiPlacement(8, 22, 1, false), includeButtons: false, 600, opaqueBody: true, frameHeight: height - 30);
+                renderer.End(framebuffer, width, height);
+                var opaque = ReadBack(gd, color, width, height);
                 static int FromScene((byte R, byte G, byte B) p) => Math.Abs(p.R - 51) + Math.Abs(p.G - 48) + Math.Abs(p.B - 46);
-                var opaqueBody = Pixel(pixels, width, 500, 300);
-                var seeThroughBody = Pixel(typing, width, 500, 300);
+                // Sampled in the top third, the see-through part: lower down the body is opaque like retail's (#1083).
+                var seeThroughBody = Pixel(pixels, width, 500, 60);
+                var opaqueBody = Pixel(opaque, width, 500, 60);
                 Assert.True(FromScene(seeThroughBody) < FromScene(opaqueBody), $"see-through {seeThroughBody}, opaque {opaqueBody}");
                 framebuffer.Dispose(); color.Dispose(); cl.Dispose();
             }
@@ -1789,21 +1800,20 @@ namespace Gordian.App.Tests.Graphics
                 cl.End();
                 gd.SubmitCommands(cl);
 
-                // 208 pixels per yalm is the local player at ~6 yalms on a 1440-pixel screen (scale 2.67).
                 using var renderer = new StockUiRenderer(gd, framebuffer.OutputDescription);
                 renderer.Begin(library);
                 var pearl = StockUiNamePlates.PearlTint(0x8F, 0xDF, 0xCF);
-                StockUiNamePlates.DrawPlate(renderer, font, "Tarudrake", new NamePlateAnchor(1, new Vector2(170, 60), 6, 208),
+                StockUiNamePlates.DrawPlate(renderer, font, "Tarudrake", new NamePlateAnchor(1, new Vector2(170, 60), 6),
                     StockUiNamePlates.ColorOf(library, NamePlateColor.Anonymous), NamePlateIcon.Linkshell, pearl, false, width, height);
-                StockUiNamePlates.DrawPlate(renderer, font, "Selh'teus", new NamePlateAnchor(2, new Vector2(470, 60), 6, 208),
+                StockUiNamePlates.DrawPlate(renderer, font, "Selh'teus", new NamePlateAnchor(2, new Vector2(470, 60), 6),
                     StockUiNamePlates.ColorOf(library, NamePlateColor.Party), NamePlateIcon.None, null, false, width, height);
-                StockUiNamePlates.DrawPlate(renderer, font, "Cybin", new NamePlateAnchor(3, new Vector2(170, 170), 8, 156),
+                StockUiNamePlates.DrawPlate(renderer, font, "Cybin", new NamePlateAnchor(3, new Vector2(170, 170), 8),
                     StockUiNamePlates.ColorOf(library, NamePlateColor.Party), NamePlateIcon.NewPlayer, null, true, width, height);
-                StockUiNamePlates.DrawPlate(renderer, font, "Yoran-Oran", new NamePlateAnchor(4, new Vector2(470, 170), 12, 104),
+                StockUiNamePlates.DrawPlate(renderer, font, "Yoran-Oran", new NamePlateAnchor(4, new Vector2(470, 170), 12),
                     StockUiNamePlates.ColorOf(library, NamePlateColor.SeekingParty), NamePlateIcon.SeekingParty, null, false, width, height);
-                var rarab = StockUiNamePlates.DrawPlate(renderer, font, "Island Rarab", new NamePlateAnchor(5, new Vector2(170, 290), 20, 62),
+                var rarab = StockUiNamePlates.DrawPlate(renderer, font, "Island Rarab", new NamePlateAnchor(5, new Vector2(170, 290), 20),
                     StockUiNamePlates.ColorOf(library, NamePlateColor.UnclaimedMonster), NamePlateIcon.None, null, false, width, height);
-                StockUiNamePlates.DrawPlate(renderer, font, "A.M.A.N. Liaison", new NamePlateAnchor(6, new Vector2(470, 290), 7, 178),
+                StockUiNamePlates.DrawPlate(renderer, font, "A.M.A.N. Liaison", new NamePlateAnchor(6, new Vector2(470, 290), 7),
                     StockUiNamePlates.ColorOf(library, NamePlateColor.Npc), NamePlateIcon.Info, null, false, width, height);
                 Assert.NotNull(rarab);
                 var plate = rarab!.Value;
@@ -1872,9 +1882,9 @@ namespace Gordian.App.Tests.Graphics
                 using var renderer = new StockUiRenderer(gd, framebuffer.OutputDescription);
                 renderer.Begin(library);
                 var white = StockUiNamePlates.ColorOf(library, NamePlateColor.Player);
-                StockUiNamePlates.DrawPlate(renderer, font, "Behind", new NamePlateAnchor(1, new Vector2(80, 40), 6, 208, 0.5f),
+                StockUiNamePlates.DrawPlate(renderer, font, "Behind", new NamePlateAnchor(1, new Vector2(80, 40), 6, 0.5f),
                     white, NamePlateIcon.None, null, false, width, height);
-                StockUiNamePlates.DrawPlate(renderer, font, "Front", new NamePlateAnchor(2, new Vector2(240, 40), 6, 208, 0.2f),
+                StockUiNamePlates.DrawPlate(renderer, font, "Front", new NamePlateAnchor(2, new Vector2(240, 40), 6, 0.2f),
                     white, NamePlateIcon.None, null, false, width, height);
                 renderer.DrawText(font, "Overlay", 330, 30, 2.0f, white);
                 renderer.End(framebuffer, width, height);

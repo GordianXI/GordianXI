@@ -137,14 +137,39 @@ namespace Gordian.Core.Animation
         /// <summary>The state routines by state, so the names are not built on each state change.</summary>
         private static readonly string[] StateEntryRoutines = { "init", "ini1", "ini2", "ini3" };
 
+        /// <summary>The key of a character model's NPC idle (<c>EntityModelLoader.ApplyNpcMotionSet</c>, #967).</summary>
+        public const string NpcIdleClip = "npc:idl";
+
+        /// <summary>The key of a character model's NPC walk (<c>EntityModelLoader.ApplyNpcMotionSet</c>, #967).</summary>
+        public const string NpcWalkClip = "npc:wlk";
+
+        /// <summary>The key of a character model's NPC run (<c>EntityModelLoader.ApplyNpcMotionSet</c>, #967).</summary>
+        public const string NpcRunClip = "npc:run";
+
+        /// <summary>
+        /// A character model's stance on its race's NPC motion set (#967): a race-model NPC sent with sub-animation 1 (the
+        /// low two bits, <see cref="StateWithoutTransitionBit"/> aside: LandSandBoat sends Gondebaud as 5) idles, walks and
+        /// runs on <see cref="NpcIdleClip"/>, <see cref="NpcWalkClip"/> and <see cref="NpcRunClip"/> instead of the race's
+        /// own clips. Retail (Southern San d'Oria, Gondebaud, 2026-12-09, the capture plugin on local LandSandBoat): with
+        /// sub-animation 1 his idle is <c>idl0</c> looping every 93 ticks, in a stance near his talk clips'; sent 0 after a
+        /// zone-in, it is the race's 128-tick <c>idl0</c>, turned to his side. Changing it without a respawn changed nothing
+        /// there; here the next update applies it. A player has no sub-animation (only S2C 0x00E sets it), so this is only
+        /// ever an NPC. LandSandBoat's NPC data sends 1 to 2,305 race-model NPCs and 0 to 4,760 (2026-12-09).
+        /// *Inference*: that the walk and run come with the idle, from the same file under the same names.
+        /// </summary>
+        public const byte NpcMotionStance = 1;
+
         /// <summary>
         /// Resolves the effective stance index (0 = default, 1 = alternate/standing/defense, 2 = submerged/specialized)
-        /// based on the model's available animation clips and the entity's network AnimationSub byte.
+        /// based on the model's available animation clips and the entity's network AnimationSub byte. A character model
+        /// has one other stance, <see cref="NpcMotionStance"/>.
         /// </summary>
         public static byte ResolveEffectiveStance(EntityModel model, byte animationSub)
         {
             if (model == null || model.Animations.Count == 0) return 0;
             var anims = model.Animations;
+
+            if (model.IsCharacter) return (animationSub & 0x03) == 1 && anims.ContainsKey(NpcIdleClip) ? NpcMotionStance : (byte)0;
 
             // 0. State-driven models (the crafting furnaces): their state routines pick the stance, not a family pattern.
             if (IsStateDriven(model)) return ResolveStateDrivenStance(model, animationSub);
@@ -249,6 +274,20 @@ namespace Gordian.Core.Animation
                 };
             }
 
+            // A race-model NPC on its NPC motion set: its idle, walk and run, the race's own clips for the rest.
+            if (model.IsCharacter)
+            {
+                AnimationClip? npcClip = stanceIndex != NpcMotionStance ? null : category switch
+                {
+                    AnimationCategory.Idle => TryGetClip(anims, NpcIdleClip),
+                    AnimationCategory.Walk => TryGetClip(anims, NpcWalkClip),
+                    AnimationCategory.Run => TryGetClip(anims, NpcRunClip),
+                    _ => null,
+                };
+                if (npcClip != null) return npcClip;
+                stanceIndex = 0;
+            }
+
             // Stance 1: Alternative / Flying / Second Form
             if (stanceIndex == 1)
             {
@@ -304,7 +343,8 @@ namespace Gordian.Core.Animation
         /// </summary>
         public static AnimationClip? ResolveTransitionClip(EntityModel model, byte fromStance, byte toStance)
         {
-            if (model == null || model.Animations.Count == 0 || fromStance == toStance) return null;
+            // A character model changes between its own clips and its NPC motion set by blending.
+            if (model == null || model.Animations.Count == 0 || fromStance == toStance || model.IsCharacter) return null;
             var anims = model.Animations;
 
             // Transition 0 -> 1 (e.g. Quadruped to Biped, Out to In Shell, Normal to Open Mouth)

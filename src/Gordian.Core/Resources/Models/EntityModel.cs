@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using Gordian.Core.Resources.Graphics;
+using Gordian.Core.Resources.Tables;
 
 namespace Gordian.Core.Resources.Models
 {
@@ -142,6 +143,13 @@ namespace Gordian.Core.Resources.Models
         /// </summary>
         public bool IsCharacter { get; set; }
 
+        /// <summary>
+        /// The race a player character model was assembled for (<c>AssembleCharacter</c>), or
+        /// <see cref="CharacterRace.Unknown"/> for a fixed model. The first-person eye takes its race's height (#933,
+        /// <c>FirstPersonEye</c>).
+        /// </summary>
+        public CharacterRace Race { get; set; }
+
         /// <summary>The model's blur aura (Section 0x5E: avatars, Prime avatars), or null when it has none (#82).</summary>
         public BlurAura? BlurAura { get; set; }
 
@@ -151,6 +159,13 @@ namespace Gordian.Core.Resources.Models
         /// xi-tools <c>docs/gear/pose.md</c> notes the client applies the <c>info</c> scale (scale / 100) to an actor.
         /// </summary>
         public float[]? SizeScales { get; set; }
+
+        /// <summary>
+        /// A player character's mount size class (#768): its race DAT's <c>info</c> byte 13, 1 for the Elvaan and the Galka,
+        /// 0 for every other race and model. A mount is drawn at its own <c>info</c> size for this class
+        /// (<see cref="SizeScaleFor"/>, <c>MountModels.MountScale</c>).
+        /// </summary>
+        public byte MountSizeClass { get; set; }
 
         /// <summary>
         /// The render scale for a size class (S2C 0x00E <c>GraphSize</c>: 0 small, 1 medium, 2 large, 3): <c>info</c> byte

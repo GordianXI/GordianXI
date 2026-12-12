@@ -272,6 +272,36 @@ namespace Gordian.Engine.Tests.Network
             Assert.True(list.IsComplete);
         }
 
+        /// <summary>
+        /// #1016: a shop sale (0x009 message 232) is retail's pale yellow line with the item's name in the item colour;
+        /// other system messages stay white.
+        /// </summary>
+        [Fact]
+        public void ShopSale_IsPaleYellow_OtherSystemMessagesWhite()
+        {
+            var parser = NewParser(out var dispatcher);
+            var actions = Gordian.Engine.Actions.PlayerActionService.ForParser(parser);
+            var chat = new Gordian.Engine.Ui.StockUiChat();
+            var lines = new List<Gordian.Engine.Ui.ChatLogLine>();
+            chat.Log.LineAdded += lines.Add;
+            chat.Attach(parser.ChatModule, parser.Party, parser.Combat, actions.Menus, _ => null);
+
+            byte[] Message(ushort id, string parameters)
+            {
+                var p = new byte[9 + parameters.Length + 1];
+                U16(p, 6, id);
+                Text(p, 9, parameters);
+                return p;
+            }
+
+            Receive(dispatcher, 0x009, Message(Gordian.Engine.Ui.StandardMessages.ShopSellMessage, "Para0 4112 Para1 2"));
+            Receive(dispatcher, 0x009, Message(117, string.Empty));
+
+            Assert.Equal(new[] { Gordian.Engine.Ui.ChatLogChannel.Echo, Gordian.Engine.Ui.ChatLogChannel.System }, lines.Select(l => l.Channel));
+            Assert.Equal(Gordian.Engine.Ui.ChatLogRunCategory.Item, Assert.Single(lines[0].Runs).Category);
+            Assert.Equal("Event skipped.", lines[1].Text);
+        }
+
         [Fact]
         public void BlacklistedPlayersMessagesAreDropped()
         {
@@ -544,6 +574,20 @@ namespace Gordian.Engine.Tests.Network
             Assert.Contains("Inventory (12)", result.Message);
         }
 
+        /// <summary>#1064: <c>/itemsearch</c> with no name is retail's command error and sends nothing.</summary>
+        [Fact]
+        public async Task ItemSearchCommand_WithoutAName_IsTheCommandError()
+        {
+            var sent = new List<byte[]>();
+            var parser = NewParser(out _, sent);
+            var actions = Gordian.Engine.Actions.PlayerActionService.ForParser(parser);
+
+            var result = await actions.ItemSearchAsync(" ");
+
+            Assert.Equal(Gordian.Engine.Actions.PlayerActionResultKind.CommandError, result.Kind);
+            Assert.Empty(sent);
+        }
+
         [Fact]
         public async Task BlacklistCommand_AddsAndListsFromTheState()
         {
@@ -559,8 +603,9 @@ namespace Gordian.Engine.Tests.Network
             var listed = await actions.BlacklistAsync("list");
             Assert.Contains("Ayame, Cybin", listed.Message);
 
-            var usage = await actions.BlacklistAsync("add");
-            Assert.Contains("Usage", usage.Message);
+            // Retail prints nothing for /blacklist foo (#1064).
+            Assert.Equal(string.Empty, (await actions.BlacklistAsync("add")).Message);
+            Assert.Equal(string.Empty, (await actions.BlacklistAsync("foo")).Message);
         }
     }
 }

@@ -146,6 +146,45 @@ namespace Gordian.Engine.Tests.Resources
         }
 
         /// <summary>
+        /// An item tag of kind 0x23 prints the item's log name, as retail does (#1033, retail client on local LSB 2026-12-10):
+        /// ITEM_OBTAINED (Southern San d'Oria 6439, "Obtained: 7F 80 01 {01 05 23 p0}.") reads "Obtained: Scroll of Instant
+        /// Warp." and "Obtained: Fighter's mask.", and the Sparks exchange's item rows (message 15548) read "Scroll of Instant
+        /// Warp. (10)", each choice knowing its item.
+        /// </summary>
+        [Fact]
+        public void ItemNameTag_PrintsTheLogName_AndQueryRowsKnowTheirItems()
+        {
+            var rm = Open();
+            if (rm == null) return;
+            var table = ZoneDialogTable.Parse(rm.LoadDatBytesByFileId(ZoneDialogTable.GetFileId(SouthernSandoria))!)!;
+            Gordian.Engine.Events.SimpleMessageContext Context(int[] numbers) =>
+                new(numbers, "Ledger", "", (kind, value) => Gordian.Engine.Events.EventMessageNames.Resolve(rm, kind, value));
+            Assert.Equal("Obtained: Scroll of Instant Warp.", Assert.Single(Gordian.Engine.Events.EventMessageFormatter.FormatLines(table.GetMessage(6439)!, Context(new[] { 4181 }))));
+            Assert.Equal("Obtained: Fighter's mask.", Assert.Single(Gordian.Engine.Events.EventMessageFormatter.FormatLines(table.GetMessage(6439)!, Context(new[] { 12511 }))));
+
+            // The rows name parameters 1, 2, ... and their costs parameters 16, 17, ...; the question the sparks held (0) and the
+            // most that may be spent (34).
+            var numbers = new int[40];
+            numbers[0] = 100000;
+            numbers[34] = 100000;
+            numbers[1] = 4181;
+            numbers[2] = 4182;
+            numbers[16] = 10;
+            numbers[17] = 10;
+            var (comments, choices) = Gordian.Engine.Events.EventMessageFormatter.FormatQueryOptions(table.GetMessage(15548)!, Context(numbers));
+            Assert.Equal("Exchange up to 100000 Spa. (Sparks: 100000)", Assert.Single(comments).Text);
+            Assert.Equal("Scroll of Instant Warp. (10)", choices[0].Text.Text);
+            Assert.Equal((ushort)4181, choices[0].ItemId);
+            Assert.Equal("Scroll of Instant Reraise. (10)", choices[1].Text.Text);
+            Assert.Equal((ushort)4182, choices[1].ItemId);
+            // The name is an item run (green); the rest of the row is not.
+            var run = Assert.Single(choices[0].Text.Runs, r => r.Category == Gordian.Engine.Ui.ChatLogRunCategory.Item);
+            Assert.Equal("Scroll of Instant Warp", choices[0].Text.Text.Substring(run.Start, run.Length));
+            Assert.Equal("None.", choices[^1].Text.Text);
+            Assert.Equal((ushort)0, choices[^1].ItemId);
+        }
+
+        /// <summary>
         /// YOU_LEARNED_TRUST (Southern San d'Oria 6502, "You learned Trust: {11 01}!"), with the numbers LandSandBoat's
         /// Gondebaud sends after a Valaineral cipher (0, 910), reads as retail prints it on local LSB (2026-12-03, #757).
         /// </summary>

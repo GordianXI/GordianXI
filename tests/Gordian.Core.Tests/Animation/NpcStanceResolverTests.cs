@@ -202,5 +202,66 @@ namespace Gordian.Core.Tests.Animation
             var single = CreateModelWithClips("idl0", "ded0");
             Assert.Equal("ded0", NpcStanceResolver.ResolveTargetClip(single, AnimationCategory.Death, 0)!.Name);
         }
+
+        /// <summary>
+        /// A character model with its race's NPC motion set: the clips a loader would give it, the NPC set's keyed under
+        /// <see cref="NpcStanceResolver.NpcIdleClip"/> and the rest, with the clips' own names.
+        /// </summary>
+        private static EntityModel CreateCharacterWithNpcSet(bool withNpcSet = true)
+        {
+            var model = CreateModelWithClips("idl", "wlk", "run", "btl", "mvb", "ded", "gdm1", "sp00");
+            model.IsCharacter = true;
+            if (!withNpcSet) return model;
+            model.Animations[NpcStanceResolver.NpcIdleClip] = new AnimationClip { Name = "idl", NumFrames = 15, KeyFrameDuration = 0.3f };
+            model.Animations[NpcStanceResolver.NpcWalkClip] = new AnimationClip { Name = "wlk", NumFrames = 17, KeyFrameDuration = 0.5f };
+            model.Animations[NpcStanceResolver.NpcRunClip] = new AnimationClip { Name = "run", NumFrames = 11, KeyFrameDuration = 0.5f };
+            return model;
+        }
+
+        /// <summary>
+        /// #967: a race-model NPC sent with sub-animation 1 (5 with the spawn bit, as LandSandBoat sends Gondebaud) stands on
+        /// its NPC motion set; 0, 2, 3 and 4 keep the race's own.
+        /// </summary>
+        [Theory]
+        [InlineData(1, NpcStanceResolver.NpcMotionStance)]
+        [InlineData(5, NpcStanceResolver.NpcMotionStance)]
+        [InlineData(0, 0)]
+        [InlineData(4, 0)]
+        [InlineData(2, 0)]
+        [InlineData(3, 0)]
+        public void ResolveEffectiveStance_Character_TakesTheNpcSetOnSubAnimation1(byte sub, byte expected)
+        {
+            Assert.Equal(expected, NpcStanceResolver.ResolveEffectiveStance(CreateCharacterWithNpcSet(), sub));
+        }
+
+        /// <summary>A character model without an NPC motion set (a race with none) stays on its own clips.</summary>
+        [Fact]
+        public void ResolveEffectiveStance_CharacterWithoutNpcSet_StaysOnStance0()
+        {
+            Assert.Equal(0, NpcStanceResolver.ResolveEffectiveStance(CreateCharacterWithNpcSet(withNpcSet: false), 1));
+        }
+
+        /// <summary>
+        /// #967: on the NPC stance the idle, walk and run are the NPC set's (named as the race's, as retail reports them), and
+        /// everything else, the battle stance, strafing and death among them, the race's own. The stance-1 lists of the
+        /// monster families are not used: they would walk a character on its 2-frame <c>gdm1</c>. No transition clip.
+        /// </summary>
+        [Fact]
+        public void ResolveTargetClip_CharacterOnNpcStance_PlaysTheNpcSetForIdleWalkAndRun()
+        {
+            var model = CreateCharacterWithNpcSet();
+            byte stance = NpcStanceResolver.NpcMotionStance;
+            Assert.Same(model.Animations[NpcStanceResolver.NpcIdleClip], NpcStanceResolver.ResolveTargetClip(model, AnimationCategory.Idle, stance));
+            Assert.Same(model.Animations[NpcStanceResolver.NpcWalkClip], NpcStanceResolver.ResolveTargetClip(model, AnimationCategory.Walk, stance));
+            Assert.Same(model.Animations[NpcStanceResolver.NpcRunClip], NpcStanceResolver.ResolveTargetClip(model, AnimationCategory.Run, stance));
+            Assert.Equal("idl", NpcStanceResolver.ResolveTargetClip(model, AnimationCategory.Idle, stance)!.Name);
+            Assert.Same(model.Animations["btl"], NpcStanceResolver.ResolveTargetClip(model, AnimationCategory.Combat, stance));
+            Assert.Same(model.Animations["mvb"], NpcStanceResolver.ResolveTargetClip(model, AnimationCategory.MoveBackward, stance));
+            Assert.Same(model.Animations["ded"], NpcStanceResolver.ResolveTargetClip(model, AnimationCategory.Death, stance));
+            Assert.Same(model.Animations["idl"], NpcStanceResolver.ResolveTargetClip(model, AnimationCategory.Idle, 0));
+            Assert.Same(model.Animations["wlk"], NpcStanceResolver.ResolveTargetClip(model, AnimationCategory.Walk, 0));
+            Assert.Null(NpcStanceResolver.ResolveTransitionClip(model, 0, stance));
+            Assert.Null(NpcStanceResolver.ResolveTransitionClip(model, stance, 0));
+        }
     }
 }

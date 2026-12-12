@@ -200,7 +200,7 @@ namespace Gordian.Engine.Tests.Input
             var profile = InputProfile.CreateCompact();
             profile.MouseSensitivityY = 2.25f;
             profile.MouseSensitivityX = 1.75f;
-            profile.WalkSpeed = 30;
+            profile.RunSpeed = 60;
 
             string json = profile.SaveToJson(indented: true);
             var deserialized = InputProfile.FromJson(json);
@@ -208,7 +208,7 @@ namespace Gordian.Engine.Tests.Input
             Assert.Equal(profile.Name, deserialized.Name);
             Assert.Equal(profile.MouseSensitivityY, deserialized.MouseSensitivityY);
             Assert.Equal(profile.MouseSensitivityX, deserialized.MouseSensitivityX);
-            Assert.Equal(profile.WalkSpeed, deserialized.WalkSpeed);
+            Assert.Equal(profile.RunSpeed, deserialized.RunSpeed);
 
             Assert.True(deserialized.TryGetAction(new InputChord(GordianKey.W), out var actW));
             Assert.Equal(InputAction.MoveForward, actW);

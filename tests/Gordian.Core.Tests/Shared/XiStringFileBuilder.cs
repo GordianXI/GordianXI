@@ -14,14 +14,17 @@ namespace Gordian.Tests.Shared
     internal static class XiStringFileBuilder
     {
         /// <summary>A table whose row n is <paramref name="rows"/>[n].</summary>
-        public static byte[] Build(params string[] rows)
+        public static byte[] Build(params string[] rows) => BuildRaw(Array.ConvertAll(rows, Encoding.ASCII.GetBytes));
+
+        /// <summary>A table whose row n holds the bytes <paramref name="rows"/>[n] (format codes included).</summary>
+        public static byte[] BuildRaw(params byte[][] rows)
         {
             var data = new List<byte>();
             var offsets = new int[rows.Length];
             for (int i = 0; i < rows.Length; i++)
             {
                 offsets[i] = data.Count;
-                data.AddRange(Encoding.ASCII.GetBytes(rows[i]));
+                data.AddRange(rows[i]);
                 data.Add(0);
             }
             int dataStart = 0x38 + rows.Length * 12;

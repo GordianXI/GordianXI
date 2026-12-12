@@ -51,6 +51,12 @@ namespace Gordian.App.Audio
             _thread.Start();
         }
 
+        /// <summary>
+        /// Receives every chunk the mixer hands the device, on the mixing thread (the cutscene capture's audio,
+        /// <c>docs/events/capture-mode.md</c>); null when nothing records.
+        /// </summary>
+        internal Gordian.App.Capture.CaptureAudioRing? CaptureTap { get; set; }
+
         /// <summary>Whether a device opened and sound is heard.</summary>
         public bool IsAvailable { get; }
 
@@ -68,7 +74,8 @@ namespace Gordian.App.Audio
                     {
                         Mixer.Mix(chunk);
                         _output.Queue(chunk);
-                        Interlocked.Add(ref _mixedFrames, ChunkFrames);
+                        long first = Interlocked.Add(ref _mixedFrames, ChunkFrames) - ChunkFrames;
+                        CaptureTap?.Mixed(chunk, first, System.Diagnostics.Stopwatch.GetTimestamp());
                         continue;
                     }
                 }

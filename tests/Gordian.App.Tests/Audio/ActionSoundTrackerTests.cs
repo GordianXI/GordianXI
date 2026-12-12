@@ -577,8 +577,8 @@ namespace Gordian.App.Tests.Audio
             {
                 "caso" => new[] { new RoutineSoundCue(60, new[] { 21005 }, 0x02, Generator: "vsng") },
                 "atg0" => new[] { new RoutineSoundCue(0, new[] { 7007 }, 0x02, Generator: "gs00") },
-                // Yonin's cst0 (#876): the first tone's generator 2018 is spawned at tick 10 and killed two ticks later.
-                "yoni" => new[] { new RoutineSoundCue(10, new[] { 42018 }, 0x02, Generator: "2018"), new RoutineSoundCue(12, System.Array.Empty<int>(), 0x1E, Generator: "2018") },
+                // Yonin's cst0 (#876): the first tone's generator 2018 (life 160) is spawned at tick 10 and killed two ticks later.
+                "yoni" => new[] { new RoutineSoundCue(10, new[] { 42018 }, 0x02, Generator: "2018", FadeTicks: 160), new RoutineSoundCue(12, System.Array.Empty<int>(), 0x1E, Generator: "2018", FadeTicks: 160) },
                 _ => System.Array.Empty<RoutineSoundCue>(),
             });
 
@@ -681,7 +681,8 @@ namespace Gordian.App.Tests.Audio
 
         /// <summary>
         /// #876: a generator sound its action kills later is tagged with the actor, and the kill comes as a stop for that
-        /// actor and generator (the sound dies away rather than playing out its file, as in retail's Yonin).
+        /// actor and generator (the sound dies away rather than playing out its file, as in retail's Yonin), both carrying the
+        /// generator's life, over which the sound dies away.
         /// </summary>
         [Fact]
         public void GeneratorSound_KilledByItsAction_IsTaggedAndStopped()
@@ -689,8 +690,22 @@ namespace Gordian.App.Tests.Audio
             var tracker = NewSingerTracker();
             var pos = new Vector3(1, 0, 0);
             StepEvents(tracker, Actor(1, Fighter));
-            Assert.Equal(new[] { new ActionSoundEvent(42018, pos, Generator: "2018", Actor: 1) }, StepEvents(tracker, Actor(1, Fighter, "yoni", 1, 11)));
-            Assert.Equal(new[] { new ActionSoundEvent(0, pos, Stop: true, Generator: "2018", Actor: 1) }, StepEvents(tracker, Actor(1, Fighter, "yoni", 1, 13)));
+            Assert.Equal(new[] { new ActionSoundEvent(42018, pos, Generator: "2018", Actor: 1, FadeTicks: 160) }, StepEvents(tracker, Actor(1, Fighter, "yoni", 1, 11)));
+            Assert.Equal(new[] { new ActionSoundEvent(0, pos, Stop: true, Generator: "2018", Actor: 1, FadeTicks: 160) }, StepEvents(tracker, Actor(1, Fighter, "yoni", 1, 13)));
+        }
+
+        /// <summary>
+        /// #876: a killed generator's sound falls 50 dB over the generator's life: Yonin's 2018 (160 frames) 18.75 dB a second,
+        /// as retail's 18.5-19.3; a one-frame life is a cut; an unknown life keeps Yonin's measured fall.
+        /// </summary>
+        [Theory]
+        [InlineData(160, 18.75f)]
+        [InlineData(20, 150f)]
+        [InlineData(1, 3000f)]
+        [InlineData(0, GameAudioService.KilledSoundDefaultDecibelsPerSecond)]
+        public void KilledSound_FallsFiftyDecibelsOverTheGeneratorsLife(int life, float decibelsPerSecond)
+        {
+            Assert.Equal(decibelsPerSecond, GameAudioService.KilledSoundDecayRate(life), 3);
         }
 
         /// <summary>

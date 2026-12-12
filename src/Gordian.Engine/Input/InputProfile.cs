@@ -137,9 +137,6 @@ namespace Gordian.Engine.Input
             : new CameraAxisSettings(MouseSensitivityX, MouseSensitivityY);
 
         // Locomotion Settings
-        [JsonPropertyName("walkSpeed")]
-        public byte WalkSpeed { get; set; } = 25; // 2.5 yalms/sec
-
         [JsonPropertyName("runSpeed")]
         public byte RunSpeed { get; set; } = 50; // 5.0 yalms/sec
 
@@ -510,7 +507,6 @@ namespace Gordian.Engine.Input
             MouseSensitivityX = source.MouseSensitivityX;
             MouseSensitivityY = source.MouseSensitivityY;
             MouseWheelZoomStep = source.MouseWheelZoomStep;
-            WalkSpeed = source.WalkSpeed;
             RunSpeed = source.RunSpeed;
             TurnSpeedDegreesPerSec = source.TurnSpeedDegreesPerSec;
         }

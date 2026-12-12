@@ -99,13 +99,17 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal((3, 11), (palette.MacroSet, palette.SelectedButtonId));
             controller.Move(InputAction.MenuRight);
             Assert.Equal(12, palette.SelectedButtonId);
+            Assert.Equal(StockUiMacroMenus.EditTitle, palette.MacroHelpTitle); // an empty key
 
             controller.Activate(); // Alt2
             var editor = controller.Top!;
             Assert.Equal(StockUiMacroView.Editor, editor.MacroView);
             Assert.Equal(new MacroSlot(1, 3, MacroPalette.Alt, 1), editor.MacroSlot);
-            Assert.Equal(StockUiMacroMenus.EditorFirstLine, editor.SelectedButtonId);
+            Assert.Equal(StockUiMacroMenus.EditorPrev, editor.SelectedButtonId); // the cursor starts on Prev, as retail's (#1081)
 
+            controller.Move(InputAction.MenuDown);
+            Assert.Equal(StockUiMacroMenus.EditorTitle, editor.SelectedButtonId);
+            controller.Move(InputAction.MenuDown);
             controller.Activate(); // the first line
             Assert.True(controller.MacroField.IsOpen);
             Assert.Equal(StockUiMacroMenus.EditorFirstLine, editor.MacroFieldButton);
@@ -126,11 +130,18 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(StockUiMacroMenus.EditorTitle, editor.SelectedButtonId);
             controller.Activate();
             controller.MacroField.InsertText("Provoke!!");
+            Assert.Equal(StockUiMacroMenus.EditTitle, editor.MacroHelpTitle); // while typing
             controller.MacroField.HandleKey(GordianKey.Enter, InputModifiers.None);
             Assert.Equal("Provoke!", macros.Get(editor.MacroSlot).Title); // eight characters
+            // Enter goes on typing in the box below (#1081); Escape there keeps the line and leaves the cursor on it.
+            Assert.True(controller.MacroField.IsOpen);
+            Assert.Equal(StockUiMacroMenus.EditorFirstLine, editor.MacroFieldButton);
+            Assert.Equal("/ja \"Provoke\" <t>", controller.MacroField.Text);
+            controller.MacroField.HandleKey(GordianKey.Escape, InputModifiers.None);
+            Assert.Equal(StockUiMacroMenus.EditorFirstLine, editor.SelectedButtonId);
+            Assert.Equal("Provoke!", editor.MacroHelpTitle);
 
             // Line Edit: copy line 1, paste into line 2.
-            controller.Move(InputAction.MenuDown);
             Assert.True(controller.ToggleMacroOptions());
             Assert.Equal(StockUiMacroView.LineOptions, controller.Top!.MacroView);
             controller.Activate(); // Copy Line
@@ -167,6 +178,31 @@ namespace Gordian.Engine.Tests.Ui
             controller.Activate();
             Assert.True(macros.Get(new MacroSlot(1, 3, MacroPalette.Alt, 1)).IsEmpty);
             Assert.Null(notice);
+        }
+
+        [Fact]
+        public void Editor_EnterOnTheLastLineStopsTypingThere()
+        {
+            var ui = Load();
+            if (ui == null) return;
+            var macros = new MacroLibrary();
+            var controller = new StockUiMenuController { Library = ui, Macros = macros };
+            Assert.True(controller.Open(StockUiMacroMenus.Menu));
+            controller.Activate(); // Edit Macro
+            controller.Activate(); // book 1
+            controller.Activate(); // Confirm
+            controller.Activate(); // Ctrl1
+            var editor = controller.Top!;
+            for (int i = 0; i < 7; i++) controller.Move(InputAction.MenuDown); // Prev, the title, lines 1-6
+            int last = StockUiMacroMenus.EditorFirstLine + MacroLibrary.LinesPerMacro - 1;
+            Assert.Equal(last, editor.SelectedButtonId);
+            controller.Activate();
+            controller.MacroField.InsertText("/echo last");
+            controller.MacroField.HandleKey(GordianKey.Enter, InputModifiers.None);
+            // Retail on local LSB (2026-12-11, #1081): the field closes and the cursor stays on the line.
+            Assert.False(controller.MacroField.IsOpen);
+            Assert.Equal(last, editor.SelectedButtonId);
+            Assert.Equal("/echo last", macros.Get(editor.MacroSlot).Lines[^1]);
         }
 
         [Fact]

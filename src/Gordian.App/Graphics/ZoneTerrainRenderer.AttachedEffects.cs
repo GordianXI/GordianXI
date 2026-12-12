@@ -77,7 +77,7 @@ namespace Gordian.App.Graphics
                 bool played = _doorEffects.Play(caster.TransportId, caster.ServerId, request.Routine, _mapRoutines);
                 if (request.Routine is "open" or "clos")
                 {
-                    double now = System.Diagnostics.Stopwatch.GetTimestamp() * TimestampSeconds;
+                    double now = Gordian.Core.World.SceneClock.Seconds;
                     _doorAnimator?.SetOpen(caster.TransportId, request.Routine == "open", now);
                     played |= _doorAnimator != null;
                 }

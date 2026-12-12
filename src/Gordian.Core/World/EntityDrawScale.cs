@@ -20,7 +20,7 @@ namespace Gordian.Core.World
         /// Hume at 0.949 / 0.961 yalms in retail (#470), which the medium Galka byte 0.96 predicts (0.949) and the large one,
         /// 1.00, does not (0.975).
         /// PROVISIONAL: one NPC. A player's GraphSize past large (3, which the two-bit field allows) takes it too: a player
-        /// race DAT's byte 13 is 0 or 1, no size.
+        /// race DAT's byte 13 is 0 or 1, its mount size class (#768), not a size.
         /// </summary>
         public const byte MediumBuild = 1;
 

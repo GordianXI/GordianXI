@@ -156,6 +156,38 @@ namespace Gordian.Engine.Tests.Network
             Assert.True(self.IsSilent);
         }
 
+        /// <summary>
+        /// #1020: another player's facetarget comes from its 0x00D position update; the local player's own 0x00D leaves its
+        /// face target alone, which is its main target (set by the engine), not the server's echo of it.
+        /// </summary>
+        [Fact]
+        public void FaceTarget_OtherPlayersFromTheirUpdate_TheLocalPlayersLeftAlone()
+        {
+            var world = new WorldState();
+            var local = new LocalPlayerState { ServerId = 0x00010001 };
+            var dispatcher = new PacketDispatcher();
+            new EntityPacketModule(world, local, (c, e) => Task.CompletedTask).Register(dispatcher);
+
+            void SendPc(uint id, ushort index, ushort faceTarget)
+            {
+                byte[] payload = new byte[0x70];
+                BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(0, 4), id);
+                BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(4, 2), index);
+                payload[6] = (byte)EntityUpdateFlags.Position;
+                BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(20, 4), (uint)faceTarget << 17);
+                dispatcher.Dispatch(new PacketHeader(S2C_0x00D_CharPc.PacketId, (ushort)(payload.Length + 4), 1), payload);
+            }
+
+            SendPc(0x00010002, 1025, 1024);
+            Assert.True(world.TryGetByServerId(0x00010002, out var other));
+            Assert.Equal(1024, other!.FaceTargetIndex);
+
+            var self = new PlayerEntity(local.ServerId, 1024) { IsSpawned = true, FaceTargetIndex = 0x123 };
+            world.UpsertEntity(self);
+            SendPc(local.ServerId, 1024, 0);
+            Assert.Equal(0x123, self.FaceTargetIndex);
+        }
+
         private sealed class Harness
         {
             public readonly WorldState World = new();

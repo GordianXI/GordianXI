@@ -42,8 +42,9 @@ namespace Gordian.Engine.Ui
         CalledForHelp = 8,
 
         /// <summary>
-        /// #9 grey: a dead monster (#327). The only grey in the group (half-scale 64, 64, 64), right after the eight known
-        /// colours; that it is the one retail uses for the dead is probable, not captured.
+        /// #9 grey: a dead monster, pet or Trust (#327) and a KO'd player (#1022). The only grey in the group (half-scale 64, 64,
+        /// 64), right after the eight known colours; retail on local LandSandBoat (Bastok Mines, 2026-12-10) greys a KO'd
+        /// player's name, the player's own included, and a dead monster's alike.
         /// </summary>
         Dead = 9,
     }
@@ -170,8 +171,9 @@ namespace Gordian.Engine.Ui
         public static NamePlateColor Color(WorldEntity entity, NamePlateFlags flags, uint localServerId,
             IReadOnlyCollection<uint> ownPartyIds, IReadOnlyCollection<uint> claimGroupIds)
         {
-            // A dead monster's name greys out (#327; the death status, WorldEntity.IsDeadBattleEntity).
-            if (entity.IsDeadBattleEntity) return NamePlateColor.Dead;
+            // A dead monster's name greys out (#327; the death status, WorldEntity.IsDeadBattleEntity), and so does a KO'd
+            // player's, yours or another's (#1022).
+            if (entity.IsDeadBattleEntity || entity.IsKnockedOutPlayer) return NamePlateColor.Dead;
             if ((flags & NamePlateFlags.CalledForHelp) != 0) return NamePlateColor.CalledForHelp;
 
             if (entity.Type == EntityType.Monster)

@@ -29,6 +29,27 @@ namespace Gordian.Core.World
         /// <summary>The effect routine a geomancy model's <c>init</c> links (op 0x57): its bubble.</summary>
         public const string BubbleRoutine = "star";
 
+        /// <summary>
+        /// How long after another player's Indi- aura appears (S2C 0x00D) retail starts its bubble
+        /// (<see cref="BubbleRoutine"/>), in 60 Hz effect frames: 20 (0.33 s), the mean of three takes. Two retail cameras
+        /// watching a Tarutaru geomancer on local LSB (West Sarutabaruta, 2026-12-10, <c>ffxi rig</c>) got the aura flag with
+        /// the 0x028 finish and played <c>star</c>'s sound 7195 (its frame 70) and 7198 / 7204 (frame 120) at times that put
+        /// <c>star</c>'s start 0.45 s (Indi-Regen), 0.46 s (Indi-Fury) and 0.09 s (Indi-Regen) after the flag, both cameras
+        /// within 0.01 s of each other each time; a fourth take at night, timed by the flare alone, put it near 0.75 s.
+        /// GordianXI started <c>star</c> on the flag, so its flare came 0.2 to 0.45 s before retail's (#939).
+        /// PROVISIONAL: why retail waits, and why the wait varies, is not known (nothing in the
+        /// model's routines or the server explains it).
+        /// </summary>
+        public const int IndiAuraStartDelayFrames = 20;
+
+        /// <summary>
+        /// The same wait for the local player's own aura (S2C 0x037), longer than a watcher's: 48 frames (0.80 s). The
+        /// caster's own retail client, Indi-Regen and Indi-Fury in turn four times (Bibiki Bay, 2026-12-10), got the flag
+        /// with the 0x028 finish and played 7195 +1.97 s and 7198 / 7204 +2.79 s after it every time, a model already loaded
+        /// included (#939). PROVISIONAL, as <see cref="IndiAuraStartDelayFrames"/>.
+        /// </summary>
+        public const int OwnIndiAuraStartDelayFrames = 48;
+
         /// <summary>Whether <paramref name="modelId"/> is one of the geomancy models, of either set.</summary>
         public static bool IsBubbleModel(uint modelId) =>
             modelId - FirstSetStart < SetSize || modelId - SecondSetStart < SetSize;

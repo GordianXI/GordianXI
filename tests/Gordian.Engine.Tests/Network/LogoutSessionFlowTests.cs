@@ -227,7 +227,7 @@ namespace Gordian.Engine.Tests.Network
         [Fact]
         public void Router_RejectsABadLogoutArgument()
         {
-            Assert.Equal(ChatCommandResultKind.LocalNotice, ChatCommandRouter.Parse("/shutdown now").Kind);
+            Assert.Equal(ChatCommandResultKind.CommandError, ChatCommandRouter.Parse("/shutdown now").Kind);
         }
 
         [Theory]
@@ -243,6 +243,7 @@ namespace Gordian.Engine.Tests.Network
             var result = await f.Actions.ExecuteCommandAsync(input);
 
             Assert.True(result.Success);
+            Assert.Equal(string.Empty, result.Message); // only the server's countdown prints (#1063)
             byte[] packet;
             lock (f.Sent) packet = Assert.Single(f.Sent);
             Assert.Equal(0x0E7, BinaryPrimitives.ReadUInt16LittleEndian(packet) & 0x1FF);

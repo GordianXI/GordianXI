@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Gordian.Engine.Actions;
 using Gordian.Core.Config;
 using Gordian.Engine.Graphics;
+using Gordian.Core.Resources.Ui;
 using Gordian.Engine.Input;
 using Gordian.Core.Network;
 using Gordian.Core.Network.Packets;
@@ -418,9 +419,9 @@ namespace Gordian.Engine.Tests.Input
 
             controller.Update(TimeSpan.FromSeconds(1.0));
 
-            // Walk speed = 25 => 2.5 yalms/sec along +X
-            Assert.Equal(25, localEnt.Speed);
-            Assert.InRange(localEnt.Position.X, 2.49f, 2.51f);
+            // #1084: a third of the run (5.0 yalms/s) along +X, as retail walks
+            Assert.Equal(17, localEnt.Speed);
+            Assert.InRange(localEnt.Position.X, 1.66f, 1.68f);
         }
 
         [Fact]
@@ -575,14 +576,15 @@ namespace Gordian.Engine.Tests.Input
             localEnt.Position = Vector3.Zero;
             controller.CameraYaw = 0.0f;
 
-            // Strafe Right steps without turning; it must land on the side D (camera-relative right) runs to: -Z.
+            // Strafe Right steps without turning; it must land on the side D (camera-relative right) runs to: -Z, at the
+            // strafe speed (#1084).
             input.SetKeyDown(GordianKey.X);
             controller.Update(TimeSpan.FromSeconds(1.0));
 
             Assert.Equal(0, localEnt.Direction);
             Assert.Equal(LocomotionDirection.Right, localEnt.LocomotionDirection);
             Assert.InRange(localEnt.Position.X, -0.01f, 0.01f);
-            Assert.InRange(localEnt.Position.Z, -5.01f, -4.99f);
+            Assert.InRange(localEnt.Position.Z, -3.76f, -3.74f);
         }
 
         [Fact]
@@ -695,13 +697,13 @@ namespace Gordian.Engine.Tests.Input
         }
 
         /// <summary>
-        /// #746: in first person a heading the server sets (<c>setPos</c> with a rotation) turns the view at once, as
-        /// retail's does; in third person the camera keeps its angle.
+        /// #746, #1087: a heading the server sets (<c>setPos</c> with a rotation) puts the view behind it at once, as
+        /// retail's does, in first and third person.
         /// </summary>
         [Theory]
         [InlineData(CameraMode.FirstPerson, 270f)]
-        [InlineData(CameraMode.ThirdPersonOrbital, 10f)]
-        public void ServerHeading_TurnsTheFirstPersonView(CameraMode mode, float expectedYaw)
+        [InlineData(CameraMode.ThirdPersonOrbital, 270f)]
+        public void ServerHeading_PutsTheViewBehindThePlayer(CameraMode mode, float expectedYaw)
         {
             var (controller, _, _, _, localEnt) = CreateTestHarness();
             controller.CameraMode = mode;
@@ -715,22 +717,42 @@ namespace Gordian.Engine.Tests.Input
         }
 
         /// <summary>
-        /// #746: a heading that arrives as a correction (an S2C rotate-only move, an event's placement, a charm) turns the
-        /// first-person view too, not only one written straight onto the entity.
+        /// #746, #1087: a heading that arrives as a correction (an S2C placement or rotate-only move, an event's placement)
+        /// puts the view behind it too, not only one written straight onto the entity.
         /// </summary>
-        [Fact]
-        public void HeadingCorrection_TurnsTheFirstPersonView()
+        [Theory]
+        [InlineData(CameraMode.FirstPerson)]
+        [InlineData(CameraMode.ThirdPersonOrbital)]
+        public void HeadingCorrection_PutsTheViewBehindThePlayer(CameraMode mode)
         {
             var (controller, _, _, player, _) = CreateTestHarness();
-            controller.CameraMode = CameraMode.FirstPerson;
+            controller.CameraMode = mode;
             controller.CameraYaw = 10f;
             controller.Update(TimeSpan.FromMilliseconds(16));
 
-            player.RequestPositionCorrection(null, 192); // north
+            player.RequestPositionCorrection(new Vector3(1f, 0f, 1f), 192); // north
             controller.Update(TimeSpan.FromMilliseconds(16));
             controller.Update(TimeSpan.FromMilliseconds(16));
 
             Assert.Equal(270f, controller.CameraYaw, 1);
+        }
+
+        /// <summary>
+        /// #1087: while charmed the server steers the player with every update; the orbit camera is left where it is
+        /// rather than jumping behind each new heading.
+        /// </summary>
+        [Fact]
+        public void HeadingCorrection_WhileCharmed_LeavesTheOrbitCamera()
+        {
+            var (controller, _, _, player, localEnt) = CreateTestHarness();
+            controller.CameraYaw = 10f;
+            controller.Update(TimeSpan.FromMilliseconds(16));
+            ((PlayerEntity)localEnt).IsCharmed = true;
+
+            player.RequestPositionCorrection(new Vector3(1f, 0f, 1f), 192);
+            controller.Update(TimeSpan.FromMilliseconds(16));
+
+            Assert.Equal(10f, controller.CameraYaw, 1);
         }
 
         [Fact]
@@ -893,6 +915,27 @@ namespace Gordian.Engine.Tests.Input
 
             Assert.True(actionService.Menus.IsOpen);
             Assert.Equal(new[] { Gordian.Engine.Ui.StockUiSoundCue.TargetMenuOpen }, cues);
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void CancelInTheSubTargetCursor_PlaysTargetSelectionOnlyWithATargetHeld(bool targeted)
+        {
+            // Retail on local LSB, 2026-12-11 (#1073): Escape in the cursor plays se9 when it hands back a target, nothing without one.
+            var (controller, input, world, _, _, actionService) = CreateTestHarnessWithActionService();
+            controller.Update(TimeSpan.FromMilliseconds(16));
+            var (leftMob, _) = PlaceTwoMobs(controller, world);
+            if (targeted) actionService.SetTarget(leftMob);
+            Assert.True(actionService.BeginSubTarget("Dia", ActionTargetFlags.Enemy, _ => Task.FromResult(PlayerActionResult.Ok("", default))).Success);
+            var cues = new List<Gordian.Engine.Ui.StockUiSoundCue>();
+            actionService.Menus.SoundCue += cues.Add;
+
+            input.SetKeyDown(GordianKey.Escape);
+            controller.Update(TimeSpan.FromMilliseconds(16));
+
+            Assert.Null(actionService.SubTargeting);
+            Assert.Equal(targeted ? new[] { Gordian.Engine.Ui.StockUiSoundCue.TargetSelect } : Array.Empty<Gordian.Engine.Ui.StockUiSoundCue>(), cues);
         }
 
         [Fact]
@@ -1099,8 +1142,52 @@ namespace Gordian.Engine.Tests.Input
             controller.Update(TimeSpan.FromSeconds(1.0));
 
             Assert.Equal(LocomotionDirection.Backward, me.LocomotionDirection);
-            Assert.True(me.Position.Z < -3f, "Back while locked runs away from the target");
+            // #1084: retail backs away at its walk speed, a third of the run (5.0 yalms/s)
+            Assert.InRange(me.Position.Z, -1.68f, -1.66f);
             Assert.Equal(192, me.Direction);
+        }
+
+        /// <summary>
+        /// #1084: retail strafes round a locked-on target at 3.75 yalms/s whether walking or running and whatever the
+        /// server's speed (measured at 30, 50, 80 and 120).
+        /// </summary>
+        [Theory]
+        [InlineData(false, 50)]
+        [InlineData(true, 50)]
+        [InlineData(false, 80)]
+        public void Update_LockedOnAndStrafing_MovesAtTheFixedStrafeSpeed(bool walking, int speed)
+        {
+            var (controller, input, world, me, actionService, mob) = EngagedHarness(lockOn: true);
+            controller.CameraYaw = NorthYaw;
+            controller.SpeedOverride = (byte)speed;
+            me.Direction = 192;
+            input.IsWalking = walking;
+
+            input.SetKeyDown(GordianKey.D);
+            controller.Update(TimeSpan.FromSeconds(0.5));
+
+            float moved = new Vector2(me.Position.X, me.Position.Z).Length();
+            Assert.InRange(moved, (PlayerLocomotionController.StrafeSpeedYalms * 0.5f) - 0.01f, (PlayerLocomotionController.StrafeSpeedYalms * 0.5f) + 0.01f);
+            Assert.Equal(38, me.Speed);
+        }
+
+        /// <summary>#1084: backing away and walking follow the run speed at a third of it (retail at <c>!speed</c> 80: 2.67 yalms/s).</summary>
+        [Theory]
+        [InlineData(GordianKey.S, false)]
+        [InlineData(GordianKey.W, true)]
+        public void Update_LockedOn_BackingAwayAndWalkingAreAThirdOfTheRunSpeed(GordianKey key, bool walking)
+        {
+            var (controller, input, world, me, actionService, mob) = EngagedHarness(lockOn: true);
+            controller.CameraYaw = NorthYaw;
+            controller.SpeedOverride = 80;
+            me.Direction = 192;
+            input.IsWalking = walking;
+
+            input.SetKeyDown(key);
+            controller.Update(TimeSpan.FromSeconds(0.5));
+
+            Assert.InRange(MathF.Abs(me.Position.Z), (8f / 3f * 0.5f) - 0.01f, (8f / 3f * 0.5f) + 0.01f);
+            Assert.Equal(27, me.Speed);
         }
 
         [Fact]
@@ -1913,6 +2000,38 @@ namespace Gordian.Engine.Tests.Input
             Assert.Equal(controller.CameraYaw, last.CameraYaw);
             Assert.Equal(controller.CameraPitch, last.CameraPitch);
             Assert.Equal(controller.EffectiveCameraDistance, last.CameraDistance);
+        }
+
+        /// <summary>
+        /// #1029, #1030: with the Map window open the keypad's turn key pans the map (retail) and leaves the Map list's cursor
+        /// where it is; the character stays put.
+        /// </summary>
+        [Fact]
+        public void MapWindow_TakesTheKeypadsMovementKeys_ToPan()
+        {
+            var (controller, input, _, _, _, actionService) = CreateTestHarnessWithActionService();
+            controller.Profile.Bind(InputAction.TurnRight, new InputChord(GordianKey.NumPad6));
+            var menus = actionService.Menus;
+            menus.Library = UiResourceLibrary.FromDefinitions(new[]
+            {
+                Ui.StockUiMapTests.List(Engine.Ui.StockUiMenuEntries.MainMenu, 12),
+                Ui.StockUiMapTests.List(Engine.Ui.StockUiMap.MenuName, 1, 2, 3),
+            });
+            menus.CurrentZone = () => 50; // Aht Urhgan Whitegate has maps
+            controller.Update(TimeSpan.FromMilliseconds(16));
+            Assert.True(menus.OpenMainMenu());
+            menus.Top!.SelectedButtonId = 12;
+            menus.Activate();
+            var map = menus.MapWindow!;
+            int selected = map.SelectedButtonId;
+            float x = map.MapCenterX;
+
+            input.SetKeyDown(GordianKey.NumPad6);
+            controller.Update(TimeSpan.FromMilliseconds(100));
+            controller.Update(TimeSpan.FromMilliseconds(100));
+
+            Assert.True(map.MapCenterX > x, $"map centre {map.MapCenterX} from {x}");
+            Assert.Equal(selected, map.SelectedButtonId);
         }
     }
 }

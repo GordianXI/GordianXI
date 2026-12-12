@@ -109,7 +109,7 @@ namespace Gordian.App.Graphics
             UpdateMountEffects(camera, environment, entities, resourceManager, deltaSeconds);
             if (ActionEffectCount == 0) return;
 
-            float frames = Math.Clamp(deltaSeconds, 0.0f, 0.25f) * 60.0f;
+            float frames = Math.Clamp(deltaSeconds, 0.0f, EntityAnimationState.MaxFrameClaimSeconds) * 60.0f;
             float dayFraction = environment.TimeOfDayHours / 24.0f;
             Vector3 daylight = StrongestLight(environment);
             int dayOfWeek = CurrentDayOfWeek();
@@ -261,7 +261,7 @@ namespace Gordian.App.Graphics
 
         private void StartFileEffect(ActionAsset asset, ActionEffectEvent effect, ResourceManager resourceManager)
         {
-            var effects = resourceManager.GetSceneEffects(asset.FileId);
+            var effects = resourceManager.GetSceneEffects(asset.FileId, asset.EffectsDirectory);
             if (effects == null)
             {
                 GordianLog.Debug(LogCategories.Graphics, $"{asset} on {effect.ActorId:X8}: no generator this client draws.");
@@ -445,16 +445,18 @@ namespace Gordian.App.Graphics
             if (!_actorEffectMeshes.TryGetValue(player.Effects, out var byLayer)) return;
             foreach (var (layer, emitter) in player.Player.Instance.Emitters)
             {
-                if (emitter.Particles.Count == 0 || !byLayer.TryGetValue(layer, out var meshes)) continue;
+                // An emitter with nothing to draw yet still takes its size scale, which its children are laid out in (#941).
+                if ((emitter.Particles.Count == 0 && !ActorEffectScale.NamesAnActor(emitter.Template.Definition)) || !byLayer.TryGetValue(layer, out var meshes)) continue;
                 // A child generator rides its parent's attachment (the level up text's trail, #581 round 2).
                 var definition = player.Player.Instance.PlacementOf(emitter.Template);
                 Matrix4x4 frame;
                 float distance;
                 float spanLength = 1f;
                 float sizeScale = 1f;
+                float childLayout = 1f;
                 if (SceneEffectPlayer.IsCameraSpace(emitter.Template))
                 {
-                    frame = cameraToWorld;
+                    (frame, sizeScale) = CameraSpaceFrame(emitter.Template.Definition, definition, cameraToWorld, camera.NearClip, camera.ViewFieldOfView);
                     distance = 0.0f;
                 }
                 else
@@ -478,9 +480,13 @@ namespace Gordian.App.Graphics
                             anchors.TryGetValue(player.TargetId, out var target) ? target : null, placement);
                         frame = ActorScaledFrame(joint, placement, position);
                         sizeScale = ActorScaledSize(own, size, position);
+                        childLayout = ChildLayoutScale(size, position);
                     }
                     distance = Vector3.Distance(camera.Position, ParticleCentre(emitter, frame, spanLength));
                 }
+                // Its children are laid out in its particles' drawn size (#941).
+                emitter.SizeScale = childLayout;
+                if (emitter.Particles.Count == 0) continue;
                 foreach (var mesh in meshes) _effectDrawList.Add(new EffectDraw(mesh, distance, emitter, frame, Action: true, SpanLength: spanLength, SizeScale: sizeScale));
             }
         }

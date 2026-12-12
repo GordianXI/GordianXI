@@ -12,6 +12,7 @@ using Gordian.Core.Resources.Tables;
 using Gordian.Core.Resources.Ui;
 using Gordian.Engine.Actions;
 using Gordian.Engine.Tests.Actions;
+using Gordian.Engine.Input;
 using Gordian.Engine.Ui;
 using Xunit;
 
@@ -326,6 +327,32 @@ namespace Gordian.Engine.Tests.Ui
             h.Menus.Top.SelectedButtonId = 1;
             h.Menus.Activate();
             SpinUntil(() => h.HasSent($"remove 0 {Pollen - 512} False") && h.HasSent($"remove 3 {VenomShell - 512} False"));
+        }
+
+        [Fact]
+        public void RemoveAllYes_ThenOneEscapeClosesTheLearnedList()
+        {
+            // #945: after a stock Yes / No is answered, the next Escape acts on the window under it (no Escape is lost).
+            var h = new Harness();
+            var keys = new MenuKeyboard(h.Menus);
+            h.Level = 60;
+            h.Slots[0] = (byte)(Pollen - 512);
+            var slots = h.Menus.OpenSetSpells(null)!;
+            slots.SelectedButtonId = 2;
+            keys.Press(GordianKey.Enter);
+            var learned = h.Menus.Top!;
+            learned.FirstRow = 0;
+            learned.SelectedButtonId = 2; // (Remove All)
+            keys.Press(GordianKey.Enter);
+            Assert.Equal(StockUiMenuEntries.MessageYesNoMenu, h.Menus.Top!.Name);
+            h.Menus.Top.SelectedButtonId = 2;
+            keys.Press(GordianKey.Up, GordianKey.Enter); // Yes
+            SpinUntil(() => h.HasSent($"remove 0 {Pollen - 512} False"));
+            var under = h.Menus.Top!;
+            Assert.False(under.IsPrompt);
+            keys.Press(GordianKey.Escape);
+            Assert.DoesNotContain(under, h.Menus.OpenMenus);
+            Assert.Same(under.Parent, h.Menus.Top);
         }
 
         [Fact]

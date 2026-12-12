@@ -33,23 +33,22 @@ namespace Gordian.App
         {
             var logs = _viewModel.Logs;
             logs.OpenFolderRequested += path => _ = OpenLogsFolderAsync(path);
+            // Following scrolls the viewer's ScrollViewer to its end rather than calling ScrollIntoView on the last line:
+            // with tens of thousands of wrapped lines of varying height, ScrollIntoView realized and then recycled rows one
+            // by one for up to a minute on the UI thread, stalling the game loop with it (#1036).
+            ScrollViewer? LogScroll() => this.FindControl<ListBox>("LogLinesListBox")?.FindDescendantOfType<ScrollViewer>();
             logs.LinesAppended += () =>
             {
                 if (!logs.Follow) return;
-                Dispatcher.UIThread.Post(() =>
-                {
-                    var listBox = this.FindControl<ListBox>("LogLinesListBox");
-                    if (listBox != null && listBox.ItemCount > 0) listBox.ScrollIntoView(listBox.ItemCount - 1);
-                });
+                Dispatcher.UIThread.Post(() => LogScroll()?.ScrollToEnd());
             };
             logs.LinesReplaced += () => Dispatcher.UIThread.Post(() =>
             {
                 // Start every newly shown file or filter from the top, so a short file never keeps the long one's offset
                 // (and sits at the bottom); then follow to the newest line, which leaves a short file at the top.
-                var listBox = this.FindControl<ListBox>("LogLinesListBox");
-                if (listBox == null) return;
-                if (listBox.FindDescendantOfType<ScrollViewer>() is { } scroll) scroll.Offset = default;
-                if (logs.Follow && listBox.ItemCount > 0) listBox.ScrollIntoView(listBox.ItemCount - 1);
+                if (LogScroll() is not { } scroll) return;
+                scroll.Offset = default;
+                if (logs.Follow) scroll.ScrollToEnd();
             }, DispatcherPriority.Background);
             _viewModel.RecentStatusLines.CollectionChanged += (_, _) =>
                 Dispatcher.UIThread.Post(() => this.FindControl<ScrollViewer>("StatusHistoryScroll")?.ScrollToEnd());
@@ -85,7 +84,8 @@ namespace Gordian.App
             var listBox = this.FindControl<ListBox>("LogLinesListBox");
             var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
             if (listBox == null || clipboard == null) return;
-            var selected = listBox.SelectedItems?.OfType<LogLineItem>().ToList();
+            // A set: Ctrl+A on a large log selects tens of thousands of lines, and a list's Contains made Copy quadratic (#1036).
+            var selected = listBox.SelectedItems?.OfType<LogLineItem>().ToHashSet();
             var lines = selected is { Count: > 0 }
                 ? _viewModel.Logs.Lines.Where(selected.Contains)
                 : _viewModel.Logs.Lines;
@@ -200,12 +200,23 @@ namespace Gordian.App
             };
             _inputLoopTimer.Tick += OnInputLoopTick;
             _inputLoopTimer.Start();
+            // The game itself steps 30 times a second on the game loop's schedule (#964).
+            Gordian.App.Services.GameLoop.Start(RunGameStep);
+            // Capture mode: the capturing viewport runs the game step and the input tick once per frame instead
+            // (docs/events/capture-mode.md), the step first as the game loop's would come before the input it follows.
+            if (Gordian.App.Capture.CaptureDriver.Current is { } capture) capture.GameTick = step =>
+            {
+                RunGameStep(step);
+                RunInputLoop(step);
+            };
         }
 
         protected override void OnUnloaded(RoutedEventArgs e)
         {
             _inputLoopTimer.Stop();
             _inputLoopTimer.Tick -= OnInputLoopTick;
+            Gordian.App.Services.GameLoop.Stop();
+            if (Gordian.App.Capture.CaptureDriver.Current is { } capture) capture.GameTick = null;
 
             _gamepadDriver.Dispose();
             _viewModel.Dispose();
@@ -244,6 +255,32 @@ namespace Gordian.App
                 elapsed = TimeSpan.FromMilliseconds(100);
             }
 
+            // In capture mode the capturing viewport runs this tick once per frame, with the frame's step.
+            if (Gordian.App.Capture.CaptureDriver.Current is { DrivesTicks: true }) return;
+            RunInputLoop(elapsed);
+        }
+
+        /// <summary>
+        /// One game step (#964): every session's event VM advances by <paramref name="step"/>, whole 60 Hz frames of the game
+        /// clock. The game loop runs it 30 times a second, or in capture mode the capturing viewport once per presented frame.
+        /// </summary>
+        private static void RunGameStep(TimeSpan step)
+        {
+            foreach (var session in SessionRegistry.Default.ActiveSessions)
+            {
+                using (Gordian.Core.Diagnostics.GordianLog.BeginScope(session.LogScope))
+                {
+                    session.StepGame(step);
+                }
+            }
+        }
+
+        /// <summary>
+        /// One input-loop tick: polls the gamepad and runs every session's update by <paramref name="elapsed"/>. The 16 ms
+        /// timer runs it, or in capture mode the capturing viewport, once per presented frame.
+        /// </summary>
+        private void RunInputLoop(TimeSpan elapsed)
+        {
             // The gamepad drives one character: the one in the focused viewport window (main or popped out), else the
             // one in the viewport focused last (#150). Every other character gets a disconnected pad.
             var viewports = ViewportWindowManager.Default;

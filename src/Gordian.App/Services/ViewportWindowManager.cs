@@ -341,6 +341,8 @@ namespace Gordian.App.Services
             session.ActionService.PerformanceOverlayCommand = Gordian.App.Graphics.PerformanceOverlayModes.HandleCommand;
             // /coords drives the position overlay, also process-wide.
             session.ActionService.PositionOverlayCommand = Gordian.App.Graphics.PositionOverlay.HandleCommand;
+            // /capture exists only in capture mode (--capture, docs/events/capture-mode.md).
+            if (Gordian.App.Capture.CaptureDriver.Current is { } capture) session.ActionService.CaptureCommand = capture.HandleCommand;
             PostToUi(() =>
             {
                 _primaryViewModel.AddSession(session);

@@ -21,8 +21,9 @@ namespace Gordian.Engine.Ui
     /// image-6); a region lists its zones in <c>maplist</c>, each with its compact name (ROM/165/85) at the right ("Southern
     /// San d'Oria (SSandOria)", round 2 image-26), and a zone with more than one map its maps. Both lists sit on the chat log
     /// and write their rows in the log font (round 2 image-25). The map opens on the floor the character stands on
-    /// (<see cref="FloorOf"/>, #481), centred on the character with a red position dot where the map is calibrated. Retail
-    /// also writes the grid square under the help bar ("(F-10)"); GordianXI does not yet.
+    /// (<see cref="FloorOf"/>, #481), with the character's red marker where the map is calibrated. Retail opens it at twice
+    /// the covering size (<see cref="OpeningZoom"/>) with the character at <see cref="AnchorX"/> / <see cref="AnchorY"/> of the
+    /// window, and writes the grid square under the help bar (#1030). Markers (#1029) are <see cref="StockUiMapMarkers"/>.
     /// </summary>
     public static class StockUiMap
     {
@@ -36,11 +37,36 @@ namespace Gordian.Engine.Ui
         /// <summary>How far the map zooms in from covering the window.</summary>
         public const float MaxZoom = 4f;
 
+        /// <summary>
+        /// The zoom the window opens at (#1030): retail draws a 32 px grid square 240 screen px across at 1920 x 1080 when the
+        /// map opens (West Ronfaure and Southern San d'Oria, 2026-12-10, a fit of the map image to the screenshot: 7.5 screen
+        /// px per map px), twice the 3.75 that covers the window.
+        /// </summary>
+        public const float OpeningZoom = 2f;
+
+        /// <summary>
+        /// Where the character stands on the window when the map opens, as shares of its width and height (#1030): retail puts
+        /// the character at (754, 543) of 1920 x 1080 in both zones and after a relog (2026-12-10), left of the centre. A
+        /// marker's Check scrolls the map to put the marker there too. PROVISIONAL for other window shapes: seen at 16:9 only.
+        /// </summary>
+        public const float AnchorX = 0.393f, AnchorY = 0.503f;
+
+        /// <summary>A zone map image's size in map pixels (512 x 512).</summary>
+        public const float MapImageSize = 512f;
+
         /// <summary>Held zoom input multiplies the zoom by this much a second; a mouse wheel notch by <see cref="WheelZoomStep"/>.</summary>
         public const float ZoomPerSecond = 2.5f, WheelZoomStep = 1.25f;
 
-        /// <summary>Held pan input moves the view by this share of the map a second at the zoomed-out size (less when zoomed in).</summary>
-        public const float PanPerSecond = 0.5f;
+        /// <summary>
+        /// Held pan input moves the view by this share of the map a second at the zoomed-out size (less when zoomed in, so the
+        /// map moves as fast on the screen at any zoom). Retail's keypad pans its map 435-450 screen px a second at the opening
+        /// zoom at 1920 x 1080 (a second of keypad 6 and 0.6 s of keypad 2, West Ronfaure, 2026-12-10, #1030): 0.115 of the
+        /// 3840 px wide map a second, 0.23 at the covering size.
+        /// </summary>
+        public const float PanPerSecond = 0.23f;
+
+        /// <summary>The Region Info maps' pan speed (#488); guessed, retail's not measured.</summary>
+        public const float RegionPanPerSecond = 0.5f;
 
         public const string CurrentAreaLabel = "Current Area", CurrentAreaValue = "(Area)";
 
@@ -102,12 +128,6 @@ namespace Gordian.Engine.Ui
         /// <summary>What each Change Map list row opens.</summary>
         public IReadOnlyList<StockUiMapListEntry> MapEntries { get; internal set; } = Array.Empty<StockUiMapListEntry>();
 
-        /// <summary>
-        /// Whether the drawer should centre the map on the character the next time it knows the character's map point (set
-        /// when the window opens on the character's floor, #481; cleared once done or when another map is chosen).
-        /// </summary>
-        public bool MapCentreOnPlayer { get; set; }
-
         internal void PanMap(float dx, float dy)
         {
             MapCenterX += dx;
@@ -122,7 +142,8 @@ namespace Gordian.Engine.Ui
 
         internal void ResetMapView()
         {
-            MapCentreOnPlayer = false;
+            MapFocus = null;
+            MarkerPlacing = null;
             MapZoom = 1f;
             MapCenterX = MapCenterY = 0.5f;
         }
@@ -174,13 +195,14 @@ namespace Gordian.Engine.Ui
                 return null;
             }
             var menu = new StockUiOpenMenu(definition, from, Array.Empty<string>(), null) { MapZone = zone, MapNumbers = maps };
-            // The floor the character stands on (#481), centred on the character once the drawer knows where that is.
+            // The floor the character stands on (#481), with the character at retail's anchor (#1030) when it is on that map.
             int floor = CurrentMapFloor?.Invoke() ?? -1;
             for (int i = 0; i < maps.Count; i++)
             {
                 if (maps[i] == floor) menu.MapIndex = i;
             }
-            menu.MapCentreOnPlayer = true;
+            menu.MapFocus = PlayerMapPoint?.Invoke(zone, menu.MapNumber);
+            menu.MapZoom = StockUiMap.OpeningZoom;
             menu.SelectedButtonId = FirstSelectable(definition);
             PushOpen(menu);
             return menu;
@@ -212,10 +234,17 @@ namespace Gordian.Engine.Ui
                     Changed?.Invoke();
                     return;
                 }
+                if (map.MarkerPlacing is { } placing)
+                {
+                    // A marker being placed (#1029): the movement input moves it, about a grid square a second (retail).
+                    placing.U = Math.Clamp(placing.U + dx * StockUiMapMarkers.PlaceSpeed, 0, StockUiMap.MapImageSize);
+                    placing.V = Math.Clamp(placing.V + dy * StockUiMapMarkers.PlaceSpeed, 0, StockUiMap.MapImageSize);
+                    dx = dy = 0;
+                }
                 // A Region Info map keeps its zoom (round 1 of #488: retail pans it but cannot zoom).
                 float factor = MathF.Pow(StockUiMap.ZoomPerSecond, zoom) * MathF.Pow(StockUiMap.WheelZoomStep, wheel);
                 if (map.IsMapWindow) map.MapZoom = Math.Clamp(map.MapZoom * factor, 1f, StockUiMap.MaxZoom);
-                float speed = StockUiMap.PanPerSecond / map.MapZoom;
+                float speed = (map.IsMapWindow ? StockUiMap.PanPerSecond : StockUiMap.RegionPanPerSecond) / map.MapZoom;
                 map.PanMap(dx * speed, dy * speed);
             }
             Changed?.Invoke();

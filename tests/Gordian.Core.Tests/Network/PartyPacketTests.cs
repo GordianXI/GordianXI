@@ -408,6 +408,11 @@ namespace Gordian.Core.Tests.Network
             dispatcher.Dispatch(new PacketHeader(S2C_0x0C8_GroupTbl.PacketId, (ushort)(table.Length + 4), 2), table);
             Assert.DoesNotContain(party.Members, m => m.ServerId == 2002);
             Assert.Equal(4, party.Members.Count);
+
+            // HasMember (the compass's pink dots, #925) covers every party of the alliance and drops the leaver.
+            Assert.True(party.HasMember(1002) && party.HasMember(2001) && party.HasMember(3001));
+            Assert.False(party.HasMember(2002));
+            Assert.False(party.HasMember(0));
         }
 
         [Fact]

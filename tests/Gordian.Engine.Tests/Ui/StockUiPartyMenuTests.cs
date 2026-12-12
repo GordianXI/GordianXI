@@ -112,10 +112,14 @@ namespace Gordian.Engine.Tests.Ui
             }
         }
 
+        /// <summary>
+        /// #1077: Disband asks nothing, as retail's: the leader's breaks up the party and a member's leaves it at once, and the
+        /// menus close.
+        /// </summary>
         [Theory]
-        [InlineData(true, StockUiParty.LeaderDisbandButton, StockUiMenuController.DisbandPartyPrompt)]
-        [InlineData(false, StockUiParty.MemberDisbandButton, StockUiMenuController.LeavePartyPrompt)]
-        public async Task Disband_AsksFirst_ThenBreaksUpOrLeaves(bool leader, int button, string prompt)
+        [InlineData(true, StockUiParty.LeaderDisbandButton)]
+        [InlineData(false, StockUiParty.MemberDisbandButton)]
+        public void Disband_BreaksUpOrLeavesWithoutAsking(bool leader, int button)
         {
             var menus = Controller(new StockUiPartyContext(true, leader, 1, false));
             bool? sent = null;
@@ -127,21 +131,7 @@ namespace Gordian.Engine.Tests.Ui
             var list = OpenParty(menus);
             while (list.SelectedButtonId != button) menus.Move(InputAction.MenuDown);
             menus.Activate();
-            Assert.True(menus.Top!.IsPrompt);
-            Assert.Equal(prompt, menus.Top.Message);
-            Assert.Null(sent);
 
-            // No (the default) sends nothing; Yes sends.
-            menus.CloseTop();
-            await Task.Delay(20, TestContext.Current.CancellationToken);
-            Assert.Null(sent);
-
-            menus.Activate();
-            menus.Move(InputAction.MenuUp); // Yes
-            menus.Activate();
-            // The prompt's answer resumes on the thread pool: wait for the send rather than a fixed 50 ms, which a busy
-            // test run can outlast.
-            Assert.True(SpinWait.SpinUntil(() => sent != null, TimeSpan.FromSeconds(10)));
             Assert.Equal(leader, sent);
             Assert.False(menus.IsOpen);
         }

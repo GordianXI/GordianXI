@@ -214,6 +214,30 @@ namespace Gordian.Engine.Events
         int SubMapNumber => 0;
 
         /// <summary>
+        /// Opcode 0x93 (XiEvents OpCodes/0x0093): opens the item window on <paramref name="itemId"/>, or closes it for 0 (the
+        /// Sparks exchange's "Are you sure" line, #1033). Default: nothing.
+        /// </summary>
+        void ShowItemInfo(ushort itemId) { }
+
+        /// <summary>
+        /// Opcode 0xB4 sub 0x0A (XiEvents OpCodes/0x00B4): opens the event timer window counting down from
+        /// <paramref name="frames"/> (60 a second), unless it is already open (#1035). Default: nothing.
+        /// </summary>
+        void OpenEventTimer(int frames) { }
+
+        /// <summary>Opcode 0xB4 sub 0x0B: closes the event timer window. Default: nothing.</summary>
+        void CloseEventTimer() { }
+
+        /// <summary>Opcode 0xB4 sub 0x0C: the event timer's frames left, 0 when it is not open. Default: 0.</summary>
+        int EventTimerFrames => 0;
+
+        /// <summary>
+        /// Opcode 0xB4 sub 0x06 with flag 0: answers the open query with the option under its cursor, as Confirm would (a timed
+        /// question running out, #1035). Default: nothing.
+        /// </summary>
+        void PressQuery() { }
+
+        /// <summary>
         /// Opcode 0x71 subs 0x10 / 0x12 (XiEvents OpCodes/0x0071, <c>CodeOPENPASSWIN</c>): opens the number input window for
         /// a number of up to <paramref name="maxDigits"/> digits (a treasure casket's two-digit combination). Default: none,
         /// so the input reads as cancelled.
@@ -277,6 +301,15 @@ namespace Gordian.Engine.Events
         /// Returns how many 60 Hz frames the task runs; 0 when the resource or routine is missing, so a wait on it ends at once.
         /// </summary>
         int StartSceneTask(int taskId, int fileId, string routine, uint casterServerId, uint targetServerId) => 0;
+
+        /// <summary>
+        /// Opcode 0x73: <paramref name="casterServerId"/> casts spell animation <paramref name="animation"/> (presentation
+        /// file 2800 + n) on <paramref name="targetServerId"/>, as an S2C 0x03A magic scheduler of type 0 plays it (server
+        /// ids; 0 = the local player). The event does not wait for it.
+        /// </summary>
+        void StartMagicTask(int animation, uint casterServerId, uint targetServerId)
+        {
+        }
 
         /// <summary>Opcode 0x52 (or the same task started again): stops the task's routine where it is.</summary>
         void StopSceneTask(int taskId)
@@ -410,6 +443,13 @@ namespace Gordian.Engine.Events
         int PlayEntityMotion(uint serverId, EventMotionSource source, int resource, string routine, uint targetServerId) => 0;
 
         /// <summary>
+        /// Opcodes 0x5B / 0x66, before the motion starts: reads the event motion DAT or motion package
+        /// <paramref name="resource"/> onto the entity (server id; 0 = the local player). True when the entity did not have
+        /// it yet in this event (the opcode then waits for the read, <c>EventVm.MotionResourceReadTicks</c>).
+        /// </summary>
+        bool LoadEntityMotion(uint serverId, EventMotionSource source, int resource) => false;
+
+        /// <summary>
         /// Opcode 0x6E: an entity (server id; 0 = the local player) plays an emote (the C2S 0x05D ids: 13 = clap), with
         /// the opcode's second byte as <paramref name="variant"/>. Returns how many 60 Hz frames it plays (0 when it has none).
         /// </summary>
@@ -432,5 +472,11 @@ namespace Gordian.Engine.Events
 
         /// <summary>A motion package of a player-model entity (0x66, XiEvents' ReadTpcEventMotionRes).</summary>
         Package,
+
+        /// <summary>
+        /// The entity's own turn routine (<c>@tl0</c> / <c>@tr0</c>) an event turn plays (#969): a body motion only, with
+        /// none of a scheduler routine's effects.
+        /// </summary>
+        Turn,
     }
 }

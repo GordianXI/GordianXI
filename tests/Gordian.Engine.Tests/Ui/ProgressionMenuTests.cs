@@ -362,7 +362,6 @@ namespace Gordian.Engine.Tests.Ui
             h.Menus.Activate(); // Commands Yes: the question in words, the cursor on No (retail client, 2026-11-07)
             var question = WaitForMessage(h, "Use 3 merit points to raise your \"Max HP\" by one level?");
             Assert.Equal(2, question.SelectedButtonId);
-            Assert.True(question.PromptTextLeft);
             question.SelectedButtonId = 1;
             h.Menus.Activate(); // Yes: sent, merit3 closes
             Assert.Equal((0x40, true), h.MeritSent.Task.Wait(10000) ? h.MeritSent.Task.Result : default);

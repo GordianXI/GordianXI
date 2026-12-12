@@ -35,6 +35,20 @@ namespace Gordian.Core.Tests.World
             Assert.Equal(0.0f, dayHour, 2);
         }
 
+        /// <summary>The calendar breakdown (#1062): 30-day months and 360-day years from C.E. 886, the weekday as <see cref="VanaTime.GetDayOfWeekIndex(DateTime)"/>.</summary>
+        [Theory]
+        [InlineData(0L, 886L, 1, 1, 0, 0, 0)]
+        [InlineData(29L * 86400 + 86399, 886L, 1, 30, 5, 23, 59)]
+        [InlineData(30L * 86400, 886L, 2, 1, 6, 0, 0)]
+        [InlineData(359L * 86400 + 3600, 886L, 12, 30, 7, 1, 0)]
+        [InlineData(360L * 86400, 887L, 1, 1, 0, 0, 0)]
+        public void VanaTime_GetDate_BreaksDownTheCalendar(long vanaSeconds, long year, int month, int day, int weekday, int hour, int minute)
+        {
+            Assert.Equal((year, month, day, weekday, hour, minute), VanaTime.GetDate(vanaSeconds));
+            var utc = DateTimeOffset.FromUnixTimeSeconds(1009810800L + vanaSeconds / 25).UtcDateTime;
+            Assert.Equal(weekday, VanaTime.GetDayOfWeekIndex(utc));
+        }
+
         [Fact]
         public void VanaTime_DayOfWeekIndex_StartsAtFiresdayAndAdvancesDaily()
         {
@@ -89,40 +103,6 @@ namespace Gordian.Core.Tests.World
             reportedWeather = string.Empty;
             world.UpdateWeather(2);
             Assert.Equal(string.Empty, reportedWeather);
-        }
-
-        [Fact]
-        public void VanaTime_CanonicalWeatherCategory_MapsElementalWeathersToCanonicalFour()
-        {
-            // Clear sky category
-            Assert.Equal("fine", VanaTime.GetCanonicalWeatherCategory("fine"));
-            Assert.Equal("fine", VanaTime.GetCanonicalWeatherCategory("wind"));
-            Assert.Equal("fine", VanaTime.GetCanonicalWeatherCategory("aura"));
-            Assert.Equal("fine", VanaTime.GetCanonicalWeatherCategory("ligt"));
-            Assert.Equal("fine", VanaTime.GetCanonicalWeatherCategory(null));
-            Assert.Equal("fine", VanaTime.GetCanonicalWeatherCategory("unknown_weather"));
-
-            // Sunshine category
-            Assert.Equal("suny", VanaTime.GetCanonicalWeatherCategory("suny"));
-            Assert.Equal("suny", VanaTime.GetCanonicalWeatherCategory("dryw"));
-            Assert.Equal("suny", VanaTime.GetCanonicalWeatherCategory("heat"));
-
-            // Overcast / Storm category
-            Assert.Equal("clod", VanaTime.GetCanonicalWeatherCategory("clod"));
-            Assert.Equal("clod", VanaTime.GetCanonicalWeatherCategory("rain"));
-            Assert.Equal("clod", VanaTime.GetCanonicalWeatherCategory("squl"));
-            Assert.Equal("clod", VanaTime.GetCanonicalWeatherCategory("snow"));
-            Assert.Equal("clod", VanaTime.GetCanonicalWeatherCategory("bliz"));
-            Assert.Equal("clod", VanaTime.GetCanonicalWeatherCategory("thdr"));
-            Assert.Equal("clod", VanaTime.GetCanonicalWeatherCategory("bolt"));
-            Assert.Equal("clod", VanaTime.GetCanonicalWeatherCategory("dust"));
-            Assert.Equal("clod", VanaTime.GetCanonicalWeatherCategory("sand"));
-            Assert.Equal("clod", VanaTime.GetCanonicalWeatherCategory("stom"));
-            Assert.Equal("clod", VanaTime.GetCanonicalWeatherCategory("dark"));
-            Assert.Equal("clod", VanaTime.GetCanonicalWeatherCategory("fogd"));
-
-            // Mist / Fog category
-            Assert.Equal("mist", VanaTime.GetCanonicalWeatherCategory("mist"));
         }
 
         [Fact]

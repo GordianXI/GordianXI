@@ -16,15 +16,15 @@ namespace Gordian.Engine.Ui
     /// 2026-10-05). It stays up while the character is dead: Cancel does not close it (the main menu can still open
     /// over it), and it closes when the character is raised, home-pointed or otherwise alive again.
     /// <para>
-    /// Confirming "Back to Home Point" asks "Return to home point?" (yes/no, No under the cursor) and on Yes sends C2S
-    /// 0x01A HomepointMenu with ActionBuf[0] = 0. A Raise or Tractor offer (S2C 0x0F9 type 1 or 2) opens a yes/no
-    /// prompt over it ("Accept Raise?" / "Accept Tractor?", Yes under the cursor); Yes and No send C2S 0x01A RaiseMenu or
+    /// Confirming "Back to Home Point" asks "Return to Home Point?" (yes/no, No under the cursor) and on Yes sends C2S
+    /// 0x01A HomepointMenu with ActionBuf[0] = 0. A Raise offer (S2C 0x0F9 type 1) opens the DAT's own Raise window,
+    /// <see cref="RaiseMenu"/>, over it ("Allow yourself to be revived?" in its frame art, Yes above No, Yes under the
+    /// cursor; help bar "Revival" / "Accept revival."); a Tractor offer (type 2) asks "Accept Tractor?" in the stock prompt
+    /// with No under the cursor (retail on local LandSandBoat, 2026-12-10, #1023). Yes and No send C2S 0x01A RaiseMenu or
     /// TractorMenu with 0 (accept) or 1 (decline). Cancel closes the prompt without answering, so the offer stays
-    /// open on the server; <c>/acceptraise</c> and <c>/accepttractor</c> answer it from the chat line. PROVISIONAL: the
-    /// home point confirmation, both prompts' wording and windows (the stock "comyn" prompt), and what the time
-    /// after "Time Left:" looks like are not checked against retail; XiPackets calls the Raise and Tractor windows
-    /// sub-menus of the home point menu, which no DAT window found so far matches. The Monstrosity variant is
-    /// "mp_dead" ("Time Limit:", Retry / Cancel), not driven.
+    /// open on the server; <c>/acceptraise</c> and <c>/accepttractor</c> answer it from the chat line. XiPackets calls the
+    /// Raise and Tractor windows sub-menus of the home point menu. The Monstrosity variant is "mp_dead" ("Time Limit:",
+    /// Retry / Cancel), not driven.
     /// </para>
     /// Protocol referenced from XiPackets (https://github.com/atom0s/XiPackets/tree/main/world/server/0x00F9,
     /// world/client/0x001A) and LandSandBoat (https://github.com/LandSandBoat/server, c2s/0x01a_action.cpp).
@@ -40,9 +40,19 @@ namespace Gordian.Engine.Ui
         /// <summary>Where the time left starts: just after the "Time Left:" title glyphs (they end at x 66).</summary>
         public const float TimeLeftX = 70;
 
-        public const string HomePointQuestion = "Return to home point?";
-        public const string RaiseQuestion = "Accept Raise?";
+        public const string HomePointQuestion = "Return to Home Point?";
         public const string TractorQuestion = "Accept Tractor?";
+
+        /// <summary>The question in the stock prompt when the DAT has no <see cref="RaiseMenu"/> (GordianXI wording).</summary>
+        public const string RaiseFallbackQuestion = "Allow yourself to be revived?";
+
+        /// <summary>
+        /// The Raise window: the English menu DAT's <c>resynus</c> (16,240 bottom left, 112 x 64; its frame art reads "Allow
+        /// yourself to be revived?" over two lines, Yes and No stacked; title 101 "Revival", help 407 / 408), the window retail
+        /// opens for a Raise offer (#1023; found with <c>GORDIAN_UI_DUMP_MENUS=*</c>, 2026-12-10). <c>resyn</c> is the same
+        /// window drawn with the non-English frame group.
+        /// </summary>
+        public const string RaiseMenu = "resynus";
 
         private readonly object _sync = new();
         private readonly StockUiMenuController _menus;
@@ -169,9 +179,12 @@ namespace Gordian.Engine.Ui
             if (previous != null) _menus.CloseMenu(previous);
             if (_window == null || !IsStillOpen(_window)) return; // Refresh opens it with the window.
 
-            string question = type == DeathMenuType.Tractor ? TractorQuestion : RaiseQuestion;
             StockUiOpenMenu? prompt = null;
-            prompt = _menus.OpenYesNo(question, defaultYes: true, answer => OnOfferAnswered(type, prompt, answer));
+            prompt = type == DeathMenuType.Tractor
+                ? _menus.OpenYesNo(TractorQuestion, defaultYes: false, answer => OnOfferAnswered(type, prompt, answer))
+                : _menus.OpenYesNoWindow(RaiseMenu, null, defaultYes: true, answer => OnOfferAnswered(type, prompt, answer))
+                    // A DAT without the Raise window still gets a question.
+                    ?? _menus.OpenYesNo(RaiseFallbackQuestion, defaultYes: true, answer => OnOfferAnswered(type, prompt, answer));
             lock (_sync) _offerPrompt = prompt;
         }
 

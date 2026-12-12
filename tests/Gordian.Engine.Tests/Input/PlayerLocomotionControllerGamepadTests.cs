@@ -206,7 +206,7 @@ namespace Gordian.Engine.Tests.Input
             _controller.CameraYaw = 0.0f;
             _profile.GamepadSettings.WalkTiltThreshold = 0.55f;
 
-            // 1. Deflection below 0.55 (e.g. 0.40) -> WalkSpeed (25, 2.5 yalms/sec)
+            // 1. Deflection below 0.55 (e.g. 0.40) -> walk, a third of the run (#1084: 1.67 yalms/sec)
             var walkPad = new GamepadState(
                 isConnected: true,
                 buttons: GamepadButton.None,
@@ -220,8 +220,8 @@ namespace Gordian.Engine.Tests.Input
 
             Assert.True(_world.TryGetByServerId(1001, out var ent));
             Assert.NotNull(ent);
-            Assert.Equal(25, ent.Speed); // 2.5 y/s
-            Assert.Equal(102.5f, ent.Position.X, 2);
+            Assert.Equal(17, ent.Speed); // 1.67 y/s
+            Assert.Equal(100f + (5f / 3f), ent.Position.X, 2);
 
             // 2. Deflection above 0.55 (e.g. 0.90) -> RunSpeed (50, 5.0 yalms/sec)
             var runPad = new GamepadState(
@@ -236,7 +236,7 @@ namespace Gordian.Engine.Tests.Input
             _controller.Update(TimeSpan.FromSeconds(1.0));
 
             Assert.Equal(50, ent.Speed);
-            Assert.Equal(107.5f, ent.Position.X, 2); // 102.5 + 5.0 = 107.5
+            Assert.Equal(105f + (5f / 3f), ent.Position.X, 2); // plus 5.0
         }
 
         [Fact]
@@ -397,7 +397,7 @@ namespace Gordian.Engine.Tests.Input
             Assert.Equal(100, ent.Speed);
             Assert.Equal(10.0f, ent.Position.X, 2);
 
-            // 2. Controller Walk: LeftStick tilt below threshold -> should move at 5.0 yalms/sec (Speed 50)
+            // 2. Controller Walk: LeftStick tilt below threshold -> a third of the run, 3.33 yalms/sec (#1084)
             var walkPad = new GamepadState(
                 isConnected: true,
                 buttons: GamepadButton.None,
@@ -409,8 +409,8 @@ namespace Gordian.Engine.Tests.Input
             _inputState.SetGamepadState(walkPad);
             _controller.Update(TimeSpan.FromSeconds(1.0));
 
-            Assert.Equal(50, ent.Speed);
-            Assert.Equal(15.0f, ent.Position.X, 2); // 10.0 + 5.0 = 15.0
+            Assert.Equal(33, ent.Speed);
+            Assert.Equal(10.0f + (10f / 3f), ent.Position.X, 2);
 
             // 3. Disconnect pad, use Keyboard MoveForward (W) -> should also run at 10.0 yalms/sec
             _inputState.SetGamepadState(GamepadState.Disconnected);
@@ -418,14 +418,14 @@ namespace Gordian.Engine.Tests.Input
             _controller.Update(TimeSpan.FromSeconds(1.0));
 
             Assert.Equal(100, ent.Speed);
-            Assert.Equal(25.0f, ent.Position.X, 2); // 15.0 + 10.0 = 25.0
+            Assert.Equal(20.0f + (10f / 3f), ent.Position.X, 2); // plus 10.0
 
-            // 4. Keyboard with Walk toggle active -> should walk at 5.0 yalms/sec
+            // 4. Keyboard with Walk toggle active -> walks at a third of the run, 3.33 yalms/sec
             _inputState.IsWalking = true;
             _controller.Update(TimeSpan.FromSeconds(1.0));
 
-            Assert.Equal(50, ent.Speed);
-            Assert.Equal(30.0f, ent.Position.X, 2); // 25.0 + 5.0 = 30.0
+            Assert.Equal(33, ent.Speed);
+            Assert.Equal(20.0f + (20f / 3f), ent.Position.X, 2); // plus 3.33
         }
 
         [Fact]

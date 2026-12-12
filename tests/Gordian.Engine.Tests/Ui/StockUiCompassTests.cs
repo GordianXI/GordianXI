@@ -1,6 +1,7 @@
 // tests/Gordian.Engine.Tests/Ui/StockUiCompassTests.cs
 using System.Collections.Generic;
 using System;
+using System.Linq;
 using System.Numerics;
 using Gordian.Core.Resources.Tables;
 using Gordian.Core.World;
@@ -93,14 +94,42 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Null(StockUiCompass.DotOffset(12, 12, 0));
         }
 
-        [Fact]
-        public void Classify_ColoursNpcsMonstersAndPlayers()
+        [Theory]
+        [InlineData(EntityType.Npc, false, StockUiCompass.DotKind.Npc)]
+        [InlineData(EntityType.Door, false, StockUiCompass.DotKind.Npc)]
+        [InlineData(EntityType.Monster, false, StockUiCompass.DotKind.None)]       // retail draws no monster (#925)
+        [InlineData(EntityType.Player, false, StockUiCompass.DotKind.Player)]      // a stranger: blue
+        [InlineData(EntityType.Player, true, StockUiCompass.DotKind.PartyMember)]  // party or alliance: pink
+        [InlineData(EntityType.Pet, false, StockUiCompass.DotKind.Pet)]            // a stranger's automaton: yellow
+        [InlineData(EntityType.Pet, true, StockUiCompass.DotKind.Pet)]             // a party member's wyvern: yellow too
+        [InlineData(EntityType.Trust, true, StockUiCompass.DotKind.Pet)]           // a Trust: yellow
+        public void Classify_MatchesRetailsDots(EntityType type, bool inPartyOrAlliance, StockUiCompass.DotKind expected)
         {
-            Assert.Equal(StockUiCompass.DotKind.Npc, StockUiCompass.Classify(EntityType.Npc));
-            Assert.Equal(StockUiCompass.DotKind.Npc, StockUiCompass.Classify(EntityType.Door));
-            Assert.Equal(StockUiCompass.DotKind.Monster, StockUiCompass.Classify(EntityType.Monster));
-            Assert.Equal(StockUiCompass.DotKind.Player, StockUiCompass.Classify(EntityType.Player));
-            Assert.Equal(StockUiCompass.DotKind.Player, StockUiCompass.Classify(EntityType.Trust));
+            Assert.Equal(expected, StockUiCompass.Classify(type, inPartyOrAlliance));
+        }
+
+        [Fact]
+        public void RadarDots_SkipMonstersAndThePlayer_AndDrawPetsOverTheirMasters()
+        {
+            // #925: retail draws the dots in entity index order, so a pet (index 0x700 and up) lies over its master.
+            var me = new WorldEntity(0x10, 0x400, EntityType.Player);
+            var pet = new WorldEntity(0x01065806, 0x706, EntityType.Pet);
+            var member = new WorldEntity(0x11, 0x401, EntityType.Player);
+            var stranger = new WorldEntity(0x12, 0x402, EntityType.Player);
+            var monster = new WorldEntity(0x01065803, 0x703, EntityType.Monster);
+            var npc = new WorldEntity(0x01065252, 0x252, EntityType.Npc);
+            var gone = new WorldEntity(0x01065253, 0x253, EntityType.Npc) { IsSpawned = false };
+            var party = new PartyState();
+            party.UpsertMember(new PartyMember { ServerId = 0x10, Name = "Me" });
+            party.UpsertMember(new PartyMember { ServerId = 0x11, Name = "Member", MemberNumber = 1 });
+
+            var dots = new List<(WorldEntity Entity, StockUiCompass.DotKind Kind)> { (npc, StockUiCompass.DotKind.Npc) };
+            StockUiCompass.RadarDots(new List<WorldEntity> { pet, member, monster, me, stranger, gone, npc }, me, party, dots);
+
+            Assert.Equal(new[] { npc, member, stranger, pet }, dots.Select(d => d.Entity));
+            Assert.Equal(
+                new[] { StockUiCompass.DotKind.Npc, StockUiCompass.DotKind.PartyMember, StockUiCompass.DotKind.Player, StockUiCompass.DotKind.Pet },
+                dots.Select(d => d.Kind));
         }
 
         [Fact]

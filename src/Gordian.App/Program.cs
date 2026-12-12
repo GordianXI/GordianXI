@@ -63,6 +63,8 @@ namespace Gordian.App
             }
 
             DevLaunchOptions.Current = DevLaunchOptions.Parse(args);
+            // Cutscene capture mode (docs/events/capture-mode.md): a hidden test mode, on only with --capture.
+            Gordian.App.Capture.CaptureDriver.Start(Gordian.App.Capture.CaptureLaunchOptions.Parse(args));
             if (DevLaunchOptions.Current.ProfilesDirectory is { } profilesDirectory)
             {
                 GordianStorage.ProfilesDirectory = profilesDirectory;
@@ -78,6 +80,8 @@ namespace Gordian.App
                 // while it is being torn down (#697: MoltenVK aborted the process on a half-destroyed device).
                 if (!Gordian.App.Graphics.SharedGraphicsDevice.WaitForRelease(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(15)))
                     GordianLog.Warn(LogCategories.Graphics, "The graphics device was still open at exit.");
+                // A capture run still recording finishes its files.
+                Gordian.App.Capture.CaptureDriver.Stop();
                 if (_relaunchRequested) StartNewCopy();
                 GordianLog.Info(LogCategories.App, "GordianXI exiting.");
                 GordianLog.Shutdown();

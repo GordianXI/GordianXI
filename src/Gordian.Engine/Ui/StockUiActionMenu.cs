@@ -190,6 +190,28 @@ namespace Gordian.Engine.Ui
         /// <summary>The TP a weapon skill takes.</summary>
         public const int WeaponSkillTp = 1000;
 
+        /// <summary>
+        /// Retail's line for Confirm on a spell still recasting (ROM/165/70 #89), in the Standard battle messages yellow (#1068: retail on
+        /// local LSB, 2026-12-11; glyph cores (255, 255, 92-99), which less retail's additive backdrop (37, 36, 62), #849, is that row's
+        /// (255, 255, 32), not the Basic system row's (255, 255, 160)).
+        /// </summary>
+        public const string SpellRecastMessage = "You must wait longer to use that spell.";
+
+        /// <summary>Retail's line for Confirm on a job ability or pet command still recasting (ROM/165/70 #92), as <see cref="SpellRecastMessage"/>.</summary>
+        public const string AbilityRecastMessage = "You must wait longer to use that ability.";
+
+        /// <summary>
+        /// Retail's line for Confirm on a mount while the mount recast (S2C 0x119) runs (ROM/165/70 #76), in the client error colour;
+        /// retail sends nothing (the maintainer's retail capture on local LSB, 2026-12-11).
+        /// </summary>
+        public const string MountRecastMessage = "You must wait a little while before calling forth your mount.";
+
+        /// <summary>
+        /// Retail's line for Confirm on a weapon skill while not engaged (ROM/165/70 #82), in the client error colour (#1072: retail on
+        /// local LSB, 2026-12-11, Fast Blade out of combat).
+        /// </summary>
+        public const string BattleOnlyMessage = "You can only use that command during battle.";
+
         /// <summary>Command table bases: pet commands (blood pacts, Ready) at 1024 + the S2C 0x0AC pet bit, job traits at 1536 + trait id.</summary>
         public const int PetCommandBase = 1024, TraitBase = 1536;
 
@@ -293,6 +315,24 @@ namespace Gordian.Engine.Ui
         };
 
         /// <summary>
+        /// Whether the main or support job can cast a spell at its level (a Trust spell always can). The Magic window greys
+        /// the others, and a typed <c>/ma</c> for one is retail's command error (#1015). A job point gift counts as castable
+        /// on a main job at 99: the spell table gives those a level above 99 (the job points to spend: 100, 550, 1200; Fire V
+        /// is RDM 100, Reraise IV WHM 100), which the client does not track, so the server decides (#1069: retail casts
+        /// Reraise IV from the list).
+        /// </summary>
+        public static bool IsCastable(SpellRecord spell, int mainJob, int mainJobLevel, int subJob, int subJobLevel)
+        {
+            ArgumentNullException.ThrowIfNull(spell);
+            if (spell.Kind == TrustKind) return true;
+            return (spell.LevelFor(mainJob) is { } main && (main <= mainJobLevel || (main > MaxJobLevel && mainJobLevel >= MaxJobLevel)))
+                || (spell.LevelFor(subJob) is { } sub && sub <= subJobLevel);
+        }
+
+        /// <summary>The highest job level; a spell table level above it is a job point gift (<see cref="IsCastable"/>).</summary>
+        public const int MaxJobLevel = 99;
+
+        /// <summary>
         /// The spells of a kind (0: every kind but Trust). From the main menu (<paramref name="usableOnly"/> false) every
         /// learned spell, greyed when neither job can cast it at its level or, for blue magic, when it is not set (an Unbridled
         /// spell: without Unbridled Learning or Wisdom); from the command menu every spell your jobs can cast, whatever its
@@ -313,9 +353,7 @@ namespace Gordian.Engine.Ui
                 var spell = spells[id];
                 if (spell == null || !state.HasSpell((ushort)id) || catalog.SpellName(id) is not { } name) continue;
                 if (kind == 0 ? spell.Kind == TrustKind : spell.Kind != kind) continue;
-                int? main = spell.LevelFor((int)state.MainJob), sub = spell.LevelFor((int)state.SubJob);
-                bool trust = spell.Kind == TrustKind;
-                bool castable = trust || (main is { } m && m <= state.MainJobLevel) || (sub is { } s && s <= state.SubJobLevel);
+                bool castable = IsCastable(spell, (int)state.MainJob, state.MainJobLevel, (int)state.SubJob, state.SubJobLevel);
                 string? blocked = spell.Kind == BlueMagicKind ? BlueSpellBlock(id, state) : null;
                 if (usableOnly && (!castable || (blocked != null && !IsUnbridled(id)))) continue;
                 string? reason = !castable ? $"You cannot cast {name} on your current job and level." : blocked;
@@ -424,7 +462,7 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// The weapon skills S2C 0x0AC lists, in id order, greyed while not engaged or under 1000 TP (the capture shows every
-        /// weapon skill greyed at 3000 TP out of combat).
+        /// weapon skill greyed at 3000 TP out of combat). Not engaged, Confirm prints retail's <see cref="BattleOnlyMessage"/>.
         /// </summary>
         public static List<StockUiActionRow> WeaponSkillRows(ActionCatalog catalog, StockUiActionState state, StockUiTargetContext? target)
         {
@@ -433,7 +471,7 @@ namespace Gordian.Engine.Ui
             {
                 if (!state.HasWeaponSkill((ushort)id) || catalog.GetWeaponSkill(id) is not { } record || catalog.WeaponSkillName(id) is not { } name) continue;
                 var flags = TableTargetFlags.From(record.TargetFlags);
-                string? reason = !state.Engaged ? $"You must be engaged to use {name}."
+                string? reason = !state.Engaged ? BattleOnlyMessage
                     : state.CurrentTp < WeaponSkillTp ? $"You do not have enough TP to use {name}." : null;
                 rows.Add(new StockUiActionRow(StockUiActionType.WeaponSkill, (ushort)id, name, flags, CommandIcon(record), -1, 0, reason,
                     SmallIcon: record.Icon, Help: catalog.CommandHelp(record.Id)));

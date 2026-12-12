@@ -172,11 +172,44 @@ namespace Gordian.Core.Tests.Animation
         [Fact]
         public void ClaimFrameTime_GivesTheSecondViewportOfAFrameNothing()
         {
-            var state = new EntityAnimationState();
+            long now = Stopwatch.GetTimestamp();
+            var state = new EntityAnimationState { Clock = () => now };
             Assert.Equal(Tick, state.ClaimFrameTime(Tick)); // first claim: the frame's own time
-            Assert.True(state.ClaimFrameTime(Tick) < Tick / 2); // same frame, second viewport
-            System.Threading.Thread.Sleep(20);
-            Assert.Equal(Tick, state.ClaimFrameTime(Tick), 3); // next frame: capped at its delta
+            Assert.Equal(0f, state.ClaimFrameTime(Tick)); // same frame, second viewport
+            now += Seconds(0.02);
+            Assert.Equal(0.02f, state.ClaimFrameTime(Tick), 4); // next frame: all the time since the last claim
+        }
+
+        /// <summary>
+        /// Uneven frames lose no time (#885, #786): claims taken at another point of the frame than its delta add up to the
+        /// wall time. Capping each at its frame's delta ran the routine clock at about 0.88 of real time.
+        /// </summary>
+        [Fact]
+        public void ClaimFrameTime_AddsUpToTheWallTimeOverUnevenFrames()
+        {
+            long now = Stopwatch.GetTimestamp();
+            var state = new EntityAnimationState { Clock = () => now };
+            state.ClaimFrameTime(Tick);
+            double[] claimGaps = { 0.060, 0.040, 0.055, 0.045, 0.070, 0.030 };
+            double[] frameDeltas = { 0.050, 0.050, 0.050, 0.050, 0.050, 0.050 };
+            float claimed = 0f;
+            for (int i = 0; i < claimGaps.Length; i++)
+            {
+                now += Seconds(claimGaps[i]);
+                claimed += state.ClaimFrameTime((float)frameDeltas[i]);
+            }
+            Assert.Equal(0.300f, claimed, 4);
+        }
+
+        /// <summary>An entity last claimed long ago (not drawn meanwhile) moves on by at most a quarter second.</summary>
+        [Fact]
+        public void ClaimFrameTime_CapsALongGap()
+        {
+            long now = Stopwatch.GetTimestamp();
+            var state = new EntityAnimationState { Clock = () => now };
+            state.ClaimFrameTime(Tick);
+            now += Seconds(10);
+            Assert.Equal(EntityAnimationState.MaxFrameClaimSeconds, state.ClaimFrameTime(Tick));
         }
 
         /// <summary>

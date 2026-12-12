@@ -334,21 +334,32 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(StockUiFontColorId.OthersDamage, line.FontColor);
             Assert.Equal(ChatLogType.OthersLose, line.Type);
 
-            var cast = StockUiCombatLog.LineFor("Me starts casting Cure.", 3, me, me, DateTime.Now);
+            var cast = StockUiCombatLog.LineFor("Me starts casting Cure.", 3, me, me, me, DateTime.Now);
             Assert.Equal(StockUiFontColorId.StandardBattle, cast.FontColor);
             Assert.Equal(ChatLogType.StandardBattle, cast.Type);
-            var check = StockUiCombatLog.LineFor("The Rabbit seems to be level 1.", 174, mob, me, DateTime.Now);
-            Assert.Equal(StockUiFontColorId.StandardBattle, check.FontColor);
+            // A check's result is white in retail (#1016), the notorious monster's "impossible to gauge" too.
+            var check = StockUiCombatLog.LineFor("The Rabbit seems to be level 1.", 174, me, mob, me, DateTime.Now);
+            Assert.Null(check.FontColor);
             Assert.Equal(ChatLogType.StandardBattle, check.Type);
-            var help = StockUiCombatLog.LineFor("Me calls for help!", 19, 0, me, DateTime.Now);
+            Assert.Null(StockUiCombatLog.LineFor("Fafnir's strength is impossible to gauge!", 249, me, mob, me, DateTime.Now).FontColor);
+            // A defeat is about who defeats (#1016): yours the standard battle yellow, a party member's a For Others row.
+            const uint friend = 0x1002;
+            Assert.Equal(StockUiFontColorId.StandardBattle, StockUiCombatLog.LineFor("Me defeats the Rabbit.", 6, me, mob, me, DateTime.Now).FontColor);
+            var others = StockUiCombatLog.LineFor("Friend defeats the Rabbit.", 6, friend, mob, me, DateTime.Now);
+            Assert.Equal((StockUiFontColorId.OthersNoEffect, ChatLogType.OthersResist), (others.FontColor, others.Type));
+            // Experience and levels are Basic system messages (#849); a job ability's "uses" line, a player's (100, 115) or a
+            // monster's two-hour (101), is white in retail (#1041).
+            Assert.Equal(StockUiFontColorId.BasicSystem, StockUiCombatLog.LineFor("Me gains 160 experience points.", 8, me, me, me, DateTime.Now).FontColor);
+            var twoHour = new CombatLogLine("The Fafnir uses Mighty Strikes.", mob, mob, 101, ActionCategory.MobSkillFinish, ActionResolution.Hit, CombatLogLinePart.Primary);
+            var twoHourLine = StockUiCombatLog.LineFor(twoHour, me, DateTime.Now);
+            Assert.Equal((null, ChatLogType.StandardBattle), (twoHourLine.FontColor, twoHourLine.Type));
+            Assert.Null(StockUiCombatLog.LineFor("Me uses Divine Seal.", 100, me, me, me, DateTime.Now).FontColor);
+            Assert.Null(StockUiCombatLog.LineFor("Friend uses Berserk.", 115, friend, friend, me, DateTime.Now).FontColor);
+            var help = StockUiCombatLog.LineFor("Me calls for help!", 19, me, 0, me, DateTime.Now);
             Assert.Equal(StockUiFontColorId.CallForHelp, help.FontColor);
             Assert.Equal(ChatLogType.CallsForHelp, help.Type);
-            // Experience and level lines take Basic system messages: retail's default pale yellow, not white (#814).
-            var experience = StockUiCombatLog.LineFor("Me gains 500 experience points.", 8, me, me, DateTime.Now);
-            Assert.Equal(StockUiFontColorId.BasicSystem, experience.FontColor);
-            Assert.Equal(ChatLogType.BasicSystem, experience.Type);
             // A Trust speaking to its party (message 711) is drawn in the party colour, as retail does (#815).
-            var trust = StockUiCombatLog.LineFor("(Kupipi) You can entrust e～verything to the meticulous Kupipi!", 711, me, me, DateTime.Now);
+            var trust = StockUiCombatLog.LineFor("(Kupipi) You can entrust e～verything to the meticulous Kupipi!", 711, me, me, me, DateTime.Now);
             Assert.Equal(ChatLogChannel.Party, trust.Channel);
             Assert.Equal(StockUiFontColorId.Party, trust.FontColor);
             Assert.Equal(ChatLogType.Party, trust.Type);

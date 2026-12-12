@@ -39,8 +39,57 @@ namespace Gordian.Engine.Macros
         /// <summary>The palette shown now (None while no palette key is held).</summary>
         public MacroPalette ShownPalette { get; private set; }
 
-        /// <summary>The macro picked on the shown palette with Left/Right (0-9), shown highlighted; Enter runs it.</summary>
-        public int SelectedKey { get; private set; }
+        /// <summary>
+        /// The macro picked on the shown palette with Left/Right (0-9), shown highlighted with the hand cursor; Enter runs it.
+        /// Each palette keeps its pick when let go and held again (#1081: retail's palette reopened on Ctrl4 after the pick
+        /// moved there, local LSB 2026-12-11).
+        /// </summary>
+        public int SelectedKey
+        {
+            get => ShownPalette == MacroPalette.Alt ? _picked[1] : _picked[0];
+            private set
+            {
+                if (ShownPalette == MacroPalette.Alt) _picked[1] = value;
+                else _picked[0] = value;
+            }
+        }
+
+        private readonly int[] _picked = new int[2];
+
+        /// <summary>
+        /// The picked macro's title, which the help bar shows in play (#1081, retail on local LSB 2026-12-11: "Find", then
+        /// "Link" after moving); null when no palette shows or the picked key has no title (the help bar then says
+        /// "MacroPalette").
+        /// </summary>
+        public string? SelectedTitle
+        {
+            get
+            {
+                var (palette, key) = Picked;
+                return TitleOf(palette, key);
+            }
+        }
+
+        /// <summary>
+        /// The palette shown and its picked key, read together: the input tick changes them while the HUD draws, so a frame
+        /// takes one reading and draws the palette, the pick and the help bar's title from it.
+        /// </summary>
+        public (MacroPalette Palette, int Key) Picked
+        {
+            get
+            {
+                var palette = ShownPalette;
+                return (palette, palette == MacroPalette.Alt ? _picked[1] : _picked[0]);
+            }
+        }
+
+        /// <summary>The title of a key of the current set on a palette; null for no palette or a key with no title.</summary>
+        public string? TitleOf(MacroPalette palette, int key)
+        {
+            if (palette == MacroPalette.None) return null;
+            string title = Library.Get(Library.CurrentSlot(palette, key)).Title;
+            return title.Length == 0 ? null : title;
+        }
 
         /// <summary>True while a gamepad trigger holds the palette.</summary>
         public bool HeldByGamepad { get; private set; }
@@ -84,7 +133,6 @@ namespace Gordian.Engine.Macros
                 return false;
             }
             _blockLogged = false;
-            if (palette != ShownPalette) SelectedKey = 0;
             ShownPalette = palette;
             HeldByGamepad = byPad;
 

@@ -132,7 +132,8 @@ namespace Gordian.App.Graphics
             Report?.Invoke($"Screenshot failed: {ex.Message}");
         }
 
-        private static bool IsBgra(PixelFormat format) => format switch
+        /// <summary>Whether a frame format's bytes are blue-green-red-alpha (else red-green-blue-alpha); also the capture readback's.</summary>
+        internal static bool IsBgra(PixelFormat format) => format switch
         {
             PixelFormat.B8_G8_R8_A8_UNorm or PixelFormat.B8_G8_R8_A8_UNorm_SRgb => true,
             PixelFormat.R8_G8_B8_A8_UNorm or PixelFormat.R8_G8_B8_A8_UNorm_SRgb => false,

@@ -244,6 +244,79 @@ namespace Gordian.App.Tests.Graphics
             }
         }
 
+        /// <summary>
+        /// #1032: a camera-space generator nearer than the near plane (the rank-up banner's letters, 0.021 in front of the eye)
+        /// is drawn scaled about the eye to 1.5 times the near plane, its camera-facing particles' size with it, so it is not
+        /// clipped and still covers the same part of the screen; one already past it (Port Jeuno 324's blink cards, 0.3) is
+        /// drawn as before at the default lens.
+        /// </summary>
+        [Theory]
+        [InlineData(0.021f, Gordian.Core.Resources.Graphics.ParticleBillBoardType.XYZ, 0.15f / 0.021f, 0.15f / 0.021f)]
+        [InlineData(0.021f, Gordian.Core.Resources.Graphics.ParticleBillBoardType.None, 0.15f / 0.021f, 1f)]
+        [InlineData(0.3f, Gordian.Core.Resources.Graphics.ParticleBillBoardType.XYZ, 1f, 1f)]
+        public void CameraSpaceFrame_MovesANearGeneratorPastTheNearPlane(float depth, Gordian.Core.Resources.Graphics.ParticleBillBoardType billboard,
+            float expectedFrameScale, float expectedSizeScale)
+        {
+            var generator = CameraSpaceGenerator(depth, billboard);
+            var eye = new Vector3(10f, 2f, -4f);
+            var cameraToWorld = Matrix4x4.CreateRotationY(0.7f) * Matrix4x4.CreateTranslation(eye);
+
+            var (frame, sizeScale) = ZoneTerrainRenderer.CameraSpaceFrame(generator, generator, cameraToWorld, nearClip: 0.1f, DefaultLens);
+
+            var point = new Vector3(0.003f, -0.002f, depth);
+            var drawn = Vector3.Transform(point, frame) - eye;
+            var authored = Vector3.Transform(point, cameraToWorld) - eye;
+            Assert.Equal(expectedFrameScale, drawn.Length() / authored.Length(), 3);
+            Assert.True(Vector3.Dot(Vector3.Normalize(drawn), Vector3.Normalize(authored)) > 0.99999f, "same direction from the eye");
+            Assert.Equal(expectedSizeScale, sizeScale, 3);
+        }
+
+        /// <summary>
+        /// #1032: retail draws the rank-up banner the same size on screen at a 40 and an 80 degree lens. Through a camera at
+        /// any lens, a camera-space point lands where the default 57.5 degree lens puts it, and camera-facing particles grow
+        /// with the lens so their size on screen stays too.
+        /// </summary>
+        [Theory]
+        [InlineData(40f)]
+        [InlineData(80f)]
+        public void CameraSpaceFrame_KeepsTheDefaultLensOnScreen(float lensDegrees)
+        {
+            var generator = CameraSpaceGenerator(0.3f, Gordian.Core.Resources.Graphics.ParticleBillBoardType.XYZ);
+            float lens = lensDegrees * MathF.PI / 180f;
+            var point = new Vector3(0.05f, -0.03f, 0.3f);
+
+            var (frame, sizeScale) = ZoneTerrainRenderer.CameraSpaceFrame(generator, generator, Matrix4x4.Identity, nearClip: 0.1f, lens);
+
+            // Screen position in units of the half height: x / z over tan(lens / 2).
+            var drawn = Vector3.Transform(point, frame);
+            float onScreen = drawn.X / drawn.Z / MathF.Tan(lens / 2f);
+            float atDefault = point.X / point.Z / MathF.Tan(DefaultLens / 2f);
+            Assert.Equal(atDefault, onScreen, 4);
+            Assert.Equal(MathF.Tan(lens / 2f) / MathF.Tan(DefaultLens / 2f), sizeScale, 4);
+        }
+
+        /// <summary>
+        /// A child-only generator takes the depth of the generator that places it (#593): under a banner letter 0.021 in front
+        /// of the eye, a child with no base of its own is moved past the near plane with its parent.
+        /// </summary>
+        [Fact]
+        public void CameraSpaceFrame_TakesAChildsDepthFromItsPlacement()
+        {
+            var parent = CameraSpaceGenerator(0.021f, Gordian.Core.Resources.Graphics.ParticleBillBoardType.XYZ);
+            var child = CameraSpaceGenerator(0f, Gordian.Core.Resources.Graphics.ParticleBillBoardType.XYZ);
+
+            var (_, sizeScale) = ZoneTerrainRenderer.CameraSpaceFrame(child, parent, Matrix4x4.Identity, nearClip: 0.1f, DefaultLens);
+
+            Assert.Equal(0.15f / 0.021f, sizeScale, 3);
+        }
+
+        private static readonly float DefaultLens = Gordian.Engine.Graphics.ViewportCamera.DefaultFieldOfViewDegrees * MathF.PI / 180f;
+
+        private static Gordian.Core.Resources.Graphics.ParticleGeneratorDefinition CameraSpaceGenerator(float depth, Gordian.Core.Resources.Graphics.ParticleBillBoardType billboard) => new()
+        {
+            Setup = new Gordian.Core.Resources.Graphics.StandardParticleSetup { FollowCamera = true, BillBoardType = billboard, BasePosition = new Vector3(0.003f, -0.002f, depth) },
+        };
+
         [Theory]
         [InlineData(true, true, 1.0f)]   // the ignore flag wins
         [InlineData(false, true, 2.0f)]  // paletted: halve the decoder's doubled alpha

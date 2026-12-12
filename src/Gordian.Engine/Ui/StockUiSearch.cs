@@ -264,17 +264,18 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// The comment's text colour in the log (half scale) by genre, the colour of its dot (<c>colorbal</c> by the genre's
-        /// number). Genre 1's green is sampled from round 2 image-54 (about 23FF39); the rest are the balls' colours
-        /// brightened (PROVISIONAL: not captured).
+        /// number). The log adds its text to the backdrop (#849), so each is the colour drawn less a log backdrop of about
+        /// (36, 34, 57), halved. Genre 1's green is sampled from round 2 image-54 (about 23FF39 drawn); the rest are the balls'
+        /// colours brightened (PROVISIONAL: not captured).
         /// </summary>
         public static UiColor CommentColor(int genre) => genre switch
         {
-            1 => new UiColor(0x11, 0x80, 0x1C, 0x80),
-            2 => new UiColor(0x80, 0x30, 0x24, 0x80),
-            3 => new UiColor(0x50, 0x6C, 0x80, 0x80),
-            4 => new UiColor(0x80, 0x80, 0x74, 0x80),
-            5 => new UiColor(0x80, 0x80, 0x28, 0x80),
-            7 => new UiColor(0x74, 0x50, 0x78, 0x80),
+            1 => new UiColor(0x00, 0x80, 0x01, 0x80),
+            2 => new UiColor(0x6E, 0x1F, 0x08, 0x80),
+            3 => new UiColor(0x3E, 0x5B, 0x64, 0x80),
+            4 => new UiColor(0x6E, 0x6F, 0x58, 0x80),
+            5 => new UiColor(0x6E, 0x6F, 0x0C, 0x80),
+            7 => new UiColor(0x62, 0x3F, 0x5C, 0x80),
             _ => new UiColor(0x80, 0x80, 0x80, 0x80),
         };
 

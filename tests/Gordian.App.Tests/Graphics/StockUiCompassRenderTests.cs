@@ -1,4 +1,5 @@
 // tests/Gordian.App.Tests/Graphics/StockUiCompassRenderTests.cs
+using System;
 using System.Numerics;
 using Gordian.App.Graphics;
 using Gordian.Core.Resources.Tables;
@@ -10,7 +11,8 @@ namespace Gordian.App.Tests.Graphics
     /// <summary>
     /// The compass above the log (#485) rendered from the retail menu DAT on D3D11, set up as the maintainer's turned
     /// capture (image-2, 2026-10-31): Iceday 11:25 in Lower Jeuno (J-5), the camera looking about 123 degrees, an NPC dot
-    /// and a player dot. GORDIAN_UI_DUMP writes <c>gpu_compass.png</c>.
+    /// and a player dot, plus a party member, a pet and a monster's empty kind (#925). GORDIAN_UI_DUMP writes
+    /// <c>gpu_compass.png</c>.
     /// </summary>
     public class StockUiCompassRenderTests
     {
@@ -50,7 +52,9 @@ namespace Gordian.App.Tests.Graphics
             {
                 new StockUiCompassDot(StockUiCompass.DotOffset(-6, 6, camera)!.Value, StockUiCompass.DotKind.Npc),
                 new StockUiCompassDot(StockUiCompass.DotOffset(15, -3, camera)!.Value, StockUiCompass.DotKind.Player),
-                new StockUiCompassDot(StockUiCompass.DotOffset(4, -8, camera)!.Value, StockUiCompass.DotKind.Monster),
+                new StockUiCompassDot(StockUiCompass.DotOffset(4, -8, camera)!.Value, StockUiCompass.DotKind.PartyMember),
+                new StockUiCompassDot(StockUiCompass.DotOffset(-8, -4, camera)!.Value, StockUiCompass.DotKind.Pet),
+                new StockUiCompassDot(StockUiCompass.DotOffset(8, 8, camera)!.Value, StockUiCompass.DotKind.None),
             };
             const float lineBottom = 100;
             bool drawn = false;
@@ -69,6 +73,15 @@ namespace Gordian.App.Tests.Graphics
             var npc = center + dots[0].Offset;
             var g = screen.Pixel(shot, (int)npc.X, (int)npc.Y);
             Assert.True(g.G > g.R + 30 && g.G > g.B, $"NPC dot {g}");
+            // #925: the stranger blue, the party member pink, the pet yellow, and no dot for None.
+            var blue = DotPixel(dots[1]);
+            Assert.True(blue.B > blue.R + 60 && blue.B > blue.G + 30, $"player dot {blue}");
+            var pink = DotPixel(dots[2]);
+            Assert.True(pink.R > pink.G + 30 && pink.B > pink.G + 30, $"party member dot {pink}");
+            var yellow = DotPixel(dots[3]);
+            Assert.True(yellow.R > yellow.B + 60 && yellow.G > yellow.B + 60, $"pet dot {yellow}");
+            var none = DotPixel(dots[4]);
+            Assert.True(Math.Abs(none.R - none.G) < 25 && Math.Abs(none.G - none.B) < 25, $"no dot for None {none}");
 
             // The Iceday orb is light blue, and the time's digits are light, on the text line.
             var orb = screen.Pixel(shot, (int)(StockUiCompass.OrbX + StockUiCompass.OrbSize / 2), (int)(lineBottom - StockUiCompass.OrbRise));
@@ -77,6 +90,12 @@ namespace Gordian.App.Tests.Graphics
             for (int y = (int)(lineBottom - StockUiCompass.LineHeight); y < lineBottom; y++)
                 light |= screen.HasLightPixel(shot, (int)StockUiCompass.TextX, (int)StockUiCompass.TextX + 60, y, 160);
             Assert.True(light, "time text");
+
+            (byte R, byte G, byte B) DotPixel(StockUiCompassDot d)
+            {
+                var at = center + d.Offset;
+                return screen.Pixel(shot, (int)at.X, (int)at.Y);
+            }
         }
 
         [Theory]
@@ -128,7 +147,7 @@ namespace Gordian.App.Tests.Graphics
                 coverFrom = r.DrawnWindows.Count;
                 float h = StockUiItemInfoWindow.HeightOf(screen.Library, null, 1);
                 StockUiItemInfoWindow.Draw(r, screen.Library, screen.Font, screen.LogFont, null, 0, null,
-                    new StockUiPlacement(16, logTop - h, 1, false), 0);
+                    new StockUiPlacement(16, logTop - h, 1, false));
             });
             Assert.True(screen.Renderer.DrawnWindows.Count > coverFrom);
             Assert.True(StockUiCompass.IsCovered(StockUiCompass.Bounds(StockUiCompass.LineBottom(logTop, 480, 1), 1),
