@@ -597,6 +597,17 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
+        /// Opens the input line with "/tell &lt;name&gt; " typed, the default chat mode unchanged: the command menu's Chat on
+        /// yourself or another player (retail on local LSB, 2026-12-11, #1066).
+        /// </summary>
+        public void OpenTell(string name)
+        {
+            if (Input.IsOpen) return;
+            Input.Open();
+            Input.InsertText($"/tell {name} ");
+        }
+
+        /// <summary>
         /// A chat mode picked in the command menu's chat-mode list (retail, in-game check 2026-09-28): the default
         /// mode changes and the input line opens at once in it (Tell to the partner just chosen). Shout is the
         /// exception: the default mode is left alone and the line opens with <c>/sh </c> typed.

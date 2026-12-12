@@ -60,8 +60,11 @@ namespace Gordian.Engine.Ui
     public readonly record struct StockUiQueryOption(int Number, string Text, bool Greyed = false, IReadOnlyList<ChatLogRun>? Runs = null,
         ushort ItemId = 0);
 
-    /// <summary>Client text drawn beside a button's label, starting at layout <paramref name="X"/> from the frame's left edge.</summary>
-    public readonly record struct StockUiSideText(string Text, float X, float Y = 0);
+    /// <summary>
+    /// Client text drawn beside a button's label, starting at layout <paramref name="X"/> from the frame's left edge, in
+    /// <paramref name="Tint"/> (half-scale, 0x80 = the font's own colour) or the font's own colour when null.
+    /// </summary>
+    public readonly record struct StockUiSideText(string Text, float X, float Y = 0, UiColor? Tint = null);
 
     /// <summary>
     /// Where the HUD drew an open menu on the last frame (its frame's top-left in screen pixels and the UI scale),
@@ -182,6 +185,9 @@ namespace Gordian.Engine.Ui
 
         /// <summary>The chat-mode list's tell candidates and which one the Tell row shows.</summary>
         public IReadOnlyList<string> TellCandidates { get; internal set; } = Array.Empty<string>();
+
+        /// <summary>Whether the Tell row has been put on the command menu's target (once, when the list opens; #1066).</summary>
+        internal bool TellTargetPlaced { get; set; }
         public int TellIndex { get; internal set; }
 
         /// <summary>ButtonId of the button under the cursor (0 when the menu has no selectable button).</summary>
@@ -651,6 +657,11 @@ namespace Gordian.Engine.Ui
 
         /// <summary>Makes a name the tell partner (Confirm on the Tell row).</summary>
         public Action<string>? TellTargetSelected { get; set; }
+
+        /// <summary>
+        /// Opens the input line with "/tell &lt;name&gt; " typed (the command menu's Chat on yourself or another player, #1066).
+        /// </summary>
+        public Action<string>? TellOpened { get; set; }
 
         /// <summary>Whether a linkshell (1 or 2) is equipped; without one its chat mode is greyed "No Linkshell".</summary>
         public Func<int, bool>? HasLinkshell { get; set; }
@@ -1350,19 +1361,49 @@ namespace Gordian.Engine.Ui
                 string tell = TellTarget?.Invoke() ?? string.Empty;
                 var candidates = TellCandidates?.Invoke() ?? Array.Empty<string>();
                 if (candidates.Count == 0 && tell.Length > 0) candidates = new[] { tell };
+                if (menu.Parent?.Target is { Kind: StockUiTargetKind.Self or StockUiTargetKind.Player, Mounted: false, TargetName.Length: > 0 } target)
+                {
+                    // Opened from the command menu on yourself or another player: the target is a candidate, and the Tell
+                    // row starts on it (retail on local LSB, 2026-12-11, #1066).
+                    int at = IndexOfName(candidates, target.TargetName);
+                    if (at < 0) candidates = [target.TargetName, .. candidates];
+                    if (!menu.TellTargetPlaced) menu.TellIndex = Math.Max(at, 0);
+                }
+                menu.TellTargetPlaced = true;
                 menu.TellCandidates = candidates;
                 if (menu.TellIndex >= candidates.Count) menu.TellIndex = 0;
-                if (candidates.Count > 0) texts[StockUiMenuEntries.ChatModeTellButton] = new StockUiSideText(candidates[menu.TellIndex], nameX);
+                if (candidates.Count > 0) texts[StockUiMenuEntries.ChatModeTellButton] = new StockUiSideText(candidates[menu.TellIndex], nameX, Tint: TellNameTint);
                 if (HasLinkshell?.Invoke(1) != true) { greyed.Add(StockUiMenuEntries.ChatModeLinkshellButton); texts[StockUiMenuEntries.ChatModeLinkshellButton] = new StockUiSideText(NoLinkshellText, textX); }
                 if (HasLinkshell?.Invoke(2) != true) { greyed.Add(StockUiMenuEntries.ChatModeLinkshell2Button); texts[StockUiMenuEntries.ChatModeLinkshell2Button] = new StockUiSideText(NoLinkshellText, textX); }
-                if (HasUnity?.Invoke() != true) { greyed.Add(StockUiMenuEntries.ChatModeUnityButton); texts[StockUiMenuEntries.ChatModeUnityButton] = new StockUiSideText(NoUnityText, textX); }
+                if (HasUnity?.Invoke() != true) { greyed.Add(StockUiMenuEntries.ChatModeUnityButton); texts[StockUiMenuEntries.ChatModeUnityButton] = new StockUiSideText(NoUnityText, textX, Tint: NoUnityTint); }
                 menu.SetGreyed(greyed.Count > 0 ? greyed : null);
                 menu.SideTexts = texts;
             }
         }
 
+        private static int IndexOfName(IReadOnlyList<string> names, string name)
+        {
+            for (int i = 0; i < names.Count; i++)
+            {
+                if (string.Equals(names[i], name, StringComparison.OrdinalIgnoreCase)) return i;
+            }
+            return -1;
+        }
+
         /// <summary>The chat-mode list's client text beside a greyed mode (retail wording per the issue's DAT notes).</summary>
         public const string NoLinkshellText = "No Linkshell", NoUnityText = "No Unity";
+
+        /// <summary>
+        /// The tell candidate after Tell's red arrow is pale gold, cursor on the row or not (retail on local LSB, 2026-12-11,
+        /// #1066: its cores average (184, 183, 97) beside "No Linkshell"'s (183, 182, 192)).
+        /// </summary>
+        public static readonly UiColor TellNameTint = new(0x80, 0x80, 0x40, 0x80);
+
+        /// <summary>
+        /// "No Unity" is red where "No Linkshell" is white (retail on local LSB, 2026-12-11, #1066: its cores read (209, 83, 118)
+        /// beside the white's (209, 208, 217), so (255, 102, 140) at white's scale).
+        /// </summary>
+        public static readonly UiColor NoUnityTint = new(0x80, 0x33, 0x46, 0x80);
 
         /// <summary>Where the chat-mode list's client text starts when the DAT lacks the arrow button: its authored x.</summary>
         private const float ChatModeSideTextX = 81;
@@ -2242,6 +2283,13 @@ namespace Gordian.Engine.Ui
                     // The menus close first: the handler opens the input line, which takes the keyboard.
                     CloseAll();
                     ChatModeSelected?.Invoke(mode);
+                    break;
+
+                case StockUiMenuCommand.TellTarget:
+                    if (from.Target is not { TargetName.Length: > 0 } tellTarget) break;
+                    // The menus close first: the input line takes the keyboard.
+                    CloseAll();
+                    TellOpened?.Invoke(tellTarget.TargetName);
                     break;
 
                 case StockUiMenuCommand.FontColorList:

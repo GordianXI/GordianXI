@@ -221,7 +221,8 @@ namespace Gordian.Engine.Tests.Actions
 
         /// <summary>
         /// A job point gift (the spell table's level above 99: Fire V is RDM 100) is left to the server from a main job at
-        /// 99, since the client does not track job points; below 99 it is the command error.
+        /// 99, since the client does not track job points; below 99 it is the command error. The Magic list leaves it white
+        /// the same way (#1069), and a support job never reaches one.
         /// </summary>
         [Fact]
         public async Task JobPointGiftSpells_GoToTheServer_FromAMainJobAt99()
@@ -231,6 +232,10 @@ namespace Gordian.Engine.Tests.Actions
             int before = SentCount;
             Assert.True((await _service.ExecuteCommandAsync("/ma \"Fire V\" <t>")).Success);
             Assert.Equal(before + 1, SentCount);
+            var fireV = _service.Catalog!.Tables.Spells[TestCatalog.FireV]!;
+            Assert.True(StockUiActionMenu.IsCastable(fireV, (int)JobId.RedMage, 99, (int)JobId.WhiteMage, 49));
+            Assert.False(StockUiActionMenu.IsCastable(fireV, (int)JobId.WhiteMage, 99, (int)JobId.RedMage, 99));
+            Assert.False(StockUiActionMenu.IsCastable(fireV, (int)JobId.RedMage, 98, (int)JobId.WhiteMage, 49));
 
             var job = new byte[92];
             job[4] = (byte)JobId.RedMage;
@@ -1186,8 +1191,11 @@ namespace Gordian.Engine.Tests.Actions
         [Fact]
         public void CommandMenu_TrustReleaseRow_CombatLock_AndTheMainMenuOverIt()
         {
-            var trust = StockUiCommandMenu.Compose(new StockUiTargetContext(StockUiTargetKind.Trust, 0x01FFFF01, "Shantotto"));
+            var trust = StockUiCommandMenu.Compose(new StockUiTargetContext(StockUiTargetKind.Trust, 0x01FFFF01, "Shantotto", OwnTrust: true));
             Assert.Equal(new[] { "Magic", "Abilities", "Trust", "Items", "Release" }, trust.Select(r => r.Label.Text)); // retail image-25
+            // Another player's Trust has no Release (#1067).
+            Assert.Equal(new[] { "Magic", "Abilities", "Trust", "Items" },
+                StockUiCommandMenu.Compose(new StockUiTargetContext(StockUiTargetKind.Trust, 0x01FFFF02, "Naji")).Select(r => r.Label.Text));
             Assert.Equal((668, StockUiMenuCommand.ReleaseTrust), (trust[^1].Label.Sprite, trust[^1].Entry.Command));
             Assert.Equal(ChatCommandResultKind.ReleaseTrust, ChatCommandRouter.Parse("/retr all").Kind);
 
@@ -1216,6 +1224,43 @@ namespace Gordian.Engine.Tests.Actions
             input.Update(cancel, TimeSpan.FromMilliseconds(16));
             menus.ProcessInput(input, TimeSpan.FromMilliseconds(16));
             Assert.False(menus.IsOpen);
+        }
+
+        /// <summary>
+        /// #1067 (retail on local LSB, 2026-12-11): the command menu offers Release on a Trust you summoned and not on another
+        /// player's, even one in your party; without a reported summoner, on a Trust in the party you lead.
+        /// </summary>
+        [Fact]
+        public void CommandMenu_ReleaseOnlyOnYourOwnTrust()
+        {
+            LoadMenus();
+            var menus = _service.Menus;
+            _world.UpsertEntity(new WorldEntity(0x01FFFF01, 0x700, EntityType.Trust) { Name = "Volker", Position = new Vector3(11, 5, 20), OwnerTargetIndex = SelfIndex });
+            _world.UpsertEntity(new WorldEntity(0x01FFFF02, 0x701, EntityType.Trust) { Name = "Naji", Position = new Vector3(11, 5, 21), OwnerTargetIndex = FriendIndex });
+            _party.UpsertMember(new PartyMember { ServerId = SelfId, TargetIndex = SelfIndex, Name = "Gemini", MemberNumber = 0 });
+            _party.UpsertMember(new PartyMember { ServerId = 0x01FFFF02, TargetIndex = 0x701, Name = "Naji", MemberNumber = 1 });
+
+            _service.SetTargetByName("Volker");
+            Assert.True(_service.OpenTargetCommandMenu());
+            Assert.Equal("Release", menus.Top!.CommandRows[^1].Label.Text);
+            menus.CloseAll();
+
+            _service.SetTargetByName("Naji");
+            Assert.True(_service.OpenTargetCommandMenu());
+            Assert.DoesNotContain(menus.Top!.CommandRows, r => r.Entry.Command == StockUiMenuCommand.ReleaseTrust);
+            menus.CloseAll();
+
+            // A Trust whose summoner was not reported (0x00E before 0x067) is yours when it is in your party and you lead it,
+            // as only the leader calls Trusts.
+            _world.UpsertEntity(new WorldEntity(0x01FFFF03, 0x702, EntityType.Trust) { Name = "Kupipi", Position = new Vector3(11, 5, 19) });
+            _party.UpsertMember(new PartyMember { ServerId = 0x01FFFF03, TargetIndex = 0x702, Name = "Kupipi", MemberNumber = 2 });
+            _service.SetTargetByName("Kupipi");
+            Assert.True(_service.OpenTargetCommandMenu());
+            Assert.DoesNotContain(menus.Top!.CommandRows, r => r.Entry.Command == StockUiMenuCommand.ReleaseTrust);
+            menus.CloseAll();
+            _party.UpsertMember(new PartyMember { ServerId = SelfId, TargetIndex = SelfIndex, Name = "Gemini", MemberNumber = 0, IsLeader = true });
+            Assert.True(_service.OpenTargetCommandMenu());
+            Assert.Equal(StockUiMenuCommand.ReleaseTrust, menus.Top!.CommandRows[^1].Entry.Command);
         }
 
         [Fact]

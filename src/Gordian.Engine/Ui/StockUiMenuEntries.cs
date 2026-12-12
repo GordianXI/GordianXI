@@ -158,6 +158,9 @@ namespace Gordian.Engine.Ui
         /// <summary>A Trust's command menu Release: releases that Trust (as <c>/refa</c>).</summary>
         ReleaseTrust,
 
+        /// <summary>The command menu's Chat on yourself or another player (#1066): the input line with "/tell &lt;target&gt; " typed.</summary>
+        TellTarget,
+
         /// <summary>The mounted command menu's Dig (#87): chocobo digging (as <c>/dig</c>).</summary>
         ChocoboDig,
 

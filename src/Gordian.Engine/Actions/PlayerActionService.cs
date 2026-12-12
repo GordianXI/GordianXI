@@ -1107,7 +1107,8 @@ namespace Gordian.Engine.Actions
             }
             var context = new StockUiTargetContext(kind, target.ServerId, target.Name, engaged,
                 EngagedWithTarget: engaged && combat!.TargetServerId == target.ServerId, CanInvite: canInvite,
-                HasTreasure: TreasureModule?.Pool.Count > 0, Mounted: _localPlayer.IsMounted, CanDig: _localPlayer.Mount.CanDig);
+                HasTreasure: TreasureModule?.Pool.Count > 0, Mounted: _localPlayer.IsMounted, CanDig: _localPlayer.Mount.CanDig,
+                OwnTrust: kind == StockUiTargetKind.Trust && SummonedByYou(target));
             return Menus.OpenCommandMenu(context);
         }
 
@@ -1558,6 +1559,19 @@ namespace Gordian.Engine.Actions
                 GordianLog.Error(LogCategories.Action, $"MonsterSkill failed: {ex.Message}", ex);
                 return PlayerActionResult.Fail($"MonsterSkill failed: {ex.Message}", ChatCommandResultKind.MonsterSkill);
             }
+        }
+
+        /// <summary>
+        /// Whether you summoned a Trust, so its command menu offers Release (#1067): its summoner (S2C 0x067's owner index)
+        /// is you, or, when no summoner was reported, it is in your party and you lead it (only the leader calls Trusts).
+        /// Unlike the cursor's <c>IsOwnTrust</c>, a party member's Trust is not yours to release (LandSandBoat releases only
+        /// the sender's own).
+        /// </summary>
+        private bool SummonedByYou(WorldEntity trust)
+        {
+            if (trust.OwnerTargetIndex != 0)
+                return LocalEntity() is { } self && trust.OwnerTargetIndex == self.TargetIndex;
+            return _partyModule.State.IsLeaderOf(_localPlayer.ServerId) && GetOwnTrusts().Exists(t => t.ServerId == trust.ServerId);
         }
 
         /// <summary>The Trusts in the player's party that are spawned here, in party order.</summary>

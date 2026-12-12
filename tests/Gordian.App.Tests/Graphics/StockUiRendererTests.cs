@@ -691,7 +691,7 @@ namespace Gordian.App.Tests.Graphics
                     HasLinkshell = slot => slot == 1,
                 };
                 Assert.True(menus.OpenCommandMenu(new StockUiTargetContext(StockUiTargetKind.Self, 1, "Me")));
-                menus.Activate(); // Chat -> the chat-mode list
+                menus.Move(Gordian.Engine.Input.InputAction.MenuRight); // Chat ▶ -> the chat-mode list
                 Assert.Equal(2, menus.OpenMenus.Count);
                 menus.Move(Gordian.Engine.Input.InputAction.MenuDown); // Tell
 

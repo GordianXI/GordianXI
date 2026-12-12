@@ -351,15 +351,18 @@ namespace Gordian.Engine.Tests.Ui
             menus.TellTarget = () => "Ayame";
             menus.HasLinkshell = slot => slot == 1;
             menus.OpenCommandMenu(Target(StockUiTargetKind.Self));
-            menus.Activate(); // Chat
+            menus.Move(InputAction.MenuRight); // Chat ▶
             var modes = menus.Top!;
             Assert.Equal(StockUiMenuEntries.ChatModeMenu, modes.Name);
-            Assert.Equal("Ayame", modes.SideTexts[StockUiMenuEntries.ChatModeTellButton].Text);
+            Assert.Equal("Target", modes.SideTexts[StockUiMenuEntries.ChatModeTellButton].Text); // the menu's target (#1066)
             Assert.False(modes.IsGreyed(StockUiMenuEntries.ChatModeLinkshellButton));
             Assert.True(modes.IsGreyed(StockUiMenuEntries.ChatModeLinkshell2Button));
             Assert.Equal(StockUiMenuController.NoLinkshellText, modes.SideTexts[StockUiMenuEntries.ChatModeLinkshell2Button].Text);
             Assert.True(modes.IsGreyed(StockUiMenuEntries.ChatModeUnityButton));
             Assert.Equal(StockUiMenuController.NoUnityText, modes.SideTexts[StockUiMenuEntries.ChatModeUnityButton].Text);
+            Assert.Equal(StockUiMenuController.NoUnityTint, modes.SideTexts[StockUiMenuEntries.ChatModeUnityButton].Tint); // red (#1066)
+            Assert.Null(modes.SideTexts[StockUiMenuEntries.ChatModeLinkshell2Button].Tint); // white
+            Assert.Equal(StockUiMenuController.TellNameTint, modes.SideTexts[StockUiMenuEntries.ChatModeTellButton].Tint); // pale gold
 
             menus.Move(InputAction.MenuDown);
             menus.Move(InputAction.MenuDown); // Party
@@ -378,17 +381,18 @@ namespace Gordian.Engine.Tests.Ui
             menus.TellTargetSelected = name => partner = name;
             menus.TellTarget = () => "Ayame";
             menus.TellCandidates = () => new[] { "Ayame", "Cybin", "Zeid" };
-            menus.OpenCommandMenu(Target(StockUiTargetKind.Self));
+            menus.OpenCommandMenu(new StockUiTargetContext(StockUiTargetKind.Player, 0x1000ABCD, "Cybin"));
 
-            menus.Move(InputAction.MenuRight); // Chat ▶ opens its list, as Confirm does
+            menus.Move(InputAction.MenuRight); // Chat ▶ opens its list
             Assert.Equal(StockUiMenuEntries.ChatModeMenu, menus.Top!.Name);
             var modes = menus.Top;
-            menus.Move(InputAction.MenuDown); // Tell
-            Assert.Equal("Ayame", modes.SideTexts[StockUiMenuEntries.ChatModeTellButton].Text);
-            menus.Move(InputAction.MenuRight);
+            menus.Move(InputAction.MenuDown); // Tell, on the targeted player (#1066)
             Assert.Equal("Cybin", modes.SideTexts[StockUiMenuEntries.ChatModeTellButton].Text);
-            menus.Move(InputAction.MenuLeft);
-            menus.Move(InputAction.MenuLeft); // wraps to the last
+            menus.Move(InputAction.MenuRight);
+            Assert.Equal("Zeid", modes.SideTexts[StockUiMenuEntries.ChatModeTellButton].Text);
+            menus.Move(InputAction.MenuRight); // wraps to the first
+            Assert.Equal("Ayame", modes.SideTexts[StockUiMenuEntries.ChatModeTellButton].Text);
+            menus.Move(InputAction.MenuLeft); // wraps back to the last
             Assert.Equal("Zeid", modes.SideTexts[StockUiMenuEntries.ChatModeTellButton].Text);
             Assert.Equal(StockUiMenuEntries.ChatModeTellButton, modes.SelectedButtonId); // the cursor stays on Tell
 
@@ -403,6 +407,40 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Single(menus.OpenMenus);
         }
 
+        /// <summary>
+        /// #1066 (retail on local LSB, 2026-12-11): Confirm on Chat with yourself or another player targeted opens the input
+        /// line addressed to the target, with help 23 "Chat in "tell" mode." on the row; a target outside the nearby names
+        /// still heads the Tell row.
+        /// </summary>
+        [Theory]
+        [InlineData(StockUiTargetKind.Player, "Bevel")]
+        [InlineData(StockUiTargetKind.Self, "Ephemeris")]
+        public void CommandMenu_ChatConfirm_OpensATellToTheTarget(StockUiTargetKind kind, string name)
+        {
+            var menus = Controller();
+            string? tell = null;
+            ChatInputMode? picked = null;
+            menus.TellOpened = n => tell = n;
+            menus.ChatModeSelected = mode => picked = mode;
+            menus.TellCandidates = () => new[] { "Ayame" };
+            Assert.True(menus.OpenCommandMenu(new StockUiTargetContext(kind, 0x1000ABCD, name)));
+            Assert.Equal(23, menus.Top!.CommandRows[0].Label.HelpTextId);
+            menus.Activate(); // Chat
+            Assert.Equal(name, tell);
+            Assert.Null(picked);
+            Assert.False(menus.IsOpen);
+
+            Assert.True(menus.OpenCommandMenu(new StockUiTargetContext(kind, 0x1000ABCD, name)));
+            menus.Move(InputAction.MenuRight);
+            var modes = menus.Top!;
+            Assert.Equal(new[] { name, "Ayame" }, modes.TellCandidates);
+            Assert.Equal(name, modes.SideTexts[StockUiMenuEntries.ChatModeTellButton].Text);
+            menus.Move(InputAction.MenuDown);
+            menus.Move(InputAction.MenuRight); // Ayame; a refresh keeps the target in the ring
+            menus.Move(InputAction.MenuRight);
+            Assert.Equal(name, modes.SideTexts[StockUiMenuEntries.ChatModeTellButton].Text);
+        }
+
         [Fact]
         public void CommandMenu_GreyedEntriesAndTellWithoutAPartner_PostANoticeAndStayOpen()
         {
@@ -411,7 +449,7 @@ namespace Gordian.Engine.Tests.Ui
             menus.NoticePosted += notices.Add;
             ChatInputMode? picked = null;
             menus.ChatModeSelected = mode => picked = mode;
-            menus.OpenCommandMenu(Target(StockUiTargetKind.Self));
+            menus.OpenCommandMenu(Target(StockUiTargetKind.Self) with { Mounted = true }); // mounted Chat ▶ opens the list on Confirm
             menus.Activate(); // Chat
             menus.Move(InputAction.MenuDown); // Tell, no partner
             menus.Activate();
@@ -506,7 +544,7 @@ namespace Gordian.Engine.Tests.Ui
             menus.OpenCommandMenu(Target(StockUiTargetKind.Self));
             Assert.Equal(1, menus.Top!.SelectedButtonId); // the top entry again
             Assert.Equal("Chat", menus.Top.CommandRows[menus.Top.SelectedButtonId - 1].Label.Text);
-            menus.Activate(); // the chat modes on top
+            menus.Move(InputAction.MenuRight); // the chat modes on top
             Assert.Equal(2, menus.OpenMenus.Count);
             menus.CloseCommandMenu();
             Assert.False(menus.IsOpen);

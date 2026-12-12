@@ -407,6 +407,7 @@ namespace Gordian.Engine.Sessions
                 return names;
             };
             ActionService.Menus.TellTargetSelected = name => Chat.Input.TellTarget = name;
+            ActionService.Menus.TellOpened = name => Chat.OpenTell(name);
             ActionService.Menus.HasLinkshell = slot => Party.HasLinkshell(slot);
             // The main menu's Party entry (#397): the list that fits the party state, and Disband / leaving.
             ActionService.Menus.PartyContext = () =>

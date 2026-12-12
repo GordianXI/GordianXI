@@ -221,9 +221,8 @@ namespace Gordian.Engine.Actions
         /// Whether the character can use a typed action at all: a spell it has learned that its main or support job casts at
         /// its level, a job ability or pet command S2C 0x0AC lists for it. Retail refuses the others itself with its command
         /// error and sends nothing (on local LSB, #627: <c>/ma "Holy"</c> and <c>/ja "Provoke"</c> on a BLM/RDM; #1015:
-        /// <c>/ma "Meteor"</c>). Weapon skills are left to the server, and so is a job point gift: the spell table gives
-        /// those a level above 99 (the job points to spend: 100, 550, 1200; Fire V is RDM 100), which the client does not
-        /// track, so a main job at 99 sends them.
+        /// <c>/ma "Meteor"</c>). Weapon skills are left to the server, and so is a job point gift
+        /// (<see cref="StockUiActionMenu.IsCastable"/>).
         /// </summary>
         private bool CanUse(ActionCatalog catalog, ActionKind kind, ushort id)
         {
@@ -232,9 +231,7 @@ namespace Gordian.Engine.Actions
                 case ActionKind.Spell:
                     var spells = catalog.Tables.Spells;
                     if (id >= spells.Count || spells[id] is not { } spell || !_localPlayer.HasSpell(id)) return false;
-                    var main = _localPlayer.MainJob;
-                    return StockUiActionMenu.IsCastable(spell, (int)main, _localPlayer.MainJobLevel, (int)_localPlayer.SubJob, _localPlayer.SubJobLevel)
-                        || (spell.LevelFor((int)main) > MaxJobLevel && _localPlayer.MainJobLevel >= MaxJobLevel);
+                    return StockUiActionMenu.IsCastable(spell, (int)_localPlayer.MainJob, _localPlayer.MainJobLevel, (int)_localPlayer.SubJob, _localPlayer.SubJobLevel);
                 case ActionKind.JobAbility:
                     // Pet abilities (Blood Pacts, Ready moves) are job abilities 512 + their bit in 0x0AC's pet list.
                     const int petAbilityBase = StockUiActionMenu.PetCommandBase - CommandRecord.JobAbilityBase;
@@ -243,9 +240,6 @@ namespace Gordian.Engine.Actions
                     return true;
             }
         }
-
-        /// <summary>The highest job level; a spell table level above it is a job point gift (<see cref="CanUse"/>).</summary>
-        private const int MaxJobLevel = 99;
 
         /// <summary>No target given: yourself when only you may be the target, else the sub-target cursor.</summary>
         private async Task<PlayerActionResult> UseActionWithoutTargetAsync(ActionKind kind, ushort id, string name, ActionTargetFlags flags)

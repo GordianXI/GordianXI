@@ -18,11 +18,12 @@ namespace Gordian.Engine.Ui
 
     /// <summary>
     /// The target the command menu is composed for: its kind and id, whether you are engaged (with it), whether
-    /// an Invite would be allowed (you lead your party, or have none), and whether you ride a mount (#87) and can dig on it.
+    /// an Invite would be allowed (you lead your party, or have none), whether you ride a mount (#87) and can dig on it,
+    /// and, for a Trust, whether it is one of yours (#1067).
     /// </summary>
     public readonly record struct StockUiTargetContext(StockUiTargetKind Kind, uint TargetServerId, string TargetName,
         bool Engaged = false, bool EngagedWithTarget = false, bool CanInvite = true, bool HasTreasure = false,
-        bool Mounted = false, bool CanDig = false);
+        bool Mounted = false, bool CanDig = false, bool OwnTrust = false);
 
     /// <summary>A label sprite of the command menus: the DAT menu and button that carry it.</summary>
     /// <param name="Sprite">An image of <paramref name="SpriteGroup"/> (<c>windowps</c> unless given) to draw instead of a DAT button's label, for labels no menu button carries (Release, #668; Call for Help, <c>keytops3</c> 23); -1 for none.</param>
@@ -64,6 +65,11 @@ namespace Gordian.Engine.Ui
 
         // Labels and the DAT buttons that carry their sprites (read from the composited menus, 2026-09-28).
         public static readonly StockUiCommandLabel Chat = new("Chat", Template, 1);
+        /// <summary>
+        /// Chat ▶ with yourself or another player targeted: help 23 "Chat in "tell" mode. Press right directional button to change
+        /// chat modes." where the button's own is 22 "Open input window. ..." (retail on local LSB, 2026-12-11, #1066).
+        /// </summary>
+        public static readonly StockUiCommandLabel ChatTell = Chat with { HelpTextId = 23 };
         public static readonly StockUiCommandLabel Abilities = new("Abilities", Template, 2);
         public static readonly StockUiCommandLabel Magic = new("Magic", Template, 3);
         public static readonly StockUiCommandLabel Items = new("Items", Template, 4);
@@ -125,6 +131,13 @@ namespace Gordian.Engine.Ui
         private static readonly StockUiCommandRow TrustRow = new(Trust,
             new StockUiMenuEntry(Trust.Text, Command: StockUiMenuCommand.SpellList, Argument: StockUiActionMenu.TrustKind));
 
+        /// <summary>
+        /// Chat ▶ on yourself or another player: Confirm opens the input line with "/tell &lt;target&gt; " typed, Right the
+        /// chat-mode list with the target on its Tell row (#1066).
+        /// </summary>
+        private static readonly StockUiCommandRow ChatTellRow = new(ChatTell,
+            new StockUiMenuEntry(Chat.Text, Opens: ChatMenu, Command: StockUiMenuCommand.TellTarget));
+
         /// <summary>Items: the Items window (#351), its items used on the menu's target.</summary>
         private static readonly StockUiCommandRow ItemsRow = Row(Items, StockUiMenuCommand.Items);
 
@@ -165,8 +178,9 @@ namespace Gordian.Engine.Ui
                 case StockUiTargetKind.Self:
                 case StockUiTargetKind.Player:
                     // Retail (captures 2026-09-28, 2026-10-16): yourself and another player both show
-                    // Chat, Magic, Abilities, Trust, Items, Trade, Check.
-                    rows.Add(new StockUiCommandRow(Chat, new StockUiMenuEntry(Chat.Text, Opens: ChatMenu)));
+                    // Chat, Magic, Abilities, Trust, Items, Trade, Check. Confirm on Chat opens the input line with
+                    // "/tell <target> " typed, Right the chat-mode list (retail on local LSB, 2026-12-11, #1066).
+                    rows.Add(ChatTellRow);
                     rows.Add(MagicRow);
                     rows.Add(AbilitiesRow);
                     rows.Add(TrustRow);
@@ -197,13 +211,14 @@ namespace Gordian.Engine.Ui
                     break;
 
                 case StockUiTargetKind.Trust:
-                    // Retail Command_Trust.png: Magic, Abilities, Trust, Items (white, usable), Release.
+                    // Retail Command_Trust.png: Magic, Abilities, Trust, Items (white, usable), Release; another player's
+                    // Trust has no Release (retail on local LSB, 2026-12-11, #1067).
                     rows.Add(MagicRow);
                     rows.Add(AbilitiesRow);
                     rows.Add(TrustRow);
                     rows.Add(ItemsRow);
                     if (context.HasTreasure) rows.Add(TreasureRow);
-                    rows.Add(Row(Release, StockUiMenuCommand.ReleaseTrust));
+                    if (context.OwnTrust) rows.Add(Row(Release, StockUiMenuCommand.ReleaseTrust));
                     break;
             }
             return rows;

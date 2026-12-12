@@ -316,14 +316,21 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Whether the main or support job can cast a spell at its level (a Trust spell always can). The Magic window greys
-        /// the others, and a typed <c>/ma</c> for one is retail's command error (#1015).
+        /// the others, and a typed <c>/ma</c> for one is retail's command error (#1015). A job point gift counts as castable
+        /// on a main job at 99: the spell table gives those a level above 99 (the job points to spend: 100, 550, 1200; Fire V
+        /// is RDM 100, Reraise IV WHM 100), which the client does not track, so the server decides (#1069: retail casts
+        /// Reraise IV from the list).
         /// </summary>
         public static bool IsCastable(SpellRecord spell, int mainJob, int mainJobLevel, int subJob, int subJobLevel)
         {
             ArgumentNullException.ThrowIfNull(spell);
             if (spell.Kind == TrustKind) return true;
-            return (spell.LevelFor(mainJob) is { } main && main <= mainJobLevel) || (spell.LevelFor(subJob) is { } sub && sub <= subJobLevel);
+            return (spell.LevelFor(mainJob) is { } main && (main <= mainJobLevel || (main > MaxJobLevel && mainJobLevel >= MaxJobLevel)))
+                || (spell.LevelFor(subJob) is { } sub && sub <= subJobLevel);
         }
+
+        /// <summary>The highest job level; a spell table level above it is a job point gift (<see cref="IsCastable"/>).</summary>
+        public const int MaxJobLevel = 99;
 
         /// <summary>
         /// The spells of a kind (0: every kind but Trust). From the main menu (<paramref name="usableOnly"/> false) every

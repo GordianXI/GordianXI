@@ -729,5 +729,17 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(ChatInputMode.Say, chat.Input.Mode); // the default mode is left alone
             Assert.Equal("/sh ", chat.Input.Text);
         }
+
+        /// <summary>#1066: the command menu's Chat types "/tell name " and leaves the default chat mode alone (retail, 2026-12-11).</summary>
+        [Fact]
+        public void OpenTell_TypesTheTell_DefaultModeUnchanged()
+        {
+            var chat = new StockUiChat();
+            chat.Input.SetMode(ChatInputMode.Party);
+            chat.OpenTell("Bevel");
+            Assert.True(chat.Input.IsOpen);
+            Assert.Equal("/tell Bevel ", chat.Input.Text);
+            Assert.Equal(ChatInputMode.Party, chat.Input.Mode);
+        }
     }
 }
