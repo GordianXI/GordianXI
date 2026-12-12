@@ -258,6 +258,9 @@ namespace Gordian.Engine.Tests.Events
         }
         public List<(uint Id, byte Status)> EventStatuses { get; } = new();
         public void SetEntityEventStatus(uint serverId, byte status) => EventStatuses.Add((serverId, status));
+        /// <summary>The 0x7E mounts the VM asked for, in order (null: back to the server's).</summary>
+        public List<(uint Id, MountAppearance? Mount)> Mounts { get; } = new();
+        public void SetEntityMount(uint serverId, MountAppearance? mount) => Mounts.Add((serverId, mount));
         public List<(uint Id, int Speed)> HeadTurnSpeeds { get; } = new();
         public void SetEntityHeadTurnSpeed(uint serverId, int speed) => HeadTurnSpeeds.Add((serverId, speed));
         public List<(uint Id, int Speed)> TurnSpeeds { get; } = new();

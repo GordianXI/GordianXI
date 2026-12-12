@@ -24,7 +24,7 @@ namespace Gordian.Engine.Graphics
         /// </summary>
         public string? Step(WorldEntity entity)
         {
-            if (!entity.Mount.IsMounted) return null;
+            if (!entity.DrawnMount.IsMounted) return null;
             uint key = MountModels.ActorKey(entity.ServerId);
             _seen.Add(key);
             var animation = entity.MountAnimation;

@@ -240,7 +240,7 @@ namespace Gordian.App.Audio
         /// </summary>
         public static ActorSoundState? SnapshotMount(WorldEntity entity)
         {
-            if (!entity.Mount.IsMounted) return null;
+            if (!entity.DrawnMount.IsMounted) return null;
             EntityAnimationState a = entity.MountAnimation;
             MotionRoutine? active = a.ActiveRoutine;
             string? routine = active is not null && a.Model is { } model && model.MotionRoutines.TryGetValue(active.Name, out var own)

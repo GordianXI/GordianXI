@@ -1040,6 +1040,19 @@ namespace Gordian.Core.World
         public MountAppearance Mount { get; set; }
 
         /// <summary>
+        /// What a running event seats the entity on (opcode 0x7E, which writes retail's <c>StatusEvent</c> 5 / 85 and
+        /// <c>MountId</c>, #1034), or null when no event changed it. Cleared when the event ends, so the server's
+        /// <see cref="Mount"/> comes back.
+        /// </summary>
+        public MountAppearance? EventMount { get; set; }
+
+        /// <summary>
+        /// The mount the entity is drawn on: the running event's (<see cref="EventMount"/>) while one seats it, else the
+        /// server's <see cref="Mount"/>. Speed and the mounted commands still follow <see cref="Mount"/>.
+        /// </summary>
+        public MountAppearance DrawnMount => EventMount ?? Mount;
+
+        /// <summary>
         /// The geomancer's Indi- aura on the player (#813; S2C 0x00D General updates, or 0x037 for the local player), which the
         /// renderer draws from <see cref="GeomancyModels.IndiAuraModelId"/>; <see cref="GeoIndiAura.None"/> without one.
         /// </summary>

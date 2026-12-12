@@ -61,6 +61,24 @@ namespace Gordian.Engine.Tests.Animation
         }
 
         [Fact]
+        public void EventMount_ComesAndGoesAtOnce_ThenTheServersMountTakesOver()
+        {
+            // The chocobo rental (#1034): the event seats the player, ends, and the server's status 5 follows.
+            var player = new PlayerEntity(1, 1);
+            MountTransitions.Observe(player, moving: false, 1000, isLocalPlayer: true);
+            player.EventMount = Chocobo;
+            Assert.Equal(new MountFrame(Chocobo, true), MountTransitions.Observe(player, moving: true, 1000, isLocalPlayer: true));
+
+            player.EventMount = null;
+            Assert.Equal(MountFrame.None, MountTransitions.Observe(player, moving: false, 1000 + Ticks(1), isLocalPlayer: true));
+            Assert.Null(player.Animation.PeekQueuedRoutine());
+            Assert.Null(player.MountAnimation.PeekQueuedRoutine());
+
+            player.Mount = Chocobo;
+            Assert.Equal(new MountFrame(Chocobo, true), MountTransitions.Observe(player, moving: false, 1000 + Ticks(8), isLocalPlayer: true));
+        }
+
+        [Fact]
         public void ChocoboDismount_WalkingOffEndsTheRidersPose()
         {
             var player = new PlayerEntity(1, 1) { Mount = Chocobo };

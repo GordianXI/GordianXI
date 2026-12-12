@@ -931,6 +931,7 @@ namespace Gordian.Engine.Events
                     entity.HidesEventName = false;
                     entity.EventRenderFlags = EventRenderFlags.None;
                     entity.EventStatus = 0;
+                    entity.EventMount = null;
                     entity.EventAppearance = null;
                     entity.EventModelScale = 0;
                 }
@@ -2050,6 +2051,15 @@ namespace Gordian.Engine.Events
             if (_world == null || !_world.TryGetByServerId(serverId, out var entity)) return; // retail skips a missing entity too
             entity.EventStatus = status;
             _staged.Add(serverId);
+        }
+
+        void IEventVmHost.SetEntityMount(uint serverId, MountAppearance? mount)
+        {
+            if (serverId == 0) serverId = _player?.ServerId ?? 0;
+            if (_world == null || !_world.TryGetByServerId(serverId, out var entity)) return; // retail skips a missing entity too
+            entity.EventMount = mount;
+            _staged.Add(serverId);
+            GordianLog.Debug(LogCategories.Event, $"Event mount 0x{serverId:X8}: {(mount is { } m ? $"{m.Kind} {m.MountId}" : "the server's")}.");
         }
 
         void IEventVmHost.SetEntityAppearance(uint serverId, EventAppearanceChange change)
