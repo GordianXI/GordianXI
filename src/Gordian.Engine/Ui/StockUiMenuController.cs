@@ -414,6 +414,8 @@ namespace Gordian.Engine.Ui
             // A set's options lie 17 px over the Equipment Sets list's frame, and the list stays drawn beside them (#385, retail
             // capture 2026-11-08; round 1 of 2026-11-12: the list went away while the options were open).
             if (IsEquipSetOptions && other.IsEquipSetList) return false;
+            // Cast Lot / Pass lies over the Treasure Pool list's right part, and the list stays drawn under it (#1080).
+            if (TreasureActionSlot != null && other.IsTreasureList) return false;
             // Auto's Yes / No touches the options' bottom edge, and the options stay drawn over it (retail on local LSB,
             // 2026-12-11, #1090).
             if (IsSortConfirm && other.IsItemOptions) return false;

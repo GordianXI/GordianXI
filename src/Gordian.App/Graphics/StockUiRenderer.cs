@@ -518,21 +518,34 @@ void main()
                 new UiVertex { Position = new Vector2(x + width, y + height), TexCoord = new Vector2(u1, v1), Color = c });
         }
 
+        /// <summary>
+        /// Draws a solid rectangle in <paramref name="color"/> (half scale, as every vertex colour here) with
+        /// <paramref name="blend"/>: the Treasure Pool's roll boxes, which retail adds onto the scene (#1080). It draws from
+        /// a pure white texel, so the colour is exact; the centre of <c>colorbal</c> that other fills sample is not quite
+        /// white and opaque (an added box drawn from it came out at about 0.7 of its colour in game).
+        /// </summary>
+        public void FillRect(float x, float y, float width, float height, UiColor color, UiBlendMode blend = UiBlendMode.Alpha)
+        {
+            if (width <= 0 || height <= 0) return;
+            if (WhiteSet() is not { } white) return;
+            uint c = Pack(color, null);
+            AddQuad(white, blend,
+                new UiVertex { Position = new Vector2(x, y), TexCoord = Vector2.Zero, Color = c },
+                new UiVertex { Position = new Vector2(x + width, y), TexCoord = Vector2.UnitX, Color = c },
+                new UiVertex { Position = new Vector2(x, y + height), TexCoord = Vector2.UnitY, Color = c },
+                new UiVertex { Position = new Vector2(x + width, y + height), TexCoord = Vector2.One, Color = c });
+        }
+
         /// <summary>Draws a solid line between two screen points (the Mog House layout's grid, #93).</summary>
         public void DrawLine(Vector2 from, Vector2 to, float thickness, UiColor color)
         {
             var along = to - from;
             float length = along.Length();
             if (length < 0.001f) return;
-            if (!_textures.TryGetValue(WhiteTexel.Name, out var entry))
-            {
-                entry = Upload(WhiteTexel);
-                _textures[WhiteTexel.Name] = entry;
-            }
-            if (entry is not { } e) return;
+            if (WhiteSet() is not { } white) return;
             var side = new Vector2(-along.Y, along.X) * (thickness * 0.5f / length);
             uint c = Pack(color, null);
-            AddQuad(e.Set, UiBlendMode.Alpha,
+            AddQuad(white, UiBlendMode.Alpha,
                 new UiVertex { Position = from - side, TexCoord = Vector2.Zero, Color = c },
                 new UiVertex { Position = to - side, TexCoord = Vector2.UnitX, Color = c },
                 new UiVertex { Position = from + side, TexCoord = Vector2.UnitY, Color = c },
@@ -908,6 +921,17 @@ void main()
         /// <summary>A 1 x 1 white texel for solid quads.</summary>
         private static readonly DecodedTexture WhiteTexel = new("gordian:white", 1, 1, new byte[] { 255, 255, 255, 255 });
 
+        /// <summary>The white texel's resource set, uploaded on first use; null if the upload failed.</summary>
+        private ResourceSet? WhiteSet()
+        {
+            if (!_textures.TryGetValue(WhiteTexel.Name, out var entry))
+            {
+                entry = Upload(WhiteTexel);
+                _textures[WhiteTexel.Name] = entry;
+            }
+            return entry?.Set;
+        }
+
         /// <summary>
         /// Multiplies the whole screen drawn so far by a colour (1 = unchanged, 0 = black), for an event's screen fades:
         /// a black quad whose opacity darkens toward the colour, or a white one added for a colour above 1. A tinted
@@ -917,17 +941,12 @@ void main()
         {
             float level = (multiplier.X + multiplier.Y + multiplier.Z) / 3f;
             if (MathF.Abs(level - 1f) < 0.002f || width <= 0 || height <= 0) return;
-            if (!_textures.TryGetValue(WhiteTexel.Name, out var entry))
-            {
-                entry = Upload(WhiteTexel);
-                _textures[WhiteTexel.Name] = entry;
-            }
-            if (entry is not { } e) return;
+            if (WhiteSet() is not { } white) return;
             // The shader doubles the vertex colour: an alpha byte of 127.5 is full opacity.
             float alpha = level < 1f ? 1f - Math.Max(0f, level) : Math.Min(1f, level - 1f);
             byte shade = level < 1f ? (byte)0 : (byte)0x80;
             uint c = (uint)(shade | (shade << 8) | (shade << 16) | ((int)MathF.Round(alpha * 127.5f) << 24));
-            AddQuad(e.Set, level < 1f ? UiBlendMode.Alpha : UiBlendMode.Add,
+            AddQuad(white, level < 1f ? UiBlendMode.Alpha : UiBlendMode.Add,
                 new UiVertex { Position = new Vector2(0, 0), TexCoord = Vector2.Zero, Color = c },
                 new UiVertex { Position = new Vector2(width, 0), TexCoord = Vector2.Zero, Color = c },
                 new UiVertex { Position = new Vector2(0, height), TexCoord = Vector2.Zero, Color = c },
@@ -941,16 +960,11 @@ void main()
         public void DrawScreenFlash(float width, float height, Vector3 color)
         {
             if (color.X + color.Y + color.Z < 0.004f || width <= 0 || height <= 0) return;
-            if (!_textures.TryGetValue(WhiteTexel.Name, out var entry))
-            {
-                entry = Upload(WhiteTexel);
-                _textures[WhiteTexel.Name] = entry;
-            }
-            if (entry is not { } e) return;
+            if (WhiteSet() is not { } white) return;
             // The shader doubles the vertex colour: 127.5 is full scale.
             static uint Channel(float value) => (uint)MathF.Round(Math.Clamp(value, 0f, 1f) * 127.5f);
             uint c = Channel(color.X) | (Channel(color.Y) << 8) | (Channel(color.Z) << 16) | (0x80u << 24);
-            AddQuad(e.Set, UiBlendMode.Add,
+            AddQuad(white, UiBlendMode.Add,
                 new UiVertex { Position = new Vector2(0, 0), TexCoord = Vector2.Zero, Color = c },
                 new UiVertex { Position = new Vector2(width, 0), TexCoord = Vector2.Zero, Color = c },
                 new UiVertex { Position = new Vector2(0, height), TexCoord = Vector2.Zero, Color = c },

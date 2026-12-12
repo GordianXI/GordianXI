@@ -10,8 +10,14 @@ namespace Gordian.Engine.Ui
 {
     /// <summary>One row of the Treasure Pool window: a pool slot's item and standings.</summary>
     public readonly record struct StockUiTreasureRow(byte Slot, ushort ItemId, string Name, uint Count, TreasureEntryKind Entry,
-        ushort LocalLot, string LeaderName, ushort LeaderLot)
+        ushort LocalLot, string LeaderName, ushort LeaderLot, ushort StackSize = 1)
     {
+        /// <summary>
+        /// Whether the row shows the count over the icon: a stackable item, even a single one ("1" on a chunk of copper ore,
+        /// none on a sallet; retail on local LSB, 2026-12-11, #1080), as the Items list does.
+        /// </summary>
+        public bool ShowsCount => StackSize > 1 || Count > 1;
+
         /// <summary>Whether the local player can still cast lots (neither lotted nor passed).</summary>
         public bool CanLot => Entry == TreasureEntryKind.None;
 
@@ -24,7 +30,8 @@ namespace Gordian.Engine.Ui
     /// title 73 "Treasure Pool", help 300 "Cast lots on the treasure you want."): ten invisible 132 x 16 rows at an 18 px
     /// pitch from y 5, each with a 16 x 16 <c>itemslot</c> box at x 3 in the frame art, cursor group <c>anc_s</c>, the
     /// rows' navigation links stopping at the ends; and <c>lootope</c> (authored at 0,0, 112 x 40: "Cast Lot" windowps
-    /// #239 / greyed #434, help 301, and "Pass" #240 / #435, help 302), which the client places beside the row. The
+    /// #239 / greyed #434, help 301, and "Pass" #240 / #435, help 302), which the client places over the list's right part,
+    /// level with the row (<see cref="ActionWindowGap"/>). The
     /// command menus' Treasure entry (playermo 7, attackmo 6, battlemo / normalmo 5, help 27 "Distribute currently pooled
     /// treasure among party members.") opens it while the pool holds an item (confirmed in game); no main menu entry in
     /// the DAT does. <c>lnowin</c> (top right, "Option" / "+ : Spoils Options" and "Done", help 922 "Relinquish the right
@@ -35,7 +42,7 @@ namespace Gordian.Engine.Ui
     /// From the maintainer's retail screenshots (2026-10-07): a row's name is white until you lot, orange-red after a lot,
     /// grey after a pass; the item's description shows in the item info window above the log; and the selected item's
     /// lots stand beside each member in the party and alliance windows (<see cref="RollText"/>) under a "roll" label.
-    /// PROVISIONAL: where <c>lootope</c> sits and the countdown on the rows.
+    /// Retail has no countdown on the rows; it stays (the maintainer's choice, 2026-10-09).
     /// </para>
     /// </summary>
     public static class StockUiTreasurePool
@@ -60,7 +67,11 @@ namespace Gordian.Engine.Ui
         public const string DoneMenu = "lnowin";
         public const int DoneButton = 1;
 
-        /// <summary>Layout gap between the list's right edge and the Cast Lot / Pass window placed beside the row.</summary>
+        /// <summary>
+        /// Layout gap between the row's right edge (x 132 of the list) and the Cast Lot / Pass window, whose top is level with
+        /// the row's: retail's <c>lootope</c> has its left edge at x 150 and its top on the row's for a list at 16,48 (1:1
+        /// capture, local LSB, West Ronfaure, 2026-12-11, #1080), over the list's right part.
+        /// </summary>
         public const int ActionWindowGap = 2;
 
         /// <summary>The rows the window lists: the occupied pool slots in slot order.</summary>
@@ -72,7 +83,7 @@ namespace Gordian.Engine.Ui
             {
                 var record = StockUiShop.Lookup(lookup, slot.ItemId);
                 rows.Add(new StockUiTreasureRow(slot.Slot, slot.ItemId, record.Name, slot.Count, slot.Entry, slot.LocalLot,
-                    slot.LeaderName, slot.LeaderLot));
+                    slot.LeaderName, slot.LeaderLot, record.StackSize));
             }
             return rows;
         }

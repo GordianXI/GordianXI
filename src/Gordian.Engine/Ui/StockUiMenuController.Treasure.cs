@@ -137,7 +137,10 @@ namespace Gordian.Engine.Ui
             return greyed.Count > 0 ? greyed : null;
         }
 
-        /// <summary>Confirm on a list row: opens Cast Lot / Pass beside it (the row's place in layout space).</summary>
+        /// <summary>
+        /// Confirm on a list row: opens Cast Lot / Pass over the list's right part, <see cref="StockUiTreasurePool.ActionWindowGap"/>
+        /// past the row's right edge and level with the row (the row's place in layout space; #1080).
+        /// </summary>
         private void ActivateTreasureRow(StockUiOpenMenu list)
         {
             var library = _library;
@@ -148,8 +151,8 @@ namespace Gordian.Engine.Ui
             var listFrame = list.Menu.Frame;
             var frame = new UiMenuFrame
             {
-                X = (short)(listFrame.X + listFrame.Width + StockUiTreasurePool.ActionWindowGap),
-                Y = (short)(listFrame.Y + (button?.Y ?? 0) - 5),
+                X = (short)(listFrame.X + (button != null ? button.X + button.Width : listFrame.Width) + StockUiTreasurePool.ActionWindowGap),
+                Y = (short)(listFrame.Y + (button?.Y ?? 0)),
                 Width = template.Frame.Width,
                 Height = template.Frame.Height,
                 Anchor = listFrame.Anchor,

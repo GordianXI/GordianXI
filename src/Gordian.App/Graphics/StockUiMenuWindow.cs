@@ -29,14 +29,24 @@ namespace Gordian.App.Graphics
         private const float SocialFieldInset = 10, CommentDotSize = 8;
 
         /// <summary>
+        /// Whether an open menu's background is drawn opaque (#454). A trade side without the cursor is see-through, as the
+        /// unselected log (#913 follow-up), and so is Sales Status while auc4 is open over a listing (#948); the Treasure Pool
+        /// list and its Cast Lot / Pass window are see-through in retail (local LSB, 2026-12-11, #1080).
+        /// </summary>
+        public static bool HasOpaqueBody(StockUiOpenMenu menu) =>
+            (!menu.IsTradeWindow || menu.TradeActiveSide == StockUiTradeSide.Own) && !menu.ShowsChosenRow
+            && !menu.IsTreasureList && menu.TreasureActionSlot == null;
+
+        /// <summary>
         /// Draws one open menu: the frame, its buttons' label sprites (the page arrows only on a paged menu; the
         /// selected entry tinted orange, glyphs and capsule, as retail does), the red bar under the
         /// option in effect, a prompt's message, and the animated DAT cursor (the frame's kind-6 reference, "anc_s" on
-        /// list menus) at the selected button's origin plus the cursor offsets.
+        /// list menus) at the selected button's origin plus the cursor offsets. <paramref name="treasureActionOpen"/> says a
+        /// Cast Lot / Pass window stands over the Treasure Pool list (<see cref="StockUiTreasureWindow.Draw"/>).
         /// </summary>
         public static void Draw(StockUiRenderer renderer, UiResourceLibrary library, UiFont? font, StockUiOpenMenu menu, StockUiPlacement placement,
             long timestamp, (float X, float Y) companionShift = default, StockUiLogFont? logFont = null, StockUiScreen? screen = null,
-            bool border = true)
+            bool border = true, bool treasureActionOpen = false)
         {
             if (font != null && menu.AuctionBidConfirm)
             {
@@ -65,9 +75,7 @@ namespace Gordian.App.Graphics
             renderer.DrawMenu(definition, placement, includeButtons: false,
                 // The shop's lists are drawn wider than the DAT's 256 px frame, as retail's (#1010).
                 frameWidth: menu.IsShopList ? ShopListFrameWidth : null,
-                // A trade side without the cursor is see-through, as the unselected log (#913 follow-up), and so is Sales Status
-                // while auc4 is open over a listing (#948).
-                opaqueBody: (!menu.IsTradeWindow || menu.TradeActiveSide == StockUiTradeSide.Own) && !menu.ShowsChosenRow,
+                opaqueBody: HasOpaqueBody(menu),
                 frameImage: menu.FrameImage,
                 // A client-sized frame stretches its images from their authored height to its own: a Status page fitted
                 // to its rows, or an event query with more or fewer rows than the DAT's three, so the background meets
@@ -168,7 +176,7 @@ namespace Gordian.App.Graphics
             }
             else if (font != null && menu.IsTreasureList)
             {
-                StockUiTreasureWindow.Draw(renderer, library, font, logFont, menu, placement, screen ?? default);
+                StockUiTreasureWindow.Draw(renderer, library, font, logFont, menu, placement, screen ?? default, countdowns: !treasureActionOpen);
             }
             else if (font != null && menu.Check is { } check)
             {
