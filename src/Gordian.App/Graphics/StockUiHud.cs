@@ -1177,7 +1177,7 @@ namespace Gordian.App.Graphics
         {
             foreach (var closing in _windowEffects.Closing)
             {
-                StockUiWindowEffectView.Draw(renderer, closing.Menu, closing.Placement, StockUiWindowEffect.Closing(now - closing.ClosedAt));
+                StockUiWindowEffectView.Draw(renderer, closing.Menu, closing.Placement, closing.At(now));
             }
         }
 

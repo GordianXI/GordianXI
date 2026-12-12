@@ -31,35 +31,47 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
-        public void Opening_FollowsTheRetailStrip()
+        public void Opening_FollowsTheRetailFrames()
         {
-            // The ghost: a small filled panel at frame 0 growing to the window's size by frame 7, fading, gone at 8.
+            // AkadenTK's main menu, 2026-12-12 (116 px wide): a solid panel 14, 28, 40 px wide on frames 0-2.
             var first = StockUiWindowEffect.Opening(0);
-            Assert.InRange(first.GhostScale, 0.1f, 0.16f);
-            Assert.Equal(1f, first.GhostOpacity, 3);
-            Assert.Equal(0f, first.PanelScale);
-            Assert.InRange(StockUiWindowEffect.Opening(7 * Frame).GhostScale, 0.95f, 1.0f);
-            Assert.True(StockUiWindowEffect.Opening(4 * Frame).GhostOpacity < StockUiWindowEffect.Opening(1 * Frame).GhostOpacity);
-            Assert.Equal(0f, StockUiWindowEffect.Opening(8 * Frame).GhostScale);
-            // The filled panel inside it from frame 3, about half the size at frame 8.
-            Assert.Equal(0f, StockUiWindowEffect.Opening(2 * Frame).PanelScale);
-            Assert.InRange(StockUiWindowEffect.Opening(4 * Frame).PanelScale, 0.12f, 0.18f);
-            Assert.InRange(StockUiWindowEffect.Opening(8 * Frame).PanelScale, 0.5f, 0.6f);
-            Assert.Equal(1f, StockUiWindowEffect.Opening(8 * Frame).PanelOpacity);
-            // Then larger than the window for frames 9-11 (1.30 to 1.48 of its size), see-through.
-            var over = StockUiWindowEffect.Opening(9 * Frame);
-            Assert.InRange(over.PanelScale, 1.28f, 1.32f);
-            Assert.True(over.PanelOpacity < 1);
-            Assert.InRange(StockUiWindowEffect.Opening(11 * Frame).PanelScale, 1.45f, 1.5f);
+            Assert.Equal(0.12f, first.PanelScale, 2);
+            Assert.Equal(1f, first.PanelOpacity);
+            Assert.Equal(0f, first.GhostScale);
+            Assert.Equal(0.34f, StockUiWindowEffect.Opening(2 * Frame).PanelScale, 2);
+            // Frames 3-7: that panel turns see-through and grows to about the window's size while it fades; a second solid
+            // panel grows inside it, speeding up, to half the size at frame 8, when the ghost is gone.
+            var f3 = StockUiWindowEffect.Opening(3 * Frame);
+            Assert.Equal(0.49f, f3.GhostScale, 2);
+            Assert.True(f3.GhostOpacity is > 0 and < 1);
+            Assert.Equal(0.12f, f3.PanelScale, 2);
+            var f7 = StockUiWindowEffect.Opening(7 * Frame);
+            Assert.Equal(0.93f, f7.GhostScale, 2);
+            Assert.True(f7.GhostOpacity < f3.GhostOpacity);
+            var f8 = StockUiWindowEffect.Opening(8 * Frame);
+            Assert.Equal(0f, f8.GhostScale);
+            Assert.Equal(0.50f, f8.PanelScale, 2);
+            // Frames 9-11: solid and past the window's size (124 %, 130 %, 137 %).
+            Assert.Equal(1.24f, StockUiWindowEffect.Opening(9 * Frame).PanelScale, 2);
+            Assert.Equal(1.37f, StockUiWindowEffect.Opening(11 * Frame).PanelScale, 2);
+            Assert.Equal(1f, StockUiWindowEffect.Opening(10 * Frame).PanelOpacity);
         }
 
         [Fact]
-        public void Closing_ShrinksTheOversizedPanelAwayIn3Frames()
+        public void Closing_IsTheOpeningBackwards_In10Frames_OrA3FrameCollapseWhenReplaced()
         {
-            Assert.InRange(StockUiWindowEffect.Closing(0).PanelScale, 1.28f, 1.32f);
-            Assert.True(StockUiWindowEffect.Closing(2 * Frame).PanelScale < StockUiWindowEffect.Closing(1 * Frame).PanelScale);
-            Assert.Equal(StockUiWindowEffectFrame.Nothing, StockUiWindowEffect.Closing(3 * Frame));
-            Assert.False(StockUiWindowEffect.Closing(0).ShowsContents);
+            // Escape on the main menu: the oversized panel 134 % to 117 % on frames 0-2, then a small solid panel shrinking
+            // (52 px down to 8 px wide) while the ghost fades; nothing by frame 10.
+            Assert.Equal(1.34f, StockUiWindowEffect.Closing(0).PanelScale, 2);
+            Assert.True(StockUiWindowEffect.Closing(0).GhostScale > StockUiWindowEffect.Closing(0).PanelScale);
+            Assert.Equal(1.17f, StockUiWindowEffect.Closing(2 * Frame).PanelScale, 2);
+            Assert.Equal(0.45f, StockUiWindowEffect.Closing(3 * Frame).PanelScale, 2);
+            Assert.Equal(0.07f, StockUiWindowEffect.Closing(8 * Frame).PanelScale, 2);
+            Assert.False(StockUiWindowEffect.Closing(9.5 * Frame).ShowsContents);
+            Assert.Equal(StockUiWindowEffectFrame.Nothing, StockUiWindowEffect.Closing(10 * Frame));
+            // A window another replaces (the main menu under Magic) collapses for only 3 frames.
+            Assert.Equal(1.34f, StockUiWindowEffect.Closing(0, replaced: true).PanelScale, 2);
+            Assert.Equal(StockUiWindowEffectFrame.Nothing, StockUiWindowEffect.Closing(3 * Frame, replaced: true));
         }
 
         [Fact]
@@ -71,7 +83,7 @@ namespace Gordian.Engine.Tests.Ui
             effects.Placed(main, new StockUiPlacement(100, 50, 1, false));
             effects.EndFrame(10);
             Assert.False(effects.Opening(main, 10).ShowsContents);
-            Assert.True(effects.Opening(main, 10).GhostScale > 0); // nothing collapsed with it: the ghost shows from the first frame
+            Assert.True(effects.Opening(main, 10).PanelScale > 0); // nothing collapsed with it: the first panel shows at once
             Assert.True(effects.Opening(main, 10.4).ShowsContents);
             // The help bar opened with it fades in over the same 0.4 s.
             Assert.Equal(0f, effects.HelpBarOpacity(10));
@@ -99,6 +111,7 @@ namespace Gordian.Engine.Tests.Ui
             effects.EndFrame(5);
             var closing = Assert.Single(effects.Closing);
             Assert.Same(items, closing.Menu);
+            Assert.True(closing.Replaced);
             Assert.Equal(new StockUiPlacement(16, 48, 1, false), closing.Placement);
 
             Assert.Equal(StockUiWindowEffectFrame.Nothing, effects.Opening(action, 5 + Frame));
@@ -107,7 +120,17 @@ namespace Gordian.Engine.Tests.Ui
             Assert.True(effects.Opening(action, 5 + 12 * Frame).ShowsContents);
             // The collapse ends.
             effects.Update(new[] { items, action }, 5 + 4 * Frame, enabled: true);
+            effects.Placed(action, new StockUiPlacement(16, 240, 1, false));
+            effects.EndFrame(5 + 4 * Frame);
             Assert.Empty(effects.Closing);
+
+            // Escape on the action menu: it collapses and the list it covered opens again (retail's Options reopening).
+            effects.Update(new[] { items }, 7, enabled: true);
+            effects.Placed(items, new StockUiPlacement(16, 48, 1, false));
+            effects.EndFrame(7);
+            Assert.Same(action, Assert.Single(effects.Closing).Menu);
+            Assert.False(effects.Opening(items, 7 + 6 * Frame).ShowsContents);
+            Assert.True(effects.Opening(items, 7 + 12 * Frame).ShowsContents);
         }
 
         [Fact]
@@ -130,7 +153,10 @@ namespace Gordian.Engine.Tests.Ui
             // Closed with Cancel: it collapses where it was.
             effects.Update(Array.Empty<StockUiOpenMenu>(), 2, enabled: true);
             effects.EndFrame(2);
-            Assert.Same(page2, Assert.Single(effects.Closing).Menu);
+            var closed = Assert.Single(effects.Closing);
+            Assert.Same(page2, closed.Menu);
+            Assert.False(closed.Replaced); // nothing opened with it: the whole 10-frame close
+            Assert.True(closed.At(2 + 5 * Frame).PanelScale > 0);
             Assert.Equal(1f, effects.HelpBarOpacity(2));
         }
 

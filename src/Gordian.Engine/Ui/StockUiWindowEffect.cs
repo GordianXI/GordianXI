@@ -26,23 +26,23 @@ namespace Gordian.Engine.Ui
     /// Retail's window opening and closing effect (#698), the Config &gt; Window Settings (Shared) "Window Effect" row
     /// (<see cref="StockUiSettingKey.WindowEffect"/>, help text 710 "Display opening/closing visual effects for windows.").
     /// Not in the menu DAT: no Section 0x30 field holds a flag or a timing for it (see docs/ui/stock-ui.md), so the client
-    /// plays the same effect on every window.
+    /// plays the same effect on every window, scaled to and centred on the window's own rectangle.
     /// <para>
-    /// Measured by AkadenTK on retail under Ashita on local LandSandBoat (Bastok Mines, West Ronfaure, 2026-12-06, ~30 fps, so
-    /// good to a frame): the main menu's first panel to its contents is 12 frames (0.40 s); the Items list 12, a Yes/No prompt
-    /// 11 and the item action menu 9. Frame by frame on the main menu (the issue's strip, frames 12-24 measured against the
-    /// final window): a panel 0.13 of the window's size at its centre grows about an eighth of the size a frame, both axes
-    /// alike, filled at first and fading as it grows, to the window's size at frame 7 and gone at 8; a filled panel
-    /// appears inside it at frame 3 (0.05) and grows a tenth a frame to 0.55 at frame 8; at frame 9 a see-through panel
-    /// 1.30 times the window's size takes its place and grows to 1.48 at frame 11; at frame 12 the window is drawn with
-    /// its rows, pointer and title. A window that replaces another opens as the old one collapses (the oversized panel shrinking
-    /// over about 3 frames), its first panel showing after the collapse.
+    /// Measured by AkadenTK on retail under Ashita on local LandSandBoat (West Ronfaure, 2026-12-12, ~29.4 fps, so good to a
+    /// frame; the main menu frame by frame, 116 x 196 px). Opening, 12 frames (0.40 s) for every window tried (main menu,
+    /// Items list with its description and Options, item action menu, Yes/No, Magic categories, a spell list): frames 0-2 a
+    /// solid panel at the centre (0.12, 0.24, 0.34 of the width); frames 3-7 it turns see-through and keeps growing to about
+    /// the window's size while it fades (0.49 to 0.93), and a second solid panel grows inside it from 0.12, speeding up, to
+    /// 0.50 at frame 8, when the ghost is gone; frames 9-11 the solid panel past the window's size (1.24, 1.30, 1.37); frame
+    /// 12 the window with its contents. Closing, about 10 frames (0.31 s): the contents go at once, the oversized panel shrinks
+    /// (1.34, 1.28, 1.17) inside a see-through ghost, then drops to a small solid panel (0.45 down to 0.07 over frames 3-8)
+    /// while the ghost fades; nothing at frame 10. A window that another replaces collapses for only about 3 frames, and the
+    /// new one shows its first panel after that, its contents 12 frames after the key (0.44 s with the frame of latency).
     /// </para>
     /// <para>
-    /// PROVISIONAL: the ghost's fade (filled for the first frames, faint from frame 2; taken as a square fall-off), the
-    /// oversized panel's opacity (the HUD shows through it faintly; 0.75), the collapse's shape (1.30 to nothing, linear),
-    /// a plain close (Escape) playing the same collapse (not measured; the help text says closing has an effect too), and one
-    /// duration for every window (the 9-12 frames measured do not follow the windows' sizes).
+    /// PROVISIONAL: how see-through the ghost is (solid for frames 0-2, then 0.5 fading to 0.1; not read off the captures),
+    /// the closing ghost's size (1.5 shrinking 0.1 a frame, fading; seen only "around" the oversized panel), and the oversized
+    /// panel kept to the width's share on both axes (its height read 1.28-1.54 of the window's).
     /// </para>
     /// </summary>
     public static class StockUiWindowEffect
@@ -50,81 +50,114 @@ namespace Gordian.Engine.Ui
         /// <summary>Retail's effects run at 30 frames a second; the steps below are in those frames.</summary>
         public const double FrameSeconds = 1.0 / 30;
 
-        /// <summary>From the first panel to the window's contents: 12 frames (the main menu and the Items list).</summary>
+        /// <summary>From the first panel to the window's contents: 12 frames, every window measured.</summary>
         public const int OpenFrames = 12;
 
-        /// <summary>A replaced window's collapse: about 3 frames (the Options window the item action menu replaced).</summary>
+        /// <summary>A closing window's effect: about 10 frames (the main menu on Escape; Items 11).</summary>
+        public const int CloseFrames = 10;
+
+        /// <summary>A window that another replaces collapses for about 3 frames (the main menu under Magic, Options under Use / Drop).</summary>
         public const int CollapseFrames = 3;
 
         /// <summary>The opening's length in seconds.</summary>
         public const double OpenSeconds = OpenFrames * FrameSeconds;
 
-        /// <summary>The collapse's length in seconds.</summary>
+        /// <summary>The closing's length in seconds.</summary>
+        public const double CloseSeconds = CloseFrames * FrameSeconds;
+
+        /// <summary>The replaced window's collapse in seconds.</summary>
         public const double CollapseSeconds = CollapseFrames * FrameSeconds;
 
-        /// <summary>The ghost panel: frames 0-7, 0.13 of the size growing 0.125 a frame (1.0 at frame 7).</summary>
-        internal const float GhostStart = 0.13f, GhostGrowth = 0.125f, GhostFrames = 8;
+        /// <summary>Opening: the first panel's share of the window's width on frames 0-7 (solid on 0-2, a fading ghost on 3-7).</summary>
+        internal static readonly float[] OpenGhost = { 0.12f, 0.24f, 0.34f, 0.49f, 0.62f, 0.74f, 0.86f, 0.93f };
 
-        /// <summary>The filled panel: frames 3-8, 0.05 growing 0.1 a frame.</summary>
-        internal const float PanelFirstFrame = 3, PanelStart = 0.05f, PanelGrowth = 0.1f;
+        /// <summary>Opening: the second solid panel on frames 3-8.</summary>
+        internal static readonly float[] OpenPanel = { 0.12f, 0.16f, 0.22f, 0.31f, 0.40f, 0.50f };
 
-        /// <summary>The oversized panel: frames 9-11, 1.30 growing 0.09 a frame (1.48 at frame 11).</summary>
-        internal const float OversizeFirstFrame = 9, OversizeStart = 1.30f, OversizeGrowth = 0.09f, OversizeOpacity = 0.75f;
+        /// <summary>Opening: the oversized solid panel on frames 9-11.</summary>
+        internal static readonly float[] OpenOversize = { 1.24f, 1.30f, 1.37f };
 
-        /// <summary>
-        /// The opening effect <paramref name="seconds"/> after its first panel; negative while the window waits for the one it
-        /// replaces to collapse.
-        /// </summary>
+        /// <summary>Closing: the oversized panel on frames 0-2, then the small solid panel on frames 3-8.</summary>
+        internal static readonly float[] CloseOversize = { 1.34f, 1.28f, 1.17f };
+        internal static readonly float[] ClosePanel = { 0.45f, 0.34f, 0.24f, 0.19f, 0.14f, 0.07f };
+
+        /// <summary>The ghost's opacity once it turns see-through, falling to <see cref="GhostLastOpacity"/>.</summary>
+        internal const float GhostOpacity = 0.5f, GhostLastOpacity = 0.1f;
+
+        /// <summary>Closing ghost: from this share, shrinking <see cref="CloseGhostShrink"/> a frame.</summary>
+        internal const float CloseGhostStart = 1.5f, CloseGhostShrink = 0.1f;
+
+        /// <summary>The opening <paramref name="seconds"/> after its first frame; negative draws nothing.</summary>
         public static StockUiWindowEffectFrame Opening(double seconds)
         {
             if (seconds < 0) return StockUiWindowEffectFrame.Nothing;
             if (seconds >= OpenSeconds) return StockUiWindowEffectFrame.Done;
             float f = (float)(seconds / FrameSeconds);
-            float ghost = 0, ghostOpacity = 0;
-            if (f < GhostFrames)
+            float ghost = 0, ghostOpacity = 0, panel = 0, panelOpacity = 0;
+            if (f < 3)
             {
-                ghost = Math.Min(1f, GhostStart + GhostGrowth * f);
-                float fade = 1 - f / GhostFrames;
-                ghostOpacity = fade * fade;
-            }
-            float panel = 0, panelOpacity = 0;
-            if (f >= OversizeFirstFrame)
-            {
-                panel = OversizeStart + OversizeGrowth * (f - OversizeFirstFrame);
-                panelOpacity = OversizeOpacity;
-            }
-            else if (f >= PanelFirstFrame)
-            {
-                panel = PanelStart + PanelGrowth * (f - PanelFirstFrame);
+                // The first panel, solid.
+                panel = Sample(OpenGhost, f, 0);
                 panelOpacity = 1;
             }
-            return new StockUiWindowEffectFrame(ghost, ghostOpacity, panel, panelOpacity, false);
+            else
+            {
+                if (f < 8)
+                {
+                    ghost = Sample(OpenGhost, f, 0);
+                    ghostOpacity = GhostOpacity + (GhostLastOpacity - GhostOpacity) * (f - 3) / 4;
+                }
+                panel = f < 9 ? Sample(OpenPanel, f, 3) : Sample(OpenOversize, f, 9);
+                panelOpacity = 1;
+            }
+            return new StockUiWindowEffectFrame(ghost, Math.Max(0, ghostOpacity), panel, panelOpacity, false);
         }
 
-        /// <summary>The closing effect <paramref name="seconds"/> after the window closed: the oversized panel shrinking away.</summary>
-        public static StockUiWindowEffectFrame Closing(double seconds)
+        /// <summary>
+        /// The closing <paramref name="seconds"/> after the window closed; <paramref name="replaced"/> (another window opened as it
+        /// closed) cuts it to the <see cref="CollapseFrames"/>-frame collapse.
+        /// </summary>
+        public static StockUiWindowEffectFrame Closing(double seconds, bool replaced = false)
         {
-            if (seconds < 0 || seconds >= CollapseSeconds) return StockUiWindowEffectFrame.Nothing;
-            float share = 1 - (float)(seconds / CollapseSeconds);
-            return new StockUiWindowEffectFrame(0, 0, OversizeStart * share, OversizeOpacity, false);
+            if (seconds < 0 || seconds >= (replaced ? CollapseSeconds : CloseSeconds)) return StockUiWindowEffectFrame.Nothing;
+            float f = (float)(seconds / FrameSeconds);
+            float panel = f < 3 ? Sample(CloseOversize, f, 0) : f < 9 ? Sample(ClosePanel, f, 3) : 0;
+            float ghost = Math.Max(0, CloseGhostStart - CloseGhostShrink * f);
+            float ghostOpacity = GhostOpacity * (1 - f / CloseFrames);
+            return new StockUiWindowEffectFrame(ghost, ghostOpacity, panel, panel > 0 ? 1 : 0, false);
+        }
+
+        /// <summary>A table of per-frame values from frame <paramref name="first"/>, interpolated between frames and held at its end.</summary>
+        private static float Sample(float[] table, float frame, int first)
+        {
+            float x = Math.Clamp(frame - first, 0, table.Length - 1);
+            int i = (int)x;
+            if (i >= table.Length - 1) return table[^1];
+            return table[i] + (table[i + 1] - table[i]) * (x - i);
         }
     }
 
     /// <summary>A window that has closed (or that a window opened over it hides) and is collapsing where it was last drawn.</summary>
-    public readonly record struct StockUiClosingWindow(StockUiOpenMenu Menu, StockUiPlacement Placement, double ClosedAt);
+    /// <param name="Replaced">Another window opened as it closed: it collapses for <see cref="StockUiWindowEffect.CollapseFrames"/> frames only.</param>
+    public readonly record struct StockUiClosingWindow(StockUiOpenMenu Menu, StockUiPlacement Placement, double ClosedAt, bool Replaced = false)
+    {
+        /// <summary>This closing's frame at <paramref name="now"/>.</summary>
+        public StockUiWindowEffectFrame At(double now) => StockUiWindowEffect.Closing(now - ClosedAt, Replaced);
+    }
 
     /// <summary>
     /// Keeps the opening and closing effects of the open stock menus (#698), fed by the HUD once a frame: <see cref="Update"/>
     /// with the stack, <see cref="Placed"/> for each window drawn, then <see cref="EndFrame"/>. Presentation only: the menus
-    /// take input the moment they open, as in retail, whatever the effect shows (a Confirm during the opening goes to the
-    /// opening window).
+    /// take input the moment they open, whatever the effect shows (the maintainer's call; retail holds a Confirm pressed during
+    /// the opening until about 0.30 s in, then acts on it).
     /// <para>
     /// A window seen for the first time opens. A window drawn last frame and not this one (closed, or hidden by the window
     /// opened over it) collapses where it was. A window that opens as another collapses keeps the same 12-frame clock but
     /// shows nothing during the collapse: retail's item action menu showed its first panel 9 frames before its contents,
     /// after the 3-frame collapse of the window it replaced. A window that takes the place of another with the same frame at
     /// the same depth of the stack (the main menu's pages, a list rebuilt) is the same window to the eye and does not open
-    /// again. A window shown again when the one over it closes is not opened again (PROVISIONAL: not measured).
+    /// again. A window shown again when the one over it closes opens again (retail's Options under Use / Drop). A window that
+    /// closes with nothing opening plays the whole close (Escape).
     /// </para>
     /// </summary>
     public sealed class StockUiWindowEffects
@@ -136,7 +169,7 @@ namespace Gordian.Engine.Ui
         private readonly List<StockUiOpenMenu> _opened = new();
         private readonly List<StockUiClosingWindow> _closing = new();
         private StockUiOpenMenu[] _previous = Array.Empty<StockUiOpenMenu>();
-        private bool _active;
+        private bool _active, _wasActive;
 
         /// <summary>When the stack went from no window to some (the help bar fades in over the opening), or null.</summary>
         public double? MenusOpenedAt { get; private set; }
@@ -151,11 +184,12 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public void Update(IReadOnlyList<StockUiOpenMenu> open, double now, bool enabled, bool visible = true)
         {
-            _closing.RemoveAll(c => now - c.ClosedAt >= StockUiWindowEffect.CollapseSeconds);
+            _closing.RemoveAll(c => now - c.ClosedAt >= (c.Replaced ? StockUiWindowEffect.CollapseSeconds : StockUiWindowEffect.CloseSeconds));
             (_placedBefore, _placed) = (_placed, _placedBefore);
             _placed.Clear();
             _rebuilt.Clear();
             _opened.Clear();
+            _wasActive = _active;
             _active = enabled && visible;
             if (!_active)
             {
@@ -185,7 +219,10 @@ namespace Gordian.Engine.Ui
             }
             foreach (var menu in open)
             {
-                if (_started.ContainsKey(menu)) continue;
+                // A window still open that was not drawn last frame (covered by the one that just closed) opens again: retail's
+                // Options window reopens when Escape closes the item action menu over it.
+                bool shownAgain = _started.ContainsKey(menu) && _wasActive && !_placedBefore.ContainsKey(menu);
+                if (_started.ContainsKey(menu) && !shownAgain) continue;
                 // Taken as replacing another until the frame shows that nothing collapsed with it (EndFrame).
                 _started[menu] = (now, true);
                 _opened.Add(menu);
@@ -203,10 +240,12 @@ namespace Gordian.Engine.Ui
         {
             if (!_active) return;
             bool collapsed = false;
+            // A window that closes as another opens collapses briefly; one that closes on its own plays the whole close.
+            bool replaced = _opened.Exists(m => _placed.ContainsKey(m));
             foreach (var (menu, at) in _placedBefore)
             {
                 if (_placed.ContainsKey(menu) || _rebuilt.Contains(menu)) continue;
-                _closing.Add(new StockUiClosingWindow(menu, at, now));
+                _closing.Add(new StockUiClosingWindow(menu, at, now, replaced));
                 collapsed = true;
             }
             if (collapsed) return;
