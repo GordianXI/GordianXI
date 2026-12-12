@@ -56,7 +56,7 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// Where a window goes with its bottom on Window 1 top edge and its authored offset from the log left edge (the confirm
-        /// windows): it moves with the log and follows its line count.
+        /// windows, the chat modes): it moves with the log and follows its line count.
         /// </summary>
         public static (float X, float Y) OnLog(UiMenuFrame frame, float logLeft, float logTop, float scale, float width, float height) =>
             (Math.Clamp(logLeft + (frame.X - LogAuthoredX) * scale, 0, Math.Max(0, width - frame.Width * scale)),

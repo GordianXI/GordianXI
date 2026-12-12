@@ -47,6 +47,7 @@ namespace Gordian.Engine.Tests.Actions
                 Catalog = Catalog(),
                 PetSnapshot = () => new LocalPet(OwnPetId, OwnPetIndex, SelfIndex, 100, 100, 0, 0, "Azure"),
             };
+            TestCatalog.TeachEverything(_localPlayer, JobId.WhiteMage, JobId.BlackMage);
 
             // The caster in a party with a player and her trust, an alliance member, and, outside both, a player with a
             // pet (the server sends it as a monster; Core types it a pet from his S2C 0x00D, #906) and a trust of his. The
@@ -200,7 +201,7 @@ namespace Gordian.Engine.Tests.Actions
         [Fact]
         public async Task PartyWalk_LeavesYouOut_ForAnAction()
         {
-            await _service.ExecuteCommandAsync("/ma \"Curaga\"");
+            await _service.ExecuteCommandAsync("/ma \"Curaga\" <stpt>");
             Assert.Equal(SelfId, _service.SubTargeting!.Current.ServerId);
             Assert.Equal(FriendId, _service.StepPartySubTarget(1));
             Assert.True(_service.MoveSubTarget(FriendId));

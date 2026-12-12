@@ -1172,7 +1172,8 @@ namespace Gordian.Core.World
 
         /// <summary>
         /// The server's <c>facetarget</c> (Flags0 bits 17-31): the target index of the entity whose way this entity's head turns,
-        /// or 0 for none. The renderer turns the head as for an event look while no event look is set.
+        /// or 0 for none. The renderer turns the head as for an event look while no event look is set. The local player's is
+        /// its main target (<see cref="LocalPlayerState.MainTargetIndex"/>), set by the engine when the target changes (#1020).
         /// </summary>
         public ushort FaceTargetIndex { get; set; }
 
@@ -1280,6 +1281,13 @@ namespace Gordian.Core.World
         /// player stays targetable (Raise).
         /// </summary>
         public bool IsDeadBattleEntity => AnimationState == StatusDead && Type is EntityType.Monster or EntityType.Pet or EntityType.Trust;
+
+        /// <summary>
+        /// A player who is KO'd: a death status (S2C 0x00D, or 0x037 for the player's own character: 3, or 2 on retail for a
+        /// death out of battle, <see cref="LocalPlayerState.IsDeathStatus"/>) with no HP. A living character is sent status 3
+        /// while it leaves the zone, so the HP is checked too. Retail greys such a player's name (#1022).
+        /// </summary>
+        public bool IsKnockedOutPlayer => Type == EntityType.Player && LocalPlayerState.IsDeathStatus(AnimationState) && Hpp == 0;
 
         /// <summary>
         /// Whether the server's state lets the entity be targeted: not hidden, invisible, asleep (SleepFlag), TargetOff,

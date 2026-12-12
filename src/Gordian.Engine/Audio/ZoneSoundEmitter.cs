@@ -29,6 +29,24 @@ namespace Gordian.Engine.Audio
         string Directory = "", ParticleAttachType AttachType = ParticleAttachType.None)
     {
         /// <summary>
+        /// The weather whose <c>weat</c> directory holds this generator (Eastern Altepa's tornadoes in <c>weat/sand</c>), or
+        /// null for one outside <c>weat</c>. It runs only in that weather (<see cref="ZoneSoundTable.GeneratorWeather"/>), as the
+        /// weather's particle layers draw only in it (#1026; *inference*: no reference names the rule).
+        /// </summary>
+        public string? Weather { get; } = WeatherOf(Directory);
+
+        private static string? WeatherOf(string directory)
+        {
+            string[] parts = directory.Split('/');
+            int i = Array.FindIndex(parts, p => string.Equals(p, "weat", StringComparison.OrdinalIgnoreCase));
+            if (i < 0 || i + 1 >= parts.Length) return null;
+            // Only a server weather's directory gates: zones 72-77 also keep sets named sun1, clo1, rai1... that no weather
+            // selects, whose generators (2309) play as before, ungated (not checked against retail).
+            string weather = parts[i + 1];
+            return Array.Exists(Gordian.Core.World.VanaTime.WeatherNames, w => string.Equals(w, weather, StringComparison.OrdinalIgnoreCase)) ? weather : null;
+        }
+
+        /// <summary>
         /// Whether a routine started in <paramref name="routineDirectory"/> reaches this generator by name: it sits in that
         /// directory, one of its parents, or (a door's routines) its <c>door</c> sub-directory, as
         /// <see cref="Gordian.Core.Resources.Graphics.ZoneRoutineLibrary.TryResolveRoutine"/> resolves.
@@ -104,32 +122,22 @@ namespace Gordian.Engine.Audio
         private const int PathPointStride = 0x20;
 
         /// <summary>Every sound generator under <paramref name="root"/>.</summary>
-        public static List<ZoneSoundEmitter> Read(DatDirectoryNode root)
+        /// <param name="root">The zone model DAT's tree.</param>
+        /// <param name="linkedPointers">When given, receives every sound pointer the generators link to (<see cref="LinkedSoundPointers"/>),
+        /// so <see cref="ZoneSoundTable.Read"/> needs no second walk.</param>
+        public static List<ZoneSoundEmitter> Read(DatDirectoryNode root, ISet<DatResourceEntry>? linkedPointers = null)
         {
             var result = new List<ZoneSoundEmitter>();
-            foreach (DatResourceEntry entry in root.CollectByTypeRecursive(DatSectionType.ParticleGenerator))
+            foreach ((DatResourceEntry entry, ParticleGeneratorDefinition def, DatResourceEntry pointer) in SoundGenerators(root))
             {
-                ParticleGeneratorDefinition? def;
-                try
-                {
-                    def = ParticleGeneratorDecoder.DecodeGenerator(entry.Payload.Span, entry.DatId);
-                }
-                catch (Exception)
-                {
-                    continue;
-                }
-
-                if (def?.Setup is not { LinkedDataType: ParticleLinkedDataType.Audio } setup)
+                linkedPointers?.Add(pointer);
+                if (!SoundEffectPointer.TryDecode(pointer.Payload.Span, out int soundId))
                 {
                     continue;
                 }
 
                 DatDirectoryNode dir = entry.Parent;
-                DatResourceEntry? pointer = dir.SearchLocalAndParents(setup.LinkedDataId, DatSectionType.SoundEffectPointer);
-                if (pointer is null || !SoundEffectPointer.TryDecode(pointer.Payload.Span, out int soundId))
-                {
-                    continue;
-                }
+                StandardParticleSetup setup = def.Setup!;
 
                 float far = 0f, near = 0f;
                 IReadOnlyList<Vector3> path = Array.Empty<Vector3>();
@@ -170,6 +178,42 @@ namespace Gordian.Engine.Audio
             }
 
             return result;
+        }
+
+        /// <summary>
+        /// The sound pointers (<c>0x3D</c>) the zone's sound generators link to. A <c>weat/&lt;weather&gt;</c> pointer among
+        /// them is a generator's sound, not a time-keyed ambient loop (<see cref="ZoneSoundTable.Read"/>, #1026).
+        /// </summary>
+        public static HashSet<DatResourceEntry> LinkedSoundPointers(DatDirectoryNode root)
+        {
+            var linked = new HashSet<DatResourceEntry>();
+            foreach ((_, _, DatResourceEntry pointer) in SoundGenerators(root)) linked.Add(pointer);
+            return linked;
+        }
+
+        /// <summary>Every generator whose linked data is a sound pointer, with the pointer it resolves to.</summary>
+        private static IEnumerable<(DatResourceEntry Entry, ParticleGeneratorDefinition Definition, DatResourceEntry Pointer)> SoundGenerators(DatDirectoryNode root)
+        {
+            foreach (DatResourceEntry entry in root.CollectByTypeRecursive(DatSectionType.ParticleGenerator))
+            {
+                ParticleGeneratorDefinition? def;
+                try
+                {
+                    def = ParticleGeneratorDecoder.DecodeGenerator(entry.Payload.Span, entry.DatId);
+                }
+                catch (Exception)
+                {
+                    continue;
+                }
+
+                if (def?.Setup is not { LinkedDataType: ParticleLinkedDataType.Audio } setup ||
+                    entry.Parent.SearchLocalAndParents(setup.LinkedDataId, DatSectionType.SoundEffectPointer) is not { } pointer)
+                {
+                    continue;
+                }
+
+                yield return (entry, def, pointer);
+            }
         }
 
         /// <summary>A directory's path from the outermost (the tree's unnamed root left out).</summary>

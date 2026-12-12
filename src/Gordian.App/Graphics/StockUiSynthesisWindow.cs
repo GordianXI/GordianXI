@@ -21,7 +21,7 @@ namespace Gordian.App.Graphics
         private const float CountRight = 31, CountBottom = 33;
 
         public static void Draw(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont, StockUiOpenMenu menu,
-            StockUiPlacement placement, long timestamp, StockUiScreen screen)
+            StockUiPlacement placement, StockUiScreen screen)
         {
             float s = placement.Scale;
             var definition = menu.Menu;
@@ -51,13 +51,13 @@ namespace Gordian.App.Graphics
             if (!listOpen && library.TryGetMenu(menu.IsSynthesisHistory ? StockUiSynthesis.HistoryListMenu : StockUiItems.ListMenu, out var list))
             {
                 var at = StockUiWindowPlacement.Beside(placement, frame, StockUiSynthesis.ListX, list.Frame.Y);
-                StockUiItemWindow.DrawCompanion(renderer, library, font, menu, list, at, menu.CompanionRows);
+                StockUiItemWindow.DrawCompanion(renderer, library, font, logFont, menu, list, at, menu.CompanionRows);
             }
             if (menu.ItemHelpBar is { } bar) StockUiItemWindow.DrawHelpBar(renderer, library, font, logFont, menu, bar, placement, screen);
             if (listOpen) return;
             // The slot's item under the grid; an empty slot shows the empty description window (the video: its bare slot box).
             StockUiItemInfoWindow.Draw(renderer, library, font, logFont, menu,
-                StockUiWindowPlacement.Beside(placement, frame, StockUiSynthesis.DescriptionX, StockUiItemInfoWindow.DefaultTop), timestamp, emptyWhenNone: true);
+                StockUiWindowPlacement.Beside(placement, frame, StockUiSynthesis.DescriptionX, StockUiItemInfoWindow.DefaultTop), emptyWhenNone: true);
         }
     }
 }

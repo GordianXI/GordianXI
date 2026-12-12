@@ -80,9 +80,9 @@ namespace Gordian.App.Tests.Graphics
             var page = StockUiItemDescription.Pages(crystal!).First();
             ItemRecord? Lookup(ushort id) => screen.Resources.TryGetItem(id, out var record) ? record : null;
             var at = new StockUiPlacement(100, 100, 1, false);
-            byte[] pixels = screen.Render(r => StockUiItemInfoWindow.Draw(r, screen.Library, screen.Font, logFont, Lookup, 4096, page, at, 0, stackCount: 12),
+            byte[] pixels = screen.Render(r => StockUiItemInfoWindow.Draw(r, screen.Library, screen.Font, logFont, Lookup, 4096, page, at, stackCount: 12),
                 "gpu_item_info_stack.png");
-            byte[] plain = screen.Render(r => StockUiItemInfoWindow.Draw(r, screen.Library, screen.Font, logFont, Lookup, 4096, page, at, 0));
+            byte[] plain = screen.Render(r => StockUiItemInfoWindow.Draw(r, screen.Library, screen.Font, logFont, Lookup, 4096, page, at));
 
             // The count's ink: pixels that differ from the window drawn without it and read pale yellow.
             int left = int.MaxValue, right = -1, top = int.MaxValue, bottom = -1;
@@ -119,16 +119,16 @@ namespace Gordian.App.Tests.Graphics
             var lines = new[] { "Bronze knife", "(Dagger)All Races", "HP+4" };
             var augmentPage = new StockUiItemDescriptionPage(lines, string.Empty, true, new[] { false, false, true });
             var plainPage = augmentPage with { AugmentLines = new[] { false, false, false } };
-            byte[] tinted = screen.Render(r => StockUiItemInfoWindow.Draw(r, screen.Library, screen.Font, logFont, Lookup, 16465, augmentPage, at, 0),
+            byte[] tinted = screen.Render(r => StockUiItemInfoWindow.Draw(r, screen.Library, screen.Font, logFont, Lookup, 16465, augmentPage, at),
                 "gpu_item_info_augments.png");
-            byte[] plain = screen.Render(r => StockUiItemInfoWindow.Draw(r, screen.Library, screen.Font, logFont, Lookup, 16465, plainPage, at, 0));
+            byte[] plain = screen.Render(r => StockUiItemInfoWindow.Draw(r, screen.Library, screen.Font, logFont, Lookup, 16465, plainPage, at));
             // Lines at the 16-px pitch from y 104: the name (104-119) unchanged, "HP+4" (136-151) yellower where it differs.
             Assert.Equal(0, Changed(screen, tinted, plain, 104, 136, (_, _) => true));
             Assert.True(Changed(screen, tinted, plain, 136, 152, (t, p) => t.B < p.B) > 0, "augment line not tinted");
 
             var first = new StockUiItemDescriptionPage(lines, "<Item Level:119>", true, AugmentFooter: "<Type:A/Rank:15[15]/NextRP:0>", AugmentFooterHighlighted: true);
-            byte[] lit = screen.Render(r => StockUiItemInfoWindow.Draw(r, screen.Library, screen.Font, logFont, Lookup, 16465, first, at, 0));
-            byte[] unlit = screen.Render(r => StockUiItemInfoWindow.Draw(r, screen.Library, screen.Font, logFont, Lookup, 16465, first with { AugmentFooterHighlighted = false }, at, 0));
+            byte[] lit = screen.Render(r => StockUiItemInfoWindow.Draw(r, screen.Library, screen.Font, logFont, Lookup, 16465, first, at));
+            byte[] unlit = screen.Render(r => StockUiItemInfoWindow.Draw(r, screen.Library, screen.Font, logFont, Lookup, 16465, first with { AugmentFooterHighlighted = false }, at));
             // The augment footer's own line (152-167) bluer where it differs; the item level's line below (168-183) unchanged.
             Assert.True(Changed(screen, lit, unlit, 152, 168, (t, p) => t.R < p.R) > 0, "augment footer not highlighted");
             Assert.Equal(0, Changed(screen, lit, unlit, 168, 184, (_, _) => true));
@@ -166,9 +166,9 @@ namespace Gordian.App.Tests.Graphics
             var page = StockUiItemDescription.Pages(boots!).First();
             ItemRecord? Lookup(ushort id) => screen.Resources.TryGetItem(id, out var record) ? record : null;
             var at = new StockUiPlacement(100, 100, 1, false);
-            byte[] pixels = screen.Render(r => StockUiItemInfoWindow.Draw(r, screen.Library, screen.Font, logFont, Lookup, 13005, page, at, 0, marks: marks),
+            byte[] pixels = screen.Render(r => StockUiItemInfoWindow.Draw(r, screen.Library, screen.Font, logFont, Lookup, 13005, page, at, marks: marks),
                 "gpu_item_info_marks.png");
-            byte[] plain = screen.Render(r => StockUiItemInfoWindow.Draw(r, screen.Library, screen.Font, logFont, Lookup, 13005, page, at, 0));
+            byte[] plain = screen.Render(r => StockUiItemInfoWindow.Draw(r, screen.Library, screen.Font, logFont, Lookup, 13005, page, at));
 
             int left = int.MaxValue, right = -1, top = int.MaxValue, bottom = -1;
             bool green = false;
@@ -214,12 +214,12 @@ namespace Gordian.App.Tests.Graphics
                 (StockUiItemMarks.Exclusive, 295), (StockUiItemMarks.Temporary, 296),
             };
 
-            byte[] drawn = screen.Render(r => StockUiItemInfoWindow.Draw(r, screen.Library, screen.Font, logFont, Lookup, 13005, page, at, 0, marks: all),
+            byte[] drawn = screen.Render(r => StockUiItemInfoWindow.Draw(r, screen.Library, screen.Font, logFont, Lookup, 13005, page, at, marks: all),
                 "gpu_item_info_all_marks.png");
-            byte[] plain = screen.Render(r => StockUiItemInfoWindow.Draw(r, screen.Library, screen.Font, logFont, Lookup, 13005, page, at, 0));
+            byte[] plain = screen.Render(r => StockUiItemInfoWindow.Draw(r, screen.Library, screen.Font, logFont, Lookup, 13005, page, at));
             byte[] byHand = screen.Render(r =>
             {
-                StockUiItemInfoWindow.Draw(r, screen.Library, screen.Font, logFont, Lookup, 13005, page, at, 0);
+                StockUiItemInfoWindow.Draw(r, screen.Library, screen.Font, logFont, Lookup, 13005, page, at);
                 foreach (var (mark, image) in images)
                 {
                     r.DrawImage(group.Images[image], at.X + StockUiItemDescription.MarkX(all, mark), at.Y + StockUiItemDescription.MarkY, 1,

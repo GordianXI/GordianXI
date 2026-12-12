@@ -16,16 +16,17 @@ namespace Gordian.Engine.Ui
     /// world/server/0x0082-0x0086; LandSandBoat c2s/0x0aa_guild_buy ... and s2c/0x082_guild_buy ...): talking to a guild
     /// merchant inside its hours sends S2C 0x086 (open); Buy asks for the stock with C2S 0x0AB (answer S2C 0x083: item,
     /// price, stock, maximum) and buys with 0x0AA (item, count; answer 0x082); Sell asks with 0x0AD what the guild takes
-    /// (answer 0x085) and sells one inventory stack with 0x0AC (item, slot, count; answer 0x084). PROVISIONAL (no retail
-    /// capture of the Buy list): its columns (here the item and its price, as the NPC shop; the stock is not drawn), and that
-    /// the list is asked for again after each purchase or sale to show the new stock.
+    /// (answer 0x085) and sells one inventory stack with 0x0AC (item, slot, count; answer 0x084). PROVISIONAL: that the list is
+    /// asked for again after each purchase or sale to show the new stock.
     /// <para>
-    /// The Sell list (the maintainer's retail capture, round 1 image-5, 2026-10-18; help bar "Guild Shop"): "Select from your
-    /// inventory." as the first row, then every item the guild buys with its price right-aligned ("Dhalmel Hide 300 G",
-    /// "Manticore Hide 1,140 G"), whether the character holds it or not, in the guild's order, under it the "Current Gil"
-    /// window and the item info. The item rows are drawn lavender (greyed); here those the character holds and the guild still
-    /// takes are drawn white and sell from their largest stack on Confirm (PROVISIONAL), and the first row opens the inventory's
-    /// items the guild buys (PROVISIONAL: what retail's first row opens is not captured).
+    /// The lists (retail on local LSB, 2026-12-10, Visala at the Goldsmiths' Guild, #1010 / #1011; and the maintainer's capture,
+    /// round 1 image-5, 2026-10-18): the help bar says "Guild Shop" with an empty help line, and "Purchase merchandise." or
+    /// "Sell merchandise." while a count is open. The Buy list is the item and its price, as the NPC shop's, rows you cannot afford
+    /// greyed. The Sell list is "Select from your inventory." as the first row, then every item the guild buys with its price
+    /// right-aligned ("Dhalmel Hide 300 G"), whether the character holds it or not, in the guild's order, those not held greyed;
+    /// those held sell from their largest stack. The first row lists the whole inventory in the same frame, with the "Current
+    /// Gil" and item info windows, each item the guild buys priced ("Silver Ore 78 G") and the rest greyed. A purchase or sale
+    /// goes count, then Buy / Cancel or Sell / Cancel with the cursor on Cancel, as the NPC shop's.
     /// </para>
     /// </summary>
     public static class StockUiGuildShop
@@ -33,14 +34,14 @@ namespace Gordian.Engine.Ui
         public const string MenuName = "guildsho";
         public const int BuyButton = 1, SellButton = 2;
 
-        /// <summary>Help text 51 (ROM/165/75): "Select an item from the guild's buy list."</summary>
-        public const int HelpBuyList = 51;
+        /// <summary>Title 13 (ROM/165/76): "Guild Shop", the help bar's title over the guild's lists.</summary>
+        public const int TitleGuildShop = 13;
 
-        /// <summary>The Sell list's first row (image-5); Confirm opens the inventory's items the guild buys.</summary>
+        /// <summary>The Sell list's first row (image-5); Confirm lists the whole inventory (<see cref="InventorySellRows"/>).</summary>
         public const string SelectFromInventoryText = "Select from your inventory.";
 
-        /// <summary>The Buy list: the guild's stock in its order; rows out of stock greyed.</summary>
-        public static List<StockUiShopRow> BuyRows(IReadOnlyList<GuildItemEntry> items, Func<ushort, ItemRecord?>? lookup)
+        /// <summary>The Buy list: the guild's stock in its order; rows out of stock or dearer than <paramref name="gil"/> greyed.</summary>
+        public static List<StockUiShopRow> BuyRows(IReadOnlyList<GuildItemEntry> items, Func<ushort, ItemRecord?>? lookup, uint gil)
         {
             var rows = new List<StockUiShopRow>(items.Count);
             for (int i = 0; i < items.Count; i++)
@@ -49,7 +50,7 @@ namespace Gordian.Engine.Ui
                 if (item.ItemId == 0) continue;
                 var record = StockUiShop.Lookup(lookup, item.ItemId);
                 rows.Add(new StockUiShopRow(item.ItemId, record.Name, (uint)Math.Max(0, item.Price), item.Stock, i, 0,
-                    Math.Max(1, (int)record.StackSize), Greyed: item.Stock == 0));
+                    Math.Max(1, (int)record.StackSize), Greyed: item.Stock == 0 || item.Price > gil));
             }
             return rows;
         }
@@ -86,18 +87,27 @@ namespace Gordian.Engine.Ui
         public static bool IsFull(GuildItemEntry entry) => entry.Max > 0 && entry.Stock >= entry.Max;
 
         /// <summary>
-        /// The inventory's items the guild buys (the Sell list's "Select from your inventory."), in slot order; those whose guild
-        /// stock is full greyed.
+        /// "Select from your inventory." (retail, #1011): every stack in the inventory in slot order (gil left out), priced at
+        /// the guild's price when the guild buys the item and its stock is not full, else greyed without a price. A worn stack is
+        /// greyed too: the guild can't take it.
         /// </summary>
-        public static List<StockUiItemRow> InventoryRows(IReadOnlyList<GuildItemEntry> items, List<StockUiItemRow> inventoryRows)
+        public static List<StockUiShopRow> InventorySellRows(IReadOnlyList<GuildItemEntry> items, InventoryState? inventory, Func<ushort, ItemRecord?>? lookup)
         {
-            var rows = new List<StockUiItemRow>();
-            foreach (var row in inventoryRows)
+            var rows = new List<StockUiShopRow>();
+            if (inventory == null) return rows;
+            var held = inventory.SnapshotItems(ContainerId.Inventory);
+            Array.Sort(held, (a, b) => a.Slot.CompareTo(b.Slot));
+            var worn = StockUiItems.EquippedSlots(inventory);
+            foreach (var item in held)
             {
+                if (item.Slot == 0 || item.ItemId == StockUiShop.GilItemId || item.ItemId == 0 || item.Count == 0) continue;
                 GuildItemEntry? accepted = null;
-                foreach (var entry in items) if (entry.ItemId == row.ItemId) accepted = entry;
-                if (accepted is not { } a || row.Equipped) continue;
-                rows.Add(IsFull(a) ? row with { Greyed = true, GreyedReason = "The guild would not buy that from you. Its stock of that item is full." } : row);
+                foreach (var entry in items) if (entry.ItemId == item.ItemId) accepted = entry;
+                bool takes = accepted is { } a && !IsFull(a) && !worn.Contains((ContainerId.Inventory, item.Slot));
+                uint price = takes && accepted is { } b ? (uint)Math.Max(0, b.Price) : 0;
+                var record = StockUiShop.Lookup(lookup, item.ItemId);
+                rows.Add(new StockUiShopRow(item.ItemId, record.Name, price, item.Count, 0, item.Slot,
+                    Math.Max(1, (int)record.StackSize), Greyed: !takes));
             }
             return rows;
         }
@@ -114,6 +124,9 @@ namespace Gordian.Engine.Ui
     {
         /// <summary>A guild shop list or count prompt (rather than the NPC shop's).</summary>
         public bool IsGuild { get; init; }
+
+        /// <summary>The guild's "Select from your inventory." list: the whole inventory, priced or greyed (#1011).</summary>
+        public bool IsGuildInventory { get; init; }
     }
 
     public sealed partial class StockUiMenuController
@@ -151,6 +164,7 @@ namespace Gordian.Engine.Ui
                 _open = Array.Empty<StockUiOpenMenu>();
                 root = Push(StockUiGuildShop.MenuName, null, Array.Empty<string>(), null, null);
                 _guildOpen = root != null;
+                _shopAnchor = MerchantPosition?.Invoke();
             }
             foreach (var menu in closed)
             {
@@ -166,6 +180,7 @@ namespace Gordian.Engine.Ui
         {
             if (!_guildOpen) return;
             _guildOpen = false;
+            _shopAnchor = null;
             StockUiOpenMenu? root = null;
             foreach (var menu in _open)
             {
@@ -207,8 +222,10 @@ namespace Gordian.Engine.Ui
         {
             var inventory = Inventory;
             var shopRows = menu.ShopSide == StockUiShopSide.Buy
-                ? StockUiGuildShop.BuyRows(inventory?.SnapshotGuildBuyList() ?? Array.Empty<GuildItemEntry>(), ItemLookup)
-                : StockUiGuildShop.SellRows(inventory?.SnapshotGuildSellList() ?? Array.Empty<GuildItemEntry>(), inventory, ItemLookup);
+                ? StockUiGuildShop.BuyRows(inventory?.SnapshotGuildBuyList() ?? Array.Empty<GuildItemEntry>(), ItemLookup, Gil)
+                : menu.IsGuildInventory
+                    ? StockUiGuildShop.InventorySellRows(inventory?.SnapshotGuildSellList() ?? Array.Empty<GuildItemEntry>(), inventory, ItemLookup)
+                    : StockUiGuildShop.SellRows(inventory?.SnapshotGuildSellList() ?? Array.Empty<GuildItemEntry>(), inventory, ItemLookup);
             var rows = new List<StockUiListRow>(shopRows.Count);
             foreach (var row in shopRows) rows.Add(new StockUiListRow(rows.Count + 1, row.Name, false));
             menu.ShopRows = shopRows;
@@ -238,11 +255,6 @@ namespace Gordian.Engine.Ui
                         FillGuildRows(menu);
                         changed = true;
                     }
-                    else if (menu.ItemListKind == StockUiItemListKind.GuildSell)
-                    {
-                        FillItemRows(menu);
-                        changed = true;
-                    }
                     else if (menu.IsGuild && menu.IsQuantity)
                     {
                         menu.Gil = Gil;
@@ -265,75 +277,40 @@ namespace Gordian.Engine.Ui
             if (request != null) _ = SendAsync(request, "Guild list");
         }
 
-        /// <summary>Confirm on a guild row: the count prompt (Buy: the stack, the stock and the gil; Sell: the stack held).</summary>
+        /// <summary>
+        /// Confirm on a guild row: the count prompt (Buy: the stack, the stock and the gil; Sell: the stack held), or for a single
+        /// item to sell the Sell / Cancel window at once; "Select from your inventory." lists the inventory. A greyed row does
+        /// nothing (the Confirm only buzzes, #1012).
+        /// </summary>
         private void ActivateGuildRow(StockUiOpenMenu list)
         {
-            string? notice = null;
             bool changed = false;
             lock (_sync)
             {
-                if (!ReferenceEquals(Top, list) || list.SelectedShopRow is not { } row) return;
-                if (list.ShopSide == StockUiShopSide.Buy)
-                {
-                    if (row.Count == 0) notice = $"The guild is out of {row.Name}.";
-                    else if (Gil < row.Price) notice = "You do not have enough gil.";
-                    else changed = OpenGuildQuantity(list, row, StockUiGuildShop.MaxBuyCount(row, Gil)) != null;
-                }
-                else if (row.ShopIndex < 0)
-                {
-                    changed = OpenGuildInventory(list) != null;
-                }
-                else if (row.Greyed)
-                {
-                    notice = row.Slot == 0 ? $"You do not have any {StockUiShop.PluralName(StockUiShop.Lookup(ItemLookup, row.ItemId))}."
-                        : "The guild would not buy that from you. Its stock of that item is full.";
-                }
-                else
-                {
-                    changed = OpenGuildQuantity(list, row, Math.Max(1, Math.Min(row.Count, 99u))) != null;
-                }
+                if (!ReferenceEquals(Top, list) || list.SelectedShopRow is not { } row || IsRefused(list, row)) return;
+                if (list.ShopSide == StockUiShopSide.Buy) changed = OpenGuildQuantity(list, row, StockUiGuildShop.MaxBuyCount(row, Gil)) != null;
+                else if (row.ShopIndex < 0 && !list.IsGuildInventory) changed = OpenGuildInventory(list) != null;
+                else changed = OpenSaleCount(list, row, Math.Max(1, Math.Min(row.Count, 99u)));
             }
-            if (notice != null) NoticePosted?.Invoke(notice);
             if (changed) Changed?.Invoke();
         }
 
-        /// <summary>"Select from your inventory.": the inventory's items the guild buys, in the item list (under the lock).</summary>
+        /// <summary>"Select from your inventory.": the whole inventory in the guild's own list frame (under the lock).</summary>
         private StockUiOpenMenu? OpenGuildInventory(StockUiOpenMenu sellList)
         {
             var library = _library;
-            if (library == null || !library.TryGetMenu(StockUiItems.ListMenu, out var definition)) return null;
+            if (library == null || !library.TryGetMenu(StockUiShop.ListMenu, out var definition)) return null;
             var list = new StockUiOpenMenu(definition, sellList, Array.Empty<string>(), null, VisibleRowsOf(definition))
             {
-                ItemListKind = StockUiItemListKind.GuildSell,
-                ItemContainer = ContainerId.Inventory,
-                ItemLookup = ItemLookup,
-                ItemOwner = this,
+                ShopSide = StockUiShopSide.Sell,
                 IsGuild = true,
-                ShopSide = null,
+                IsGuildInventory = true,
+                ItemLookup = ItemLookup,
             };
-            FillItemRows(list);
+            FillGuildRows(list);
             list.SelectedButtonId = 1;
             PushOpen(list);
             return list;
-        }
-
-        /// <summary>Confirm on an inventory item to sell to the guild: the count prompt, at most what the slot holds.</summary>
-        private void PickGuildSale(StockUiOpenMenu list, StockUiItemRow row)
-        {
-            if (row.Greyed)
-            {
-                NoticePosted?.Invoke(row.GreyedReason ?? $"{row.Name} cannot be sold.");
-                return;
-            }
-            uint price = 0;
-            foreach (var entry in Inventory?.SnapshotGuildSellList() ?? Array.Empty<GuildItemEntry>())
-            {
-                if (entry.ItemId == row.ItemId) price = (uint)Math.Max(0, entry.Price);
-            }
-            var shopRow = new StockUiShopRow(row.ItemId, row.Name, price, row.Count, 0, row.Slot, row.StackSize);
-            bool opened;
-            lock (_sync) opened = OpenGuildQuantity(list, shopRow, Math.Max(1, Math.Min(row.Count, 99u)), StockUiShopSide.Sell) != null;
-            if (opened) Changed?.Invoke();
         }
 
         private StockUiOpenMenu? OpenGuildQuantity(StockUiOpenMenu list, in StockUiShopRow row, uint max, StockUiShopSide? side = null)
@@ -347,7 +324,7 @@ namespace Gordian.Engine.Ui
                 ShopSide = side ?? list.ShopSide,
                 QuantityRow = row,
                 QuantityMax = Math.Max(1, max),
-                QuantityTotal = (side ?? list.ShopSide) == StockUiShopSide.Buy ? (uint)Math.Max(1, row.StackSize) : Math.Max(1, row.Count),
+                QuantityTotal = (side ?? list.ShopSide) == StockUiShopSide.Buy ? Math.Max(1, max) : Math.Max(1, row.Count),
                 UnitPrice = row.Price,
                 ItemLookup = ItemLookup,
             };
@@ -359,20 +336,14 @@ namespace Gordian.Engine.Ui
             return menu;
         }
 
-        /// <summary>Confirm on the guild count prompt: C2S 0x0AA (buy) or 0x0AC (sell).</summary>
-        private void RunGuildQuantity(StockUiOpenMenu prompt)
+        /// <summary>Sends a confirmed guild purchase (C2S 0x0AA) or sale (0x0AC).</summary>
+        private void SendGuildTransaction(StockUiOpenMenu confirm)
         {
-            byte count = (byte)Math.Clamp(prompt.Quantity, 1u, 99u);
-            var row = prompt.QuantityRow;
-            lock (_sync)
+            byte count = (byte)Math.Clamp(confirm.Quantity, 1u, 99u);
+            var row = confirm.QuantityRow;
+            if (confirm.ShopSide == StockUiShopSide.Buy)
             {
-                if (ReferenceEquals(Top, prompt)) _open = _open[..^1];
-                if (prompt.Parent is { } list) list.ShowsQuantity = false;
-            }
-            Changed?.Invoke();
-            if (prompt.ShopSide == StockUiShopSide.Buy)
-            {
-                if (Gil < count * prompt.UnitPrice)
+                if (Gil < count * confirm.UnitPrice)
                 {
                     NoticePosted?.Invoke("You do not have enough gil.");
                     return;

@@ -418,13 +418,22 @@ namespace Gordian.Core.Resources.Events
 
             var commands = new List<SceneCommand>();
             int[]? targetSteps = Graphics.MotionRoutineDecoder.TargetSteps(payload, commandsOffset);
+            // A command in an if / else branch that does not run is left out, its delay with it (#888).
+            bool[]? skipped = Graphics.RoutineConditions.Skipped(payload, commandsOffset);
             int clock = 0;
             int p = commandsOffset;
+            int index = -1;
             while (p + 8 <= payload.Length)
             {
                 byte op = payload[p];
                 if (op == 0x00) break;
                 int size = Math.Max(1, BinaryPrimitives.ReadUInt16LittleEndian(payload.Slice(p + 1)) & 0x1F) * 4;
+                index++;
+                if (skipped != null && skipped[index])
+                {
+                    p += size;
+                    continue;
+                }
                 int start = clock;
                 clock += BinaryPrimitives.ReadUInt16LittleEndian(payload.Slice(p + 4));
                 int duration = BinaryPrimitives.ReadUInt16LittleEndian(payload.Slice(p + 6));
@@ -498,7 +507,7 @@ namespace Gordian.Core.Resources.Events
                     if (op == 0x3F && size >= 20 && p + 20 <= payload.Length) reference2 = ReadFourCc(payload.Slice(p + 16, 4));
                     if (reference.Length > 0) kind = effect;
                 }
-                commands.Add(new SceneCommand(op, kind, start, duration, reference, color, reference2, factor, number, targetSteps?[commands.Count] ?? 0));
+                commands.Add(new SceneCommand(op, kind, start, duration, reference, color, reference2, factor, number, targetSteps?[index] ?? 0));
                 p += size;
             }
             return new SceneRoutine { Name = name, TotalFrames = total > 0 ? total : clock, Commands = commands };
@@ -556,10 +565,12 @@ namespace Gordian.Core.Resources.Events
     /// A sound generator of a scene file: its sound and its audible range (init op 0x4C <c>f32 far, f32 near</c>).
     /// Port Jeuno 324's lightning (57129 <c>6041</c>, <c>2088</c>, played on the sky-flash marker) is authored with
     /// far = 3000 yalms, so it is heard from anywhere; the <c>7124</c> rumble on the player 15. <see cref="Attach"/>: whom
-    /// it rides in an action presentation (#875: Fire IV's <c>gs00</c> rides the target).
+    /// it rides in an action presentation (#875: Fire IV's <c>gs00</c> rides the target). <see cref="Life"/>: the generator's
+    /// particle life in frames (setup op 0x01 <c>MaxLifeSpan</c>), over which its sound dies away when a routine kills it
+    /// (#876).
     /// </summary>
     public readonly record struct SceneSoundGenerator(int SoundId, float Far, float Near,
-        Graphics.ParticleAttachType Attach = Graphics.ParticleAttachType.None)
+        Graphics.ParticleAttachType Attach = Graphics.ParticleAttachType.None, int Life = 0)
     {
         /// <summary>Whether it rides the action's target (attach types 2, 4 and 6), as the effects with those types do.</summary>
         public bool RidesTarget => Graphics.ParticleAttachTypes.RidesTarget(Attach);
@@ -594,6 +605,12 @@ namespace Gordian.Core.Resources.Events
         /// <summary>The DAT file id of scheduler resource <paramref name="p"/> (XiEvents <c>FUNC_DatIdHelper</c>).</summary>
         public static int GetFileId(int p) => BaseFileId + (p >= 600 ? p + 39643 : p >= 300 ? p + 25937 : p);
 
+        /// <summary>
+        /// The base of op 0x7D's rank-up banners (XiEvents OpCodes/0x007D). Southern San d'Oria's rank-up scenes pass p 32-38;
+        /// the rank 8 scene (<c>!cs 1044</c>) passes 38, file 5150 (retail DATs, 2026-12-11).
+        /// </summary>
+        public const int RankUpBaseFileId = 5112;
+
         /// <summary>The first file of the second scene range (0x9F / 0xA2 / 0xA3; XiEvents OpCodes/0x009F).</summary>
         public const int SecondBaseFileId = 51183;
 
@@ -603,9 +620,9 @@ namespace Gordian.Core.Resources.Events
         /// <summary>
         /// The first file of the scene range a scheduler opcode other than 0x45 / 0x52 / 0x55 loads from (start, wait,
         /// stop): 0x62 / 0xA0 5012, 0x9F / 0xA2 / 0xA3 51183, 0xBB-0xBD 56685, 0xC5-0xC7 67355, 0xCD-0xCF 70435,
-        /// 0xD0-0xD2 70691, 0xD5-0xD7 102449; -1 for any other opcode (0xA1, in the 0x62 family's stop place, uses 0x52's
+        /// 0xD0-0xD2 70691, 0xD5-0xD7 102449, 0x7D (start only) <see cref="RankUpBaseFileId"/>; -1 for any other opcode (0xA1, in the 0x62 family's stop place, uses 0x52's
         /// base and <see cref="GetFileId"/>). Bases referenced from XiEvents (https://github.com/atom0s/XiEvents,
-        /// OpCodes/0x0062, 0x009F, 0x00A1, 0x00BB, 0x00C5, 0x00CD, 0x00D0, 0x00D5 and their wait / stop partners).
+        /// OpCodes/0x0062, 0x007D, 0x009F, 0x00A1, 0x00BB, 0x00C5, 0x00CD, 0x00D0, 0x00D5 and their wait / stop partners).
         /// <para>
         /// Files 5013-5109 (the 0x62 band) are each one self-contained effect package: one folder named for the effect
         /// (<c>wp00</c> / <c>wp01</c> warp, <c>kira</c>, <c>kone</c>...) with its routines, generators, keyframes,
@@ -621,6 +638,7 @@ namespace Gordian.Core.Resources.Events
             0xCD or 0xCE or 0xCF => 70435,
             0xD0 or 0xD1 or 0xD2 => 70691,
             0xD5 or 0xD6 or 0xD7 => 102449,
+            0x7D => RankUpBaseFileId,
             _ => -1,
         };
 
@@ -651,7 +669,7 @@ namespace Gordian.Core.Resources.Events
             var routes = new Dictionary<string, CameraRoute>(StringComparer.Ordinal);
             var routines = new Dictionary<string, SceneRoutine>(StringComparer.Ordinal);
             var sounds = new Dictionary<string, int>(StringComparer.Ordinal);
-            var soundGenerators = new Dictionary<string, (string Pointer, float Far, float Near, Graphics.ParticleAttachType Attach)>(StringComparer.Ordinal);
+            var soundGenerators = new Dictionary<string, (string Pointer, float Far, float Near, Graphics.ParticleAttachType Attach, int Life)>(StringComparer.Ordinal);
             foreach (var header in DatSectionWalker.ReadHeaders(file))
             {
                 if (header.DataOffset + header.DataSizeBytes > file.Length) continue;
@@ -685,7 +703,8 @@ namespace Gordian.Core.Resources.Events
                                 }
                             }
 
-                            soundGenerators.TryAdd(header.DatId, (pointer, float.IsFinite(far) ? far : 0f, float.IsFinite(near) ? near : 0f, def.AttachType));
+                            soundGenerators.TryAdd(header.DatId, (pointer, float.IsFinite(far) ? far : 0f, float.IsFinite(near) ? near : 0f, def.AttachType,
+                                def.Setup?.MaxLifeSpan ?? 0));
                         }
                     }
                     catch (Exception)
@@ -698,7 +717,7 @@ namespace Gordian.Core.Resources.Events
             foreach (var (name, id) in sounds) resource._sounds[name] = id;
             foreach (var (generator, link) in soundGenerators)
             {
-                if (sounds.TryGetValue(link.Pointer, out int id)) resource._generatorSounds[generator] = new SceneSoundGenerator(id, link.Far, link.Near, link.Attach);
+                if (sounds.TryGetValue(link.Pointer, out int id)) resource._generatorSounds[generator] = new SceneSoundGenerator(id, link.Far, link.Near, link.Attach, link.Life);
             }
             return resource;
         }

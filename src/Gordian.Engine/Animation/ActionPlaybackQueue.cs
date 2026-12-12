@@ -351,6 +351,8 @@ namespace Gordian.Engine.Animation
 
                 var reaction = BuildReaction(actor, target, hit, now, request.Category);
                 target.Animation.EnqueueReaction(reaction);
+                GordianLog.Debug(LogCategories.Anim, $"Hit of {request.Category} from {request.ActorId:X8} lands on {hit.TargetId:X8} " +
+                    $"{Seconds(request.ReceivedTimestamp, now) * 1000f:F0} ms after its packet.");
                 // The action that turned the target invisible has landed: its body fades out now (#777).
                 if (target.FadeOutInvisibleBody(WorldEntity.ClockSeconds))
                 {

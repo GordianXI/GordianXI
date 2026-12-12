@@ -512,14 +512,40 @@ namespace Gordian.Engine.Input
         }
 
         /// <summary>
-        /// Calculates the effective walk speed for the local player entity.
-        /// Scales proportionally with the effective run speed (retail 50% walk ratio).
+        /// Walking, and backing away (locked on, or any step backward), go at this fraction of the run speed (#1084: retail
+        /// on LSB, 2026-12-11, walked and backed up 1.65-1.67 yalms/s at speed 50, 2.67 at <c>!speed</c> 80, 1.0 at 30 and
+        /// 4.0 at 120).
         /// </summary>
-        public byte GetEffectiveWalkSpeed(WorldEntity? localEnt)
+        public const float WalkFraction = 1f / 3f;
+
+        /// <summary>
+        /// Strafing (stepping left or right round a locked-on target) goes at this speed in yalms per second whatever the
+        /// run speed or walk mode, twice that mounted (#1084: retail on LSB, 2026-12-11, 3.7-3.75 yalms/s at <c>!speed</c>
+        /// 30, 50, 80 and 120, walking or running; about 7.5 on a raptor, where the walk and the step back were a third of
+        /// the mounted 8.0).
+        /// </summary>
+        public const float StrafeSpeedYalms = 3.75f;
+
+        /// <summary>The run speed in yalms per second (<see cref="GetEffectiveRunSpeed"/> is in tenths).</summary>
+        private float RunSpeedYalms(WorldEntity? localEnt) => GetEffectiveRunSpeed(localEnt) * 0.1f;
+
+        /// <summary>The walk speed in yalms per second: <see cref="WalkFraction"/> of the run speed.</summary>
+        public float GetEffectiveWalkSpeedYalms(WorldEntity? localEnt) => RunSpeedYalms(localEnt) * WalkFraction;
+
+        /// <summary>
+        /// How fast the player moves, in yalms per second, the way it steps relative to its facing (#1084): a strafe at
+        /// <see cref="StrafeSpeedYalms"/> (doubled mounted, as the run is: <see cref="MountAppearance.ServerSpeedFactor"/>), a
+        /// step back or a walk at <see cref="WalkFraction"/> of the run, else the run.
+        /// </summary>
+        private float MoveSpeedYalms(WorldEntity localEnt, LocomotionDirection direction, bool walking) => direction switch
         {
-            byte runSpeed = GetEffectiveRunSpeed(localEnt);
-            return (byte)Math.Max(1, runSpeed / 2);
-        }
+            LocomotionDirection.Left or LocomotionDirection.Right => StrafeSpeedYalms * (_localPlayer.IsMounted ? MountAppearance.ServerSpeedFactor : 1),
+            LocomotionDirection.Backward => GetEffectiveWalkSpeedYalms(localEnt),
+            _ => walking ? GetEffectiveWalkSpeedYalms(localEnt) : RunSpeedYalms(localEnt),
+        };
+
+        /// <summary>A speed in yalms per second as the entity's speed byte (tenths of a yalm per second, at least 1).</summary>
+        private static byte SpeedByte(float yalmsPerSecond) => (byte)Math.Clamp((int)MathF.Round(yalmsPerSecond * 10f), 1, 255);
 
         public event Action<Vector3, byte, byte>? LocomotionUpdated; // position, direction, speed
         public event Action<float, float, float>? CameraUpdated;     // pitch, yaw, distance
@@ -554,7 +580,7 @@ namespace Gordian.Engine.Input
             {
                 // Before anything else in the tick: an early return (the chat line opening) still publishes the tick, which
                 // takes the new heading up, and the view would miss it.
-                if (!CameraOverride.IsPosed && FollowServerHeadingInFirstPerson()) CameraUpdated?.Invoke(CameraPitch, CameraYaw, CameraDistance);
+                if (FollowServerHeading()) CameraUpdated?.Invoke(CameraPitch, CameraYaw, CameraDistance);
                 UpdateTick(elapsed);
             }
             finally
@@ -598,6 +624,8 @@ namespace Gordian.Engine.Input
             bool menuOpen = (menus?.IsOpen ?? false) || subTargeting || (menus?.MogHouseLayout.Active ?? false);
             // A selected log window takes the menu navigation keys (Up/Down scroll it) as an open menu does.
             _inputState.MenuContext = menuOpen || (chat?.IsSelecting ?? false);
+            // The Map window's map takes the movement keys, the keypad included, rather than its list (#1029, #1030).
+            _inputState.MapContext = menus?.MapWindow is { } shownMap && ReferenceEquals(menus.PannedMap, shownMap);
             // The gamepad key-assignment list is waiting for a button: the pad drives nothing until it is let go (#21).
             _inputState.SuppressGamepadActions = menus?.IsCapturingGamepad ?? false;
             // A keyboard key-assignment window is waiting for a key: the keyboard drives nothing until it is let go (#337).
@@ -610,10 +638,9 @@ namespace Gordian.Engine.Input
             string? macroBlock = Gordian.Engine.Macros.MacroController.BlockReason(menus, chat, subTargeting);
             Macros?.Update(_inputState, blocked: macroBlock != null, _profile, macroBlock);
 
-            // 1b. A running event's dialog advances on the game tick, also while the chat line or a selected log has the
-            //     input below (Space opens the line during a dialog, #780); its Confirm/Cancel are taken at 1d.
+            // 1b. A running event's dialog advances on the game step (CharacterSession.StepGame, #964), not here; its
+            //     Confirm/Cancel are taken at 1d, also while the chat line or a selected log has the input (#780).
             var events = Events;
-            events?.Tick(elapsed);
 
             // 1c. The stock chat. While the input line is open the keyboard is its own (the window feeds it directly):
             //     the gamepad's cancel button drops it as Escape does, and Tab / Shift+Tab still cycle targets. The
@@ -637,7 +664,7 @@ namespace Gordian.Engine.Input
                 // The engaged target command menu alone (always up in combat) does not keep keypad + / Y from selecting the
                 // log or the status icons, nor the selection from taking the keys (round 4: retail lets you read back and
                 // cancel a buff mid-fight). Any other open menu keeps + / Y for itself (item options, Button / Line Edit).
-                bool chatGated = menuOpen && !(menus is { OpenMenus.Count: 1 } && menus.Top is { IsCommandMenu: true } && !subTargeting);
+                bool chatGated = !Ui.StockUiMenuController.LeaveSelectionTheKeys(menus, subTargeting);
                 if (_inputState.WasActionTriggered(InputAction.CycleLogWindow) && !chatGated) chat.CycleLogWindow();
                 if (chat.FullLogOpen && !chatGated)
                 {
@@ -698,7 +725,9 @@ namespace Gordian.Engine.Input
 
             // 4b. Lock-on works with a stock menu open too (the command menu stays up while engaged in retail, 2026-10-03
             //     recording); before #137 it sat behind the menu gate below, so T / NumPad * did nothing while it was open.
-            UpdateLockOnToggle();
+            //     Not during an event: retail's H, NumPad * and T printed and sent nothing with Keturah's question open
+            //     (local LSB with a packet log, 2026-12-11, #1043).
+            if (_actionService?.IsInEvent != true) UpdateLockOnToggle();
 
             // 5. Evaluate Action Triggers (Targeting, Selection); a menu takes Confirm/Cancel and targeting keys.
             if (!_menuOpen) UpdateActionTriggers();
@@ -752,7 +781,7 @@ namespace Gordian.Engine.Input
             if (chat.IsSelecting) chat.ReleaseLogWindow();
         }
 
-        /// <summary>The session's event dialog (null outside a session); ticked here so the dialog runs with the input.</summary>
+        /// <summary>The session's event dialog (null outside a session): its input is read here; it advances on the game step.</summary>
         public Events.EventDialogController? Events { get; set; }
 
         // Held Up/Down on a selected log window repeat as menu cursors do: after 0.4 s, then every 60 ms.
@@ -1193,10 +1222,10 @@ namespace Gordian.Engine.Input
                 }
                 bool turned = localEnt.Direction != correctedDirection;
                 localEnt.Direction = correctedDirection;
-                // In first person the view turns with a heading the server or an event sets, as retail's does (#746).
-                if (turned && _camera.Mode == CameraMode.FirstPerson && !CameraOverride.IsPosed)
+                // The view goes behind a heading the server or an event sets, as retail's does (#746 first person, #1087 third).
+                if (turned && ViewFollowsServerTurn(localEnt))
                 {
-                    CameraYaw = LocalHeadingDegrees(localEnt);
+                    TurnViewBehind(localEnt, "server placement");
                     CameraUpdated?.Invoke(CameraPitch, CameraYaw, CameraDistance);
                 }
                 CancelKnockback(); // a server placement ends any slide
@@ -1386,16 +1415,9 @@ namespace Gordian.Engine.Input
                         localEnt.LocomotionDirection = LocomotionDirection.Left;
                     }
 
-                    byte effectiveRun = GetEffectiveRunSpeed(localEnt);
-                    byte effectiveWalk = GetEffectiveWalkSpeed(localEnt);
-                    byte moveSpeed = _inputState.IsWalking ? effectiveWalk : effectiveRun;
-                    if (leftStick != Vector2.Zero && leftStick.Length() < padSettings.WalkTiltThreshold)
-                    {
-                        moveSpeed = effectiveWalk;
-                    }
-
-                    localEnt.Speed = moveSpeed;
-                    float speedYalmsPerSec = moveSpeed * 0.1f;
+                    bool walking = _inputState.IsWalking || (leftStick != Vector2.Zero && leftStick.Length() < padSettings.WalkTiltThreshold);
+                    float speedYalmsPerSec = MoveSpeedYalms(localEnt, localEnt.LocomotionDirection, walking);
+                    localEnt.Speed = SpeedByte(speedYalmsPerSec);
                     float distance = speedYalmsPerSec * dt;
 
                     var fwd = WorldEntity.ForwardOf(LocalHeadingRadians(localEnt));
@@ -1437,9 +1459,9 @@ namespace Gordian.Engine.Input
                 localEnt.LocomotionDirection = LocomotionDirection.Forward;
                 FollowHeadingWithCamera(localEnt, dt);
 
-                byte autoSpeed = _inputState.IsWalking ? GetEffectiveWalkSpeed(localEnt) : GetEffectiveRunSpeed(localEnt);
-                localEnt.Speed = autoSpeed;
-                float autoDistance = autoSpeed * 0.1f * dt;
+                float autoSpeed = MoveSpeedYalms(localEnt, LocomotionDirection.Forward, _inputState.IsWalking);
+                localEnt.Speed = SpeedByte(autoSpeed);
+                float autoDistance = autoSpeed * dt;
                 var autoFwd = WorldEntity.ForwardOf(LocalHeadingRadians(localEnt));
                 MoveByInput(localEnt, autoFwd.X * autoDistance, autoFwd.Y * autoDistance);
                 LocomotionUpdated?.Invoke(localEnt.Position, localEnt.Direction, localEnt.Speed);
@@ -1456,15 +1478,9 @@ namespace Gordian.Engine.Input
                 localEnt.LocomotionDirection = LocomotionDirection.Forward;
                 if (leftStick.Y > 0.1f) FollowHeadingWithCamera(localEnt, dt);
 
-                float stickMagnitude = leftStick.Length();
-                byte effectiveRun = GetEffectiveRunSpeed(localEnt);
-                byte effectiveWalk = GetEffectiveWalkSpeed(localEnt);
-                byte padSpeed = (stickMagnitude < padSettings.WalkTiltThreshold || _inputState.IsWalking)
-                    ? effectiveWalk
-                    : effectiveRun;
-
-                localEnt.Speed = padSpeed;
-                float speedYalmsPerSec = padSpeed * 0.1f;
+                bool walking = leftStick.Length() < padSettings.WalkTiltThreshold || _inputState.IsWalking;
+                float speedYalmsPerSec = MoveSpeedYalms(localEnt, LocomotionDirection.Forward, walking);
+                localEnt.Speed = SpeedByte(speedYalmsPerSec);
                 float distance = speedYalmsPerSec * dt;
 
                 var fwd = WorldEntity.ForwardOf(LocalHeadingRadians(localEnt));
@@ -1502,7 +1518,6 @@ namespace Gordian.Engine.Input
 
             // 4. Calculate displacement
             bool isMoving = forwardInput != 0 || strafeInput != 0;
-            byte currentSpeed = 0;
 
             if (isMoving)
             {
@@ -1523,12 +1538,8 @@ namespace Gordian.Engine.Input
                     localEnt.LocomotionDirection = LocomotionDirection.Forward;
                 }
 
-                byte effectiveRun = GetEffectiveRunSpeed(localEnt);
-                byte effectiveWalk = GetEffectiveWalkSpeed(localEnt);
-                currentSpeed = _inputState.IsWalking ? effectiveWalk : effectiveRun;
-                localEnt.Speed = currentSpeed;
-
-                float speedYalmsPerSec = currentSpeed * 0.1f;
+                float speedYalmsPerSec = MoveSpeedYalms(localEnt, localEnt.LocomotionDirection, _inputState.IsWalking);
+                localEnt.Speed = SpeedByte(speedYalmsPerSec);
                 float distance = speedYalmsPerSec * dt;
 
                 // Normalize diagonal movement
@@ -1937,20 +1948,41 @@ namespace Gordian.Engine.Input
         }
 
         /// <summary>
-        /// In first person a heading written straight onto the entity from outside (a server placement that rebuilds the
-        /// entity) turns the view to it at once, as retail's does (#746: <c>setPos</c> with a rotation turned retail's view
-        /// the next frame). Corrections through <c>LocalPlayerState.RequestPositionCorrection</c> turn it where they are
-        /// applied. True when it turned.
+        /// A heading written straight onto the entity from outside (a server placement that rebuilds the entity) puts the
+        /// view behind it at once, as retail's does: in first person (#746: <c>setPos</c> with a rotation turned retail's
+        /// view the next frame) and in third person (#1087: the same <c>setPos</c> swung retail's camera behind the
+        /// character the next frame). Corrections through <c>LocalPlayerState.RequestPositionCorrection</c> turn it where
+        /// they are applied. True when it turned.
         /// </summary>
-        private bool FollowServerHeadingInFirstPerson()
+        private bool FollowServerHeading()
         {
-            if (_camera.Mode != CameraMode.FirstPerson) return false;
             uint localId = GetOrResolveLocalServerId();
             if (localId == 0 || !_world.TryGetByServerId(localId, out var localEnt) || localEnt == null) return false;
+            if (!ViewFollowsServerTurn(localEnt)) return false;
             // Only a change that did not come through SetLocalHeading: the byte no longer matches the one kept here.
             if (!_hasLocalHeading || _localHeadingEntity != localEnt.ServerId || _localHeadingByte == localEnt.Direction) return false;
-            CameraYaw = LocalHeadingDegrees(localEnt);
+            TurnViewBehind(localEnt, "server heading");
             return true;
+        }
+
+        /// <summary>
+        /// Whether a heading the server or an event sets puts the view behind the player: first person always; the orbit
+        /// camera unless the player is charmed (the server then steers it every update, and the camera would jump with
+        /// each one). Never a posed or free camera.
+        /// </summary>
+        private bool ViewFollowsServerTurn(WorldEntity localEnt) => !CameraOverride.IsPosed && _camera.Mode switch
+        {
+            CameraMode.FirstPerson => true,
+            CameraMode.ThirdPersonOrbital => localEnt is not PlayerEntity { IsCharmed: true },
+            _ => false,
+        };
+
+        /// <summary>Puts the camera behind the player's heading (<see cref="FollowServerHeading"/>).</summary>
+        private void TurnViewBehind(WorldEntity localEnt, string why)
+        {
+            CameraYaw = LocalHeadingDegrees(localEnt);
+            Gordian.Core.Diagnostics.GordianLog.Info(Gordian.Core.Diagnostics.LogCategories.Lifecycle,
+                $"Camera behind the player ({why}): heading {localEnt.Direction} (wire; {CameraYaw:F0} deg), {_camera.Mode}.");
         }
 
         private void FollowHeadingWithCamera(WorldEntity localEnt, float dt)
@@ -2043,6 +2075,9 @@ namespace Gordian.Engine.Input
             if (_inputState.WasActionTriggered(InputAction.Cancel))
             {
                 service.CancelSubTarget();
+                // Retail plays "Target Selection" (se9) as Cancel hands back the target you hold, and nothing with none (#1073,
+                // local LSB 2026-12-11: r 0.68-0.97 over four takes, typed and list cursors alike).
+                if (service.CurrentTarget != null) service.Menus.RaiseSoundCue(Ui.StockUiSoundCue.TargetSelect);
                 return;
             }
             if (_inputState.WasActionTriggered(InputAction.Confirm))
@@ -2236,7 +2271,7 @@ namespace Gordian.Engine.Input
                 else if (_actionService.CanTalkToTarget)
                 {
                     _actionService.Menus.RaiseSoundCue(Ui.StockUiSoundCue.TargetSelect);
-                    _ = _actionService.TalkToTargetAsync();
+                    _ = _actionService.TalkToTargetAsync(_camera);
                 }
                 else if (_actionService.OpenTargetCommandMenu()) _actionService.Menus.RaiseSoundCue(Ui.StockUiSoundCue.TargetMenuOpen);
             }

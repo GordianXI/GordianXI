@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
+using Gordian.Core.Diagnostics;
 using Gordian.Engine.Audio;
 
 namespace Gordian.App.Audio
@@ -64,7 +65,9 @@ namespace Gordian.App.Audio
         /// <summary>Starts, moves, re-levels and stops sources for the listener and time of day.</summary>
         /// <param name="listener">The listener position (internal space).</param>
         /// <param name="dayFraction">Vana'diel time of day as a fraction (0 = midnight).</param>
-        public void Update(Vector3 listener, float dayFraction)
+        /// <param name="weather">The <c>weat</c> directory whose generators run in the zone's weather (<see cref="ZoneSoundTable.GeneratorWeather"/>):
+        /// a source under another weather's directory stays silent (<see cref="ZoneSoundEmitter.Weather"/>).</param>
+        public void Update(Vector3 listener, float dayFraction, string? weather = null)
         {
             IReadOnlyList<ZoneSoundEmitter> emitters = _emitters;
             Slot[] slots = _slots;
@@ -80,12 +83,14 @@ namespace Gordian.App.Audio
                 Vector3 source = e.SourceFor(listener);
                 float distance = Vector3.Distance(source, listener);
                 float volume = e.VolumeAt(dayFraction);
-                bool wanted = distance <= e.Far + (slot.Active ? StopMargin : 0f) && volume > 0.001f;
+                bool wanted = distance <= e.Far + (slot.Active ? StopMargin : 0f) && volume > 0.001f &&
+                              (e.Weather is null || string.Equals(e.Weather, weather, StringComparison.OrdinalIgnoreCase));
                 var emitter = new AudioEmitter(source, e.Near, e.Far);
                 if (!wanted)
                 {
                     if (slot.Active)
                     {
+                        GordianLog.Info(LogCategories.Audio, $"Zone sound {e.Directory}/{e.Name} (sound {e.SoundId}) stops at {distance:F0} yalms, time volume {volume:F2}{(e.Weather is null ? "" : $", weather {weather ?? "none"}")}.");
                         Stop(slot, FadeSeconds);
                     }
 
@@ -109,6 +114,12 @@ namespace Gordian.App.Audio
 
                 if (!slot.Active)
                 {
+                    if (!slot.Heard)
+                    {
+                        GordianLog.Info(LogCategories.Audio, $"Zone sound {e.Directory}/{e.Name} (sound {e.SoundId}) starts at {distance:F0} yalms (near {e.Near:F0}, far {e.Far:F0}), time volume {volume:F2}.");
+                    }
+
+                    slot.Heard = true;
                     Start(slot, e.SoundId, volume, emitter);
                 }
             }
@@ -150,6 +161,7 @@ namespace Gordian.App.Audio
         private void Stop(Slot slot, float fadeSeconds)
         {
             slot.Active = false;
+            slot.Heard = false;
             Interlocked.Increment(ref slot.Token);
             int handle = Interlocked.Exchange(ref slot.Handle, 0);
             if (handle != 0)
@@ -161,6 +173,10 @@ namespace Gordian.App.Audio
         private sealed class Slot
         {
             public bool Active;
+
+            /// <summary>Started since it last stopped: a one-shot's replay is not logged as a new start.</summary>
+            public bool Heard;
+
             public int Handle;
             public int Token;
         }

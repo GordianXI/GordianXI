@@ -16,14 +16,17 @@ namespace Gordian.App.Audio
     /// Picks the music slot for the player's situation and plays its track: zone day / night, solo or party battle while
     /// engaged, mount, dead, Mog House, fishing. A slot the server left at 0 falls back to the zone music; an empty dead
     /// slot plays the client's own death track instead (<see cref="DefaultDeathTrack"/>, #708). A track change fades the old
-    /// track out and then starts the new one from the top; the same track in the new slot keeps playing.
+    /// track out and then starts the new one from the top; the same track in the new slot keeps playing. Engaging or
+    /// disengaging cuts the old track short and starts the next <see cref="BattleStartDelaySeconds"/> after the status
+    /// change (#1027).
     /// An event can override the zone's choice (<see cref="SetOverride"/>, opcodes 0x5C / 0x5D). Every logged-in character
     /// has one; they play through a shared <see cref="MusicVoicePool"/>, where only the <see cref="Heard"/> one is audible.
     /// </summary>
     /// <remarks>
     /// Slot meanings referenced from XiPackets <c>world/server/0x005F</c> (https://github.com/atom0s/XiPackets).
-    /// Provisional, not yet compared with retail: night music from 18:00 to 06:00, battle music only while the local player
-    /// is engaged, the 1.5 s fade-out and the 0x060 time unit (1/60 s).
+    /// The 18:00 switch and its 1.5 s fade, and the battle timings, were compared with the retail client on LandSandBoat
+    /// (#1027, 2026-12-10). Provisional: the 06:00 switch, battle music only while the local player is engaged, and the
+    /// 0x060 time unit (1/60 s).
     /// </remarks>
     public sealed class MusicDirector
     {
@@ -33,8 +36,25 @@ namespace Gordian.App.Audio
         /// <summary>Day starts at this Vana'diel hour (provisional).</summary>
         public const float DayStartHour = 6f;
 
-        /// <summary>Fade-out before a different track starts (provisional).</summary>
+        /// <summary>
+        /// Fade-out before a different track starts. Retail at 18:00 in East Ronfaure (night slot set to 112): 109 fades out
+        /// over about 1.2-1.5 s and 112 starts as it ends, as here (#1027, 2026-12-10).
+        /// </summary>
         public const float TrackFadeSeconds = 1.5f;
+
+        /// <summary>
+        /// Fade-out of the old track when the player engages or disengages. Retail on LandSandBoat (East Ronfaure, zone track
+        /// 109, battle 101; 2026-12-10): on the engage S2C 0x037 the zone track falls about 10 dB within 0.3 s, and on the
+        /// disengage the battle track is gone within 0.3 s (#1027).
+        /// </summary>
+        public const float BattleFadeSeconds = 0.3f;
+
+        /// <summary>
+        /// When the next track starts after the player engages or disengages, whether or not a track was playing. Retail on
+        /// LandSandBoat: 1.35 s after the engage 0x037 and 1.3 s after the disengage in East Ronfaure (2026-12-10); 1.25-1.3 s
+        /// after the engage in Pashhow Marshlands, which has no zone music (#1027).
+        /// </summary>
+        public const float BattleStartDelaySeconds = 1.3f;
 
         /// <summary>
         /// The track the client plays for a KO'd player when the server left the dead slot (5) at 0 (#708). LandSandBoat
@@ -48,6 +68,8 @@ namespace Gordian.App.Audio
         private readonly AudioMixer _mixer;
         private readonly MusicVoicePool _pool;
         private int _currentTrack;
+        private bool? _currentIsBattle;
+        private float _fadeOutSeconds = TrackFadeSeconds;
         private int _loggedTrack = -1;
         private int _pendingTrack;
         private double _pendingDelay;
@@ -199,7 +221,10 @@ namespace Gordian.App.Audio
                 _mixer.FadeCategory(AudioCategory.Music, ScriptMaster * music.Volume / ZoneMusicState.MaxVolume, music.VolumeFadeTime / 60f);
             }
 
+            // A battle slot (true) or the zone's day / night (false); null for the rest (dead, mount, fishing, Mog House, an
+            // event's override), whose changes keep the ordinary fade: only engaging and disengaging were measured (#1027).
             int wanted;
+            bool? battle = null;
             if (_overrideTrack >= 0)
             {
                 wanted = _overrideTrack;
@@ -208,24 +233,31 @@ namespace Gordian.App.Audio
             {
                 wanted = ChooseTrack(music, context, out MusicSlot slot);
                 CurrentSlot = slot;
+                battle = slot switch
+                {
+                    MusicSlot.BattleSolo or MusicSlot.BattleParty => true,
+                    MusicSlot.ZoneDay or MusicSlot.ZoneNight => false,
+                    _ => null,
+                };
             }
 
-            Advance(music, wanted, deltaSeconds);
+            Advance(music, wanted, battle, deltaSeconds);
             if (_heard)
             {
                 // A switch to this character crossfades from the last one's track; its own track change fades the old one
                 // out first (the pending delay) and then starts or joins the next.
-                float fadeOut = _becameHeard ? MusicVoicePool.CrossfadeSeconds : TrackFadeSeconds;
+                float fadeOut = _becameHeard ? MusicVoicePool.CrossfadeSeconds : _fadeOutSeconds;
                 _pool.SetAudible(AudibleTrack, fadeOut, MusicVoicePool.CrossfadeSeconds);
                 _becameHeard = false;
             }
         }
 
-        private void Advance(ZoneMusicState music, int wanted, double deltaSeconds)
+        private void Advance(ZoneMusicState music, int wanted, bool? battle, double deltaSeconds)
         {
             if (_pendingDelay > 0)
             {
                 _pendingTrack = wanted;
+                _currentIsBattle = battle;
                 _pendingDelay -= deltaSeconds;
                 if (_pendingDelay <= 0)
                 {
@@ -235,6 +267,8 @@ namespace Gordian.App.Audio
                 return;
             }
 
+            bool battleChange = battle is { } now && _currentIsBattle is { } before && now != before;
+            _currentIsBattle = battle;
             if (wanted == _currentTrack)
             {
                 return;
@@ -246,13 +280,21 @@ namespace Gordian.App.Audio
                 Gordian.Core.Diagnostics.GordianLog.Info(Gordian.Core.Diagnostics.LogCategories.Audio, $"Music: slot {(_overrideTrack >= 0 ? "override" : CurrentSlot.ToString())} → track {wanted} (was {_currentTrack}).");
             }
 
+            // Engaging or disengaging cuts the old track short and starts the next one after a fixed delay, even from silence
+            // (#1027); any other change fades the old track out, then starts the new one from the top (or joins another
+            // character's).
+            _fadeOutSeconds = battleChange ? BattleFadeSeconds : TrackFadeSeconds;
+            float delay = battleChange ? BattleStartDelaySeconds : _currentTrack > 0 ? TrackFadeSeconds : 0f;
             if (_currentTrack > 0)
             {
-                // The old track fades out, then the new one starts from the top (or joins another character's).
-                _pool.Release(this, _currentTrack, TrackFadeSeconds);
+                _pool.Release(this, _currentTrack, _fadeOutSeconds);
                 _currentTrack = 0;
+            }
+
+            if (delay > 0f)
+            {
                 _pendingTrack = wanted;
-                _pendingDelay = TrackFadeSeconds;
+                _pendingDelay = delay;
                 return;
             }
 

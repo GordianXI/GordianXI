@@ -167,9 +167,9 @@ namespace Gordian.Engine.Tests.Actions
         public async Task Help_ListsTheCommand()
         {
             var service = CreateService(new CameraPoseOverride());
-            var all = await service.ExecuteCommandAsync("/help", ChatSendKind.Say);
+            var all = await service.ExecuteCommandAsync("/commands", ChatSendKind.Say);
             Assert.Contains("/campose look|fov|off|get", all.Message);
-            var one = await service.ExecuteCommandAsync("/help campose", ChatSendKind.Say);
+            var one = await service.ExecuteCommandAsync("/commands campose", ChatSendKind.Say);
             Assert.StartsWith("Usage: /campose look EX EY EZ TX TY TZ [ROLL]", one.Message);
         }
     }

@@ -27,6 +27,27 @@ namespace Gordian.Core.Tests.Resources
         }
 
         [Fact]
+        public void Parse_WritesParameterCodesAsMarkers()
+        {
+            // ROM/165/73 #31's bytes (2026-12-10): "Place " FA 40 8C 03 80 80 "\nup on auction for " FA 40 8C 03 81 80 " gil?".
+            byte[] Code(byte n) => new byte[] { 0xFA, 0x40, 0x8C, 0x03, n, 0x80 };
+            byte[] row = Concat("Place "u8.ToArray(), Code(0x80), "\nup on auction for "u8.ToArray(), Code(0x81), " gil?"u8.ToArray());
+            byte[] cut = Concat("Cut "u8.ToArray(), new byte[] { 0xFA, 0x40, 0x8C, 0x03, 0x80 });
+            var table = XiStringTable.Parse(XiStringFileBuilder.BuildRaw(row, cut));
+
+            Assert.Equal("Place {param0}\nup on auction for {param1} gil?", table![0]);
+            Assert.StartsWith("Cut ", table[1]); // a cut code stays as read
+            Assert.DoesNotContain("{param", table[1]);
+        }
+
+        private static byte[] Concat(params byte[][] parts)
+        {
+            var all = new System.Collections.Generic.List<byte>();
+            foreach (var part in parts) all.AddRange(part);
+            return all.ToArray();
+        }
+
+        [Fact]
         public void Load_MissingUnreadableOrNotXiString_IsNull()
         {
             Assert.Null(MenuNoticeTable.Load(_ => null));

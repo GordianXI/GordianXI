@@ -66,6 +66,11 @@ namespace Gordian.Engine.Graphics
         /// orientation (rotation and scale, raw DAT axes) that its base and local offset are expressed in.
         /// </summary>
         internal ZoneParticle? FollowedParent;
+        /// <summary>
+        /// The size its generator's particles are drawn at on top of their frame (<see cref="ZoneParticleEmitter.SizeScale"/>,
+        /// kept current each step): a following child's offset grows with it (#941).
+        /// </summary>
+        internal float DrawnSizeScale = 1f;
         internal ChildFollow FollowMode;
         internal Matrix4x4 ParentLinear = Matrix4x4.Identity;
         internal Vector3 ParentBase;
@@ -288,6 +293,14 @@ namespace Gordian.Engine.Graphics
         /// </summary>
         public Func<ZoneEmitterTemplate, ZoneParticleEmitter?>? ChildResolver { get; set; }
 
+        /// <summary>
+        /// The size the renderer draws this generator's particles at on top of their frame: an actor effect generator that
+        /// scales its size by an actor (<c>ZoneTerrainRenderer.ChildLayoutScale</c>, #813), 1 otherwise. A transform-following
+        /// child's offset is laid out in its parent's drawn size, so the children of a parent drawn larger spread wider
+        /// (<see cref="ParentOrientation"/>, #941).
+        /// </summary>
+        public float SizeScale { get; set; } = 1f;
+
         private ParticleGeneratorDefinition Def => Template.Definition;
 
         /// <summary>
@@ -308,6 +321,7 @@ namespace Gordian.Engine.Graphics
             _frame = frame;
             for (int i = 0; i < Particles.Count; i++)
             {
+                Particles[i].DrawnSizeScale = SizeScale;
                 UpdateParticle(Particles[i], frames, frame);
             }
             Particles.RemoveAll(p => p.IsExpired);
@@ -552,7 +566,7 @@ namespace Gordian.Engine.Graphics
         /// </summary>
         private ZoneParticle CreateParticle(ZoneParticle? parent, ChildFollow follow)
         {
-            var p = new ZoneParticle { Scale = Vector3.Zero, Origin = Template.RawBasePosition, Definition = Def };
+            var p = new ZoneParticle { Scale = Vector3.Zero, Origin = Template.RawBasePosition, Definition = Def, DrawnSizeScale = SizeScale };
             var config = Def.Setup;
             if (parent != null && follow != ChildFollow.None)
             {
@@ -816,6 +830,15 @@ namespace Gordian.Engine.Graphics
             p.ParentLinear = ParentOrientation(parent, p.FollowMode == ChildFollow.TransformBillboard);
         }
 
+        /// <summary>
+        /// The parent's orientation a following child's base and offset are laid out in: its rotation and its scale as drawn,
+        /// <see cref="ZoneParticle.DrawnSizeScale"/> included. A geomancy bubble's <c>oya1</c> (scale curve <c>oysx</c>, 0 to
+        /// 1.82 and back) carries the three glows <c>ko00</c> on the point list <c>sann</c>, 0.5 from its centre; both scale
+        /// their size by the bubble's model at amount 1 (3.53 times for an Indi- aura or a luopan's bubble, #813), so retail
+        /// draws the glows about 3 yalms out at their widest, wide of the geomancer at head height, coming in toward her
+        /// (+1.65 to +1.95 s after the finish packet, Geo-Regen and Indi-Regen, LSB, 2026-12-10). At the DAT spacing they
+        /// sat 0.9 yalm from a point 1 yalm up, a white bloom on her head (#941). Files 52217 and 53151, read 2026-12-10.
+        /// </summary>
         private Matrix4x4 ParentOrientation(ZoneParticle parent, bool billboard)
         {
             var setup = parent.Definition?.Setup;
@@ -824,7 +847,7 @@ namespace Gordian.Engine.Graphics
             var rotation = setup?.RotationOrderZyx == true
                 ? Matrix4x4.CreateRotationX(parent.Rotation.X) * Matrix4x4.CreateRotationY(yMul * parent.Rotation.Y) * Matrix4x4.CreateRotationZ(parent.Rotation.Z)
                 : Matrix4x4.CreateRotationZ(parent.Rotation.Z) * Matrix4x4.CreateRotationY(yMul * parent.Rotation.Y) * Matrix4x4.CreateRotationX(parent.Rotation.X);
-            var scale = Matrix4x4.CreateScale(parent.Scale);
+            var scale = Matrix4x4.CreateScale(parent.Scale * parent.DrawnSizeScale);
             var oriented = setup?.ScaleBeforeRotate == true ? rotation * scale : scale * rotation;
 
             if (billboard)

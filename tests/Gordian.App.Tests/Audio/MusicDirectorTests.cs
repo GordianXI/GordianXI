@@ -104,8 +104,13 @@ namespace Gordian.App.Tests.Audio
             Assert.Equal(MusicSlot.Dead, director.CurrentSlot);
         }
 
+        /// <summary>
+        /// #1027: engaging cuts the zone track within <see cref="MusicDirector.BattleFadeSeconds"/> and starts the battle track
+        /// <see cref="MusicDirector.BattleStartDelaySeconds"/> after the status change (retail, East Ronfaure: 109 down within
+        /// 0.3 s, 101 at +1.35 s).
+        /// </summary>
         [Fact]
-        public void Engaging_FadesTheZoneTrackThenStartsBattle()
+        public void Engaging_CutsTheZoneTrackThenStartsBattleAfterTheDelay()
         {
             var (director, opened, mixer) = Make();
             ZoneMusicState music = Zone(107, 108, 101, 103);
@@ -114,9 +119,83 @@ namespace Gordian.App.Tests.Audio
             mixer.Mix(new short[64]);
 
             director.Update(music, new MusicContext(1, false, 12f), 0.016);
-            Assert.Equal(new[] { 107 }, opened); // still fading out
-            director.Update(music, new MusicContext(1, false, 12f), MusicDirector.TrackFadeSeconds + 0.1);
+            mixer.Mix(new short[2 * (int)(1000 * (MusicDirector.BattleFadeSeconds + 0.02f))]);
+            Assert.Equal(0, mixer.ActiveVoices); // the zone track is gone
+            director.Update(music, new MusicContext(1, false, 12f), MusicDirector.BattleStartDelaySeconds - 0.1);
+            Assert.Equal(new[] { 107 }, opened); // not yet
+            director.Update(music, new MusicContext(1, false, 12f), 0.15);
             Assert.Equal(new[] { 107, 101 }, opened);
+        }
+
+        /// <summary>#1027: with no zone music (Pashhow Marshlands on LandSandBoat) the battle track still waits the delay.</summary>
+        [Fact]
+        public void Engaging_WithNoZoneMusic_StillWaitsTheDelay()
+        {
+            var (director, opened, _) = Make();
+            ZoneMusicState music = Zone(0, 0, 101, 103);
+            director.Update(music, new MusicContext(0, false, 12f), 0.016);
+            director.Update(music, new MusicContext(1, false, 12f), 0.016);
+            director.Update(music, new MusicContext(1, false, 12f), MusicDirector.BattleStartDelaySeconds - 0.1);
+            Assert.Empty(opened);
+            director.Update(music, new MusicContext(1, false, 12f), 0.15);
+            Assert.Equal(new[] { 101 }, opened);
+        }
+
+        /// <summary>#1027: disengaging cuts the battle track and brings the zone track back after the same delay.</summary>
+        [Fact]
+        public void Disengaging_CutsBattleThenBringsTheZoneTrackBack()
+        {
+            var (director, opened, mixer) = Make();
+            ZoneMusicState music = Zone(107, 108, 101, 103);
+            director.Update(music, new MusicContext(1, false, 12f), 0.016);
+            director.Update(music, new MusicContext(1, false, 12f), MusicDirector.BattleStartDelaySeconds + 0.1);
+            Assert.Equal(new[] { 101 }, opened);
+            mixer.Mix(new short[64]);
+
+            director.Update(music, new MusicContext(0, false, 12f), 0.016);
+            mixer.Mix(new short[2 * (int)(1000 * (MusicDirector.BattleFadeSeconds + 0.02f))]);
+            Assert.Equal(0, mixer.ActiveVoices);
+            director.Update(music, new MusicContext(0, false, 12f), MusicDirector.BattleStartDelaySeconds - 0.1);
+            Assert.Equal(new[] { 101 }, opened);
+            director.Update(music, new MusicContext(0, false, 12f), 0.15);
+            Assert.Equal(new[] { 101, 107 }, opened);
+        }
+
+        /// <summary>
+        /// #1027: only engaging and disengaging take the battle timing; a KO while engaged keeps the ordinary 1.5 s fade (not
+        /// measured in retail), as an event override would.
+        /// </summary>
+        [Fact]
+        public void KnockedOutWhileEngaged_KeepsTheOrdinaryFade()
+        {
+            var (director, opened, _) = Make();
+            ZoneMusicState music = Zone(109, 109, 101, 103, 0);
+            director.Update(music, new MusicContext(1, false, 12f), 0.016);
+            director.Update(music, new MusicContext(1, false, 12f), MusicDirector.BattleStartDelaySeconds + 0.1);
+            Assert.Equal(new[] { 101 }, opened);
+
+            director.Update(music, new MusicContext(3, false, 12f), 0.016);
+            director.Update(music, new MusicContext(3, false, 12f), MusicDirector.TrackFadeSeconds - 0.1);
+            Assert.Equal(new[] { 101 }, opened);
+            director.Update(music, new MusicContext(3, false, 12f), 0.15);
+            Assert.Equal(new[] { 101, 111 }, opened);
+        }
+
+        /// <summary>#1027: the 18:00 change keeps the 1.5 s fade before the night track, which matched retail.</summary>
+        [Fact]
+        public void Nightfall_FadesTheDayTrackOutBeforeTheNightTrack()
+        {
+            var (director, opened, mixer) = Make();
+            ZoneMusicState music = Zone(109, 112, 101, 103);
+            director.Update(music, new MusicContext(0, false, 17.9f), 0.016);
+            mixer.Mix(new short[64]);
+            director.Update(music, new MusicContext(0, false, 18f), 0.016);
+            mixer.Mix(new short[2 * (int)(1000 * (MusicDirector.BattleFadeSeconds + 0.02f))]);
+            Assert.Equal(1, mixer.ActiveVoices); // still fading
+            director.Update(music, new MusicContext(0, false, 18f), MusicDirector.TrackFadeSeconds - 0.1);
+            Assert.Equal(new[] { 109 }, opened);
+            director.Update(music, new MusicContext(0, false, 18f), 0.15);
+            Assert.Equal(new[] { 109, 112 }, opened);
         }
 
         [Fact]

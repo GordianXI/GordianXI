@@ -54,14 +54,14 @@ namespace Gordian.Engine.Graphics
         /// Plays each routine of <paramref name="starts"/> at its start frame; a repeating one replays at its own length until
         /// <see cref="Stop"/>. Returns whether any of them is a routine of the model.
         /// </summary>
-        private bool PlayStarts(IReadOnlyList<EffectRoutineStart> starts)
+        private bool PlayStarts(IReadOnlyList<EffectRoutineStart> starts, int delayFrames = 0)
         {
             bool played = false;
             foreach (var start in starts)
             {
                 if (!Effects.Routines.TryGetValue(start.RoutineId, out var routine)) continue;
-                PlayAt(routine, start.StartFrame);
-                if (start.Repeats && routine.TotalFrames > 0) _loops.Add(new RoutineLoop(routine, start.StartFrame));
+                PlayAt(routine, delayFrames + start.StartFrame);
+                if (start.Repeats && routine.TotalFrames > 0) _loops.Add(new RoutineLoop(routine, delayFrames + start.StartFrame));
                 played = true;
             }
             return played;
@@ -177,9 +177,11 @@ namespace Gordian.Engine.Graphics
         /// once (every generator of model 1922 has a finite life) and starts the six auto-running ones that keep it up (the
         /// light shafts <c>sen8</c> / <c>sen9</c>, the sparkles <c>pk01</c>, the glow <c>gl01</c>, the arcs <c>yr01</c> /
         /// <c>yr02</c>), which the model's <c>stop</c> stops with op 0x2D (read 2026-12-04). Call it on a new instance, before
-        /// its first <see cref="Update"/>. Returns false when the chain spawns nothing.
+        /// its first <see cref="Update"/>. <paramref name="delayFrames"/> holds the whole chain back that many 60 Hz effect
+        /// frames (an Indi- aura's, <see cref="GeomancyModels.IndiAuraStartDelayFrames"/>, #939). Returns false when the
+        /// chain spawns nothing.
         /// </summary>
-        public bool PlayChain(string routineId)
+        public bool PlayChain(string routineId, int delayFrames = 0)
         {
             var chain = Effects.RoutineChain(routineId);
             foreach (var start in chain)
@@ -190,7 +192,7 @@ namespace Gordian.Engine.Graphics
                     if (spawn.Template.Definition.AutoRun && _byTemplate.TryGetValue(spawn.Template, out var emitter)) emitter.StartsOnTrigger = true;
                 }
             }
-            return PlayStarts(chain);
+            return PlayStarts(chain, delayFrames);
         }
 
         /// <summary>

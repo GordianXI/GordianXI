@@ -137,6 +137,17 @@ namespace Gordian.App.Graphics
         public static readonly UiColor GaugeBodyColor = new(0x80, 0x80, 0x80, 0x31);
 
         /// <summary>
+        /// A party row's gauge for a value of 0 (an HP or MP of 0, a job with no MP included) is dimmed: retail draws its balls
+        /// at about 0.35 opacity (<see cref="EmptyGaugeEndColor"/>) and its body at about 0.23 of the usual strength, so the bar
+        /// mostly disappears into the window (#1079: retail on local LandSandBoat, 2026-12-11; a WAR, a Trust and a BRD at 0
+        /// MP, a KO'd WAR's HP gauge, each sampled over the window stripes; a BRD at 1 MP keeps the bright gauge).
+        /// </summary>
+        public static readonly UiColor EmptyGaugeBodyColor = GaugeBodyColor with { A = 0x0B };
+
+        /// <summary>The dimmed gauge's ball halves (<see cref="EmptyGaugeBodyColor"/>).</summary>
+        public static readonly UiColor EmptyGaugeEndColor = new(0x80, 0x80, 0x80, 0x2D);
+
+        /// <summary>
         /// No gauge layer: a fill or the layer under it that is this (alpha 0) draws nothing, leaving the body. The TP gauge's
         /// layers ease to it (#711).
         /// </summary>
@@ -255,8 +266,8 @@ namespace Gordian.App.Graphics
                 }
 
                 // Gauges first: the numbers overlap them.
-                DrawGauge(renderer, rx + HpGaugeX * s, ry + HpGaugeY * s, HpGaugeColor, row.HpPercent, s);
-                DrawGauge(renderer, rx + MpGaugeX * s, ry + MpGaugeY * s, MpGaugeColor, row.MpPercent, s, size: MpGaugeSize);
+                DrawGauge(renderer, rx + HpGaugeX * s, ry + HpGaugeY * s, HpGaugeColor, row.HpPercent, s, dim: row.Hp == 0);
+                DrawGauge(renderer, rx + MpGaugeX * s, ry + MpGaugeY * s, MpGaugeColor, row.MpPercent, s, size: MpGaugeSize, dim: row.Mp == 0);
 
                 DrawLeaderBalls(renderer, row, placement.X, ry, s);
                 DrawMarkBall(renderer, row, placement.X + menu.Frame.Width * s, ry, s);
@@ -297,7 +308,7 @@ namespace Gordian.App.Graphics
                     continue;
                 }
 
-                DrawGauge(renderer, rx + HpGaugeX * s, ry + HpGaugeY * s, HpGaugeColor, row.HpPercent, s);
+                DrawGauge(renderer, rx + HpGaugeX * s, ry + HpGaugeY * s, HpGaugeColor, row.HpPercent, s, dim: row.Hp == 0);
                 DrawLeaderBalls(renderer, row, placement.X, ry, s);
                 renderer.DrawText(font, FitName(row.Name), rx, ry, textScale);
                 DrawRightAligned(renderer, font, row.Hp.ToString(CultureInfo.InvariantCulture), rx + 87 * s, ry, textScale, HpNumberColor(row.HpPercent));
@@ -408,18 +419,22 @@ namespace Gordian.App.Graphics
         /// added onto the window as the template's other parts are (its knob reads the window plus the texel; the EXP and
         /// target gauges show the texels themselves). <paramref name="size"/> scales the whole gauge, the fill keeping two rows
         /// fewer than the body (the party window's MP gauge is 0.75: 3 + 48 + 3 x 6 with a four-row fill). A layer whose alpha
-        /// is 0 (<see cref="NoGaugeLayer"/>, the default under-layer) is not drawn.
+        /// is 0 (<see cref="NoGaugeLayer"/>, the default under-layer) is not drawn. <paramref name="dim"/> draws a party row's
+        /// gauge for a value of 0: balls and body dimmed (<see cref="EmptyGaugeBodyColor"/>), no fill.
         /// </summary>
         internal static void DrawGauge(StockUiRenderer renderer, float x, float y, UiColor color, int percent, float s,
-            UiColor under = default, float size = 1, bool template = false)
+            UiColor under = default, float size = 1, bool template = false, bool dim = false)
         {
             float k = s * size;
             float bodyX = x + BallHalf * k, bodyWidth = BarWidth * k, bodyHeight = BarHeight * k;
             var ends = template ? UiBlendMode.Add : UiBlendMode.Alpha;
-            renderer.DrawTextureRect(GaugeTexture, 0, BallTop, BallHalf, BarHeight, x, y, BallHalf * k, bodyHeight, Neutral, Neutral, ends);
-            renderer.DrawTextureRect(GaugeTexture, 0, 0, BarWidth, BarHeight, bodyX, y, bodyWidth, bodyHeight, GaugeBodyColor, GaugeBodyColor, UiBlendMode.Add);
+            var end = dim ? EmptyGaugeEndColor : Neutral;
+            var body = dim ? EmptyGaugeBodyColor : GaugeBodyColor;
+            renderer.DrawTextureRect(GaugeTexture, 0, BallTop, BallHalf, BarHeight, x, y, BallHalf * k, bodyHeight, end, end, ends);
+            renderer.DrawTextureRect(GaugeTexture, 0, 0, BarWidth, BarHeight, bodyX, y, bodyWidth, bodyHeight, body, body, UiBlendMode.Add);
             renderer.DrawTextureRect(GaugeTexture, BallHalf, BallTop, BallHalf, BarHeight, bodyX + bodyWidth, y, BallHalf * k, bodyHeight,
-                Neutral, Neutral, ends);
+                end, end, ends);
+            if (dim) return;
 
             float fillRow = template ? 0 : 1;
             float fillY = y + fillRow * s, fillHeight = bodyHeight - 2 * s;

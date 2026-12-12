@@ -81,6 +81,87 @@ namespace Gordian.Engine.Tests.Actions
             });
         }
 
+        /// <summary>#1064: retail prints nothing for a command it does not know, a target name nobody has, or a word a command doesn't take; nothing is sent.</summary>
+        [Theory]
+        [InlineData("/foo")]
+        [InlineData("/target Nobodyxyz")]
+        [InlineData("/kick")]
+        [InlineData("/pcmd foo")]
+        [InlineData("/track foo")]
+        [InlineData("/acmd")]
+        [InlineData("/acmd foo")]
+        [InlineData("/acmd add")]
+        public async Task ExecuteCommand_RetailSilence_PrintsAndSendsNothing(string line)
+        {
+            var silent = await _actionService.ExecuteCommandAsync(line);
+            Assert.Equal(string.Empty, silent.Message);
+            Assert.Empty(_sentChunks);
+        }
+
+        /// <summary>#1064: retail refuses these with its command error and sends nothing.</summary>
+        [Theory]
+        [InlineData("/recast")]
+        [InlineData("/recast Fooability")]
+        [InlineData("/mount")]
+        [InlineData("/item")]
+        [InlineData("/tell")]
+        [InlineData("/equipset x")]
+        [InlineData("/refa foo")]
+        [InlineData("/logout foo")]
+        public async Task ExecuteCommand_Malformed_IsTheCommandError(string line)
+        {
+            var refused = await _actionService.ExecuteCommandAsync(line);
+            Assert.Equal((PlayerActionResultKind.CommandError, PlayerActionResult.CommandErrorText), (refused.Kind, refused.Message));
+            Assert.Empty(_sentChunks);
+        }
+
+        /// <summary>#1062: <c>/clock</c> prints retail's three lines through the action service, as system text.</summary>
+        [Fact]
+        public async Task ExecuteCommand_Clock_PrintsThreeLines()
+        {
+            var clock = await _actionService.ExecuteCommandAsync("/clock 1");
+            Assert.Equal((PlayerActionResultKind.Notice, ChatCommandResultKind.Clock), (clock.Kind, clock.CommandKind));
+            string[] lines = clock.Message.Split('\n');
+            Assert.Equal(3, lines.Length);
+            Assert.StartsWith("Vana'diel: ", lines[0]);
+            Assert.EndsWith("%)", lines[1]);
+            Assert.StartsWith("Earth: ", lines[2]);
+            Assert.True(StockUiChat.IsSystemReply(clock.CommandKind));
+        }
+
+        /// <summary>#1064: <c>/help</c> calls for help, as retail's does, and prints nothing of its own (the server answers).</summary>
+        [Fact]
+        public async Task ExecuteCommand_Help_CallsForHelp()
+        {
+            var help = await _actionService.ExecuteCommandAsync("/help");
+            Assert.True(help.Success);
+            Assert.Equal(string.Empty, help.Message);
+            byte[] packet = Assert.Single(_sentChunks);
+            Assert.True(PacketHeader.TryParse(packet, out var header));
+            Assert.Equal(0x01A, header.PacketId);
+        }
+
+        /// <summary>
+        /// #1077: inviting, joining, declining, leaving and disbanding send their packet and print nothing; retail's only
+        /// lines are the invitee's "X invites you to join a party." and the server's decline notice.
+        /// </summary>
+        [Theory]
+        [InlineData("/pcmd add Gauge")]
+        [InlineData("/join")]
+        [InlineData("/decline")]
+        [InlineData("/pcmd leave")]
+        [InlineData("/pcmd breakup")]
+        public async Task ExecuteCommand_PartyCommands_PrintNothing(string input)
+        {
+            _world.UpsertEntity(new WorldEntity(0x03030303, 30, EntityType.Player) { Name = "Gauge", Position = new Vector3(12, 5, 20) });
+
+            var result = await _actionService.ExecuteCommandAsync(input);
+
+            Assert.True(result.Success);
+            Assert.Equal(string.Empty, result.Message);
+            Assert.Single(_sentChunks);
+        }
+
         [Fact]
         public async Task ExecuteCommand_Pos_ReturnsFormattedCoordinates()
         {
@@ -339,6 +420,145 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Equal(0x02020202u, _combatState.TargetServerId);
         }
 
+        /// <summary>Targets an NPC (or door) <paramref name="distance"/> yalms from the player, along Y.</summary>
+        private WorldEntity TargetNpcAt(float distance, EntityType type = EntityType.Npc)
+        {
+            var npc = new WorldEntity(0x01100050, 80, type) { Name = "Field_Manual", Position = new Vector3(10.0f, 5.0f, 20.0f + distance) };
+            _world.UpsertEntity(npc);
+            _actionService.SetTargetByServerId(npc.ServerId);
+            return npc;
+        }
+
+        private void SetPlayerInvisible(bool invisible)
+        {
+            Assert.True(_world.TryGetByServerId(0x01020304, out var self));
+            self!.IsInvisible = invisible;
+        }
+
+        /// <summary>The lines the talk refusals print, in the echo colour as retail's (#954, #955).</summary>
+        private List<string> CaptureEchoes()
+        {
+            var lines = new List<string>();
+            _actionService.Menus.EchoPosted += lines.Add;
+            return lines;
+        }
+
+        /// <summary>At the talk range the 0x01A talk goes out and nothing is printed (#955: retail talks at 6.0).</summary>
+        [Fact]
+        public async Task TalkToTarget_AtTheRange_SendsTheTalk()
+        {
+            TargetNpcAt(PlayerActionService.TalkRangeYalms);
+            var echoes = CaptureEchoes();
+
+            var res = await _actionService.TalkToTargetAsync();
+
+            Assert.True(res.Success);
+            Assert.Equal((ushort)CliActionId.Talk, ActionIdOf(Assert.Single(_sentChunks)));
+            Assert.Empty(echoes);
+        }
+
+        /// <summary>Past the talk range retail prints "Target out of range." and sends nothing (#955: refused at 6.125).</summary>
+        [Fact]
+        public async Task TalkToTarget_OutOfRange_PrintsTheRefusalAndSendsNothing()
+        {
+            var npc = TargetNpcAt(6.1f);
+            var echoes = CaptureEchoes();
+
+            var res = await _actionService.TalkToTargetAsync();
+
+            Assert.False(res.Success);
+            Assert.Equal(new[] { "Target out of range." }, echoes);
+            Assert.Empty(_sentChunks);
+            Assert.NotEqual(npc.ServerId, _actionService.LastTalkedToId);
+        }
+
+        /// <summary>
+        /// An NPC out of the camera's view is refused as out of range, however near (#955); the view is the one the
+        /// targeting keys use (<see cref="TargetCycling.ViewBasis"/>).
+        /// </summary>
+        [Fact]
+        public async Task TalkToTarget_OutOfView_PrintsOutOfRange()
+        {
+            var player = new Vector3(10.0f, 5.0f, 20.0f);
+            var camera = new Gordian.Engine.Graphics.ViewportCamera { AspectRatio = 16f / 9f };
+            camera.Update(player, 0f, 0f, 0.5f, camera.AspectRatio);
+            var echoes = CaptureEchoes();
+
+            var npc = TargetNpcAt(0f);
+            // 4.5 yalms behind the eye: well past the 1-yalm margin, still inside the 6-yalm range.
+            npc.Position = Gordian.Engine.Tests.Input.TargetCyclingTests.InView(camera, player, -5f, 0f);
+            var res = await _actionService.TalkToTargetAsync(camera);
+
+            Assert.False(res.Success);
+            Assert.Equal(new[] { "Target out of range." }, echoes);
+            Assert.Empty(_sentChunks);
+
+            npc.Position = Gordian.Engine.Tests.Input.TargetCyclingTests.InView(camera, player, 2f, 0f);
+            Assert.True((await _actionService.TalkToTargetAsync(camera)).Success);
+            Assert.Single(_sentChunks);
+        }
+
+        /// <summary>While invisible retail refuses to talk to an NPC with the client's own line and sends nothing (#954).</summary>
+        [Fact]
+        public async Task TalkToTarget_WhileInvisible_PrintsTheRefusalAndSendsNothing()
+        {
+            TargetNpcAt(2f);
+            SetPlayerInvisible(true);
+            var echoes = CaptureEchoes();
+
+            var res = await _actionService.TalkToTargetAsync();
+
+            Assert.False(res.Success);
+            Assert.Equal(new[] { PlayerActionService.InvisibleRefusal }, echoes);
+            Assert.Empty(_sentChunks);
+
+            SetPlayerInvisible(false);
+            Assert.True((await _actionService.TalkToTargetAsync()).Success);
+            Assert.Single(_sentChunks);
+        }
+
+        /// <summary>A door is refused while invisible too (#954: retail, Sea Serpent Grotto's door <c>_4w0</c>).</summary>
+        [Fact]
+        public async Task TalkToTarget_DoorWhileInvisible_PrintsTheRefusal()
+        {
+            TargetNpcAt(2f, EntityType.Door);
+            SetPlayerInvisible(true);
+            var echoes = CaptureEchoes();
+
+            Assert.False((await _actionService.TalkToTargetAsync()).Success);
+            Assert.Equal(new[] { PlayerActionService.InvisibleRefusal }, echoes);
+            Assert.Empty(_sentChunks);
+        }
+
+        /// <summary>Invisible and out of range, retail prints the invisible line (#954, #955: checked first).</summary>
+        [Fact]
+        public async Task TalkToTarget_InvisibleAndOutOfRange_PrintsTheInvisibleLine()
+        {
+            TargetNpcAt(7f);
+            SetPlayerInvisible(true);
+            var echoes = CaptureEchoes();
+
+            await _actionService.TalkToTargetAsync();
+
+            Assert.Equal(new[] { PlayerActionService.InvisibleRefusal }, echoes);
+        }
+
+        /// <summary>The refusal's text comes from the client's system message table when it is loaded (#954, #955).</summary>
+        [Fact]
+        public async Task TalkToTarget_Refusal_ReadsTheSystemMessageTable()
+        {
+            TargetNpcAt(2f);
+            SetPlayerInvisible(true);
+            var asked = new List<int>();
+            _actionService.Menus.SystemMessageText = (id, _) => { asked.Add(id); return $"table {id}"; };
+            var echoes = CaptureEchoes();
+
+            await _actionService.TalkToTargetAsync();
+
+            Assert.Equal(new[] { PlayerActionService.InvisibleRefusalMessage }, asked);
+            Assert.Equal(new[] { $"table {PlayerActionService.InvisibleRefusalMessage}" }, echoes);
+        }
+
         [Fact]
         public async Task ExecuteCommand_Refa_ReleasesOneOrAllOwnTrusts()
         {
@@ -366,7 +586,7 @@ namespace Gordian.Engine.Tests.Actions
 
             _sentChunks.Clear();
             res = await _actionService.ExecuteCommandAsync("/refa Prishe");
-            Assert.False(res.Success);
+            Assert.Equal(PlayerActionResultKind.CommandError, res.Kind); // retail: /refa foo (#1064)
             Assert.Empty(_sentChunks);
         }
 
@@ -390,13 +610,14 @@ namespace Gordian.Engine.Tests.Actions
         private static ushort ActionIdOf(byte[] packet) => System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(packet.AsSpan(10, 2));
 
         [Fact]
-        public async Task ExecuteCommand_Attack_WithoutTarget_ReturnsWarning()
+        public async Task ExecuteCommand_Attack_WithoutTarget_SendsAndPrintsNothing()
         {
             _actionService.ClearTarget();
             var res = await _actionService.ExecuteCommandAsync("/attack");
 
+            // Retail prints nothing for /attack with nothing targeted (#1015).
             Assert.False(res.Success);
-            Assert.Contains("No target selected", res.Message);
+            Assert.Equal(string.Empty, res.Message);
             Assert.Empty(_sentChunks);
         }
 
@@ -406,6 +627,7 @@ namespace Gordian.Engine.Tests.Actions
             var res = await _actionService.ExecuteCommandAsync("/attackoff");
 
             Assert.True(res.Success);
+            Assert.Equal(string.Empty, res.Message); // retail prints nothing (#1015)
             Assert.NotEmpty(_sentChunks);
             Assert.Equal(28, _sentChunks[0].Length);
         }
@@ -446,6 +668,19 @@ namespace Gordian.Engine.Tests.Actions
 
             _actionService.ClearTarget();
             Assert.Equal(0, _localPlayer.MainTargetIndex);
+        }
+
+        /// <summary>#1020: the player's own head turns toward its main target, as other clients turn it.</summary>
+        [Fact]
+        public void SetTarget_TurnsThePlayersOwnHeadTowardIt()
+        {
+            Assert.True(_world.TryGetByServerId(0x01020304, out var self));
+
+            _actionService.SetTargetByName("Forest_Hare");
+            Assert.Equal(25, self!.FaceTargetIndex);
+
+            _actionService.ClearTarget();
+            Assert.Equal(0, self.FaceTargetIndex);
         }
 
         [Fact]
@@ -587,7 +822,7 @@ namespace Gordian.Engine.Tests.Actions
         [Fact]
         public async Task ExecuteCommand_Help_ListsCommands_FilteredByPolicy()
         {
-            var resAllow = await _actionService.ExecuteCommandAsync("/help");
+            var resAllow = await _actionService.ExecuteCommandAsync("/commands");
             Assert.True(resAllow.Success);
             Assert.Contains("[Restrictions: None]", resAllow.Message);
             Assert.Contains("/pos", resAllow.Message);
@@ -604,12 +839,12 @@ namespace Gordian.Engine.Tests.Actions
         [Fact]
         public async Task ExecuteCommand_Help_SpecificCommand_ReflectsPolicy()
         {
-            var resAllow = await _actionService.ExecuteCommandAsync("/help moveto");
+            var resAllow = await _actionService.ExecuteCommandAsync("/commands moveto");
             Assert.True(resAllow.Success);
             Assert.Contains("Usage: /moveto", resAllow.Message);
 
             _profile.Restrict(FeatureRestrictions.Movement);
-            var resVanilla = await _actionService.ExecuteCommandAsync("/help moveto");
+            var resVanilla = await _actionService.ExecuteCommandAsync("/commands moveto");
             Assert.True(resVanilla.Success);
             Assert.Contains("blocked by server feature restrictions (Movement)", resVanilla.Message);
         }
@@ -626,7 +861,7 @@ namespace Gordian.Engine.Tests.Actions
             var resCmds = await _actionService.ExecuteCommandAsync("/gmcommands");
             Assert.Equal("You are not a GM.", resCmds.Message);
 
-            var resHelpGm = await _actionService.ExecuteCommandAsync("/help gm");
+            var resHelpGm = await _actionService.ExecuteCommandAsync("/commands gm");
             Assert.Equal("You are not a GM.", resHelpGm.Message);
         }
 
@@ -663,6 +898,7 @@ namespace Gordian.Engine.Tests.Actions
         [InlineData("/lockstyle", LockstyleMode.Query)]
         [InlineData("/lockstyle on", LockstyleMode.Enable)]
         [InlineData("/lockstyle OFF", LockstyleMode.Disable)]
+        [InlineData("/lockstyle maybe", LockstyleMode.Query)] // retail takes any other word as none (#1064)
         [InlineData("/lockstyleset", LockstyleMode.Enable)]
         public async Task ExecuteCommand_Lockstyle_Sends0x053WithRetailMode(string input, LockstyleMode mode)
         {
@@ -675,6 +911,7 @@ namespace Gordian.Engine.Tests.Actions
             var result = await _actionService.ExecuteCommandAsync(input);
 
             Assert.True(result.Success);
+            Assert.Equal(string.Empty, result.Message); // only the server's line prints (#1063)
             byte[] packet = Assert.Single(_sentChunks);
             Assert.True(PacketHeader.TryParse(packet, out var header));
             Assert.Equal(0x053, header.PacketId);
@@ -727,8 +964,8 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Empty(_sentChunks);
         }
 
+        /// <summary><c>/lockstyleset 3</c> with no equipment sets loaded sends nothing.</summary>
         [Theory]
-        [InlineData("/lockstyle maybe")]
         [InlineData("/lockstyleset 3")]
         public async Task ExecuteCommand_Lockstyle_UnsupportedArgumentsSendNothing(string input)
         {

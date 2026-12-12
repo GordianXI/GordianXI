@@ -326,8 +326,9 @@ namespace Gordian.Core.Network.Packets
                     player.GeoIndiAura = pc.GeoIndiAura;
                 }
             }
-            // facetarget is written with the position (LandSandBoat char_update.cpp); the local player's own head is left alone.
-            if (pc.HasPosition) player.FaceTargetIndex = pc.UniqueNo == _localPlayer.ServerId ? (ushort)0 : pc.FaceTargetIndex;
+            // facetarget is written with the position (LandSandBoat char_update.cpp). The local player's own comes from its main
+            // target, which the engine sets when the target changes (#1020), not from the server's echo of it.
+            if (pc.HasPosition && pc.UniqueNo != _localPlayer.ServerId) player.FaceTargetIndex = pc.FaceTargetIndex;
             // The mode bits the client reflects back in C2S 0x015 come with the position too (#723).
             if (pc.HasPosition && pc.UniqueNo == _localPlayer.ServerId) _localPlayer.ApplyPositionModes(pc);
             if (pc.HasPosition) player.IgnoresWorldCollision = pc.IgnoresWorldCollision;
@@ -968,14 +969,19 @@ namespace Gordian.Core.Network.Packets
             }
         }
 
-        public async Task RequestEntityInfoAsync(ushort actIndex)
+        /// <summary>
+        /// Asks the server for the entity at a target index (C2S 0x016). Sent at once by default; with
+        /// <paramref name="sendNow"/> unset it goes in the next regular outgoing datagram, as retail sends an event's
+        /// requests for its missing NPCs (one per datagram, #986).
+        /// </summary>
+        public async Task RequestEntityInfoAsync(ushort actIndex, bool sendNow = true)
         {
             byte[] packet = EntityOutboundPackets.BuildCharReq(actIndex);
             if (LogOutboundOnRoute)
             {
                 _logPacketCallback?.Invoke(PacketDirection.Outbound, 0x016, 0, packet);
             }
-            await _sendChunkCallback(packet, true).ConfigureAwait(false);
+            await _sendChunkCallback(packet, sendNow).ConfigureAwait(false);
         }
 
         public async Task RequestEntityUnexpectedAsync(

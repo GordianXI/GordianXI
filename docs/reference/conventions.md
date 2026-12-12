@@ -41,7 +41,7 @@ Notes:
 | Quantity | Unit | Where | Type |
 |---|---|---|---|
 | Distance | yalm (one world unit) | wire floats, DAT geometry, collision | everywhere |
-| Speed byte | tenths of a yalm per second (50 = 5.0 yalms/s, the base run) | 0x00D / 0x00E `Speed` (payload 24) and `SpeedBase` (25); 0x037 `Speed` is a 12-bit field and `SpeedBase` 8 bits (XiPackets world/server/0x0037) | `WorldEntity.MovementSpeedYalms` (`speed / 10`, fallback base speed then 50, at least 1.0); `InputProfile.RunSpeed = 50`, `WalkSpeed = 25` |
+| Speed byte | tenths of a yalm per second (50 = 5.0 yalms/s, the base run) | 0x00D / 0x00E `Speed` (payload 24) and `SpeedBase` (25); 0x037 `Speed` is a 12-bit field and `SpeedBase` 8 bits (XiPackets world/server/0x0037) | `WorldEntity.MovementSpeedYalms` (`speed / 10`, fallback base speed then 50, at least 1.0); `InputProfile.RunSpeed = 50`; the walk is a third of the run (`PlayerLocomotionController.WalkFraction`) |
 | Event walk speed | tenths of a yalm per second | operand of 0x32 | `EventVm` (`work · 0.1`); the default is the entity's base speed byte / 10 (`EventDialogController`, `IEventVmHost.TryGetEntityPose`), else `EventVm.DefaultWalkSpeed` 4.0 |
 | Event position | thousandths of a yalm | operands of 0x36 / 0x37 / 0xBA / 0x1F / 0x5A / 0x47, facts 0x7F00-0x7F02 | `EventVm` (`work · 0.001`), XiEvents OpCodes/0x0036 |
 | Knockback push | yalms per 60 Hz tick | the level is bits 2-4 of an S2C 0x028 result's `scale` (`ActionPlaybackQueue.KnockbackLevelOf`; bits 0-1 are the hit distortion) | `KnockbackSettings` (table from LandSandBoat `enums/action/knockback.h`) |
@@ -61,7 +61,8 @@ Notes:
 | Move clock (`MovTime`) | 60 ticks per second of continuous movement, counted from the start of the move | 0x00D Flags0 bits 0-12 | `WorldEntity.MovTimeTicksPerSecond` (captured traffic: counter deltas / 60 x 5.0 yalms/s match the reported displacements); a value up to `S2C_0x00D_CharPc.StationaryMovTimeMax` (2) means standing |
 | 0x00E Flags0 bits 0-12 | not a clock | LandSandBoat writes NPC database flags there | `EntityPacketModule` sets `LastMovTime = 0` for NPCs and monsters and reads motion from displacement |
 | Outbound run count (`MoveFlame`) | accumulating 60 Hz frame count while moving | C2S 0x015 packet 18; `MovTime` at packet 16 is always 0 | `SessionNetworkManager.InitialRunCount` (9 at the start of a move) and `StationaryRunCount` (1), both from retail captures; sent at 4 Hz ([network/session-and-packets.md](../network/session-and-packets.md#movement-packet-0x015-timing)) |
-| Event VM frames | 60 Hz; each tick sees the frames since the last tick (ticks are 16-31 ms apart, irregular) | waits 0x1C / 0x6F, 0x57, walks | `EventScene` (retail `GetFrameDelay`, XiEvents) |
+| Game clock | whole 60 Hz frames, stepped 30 times a second: 2 a step on time, more after late updates (mean of the last four intervals x 60, truncated); falls behind real time, nothing carried | the game step; `SceneClock` for the scene, carried on between steps | `GameFrameClock`, `GameLoop` (#964, [vm](../events/vm.md#the-game-clock)) |
+| Event VM frames | 60 Hz; each tick is one game step and sees its whole frames (2 at 30 updates a second) | waits 0x1C / 0x6F, 0x57, walks | `EventScene` (retail `GetFrameDelay`, XiEvents) |
 | Motion routines | 60 Hz ticks | Section 0x07 routine delays, blend ticks | `EntityAnimationState.RoutineTicksPerSecond`, `MotionRoutine` |
 | Effect and scene routines | 60 Hz frames | particle generators, Section 0x07 effect routines, scene DAT routines (header +0x1C) | `ZoneParticleEmitter`, `EffectRoutineDecoder`, `EventSceneResource` |
 | Skeletal clips | `KeyFrameDuration x 30` frames per second | Section 0x2B | `AnimationClip.DurationSeconds` (after xi-model-viewer) |

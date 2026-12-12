@@ -94,6 +94,34 @@ namespace Gordian.Engine.Input
         }
 
         /// <summary>
+        /// How far past the left or right edge of the view an NPC can still be talked to (<see cref="InView"/>), in yalms
+        /// measured square to the edge. Retail on local LSB (2026-12-10, #955, Southern San d'Oria's Endracion, the camera
+        /// posed level beside the character): talked with her 0.74 yalms past the edge at 3 yalms and 0.94 at 5.8, refused
+        /// at 1.47 and 1.09.
+        /// </summary>
+        public const float TalkViewMarginYalms = 1.0f;
+
+        /// <summary>
+        /// Whether <paramref name="position"/> is in the view of <paramref name="camera"/>, with the player at
+        /// <paramref name="playerPosition"/>, as retail decides whether an NPC can be talked to (#955): on the ground plane,
+        /// within the view's horizontal field (<see cref="ViewBasis"/>, the same view the targeting keys use) or up to
+        /// <paramref name="marginYalms"/> past its left or right edge. The pitch plays no part (retail talked with the NPC
+        /// wholly above or below the picture), so neither do the top and bottom edges. A position behind the eye is past
+        /// both edges, so it is not in view except within the margin.
+        /// </summary>
+        public static bool InView(ViewportCamera camera, Vector3 playerPosition, Vector3 position, float marginYalms)
+        {
+            ArgumentNullException.ThrowIfNull(camera);
+            var (eye, forward, right) = ViewBasis(camera, playerPosition);
+            Vector2 offset = ToViewPlane(position) - eye;
+            float depth = Vector2.Dot(offset, forward);
+            float lateral = Vector2.Dot(offset, right);
+            float halfWidth = 1.0f / camera.ProjectionMatrix.M11;
+            float pastEdge = (MathF.Abs(lateral) - (depth * halfWidth)) / MathF.Sqrt(1.0f + (halfWidth * halfWidth));
+            return pastEdge <= marginYalms;
+        }
+
+        /// <summary>
         /// The candidates around the player at <paramref name="playerPosition"/> that are on screen, seen from
         /// <paramref name="camera"/>, plus the current target (<paramref name="currentServerId"/>) wherever it is.
         /// </summary>

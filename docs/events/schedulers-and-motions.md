@@ -192,7 +192,7 @@ Routines (Section 0x07) play clips (Section 0x2B). A routine names a clip by its
 | 12 | Cheer | 14 | +1 `em06` | `che` | 286 | played |
 | 13, 14 | Clap, Praise | 15, 16 | +1 `em07`, +2 `em00` | `clp` | 428 / 123 | played |
 | 15 | Smile | 17 | +2 `em01` | none (face only) | 4 | nothing plays |
-| 16, 17 | Poke, Slap | 18, 19 | +2 `em02`, `em03` | `pok` | 153 / 1 | played |
+| 16, 17 | Poke, Slap | 18, 19 | +2 `em02`, `em03` | `pok` | 153 / 1 | played (a player's `/slap` plays nothing, as retail; slot 19 is the player's `/doubt`) |
 | 18 | Stagger | 20 | +2 `em04` | `sta` | 55 | played |
 | 19 | Sigh | 21 | +2 `em05` | `sig` | 307 | played |
 | 20 | Comfort | 22 | +2 `em06` | `cmf` | 90 | played |
@@ -207,14 +207,47 @@ Routines (Section 0x07) play clips (Section 0x2B). A routine names a clip by its
 | 30, 31 | Grin, Dance | 32, 33 | +4 `em00`, `em01` | none | 3 / 0 | nothing plays |
 | 32 | Think | 34 | +4 `em02` | `thk` | 455 | played |
 | 33 | Fume | 35 | +4 `em03` | `fum` | 93 | played |
-| 34, 35 | Doubt, Sulk | 36, 37 | +4 `em04`, `em05` | none | 87 / 78 | nothing plays |
+| 34, 35 | Doubt, Sulk | 36, 37 | +4 `em04`, `em05` | none | 87 / 78 | nothing plays for 0x6E; a player's plays slot 19 / 21 (next section) |
 | 36 | Psych | 38 | +4 `em06` | `gut` | 456 | played |
-| 37 | Huh | 39 | +4 `em07` | `rx0` / `rs0` / `rx2` | 39 | played |
+| 37 | Huh | 39 | +4 `em07` | `rx0` / `rs0` / `rx2` (a crouch: the race's rest down, `rs0` held, rest up) | 39 | played for 0x6E; a player's `/huh` plays slot 24 (next section) |
 | 38 | Shocked | 40 | +5 `em00` | `def` | 96 | played |
 | 39-45 | (39), Logging, Excavation, Harvesting, Hurray, Toss, (45) | 41-47 | +5 `em01`-`em07` | none | 39: 101, 40-42: 35 / 57 / 27, Hurray 311 (variants 0-6), Toss 41, 45: 78 | nothing plays |
-| 46-75 | 46 and 48-57 (no name), Dance1-Dance4 (65-68), Bell (73), Job (74), 75 | none | - | - | 46: 56, 48-57: 68, 65-68: 118, 73-75: 8 | not mapped (`Slot` returns -1) |
+| 46-75 | 46 and 48-57 (no name), Dance1-Dance4 (65-68), Bell (73), Job (74), 75 | none | - | - | 46: 56, 48-57: 68, 65-68: 118, 73-75: 8 | not mapped for 0x6E (`Slot` returns -1); a player's dances, bell and job emotes play (next section) |
 
 **Beyond LandSandBoat / xi-tools:** the slot order (point and bow swapped, three salute slots, then id + 2) and the clips per slot were read from the retail files; the variant values seen for Salute (0-2), Hurray (0-6) and Job support a variant byte, but its meaning is not verified.
+
+## Player emotes (S2C 0x05A)
+
+A player's emote (S2C 0x05A `MesNum`, everyone's in range, ours included) plays from the race's **emote block** of the client's file table, not from the event slot alone (`EmoteMotion.PlayerMotion`, #1017 / #1018). Recorded on LSB beside the retail client (Elvaan female Metronome, Bastok Mines, 2026-12-10), with the retail packet log and the retail FTABLE; evidence in the #1017 research recordings.
+
+**Emote block** (`EmoteMotion.EmoteBlockFileId`; file index `i` is `block + i`, its waist part `block + 64 + i`, the robe-body waist part `block + 128 + i`):
+
+| name / id | what it is | where it lives | used by | GordianXI | source |
+|---|---|---|---|---|---|
+| Hume male / female | block start | 10056 / 13232 | S2C 0x05A | `EmoteMotion.EmoteBlockFileId` | retail FTABLE, 2026-12-10 |
+| Elvaan male / female | block start | 16408 / 19584 | same | same | same |
+| Tarutaru male / female | block start | 22760 / 22984 | same | same | same |
+| Mithra / Galka | block start | 26160 / 29336 | same | same | same |
+| 0-5 | the first emote set (the files 0x6E reads, above) | Hume male ROM/32/40-45 | every emote below 46 | played | same |
+| 6-8 | seated emotes (`dig`, `mow`, `xe0`-`xe6`) | ROM/123/13-15 | - | not played | same |
+| 9 | `/hurray`, `em00`-`em06` = `ye0`-`ye6`, one per weapon draw | ROM/136/119 (Elvaan female ROM/138/5) | 43 | played | same |
+| 10 | an event crouch (`rx0` + `rs0` held, `rs0` held, `rs0` + `rx2`) | ROM/136/120 | - | not played | same |
+| 11 | `/toss` (`tos`) | ROM/136/121 | 44 | played | same |
+| 12 | `/dance1`-`/dance4` (`em00`-`em03`, `dc0`-`dc3`) | ROM/198/3; Elvaan female ROM/197/88, Elvaan male ROM/198/9, Tarutaru female ROM/198/32 (the same clips as male's ROM/198/12) | 65-68 | played | same; Elvaan files told apart by their idle frame against each race's `/bow` |
+| 13 | `/bell` (`em00`-`em07`, the same `bel` clip, one per note) | ROM/220/103; Elvaan female ROM/220/42, male ROM/220/78 | 73 | played (motion only; the note's sound is not found) | same |
+| 14-16 | more bell files | ROM/223/84-86 | - | not played | same |
+| 17 | WAR / MNK job emotes | ROM/259/82 (+3 a race) | 74, 75 | played with their particles | same |
+| 18-26 | job pairs WHM / BLM, RDM / THF, PLD / DRK, BST / BRD, RNG / SAM, NIN / DRG, SMN / BLU, COR / PUP, DNC / SCH | ROM/259/111-119 | 76-93 | same | same |
+| 27 | GEO / RUN | ROM/338/97 | 94, 95 | same | same |
+| 28, 29 | 28 not read; 29 the chair set (`ce0`-`ce6`) | ROM/317/24 (28), ROM/335/36 (29) | - | not played | same |
+
+**Commands that play another slot.** Retail plays these commands from another routine than their event slot (side-by-side recordings, frame sheets in the research folder): `/huh` (37) plays `/amazed`'s shrug, slot 24 (`why`, 152 ticks; retail 2.40-2.56 s on four races); `/doubt` (34) slot 19 (`pok`, 110 ticks, the hand to the face; retail 1.7-1.9 s); `/sulk` (35) `/sigh`'s turn, slot 21; `/slap` (17) nothing (only the log line). Slot 39, the event slot of id 37, is a crouch events use. **Beyond XiPackets / LandSandBoat**, which name the commands only.
+
+**`/hurray`'s draw.** The echo's `Param` is the main weapon's item id (0 unarmed, XiPackets world/server/0x005A); the item table's skill picks the routine (`EmoteMotion.HurrayVariant`): sword, dagger, club, great katana `ye0`; axe `ye1`; katana `ye2`; hand-to-hand `ye3`; great sword `ye4`; great axe, scythe, polearm, staff `ye5`; unarmed `ye6`. Matched by comparing each clip's opening with the weapon's own draw clip (`in?1`) on the Elvaan female and Hume male skeletons (sword pack `ye0` within 7°, axe `ye1`, great sword `ye4`, polearm and great axe `ye5`, hand-to-hand `ye3`), and against retail recordings of each weapon (WAR / NIN / SAM with a plain weapon of each kind). Katana, great katana and unarmed match no draw clip: their routines follow the recordings (great katana, first given `ye2`, reached over the shoulder where retail draws it from the hip like the sword). **Beyond XiPackets**, which says only that a non-zero `Param` plays the armed motion.
+
+**Dances and the bell.** `/dance1`-`/dance4` are routines `em00`-`em03` of index 12. The bell plays only with a bell in the main hand (Dream Bell 18863; LSB drops it otherwise); the echo is motion-only (`Mode` 2) with `Param` = the C2S note - 6, so c4-c5 are 0-7 (`em00`-`em07`) and c3-b3 13-19 (played as `em00`). The eight routines play the same `bel` clip; the note's pitch is a sound that is not in the routine.
+
+**Job emotes.** `MesNum` 74-95 is 73 + the job (LSB 2026-12-10: `/jobemote brd` echoes 83 with `Param` 9). The job's file holds two jobs: `em00` the first, `em01` the second (BST / BRD: `em00` links `bst0`, `em01` `brd0`); `em00`-`em01` of index 17 are WAR and MNK, index 27 GEO and RUN. The emote routine only links the job's routine, and each job's routines, particle generators, meshes, textures and sounds sit in a directory named after it (ROM/259/114: `hm_e` with the eight `em0?`, `hm_m` with the clips `jba0` / `jba1`, then `brd0` and `bst0`, each with its own `cst0` and `kila`). The two jobs of a file reuse routine and generator names with different contents (104 differing duplicates over the eight races, e.g. Hume male WHM / BLM `8040`), so `ActionMotionLibrary.ResolveEmotePackage` builds the presentation from that directory alone (`DirectorySlice`) with a `main` linking the job's routine, and the viewport reads the generators from the same directory (`ResourceManager.GetSceneEffects(fileId, directory)`). It plays like an action's presentation (one body request carrying the asset): the body, the particles and the generators' sounds (the bard's `4015`, which retail plays 1.6 s in) toward the emote's target.
 
 ## Not done
 
@@ -222,4 +255,4 @@ Routines (Section 0x07) play clips (Section 0x2B). A routine names a clip by its
 - **Held sounds, ops 0x8A / 0x8B ([#206](https://github.com/GordianXI/GordianXI/issues/206), 2026-11-18, awaits the in-game test).** `8A size delay duration name` names a 0x3D sound section of the same file and `8B` the same name later: every name in the retail files resolves to a sound of its file, and each start has its stop (30982, Jade Sepulcher event 4's file: `04se` holds `0019` = sound 10019 for 35 frames, `0s11` holds `4051` for 89, `0s05` starts `6112` and the next shot `0s06` stops it). 59 starts and 48 stops in 21 scene files (30734, 30828, 30856, 30865, 30895, 30980, 30982, 30991, 56949-57395, 70771, 70965, 71007, 71209, 71210). GordianXI plays the sound from the 0x8A like a sound generator (the file's own looping, at the task's actor) and stops it at the 0x8B (`SceneCommandKind.HeldSound` / `StopHeldSound`, `EventPresentation.AddSounds`; the event's end stops it too). *Inference* from the data: no reference names the ops, and the capture `Zone67_CS4.mp4` was not timed against them.
 - **Census of the other unknown scene ops (#206, 2026-11-18, every routine of the 3,359 scene and effect-package files in the scheduler bands that parse):** 0x22 84 uses in 57 files (always at a routine's frame 0, no operand: 5019 `main`, the `sub0` of 5104-5109, 51268, 51316 `strt`, 51327...), 0x43 94 in 41, 0x46 208 in 50, 0x48 44 in 16, 0x54 26 in 23, 0x7F 15 in 9 (5036, 5069-5071, 51230, 51316, 51317, 51327, 51341), 0x15 164 in 107 (no operand, at frame 0 of routines that spawn generators: 56746 / 56747 `arm_/mg01`-`mg03`, `hd01`, used in Jade Sepulcher event 4). Many sit in the 0x62 effect packages (5019, 5022, 5036, 5037, 5069, 5098, 5104-5109), so a scene that starts one of those (via 0x62) is the next place to look. **Port Jeuno 324's explosion (`Zone246_CS324_SkyExplosion_2026-10-01.mp4`, 2026-11-18):** the glow grows from a small pink disc at about 1:13 to a large one by 1:20, turns to a white core with a pink ring and coloured rays at 1:24-1:27, then a purple sphere and a thin beam 1:28-1:36, and white from 1:37. `cas1` (51327, 343 frames = 5.7 s) can be only one of these phases, most likely the core-to-rays stretch, and its 0x46 alpha profile (0 over the first 35 frames, up to 0x3A at frames 35-40, then down to 0x28, 0x20, 0x0A and 0 by frame 329) fits a quick flare that fades over about 5 s; the camera cuts between shots of the sky and the town too often to measure a brightness curve against it, and nothing in the video isolates 0x43 (a float 1.1 over 330 frames), 0x48 (0.02 over 330) or 0x54 (`uv`, 0x44). Not implemented. None of these ops is used by the scenes of the four retail captures read for #206 / #217 (`Shooting_Fish.mp4`: 5013 / 5014; `Deraquien.mp4`, `Cacaroon.mp4`: no scene files; `Zone67_CS4.mp4`: 30904, 30905, 30982, 51310, 51437, 56691, 56746-56748), apart from 0x15, whose effect the capture cannot isolate.
 - The race sets' waist parts (70 files on from each table) and the robe-body twins; whether retail honours 0x66 package numbers from 280 on as bank numbers ([#228](https://github.com/GordianXI/GordianXI/issues/228), provisional).
-- Emote ids from 39 on and the dances; robe-body emote waist parts.
+- Emote ids 39-42 and 45-64 (event-only or the gathering motions; the seated emotes and the event crouch of the emote block are not mapped); robe-body emote waist parts (`block + 128`); the bell note's sound; ROM/223/84-86 (more bell files, not read).

@@ -68,7 +68,8 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// The <c>/random</c> line from S2C 0x009 message 88, whose data is <c>string2 NAME string3 N</c>; null when the data
+        /// The <c>/random</c> line from S2C 0x009 message 88, whose data is <c>string2 NAME string3 N</c>, as the system
+        /// message table words it ("Dice roll! Gauge rolls 347!", #1065) for when the table is not loaded; null when the data
         /// does not have that shape.
         /// </summary>
         public static string? FormatDiceRoll(string data)
@@ -79,7 +80,7 @@ namespace Gordian.Engine.Ui
             if (rollAt < 0) return null;
             string name = data[NameTag.Length..rollAt];
             string roll = data[(rollAt + RollTag.Length)..].Trim();
-            return name.Length == 0 || roll.Length == 0 ? null : $"{name} rolls {roll}.";
+            return name.Length == 0 || roll.Length == 0 ? null : $"Dice roll! {name} rolls {roll}!";
         }
     }
 }

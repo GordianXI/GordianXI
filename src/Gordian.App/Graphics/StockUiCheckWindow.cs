@@ -39,7 +39,7 @@ namespace Gordian.App.Graphics
             StockUiCheck.TryGetSlot(buttonId, out EquipSlotId slot) && check.Info.ItemIn(slot) != 0;
 
         public static void Draw(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont, StockUiOpenMenu menu,
-            StockUiCheckData check, StockUiPlacement placement, StockUiScreen screen = default, long timestamp = 0)
+            StockUiCheckData check, StockUiPlacement placement, StockUiScreen screen = default)
         {
             float s = placement.Scale;
             var definition = menu.Menu;
@@ -78,7 +78,7 @@ namespace Gordian.App.Graphics
             if (StockUiItemInfoWindow.FrameOf(library, menu.ShownDescriptionPage) is { } info)
             {
                 StockUiItemInfoWindow.Draw(renderer, library, font, logFont, menu,
-                    StockUiWindowPlacement.Beside(placement, frame, info.Frame.X, StockUiItemInfoWindow.DefaultTop), timestamp);
+                    StockUiWindowPlacement.Beside(placement, frame, info.Frame.X, StockUiItemInfoWindow.DefaultTop));
             }
         }
 

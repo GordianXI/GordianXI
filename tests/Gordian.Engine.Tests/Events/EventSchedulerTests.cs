@@ -1,6 +1,7 @@
 // tests/Gordian.Engine.Tests/Events/EventSchedulerTests.cs
 using System;
 using System.Collections.Generic;
+using Gordian.Core.Animation;
 using System.Linq;
 using Gordian.Engine.Events;
 using Gordian.Core.Resources.Events;
@@ -63,10 +64,11 @@ namespace Gordian.Engine.Tests.Events
             var vm = Make(code, host, new uint[] { 9 });
 
             int ticks = TicksUntilPrinted(vm, host, 1);
+            vm.Tick(Frame); // the print yields a frame (#984)
             vm.Tick(Frame);
 
             Assert.Equal(("sc00", Npc, Npc), Assert.Single(host.ZoneSchedulers));
-            Assert.InRange(ticks, 80, 82); // the wait held for the routine's 80 frames
+            Assert.InRange(ticks, 81, 83); // the wait held for the routine's 80 frames and the tick after (#984)
             Assert.Equal(("sc00", Npc, Npc), Assert.Single(host.StoppedZoneSchedulers));
             Assert.Empty(host.Skipped);
             Assert.True(vm.IsFinished);
@@ -117,7 +119,7 @@ namespace Gordian.Engine.Tests.Events
             Assert.Equal(30840, task.FileId); // 30704 + 136: the Port Bastok intro's shots
             Assert.Equal("s001", task.Routine);
             Assert.Equal(Npc, task.Caster);
-            Assert.InRange(ticks, 30, 32); // the wait held for the routine's 30 frames
+            Assert.InRange(ticks, 31, 33); // the wait held for the routine's 30 frames and the tick after (#984)
         }
 
         [Fact]
@@ -133,10 +135,11 @@ namespace Gordian.Engine.Tests.Events
             var vm = Make(code, host, new uint[] { 219, 9 });
 
             int ticks = TicksUntilPrinted(vm, host, 1);
+            vm.Tick(Frame); // the print yields a frame (#984)
             vm.Tick(Frame);
 
             Assert.Equal(new[] { 51402, 51402 }, host.SceneTasks.Select(t => t.FileId)); // 51183 + 219, no remapping
-            Assert.InRange(ticks, 20, 22);
+            Assert.InRange(ticks, 21, 23); // 20 frames and the tick after (#984)
             Assert.Equal(host.SceneTasks[1].Id, Assert.Single(host.StoppedTasks));
             Assert.True(vm.IsFinished);
         }
@@ -162,14 +165,58 @@ namespace Gordian.Engine.Tests.Events
             var vm = Make(code, host, new uint[] { 8, 9 });
 
             int ticks = TicksUntilPrinted(vm, host, 1);
+            vm.Tick(Frame); // the print yields a frame (#984)
             vm.Tick(Frame);
 
             Assert.All(host.SceneTasks, t => Assert.Equal(baseFileId + 8, t.FileId));
             Assert.Equal(baseFileId + 8, EventSceneResource.GetBandFileId((byte)start, 8));
-            Assert.InRange(ticks, 12, 14);
+            Assert.InRange(ticks, 13, 15); // 12 frames and the tick after (#984)
             if (stop != null) Assert.Equal(host.SceneTasks[1].Id, Assert.Single(host.StoppedTasks));
             else Assert.Empty(host.StoppedTasks); // the 0x62 band has no stop of its own (0xA1 stops 0x45 tasks)
             Assert.True(vm.IsFinished);
+        }
+
+        [Fact]
+        public void RankUp_0x7D_StartsMainOfTheRankFileOnThePlayer()
+        {
+            // 7D p = ref0 ; print ref1 ; 00 (#1032: Southern San d'Oria 1044's "You are now rank 8!" then 7D 38, file 5150)
+            var code = new byte[] { 0x7D }.Concat(Ref(0)).Concat(Print(1)).Concat(new byte[] { 0x00 }).ToArray();
+            var host = new RecordingHost();
+            host.RoutineFrames["main"] = 240;
+            var vm = Make(code, host, new uint[] { 38, 9 });
+
+            TicksUntilPrinted(vm, host, 1);
+
+            var task = Assert.Single(host.SceneTasks);
+            Assert.Equal(5150, task.FileId);
+            Assert.Equal("main", task.Routine);
+            Assert.Equal(task.Caster, task.Target); // the local player on both sides
+            Assert.Equal(vm.Scene.PlayerServerId, task.Caster);
+            Assert.Empty(host.Skipped);
+        }
+
+        /// <summary>0x73 animation actor target (11 bytes).</summary>
+        private static IEnumerable<byte> Magic(int refIndex, uint actor, uint target) =>
+            new byte[] { 0x73 }.Concat(Ref(refIndex)).Concat(U32(actor)).Concat(U32(target));
+
+        [Fact]
+        public void MagicScheduler_0x73_CastsTheSpellAnimationFromTheEntityOnThePlayer_AndSkipsAMissingActor()
+        {
+            // 73 137 entity -> player (West Ronfaure 61's Reraise from the field manual, #953) ; 73 108 unknown -> player ;
+            // print ; 00
+            var code = Magic(0, 0x7FFFFFF8, 0x7FFFFFF0).Concat(Magic(1, 0x01999999, 0x7FFFFFF0)).Concat(Print(2))
+                .Concat(new byte[] { 0x00 }).ToArray();
+            var host = new RecordingHost();
+            var vm = Make(code, host, new uint[] { 137, 108, 9 });
+
+            TicksUntilPrinted(vm, host, 1);
+
+            var cast = Assert.Single(host.MagicTasks);
+            Assert.Equal(137, cast.Animation);
+            Assert.Equal(Npc, cast.Caster);
+            Assert.Equal(vm.Scene.PlayerServerId, cast.Target);
+            Assert.Empty(host.SceneTasks);
+            Assert.Empty(host.Skipped);
         }
 
         [Fact]
@@ -335,7 +382,34 @@ namespace Gordian.Engine.Tests.Events
             Assert.Empty(host.Printed); // 0x5B yields a frame
 
             int ticks = TicksUntilPrinted(vm, host, 1);
-            Assert.InRange(ticks, 19, 21);
+            Assert.InRange(ticks, 20, 22); // its 20 frames, held to the tick after its end (#966)
+        }
+
+        /// <summary>
+        /// 0x66 waits while its motion package is read onto the actor for the first time in the event (#970: retail starts
+        /// those gestures 6 ticks later, XiEvents OpCodes/0x005B IsReadCompleteResList); a package already on it starts at once.
+        /// </summary>
+        [Fact]
+        public void PackageGesture_FirstUse_WaitsForTheRead_ThenNotAgain()
+        {
+            static IEnumerable<byte> Gesture(string routine) =>
+                new byte[] { 0x66 }.Concat(Ref(0)).Concat(U32(0x7FFFFFF8)).Concat(U32(0x7FFFFFF8)).Concat(Tag(routine));
+            // 66 pkg self self oro0 ; 66 pkg self self oro1 ; 00
+            var code = Gesture("oro0").Concat(Gesture("oro1")).Concat(new byte[] { 0x00 }).ToArray();
+            var host = new RecordingHost { ReadsMotionResources = true };
+            var vm = Make(code, host, new uint[] { 26 });
+
+            int ticks = 0;
+            while (host.Motions.Count == 0 && ticks < 100)
+            {
+                vm.Tick(Frame);
+                ticks++;
+            }
+            Assert.Equal(1 + (int)EventVm.MotionResourceReadTicks, ticks); // the read starts on tick 1, the gesture 6 ticks on
+            Assert.Equal((Npc, EventMotionSource.Package, 26, "oro0"), host.Motions[0]);
+
+            vm.Tick(Frame); // 0x66 yields a frame after starting its motion; the next one, from the same package, starts at once
+            Assert.Equal("oro1", host.Motions[^1].Routine);
         }
 
         /// <summary>0x6E actor emote (7 bytes).</summary>
@@ -513,6 +587,134 @@ namespace Gordian.Engine.Tests.Events
             vm.Tick(Frame);
             Assert.Empty(host.SceneTasks);
             Assert.True(vm.IsFinished);
+        }
+
+        /// <summary>A quarter of a second: exactly 15 of the VM's 60 Hz frames, so a task's length runs out on a known tick.</summary>
+        private static readonly TimeSpan QuarterSecond = TimeSpan.FromSeconds(0.25);
+
+        /// <summary>Listens to the scene's task trace (as the cutscene capture does) and returns what it reports.</summary>
+        private static List<(bool Started, int FileId, string Routine, uint Caster, float Frames, MotionEndReason Why)> TraceTasks(EventVm vm)
+        {
+            var traces = new List<(bool, int, string, uint, float, MotionEndReason)>();
+            vm.Scene.TaskTrace = t => traces.Add((t.Started, t.FileId, t.Routine, t.Caster, t.Frames, t.Why));
+            return traces;
+        }
+
+        [Fact]
+        public void TaskTrace_ATaskStarts_ThenFinishesOnTheTickAfterItsLengthRunsOut()
+        {
+            // 45 s001 on p = 136 (file 30840) ; 55 wait s001 ; 00. The routine lasts 30 frames: two ticks of 15 after its start.
+            var code = Start(0, "s001").Concat(TaskOp(0x55, 0, "s001")).Concat(new byte[] { 0x00 }).ToArray();
+            var host = new RecordingHost();
+            host.RoutineFrames["s001"] = 30;
+            var vm = Make(code, host, new uint[] { 136 });
+            var traces = TraceTasks(vm);
+
+            vm.Tick(QuarterSecond);
+            Assert.Equal(new[] { (true, 30840, "s001", Npc, 30f, MotionEndReason.Finished) }, traces);
+            vm.Tick(QuarterSecond);
+            Assert.Single(traces); // 15 frames left
+            vm.Tick(QuarterSecond);
+            Assert.Single(traces); // its length has run out: it still runs on this tick (#984)
+            Assert.False(vm.IsFinished);
+            vm.Tick(QuarterSecond);
+            Assert.Equal((false, 30840, "s001", Npc, 0f, MotionEndReason.Finished), traces[1]);
+            Assert.Equal(2, traces.Count);
+            Assert.True(vm.IsFinished); // and 0x55 lets go on the tick it ends
+        }
+
+        /// <summary>A zone routine, too, runs until the tick after its length (#984, the maintainer's call).</summary>
+        [Fact]
+        public void ZoneScheduler_RunsUntilTheTickAfterItsLength()
+        {
+            // 2D sc00 ; 54 wait sc00 ; 48 print ; 00. The routine lasts 30 frames: two ticks of 15 after its start.
+            var code = ZoneOp(0x2D, "sc00").Concat(ZoneOp(0x54, "sc00")).Concat(Print(0)).Concat(new byte[] { 0x00 }).ToArray();
+            var host = new RecordingHost();
+            host.ZoneRoutineFrames["sc00"] = 30;
+            var vm = Make(code, host, new uint[] { 9 });
+
+            for (int i = 0; i < 3; i++) vm.Tick(QuarterSecond);
+            Assert.Empty(host.Printed);
+            vm.Tick(QuarterSecond);
+            Assert.Single(host.Printed);
+        }
+
+        [Fact]
+        public void TaskTrace_TheSameTaskStartedAgain_EndsTheOldOneAsReplaced()
+        {
+            var code = Start(0, "ovl1").Concat(Start(0, "ovl1")).Concat(new byte[] { 0x00 }).ToArray();
+            var host = new RecordingHost();
+            host.RoutineFrames["ovl1"] = 60;
+            var vm = Make(code, host, new uint[] { 200 });
+            var traces = TraceTasks(vm);
+            vm.Tick(Frame);
+            Assert.Equal(new[]
+            {
+                (true, 30904, "ovl1", Npc, 60f, MotionEndReason.Finished),
+                (false, 30904, "ovl1", Npc, 0f, MotionEndReason.Replaced),
+                (true, 30904, "ovl1", Npc, 60f, MotionEndReason.Finished),
+            }, traces);
+        }
+
+        [Fact]
+        public void TaskTrace_0x52_EndsTheTaskAsStopped()
+        {
+            // 45 s002 ; 52 end s002 ; 00. The routine would run 600 frames.
+            var code = Start(0, "s002").Concat(TaskOp(0x52, 0, "s002")).Concat(new byte[] { 0x00 }).ToArray();
+            var host = new RecordingHost();
+            host.RoutineFrames["s002"] = 600;
+            var vm = Make(code, host, new uint[] { 136 });
+            var traces = TraceTasks(vm);
+            vm.Tick(Frame);
+            Assert.Equal(new[]
+            {
+                (true, 30840, "s002", Npc, 600f, MotionEndReason.Finished),
+                (false, 30840, "s002", Npc, 0f, MotionEndReason.Stopped),
+            }, traces);
+        }
+
+        [Fact]
+        public void TaskTrace_0x52OnATaskNotRunning_ReportsNothing()
+        {
+            var code = TaskOp(0x52, 0, "s003").Concat(new byte[] { 0x00 }).ToArray();
+            var host = new RecordingHost();
+            var vm = Make(code, host, new uint[] { 136 });
+            var traces = TraceTasks(vm);
+            vm.Tick(Frame);
+            Assert.Empty(traces);
+        }
+
+        [Fact]
+        public void TaskTrace_ATaskOfNoLength_StartsAndFinishesOnTheSameTick()
+        {
+            // The resource has no routine "zzzz": the task lasts no frames.
+            var code = Start(0, "zzzz").Concat(new byte[] { 0x00 }).ToArray();
+            var host = new RecordingHost();
+            var vm = Make(code, host, new uint[] { 136 });
+            var traces = TraceTasks(vm);
+            vm.Tick(Frame);
+            Assert.Equal(new[]
+            {
+                (true, 30840, "zzzz", Npc, 0f, MotionEndReason.Finished),
+                (false, 30840, "zzzz", Npc, 0f, MotionEndReason.Finished),
+            }, traces);
+        }
+
+        [Fact]
+        public void TaskTrace_AZoneSchedulerStoppedBy0x51_IsReportedUnderTheZoneSchedulerFile()
+        {
+            // 2D sc00 ; 51 end sc00 ; 00 (the routine would run 80 frames)
+            var code = ZoneOp(0x2D, "sc00").Concat(ZoneOp(0x51, "sc00")).Concat(new byte[] { 0x00 }).ToArray();
+            var host = new RecordingHost();
+            host.ZoneRoutineFrames["sc00"] = 80;
+            var vm = Make(code, host, new uint[] { 9 });
+            var traces = TraceTasks(vm);
+            vm.Tick(Frame);
+            Assert.Equal(new[]
+            {
+                (true, EventVm.ZoneSchedulerFileId, "sc00", Npc, 80f, MotionEndReason.Finished),
+                (false, EventVm.ZoneSchedulerFileId, "sc00", Npc, 0f, MotionEndReason.Stopped),
+            }, traces);
         }
     }
 }

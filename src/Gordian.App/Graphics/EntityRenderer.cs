@@ -588,7 +588,8 @@ namespace Gordian.App.Graphics
             _shadowCollision = collision;
             if (_disposed || cl == null || entities == null) return;
             LocalPlayerServerId = localPlayerServerId;
-            // Fade-ins (#575) run on wall time, so an entity off screen for part of its fade comes back further in.
+            // Fade-ins (#575) run on the scene clock (the game clock since #964), so an entity off screen for part of its fade
+            // comes back further in.
             double now = ActorColorTrack.Now;
             bool frameFadesIn = FrameFadesIn(fadeIn, _fadeIn.IsHeldOff(now), LoadingScreenOpacity);
             bool modelsPending = false;
@@ -779,8 +780,8 @@ namespace Gordian.App.Graphics
                 // follow on screen or off: a running event's model size (0xB6 sub 0x0F, #704), else its model's info scale
                 // (EntityModel.SizeScaleFor): a fixed model's for its size class (#82 round 5: Fenrir at 0.75, Garuda at 0.9),
                 // a race model's for the player's build or an NPC's medium (#717: a medium Tarutaru at 0.87). Mounted, the
-                // rider and its mount together (#87; retail-confirmed in round 7: a Large Elvaan's Fenrir is larger than a
-                // Small one's).
+                // rider and its mount together (#87; retail-measured on the chocobo at three builds, #768), Fenrir excepted
+                // (MountModels.MountScale).
                 float drawScale = EntityDrawScale.Of(entity, entityModel);
                 if (drawScale != anchorScale)
                 {
@@ -902,7 +903,7 @@ namespace Gordian.App.Graphics
                 var ride = chairFrame.IsShown
                     ? PrepareChair(cl, entity, chairFrame, resourceManager, frameSeconds)
                     : mounted || _jointPaletteByEntity.ContainsKey(MountPaletteKey(entity.ServerId))
-                        ? PrepareMount(cl, entity, mountFrame, isFallback ? null : entityModel, resourceManager, engagedNow, isLocalEntity, frameSeconds)
+                        ? PrepareMount(cl, entity, mountFrame, isFallback ? null : entityModel, resourceManager, engagedNow, isLocalEntity, frameSeconds, drawScale)
                         : null;
                 var seatShift = ride is { } seated && !isFallback ? seated.RiderShift : Matrix4x4.Identity;
                 if (ride != null) _actorAnchors[entity.ServerId] = _actorAnchors[entity.ServerId] with { ModelToWorld = seatShift * EntityRotMatrix * sizeScale * headingRot * Matrix4x4.CreateTranslation(pos) };
@@ -1205,9 +1206,11 @@ namespace Gordian.App.Graphics
                     float height = self ? point!.Value.Y : LookHeight(other, otherPosition, point?.Y);
                     var aim = point is { } p ? p with { Y = height } : new Vector3(-otherPosition.X, height, otherPosition.Z);
                     var ownHead = HeadPoint(entity.ServerId);
-                    // A target further round than the look limit is not followed (#402): the head eases back to straight ahead.
-                    // Without its own drawn head yet, the entity turns from its root and does not tilt.
-                    if (HeadLook.TryLookAngles(heading, ownHead ?? new Vector3(-position.X, -position.Y, position.Z), aim, out var angles))
+                    // A face target within 90 degrees of the body's heading holds the head at the turn limit (#1020), an event
+                    // look one within the limit itself (#402); one further round is not followed and the head eases back to
+                    // straight ahead. Without its own drawn head yet, the entity turns from its root and does not tilt.
+                    float followRange = look != null ? HeadLook.EventFollowRange : HeadLook.FaceTargetFollowRange;
+                    if (HeadLook.TryLookAngles(heading, ownHead ?? new Vector3(-position.X, -position.Y, position.Z), aim, followRange, out var angles))
                         target = ownHead != null ? angles : new Vector2(angles.X, 0f);
                 }
             }
@@ -1220,8 +1223,10 @@ namespace Gordian.App.Graphics
         /// <summary>
         /// The entity the server has this one's head turn toward (0x00D / 0x00E <c>facetarget</c>, XiPackets: "the client uses
         /// this value to turn the entity's head towards the target"), or null: none, itself, not in the zone, or not while the
-        /// entity takes part in a running event (the event's own look rules then) or is dead. The turn and tilt use the event
-        /// look's limits and ease (<see cref="HeadLook"/>; retail's are not measured).
+        /// entity takes part in a running event (the event's own look rules then) or is dead. The local player's is its own
+        /// main target (#1020: retail turns its own player's head too). The turn and tilt use the event look's limits and ease
+        /// (<see cref="HeadLook"/>), but a face target is followed up to <see cref="HeadLook.FaceTargetFollowRange"/> (90 degrees)
+        /// instead of <see cref="HeadLook.EventFollowRange"/>.
         /// </summary>
         private WorldEntity? FaceTargetOf(WorldEntity entity)
         {

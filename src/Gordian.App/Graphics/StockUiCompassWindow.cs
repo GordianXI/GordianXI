@@ -13,18 +13,31 @@ namespace Gordian.App.Graphics
 
     /// <summary>
     /// Draws retail's compass above the log (#485; layout and evidence on <see cref="StockUiCompass"/>): the menu DAT's
-    /// <c>compass</c> ring flattened and turned with the camera, the radar dots, the four letters, the weather's element
-    /// icons at its top left (#604), then the day's orb, the time and the map square under it.
+    /// <c>compass</c> ring flattened and turned with the camera, the radar dots (in the order given, later on top), the
+    /// four letters, the weather's element icons at its top left (#604), then the day's orb, the time and the map square
+    /// under it.
     /// </summary>
     public static class StockUiCompassWindow
     {
         /// <summary>
-        /// The NPC and player dots' colours (half scale). The turned capture's green NPC dot (63, 139, 94) and blue player
-        /// dot (51, 61, 93) are small and blended with the ring; taken at face value the player dot was barely visible in
-        /// game (round 2 of #485), so both are drawn opaque and brighter: a light blue (112, 160, 255) and a green
-        /// (88, 200, 120). Monsters use the DAT's own red dot (#5) as authored.
+        /// The dots' colours (half scale), opaque, as retail's read over a plain grey floor (local LSB, 2026-12-10, East
+        /// Ronfaure, 1920 x 1080, #925): NPC green (104, 183, 133), player blue (104, 135, 202), party and alliance member
+        /// pink (200, 151, 198), pet and Trust yellow (197, 205, 109).
         /// </summary>
-        public static readonly UiColor NpcDotColor = new(0x2C, 0x64, 0x3C, 0x80), PlayerDotColor = new(0x38, 0x50, 0x80, 0x80);
+        public static readonly UiColor NpcDotColor = new(0x34, 0x5C, 0x42, 0x80),
+            PlayerDotColor = new(0x34, 0x44, 0x65, 0x80),
+            PartyMemberDotColor = new(0x64, 0x4C, 0x63, 0x80),
+            PetDotColor = new(0x63, 0x67, 0x37, 0x80);
+
+        /// <summary>The colour of a dot kind's dot; <see cref="StockUiCompass.DotKind.None"/> has none.</summary>
+        public static UiColor? ColorOf(StockUiCompass.DotKind kind) => kind switch
+        {
+            StockUiCompass.DotKind.Npc => NpcDotColor,
+            StockUiCompass.DotKind.Player => PlayerDotColor,
+            StockUiCompass.DotKind.PartyMember => PartyMemberDotColor,
+            StockUiCompass.DotKind.Pet => PetDotColor,
+            _ => null,
+        };
 
         /// <summary>How far below fontshp's glyph top its digits' bottom row ends (measured offscreen at full size).</summary>
         private const float DigitBottom = 10;
@@ -63,17 +76,9 @@ namespace Gordian.App.Graphics
             float dot = StockUiCompass.DotSize * scale;
             foreach (var d in dots)
             {
+                if (ColorOf(d.Kind) is not { } color) continue;
                 var at = center + d.Offset * scale;
-                if (d.Kind == StockUiCompass.DotKind.Monster)
-                {
-                    // The DAT dot is 6 px with its outline; drawn so its 4 px middle matches the others.
-                    renderer.DrawImage(group.Images[StockUiCompass.DotImage], at.X, at.Y, scale);
-                }
-                else
-                {
-                    var color = d.Kind == StockUiCompass.DotKind.Player ? PlayerDotColor : NpcDotColor;
-                    renderer.DrawTexture(Dot.Name, Dot, at.X - dot / 2, at.Y - dot / 2, dot, dot, color);
-                }
+                renderer.DrawTexture(Dot.Name, Dot, at.X - dot / 2, at.Y - dot / 2, dot, dot, color);
             }
 
             foreach (var (image, bearing) in StockUiCompass.Letters)

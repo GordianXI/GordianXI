@@ -117,6 +117,19 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
+        /// A greyed Mog House row Confirm leaves silent, as retail does: the main menu's Mog House row on a visit (its help
+        /// already says why; the retail visitor printed nothing, local LSB 2026-12-08, #951) and the moogle menu's Layout and
+        /// Remodel (Confirm there did nothing visible, retail 2026-11-07). Other greyed rows still name what is missing.
+        /// </summary>
+        private bool IsSilentMogHouseRow(StockUiOpenMenu menu, int buttonId)
+        {
+            if (menu.Name.Equals(StockUiMogHouse.MoogleMenu, StringComparison.OrdinalIgnoreCase))
+                return buttonId is StockUiMogHouse.LayoutButton or StockUiMogHouse.RemodelButton;
+            return buttonId == StockUiMogHouse.MainMenuButton && InMogHouse?.Invoke() == true &&
+                menu.Name.Equals(StockUiMenuEntries.MainMenu, StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
         /// What the Mog House changes in a menu: in it the main menu's Map reads Mog House; while the house is open to visitors
         /// Open Mog reads Close Mog and Layout and Remodel are greyed. Call under the lock.
         /// </summary>

@@ -38,24 +38,27 @@ namespace Gordian.Engine.Ui
         QuestComplete = 8,
 
         /// <summary>
-        /// Confirm on a targeted NPC to talk to it ("Target Selection"; retail, #705 and #706, 2026-12-06). Taking a
-        /// first target plays <see cref="TargetSwitch"/>, not this.
+        /// Confirm on a targeted NPC to talk to it ("Target Selection"; retail, #705 and #706, 2026-12-06), and Confirm in the
+        /// sub-target cursor (retail, #1073, 2026-12-11). Taking a first target plays <see cref="TargetSwitch"/>, not this.
         /// </summary>
         TargetSelect = 9,
 
         /// <summary>
         /// A new target, the first one included ("Target Switch"; retail, #705, 2026-12-06: se10 for the first Tab and
-        /// each Tab after it).
+        /// each Tab after it); the sub-target cursor moving, or opened by a typed command (retail, #1073, 2026-12-11).
         /// </summary>
         TargetSwitch = 10,
 
         /// <summary>Confirm on a target opened its command menu ("Target Menu Open"; retail, #705, 2026-12-06).</summary>
         TargetMenuOpen = 11,
 
-        /// <summary>The main menu turned a page ("Main Menu Page Switch").</summary>
+        /// <summary>
+        /// "Main Menu Page Switch", which retail does not play for the main menu (it plays <see cref="MainMenuOpen"/>, #1074);
+        /// GordianXI keeps it for paging an item description (not checked on retail).
+        /// </summary>
         PageSwitch = 13,
 
-        /// <summary>The main menu opened ("Main Menu Open").</summary>
+        /// <summary>The main menu opened or turned its page ("Main Menu Open"; retail, #1074, 2026-12-11).</summary>
         MainMenuOpen = 14,
 
         /// <summary>

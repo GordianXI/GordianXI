@@ -19,8 +19,8 @@ namespace Gordian.Engine.Ui
     /// <item><b>Seen from above and behind:</b> the ring is drawn as an ellipse (<see cref="Squash"/>) and turns with the
     /// camera, not with the character: the far side (top) is where the camera looks. The ring's spokes are the north-south
     /// and east-west lines (both captures), so its texture diagonals carry the cardinal points.</item>
-    /// <item><b>Radar:</b> the maintainer's notes: NPCs green, monsters reddish, players blue, and the edge of the ring
-    /// about 16 yalms out (<see cref="RangeYalms"/>).</item>
+    /// <item><b>Radar:</b> NPCs green, players blue, party and alliance members pink, pets and Trusts yellow, no
+    /// monsters (<see cref="Classify"/>, #925); the edge of the ring about 16 yalms out (<see cref="RangeYalms"/>).</item>
     /// <item><b>Shown</b> always, unless a window takes the same place above the log (the target command menu and the
     /// like): the maintainer's notes. Hidden with the rest of the stock UI by <c>/stockui hide compass</c>.</item>
     /// </list>
@@ -132,23 +132,50 @@ namespace Gordian.Engine.Ui
         /// <summary>What a radar dot stands for.</summary>
         public enum DotKind
         {
+            /// <summary>No dot: monsters.</summary>
             None,
+            /// <summary>Green: NPCs.</summary>
             Npc,
-            Monster,
+            /// <summary>Blue: players outside the party and alliance.</summary>
             Player,
+            /// <summary>Pink: players in the party or alliance.</summary>
+            PartyMember,
+            /// <summary>Yellow: pets (anyone's) and Trusts.</summary>
+            Pet,
         }
 
         /// <summary>
-        /// The dot for an entity type: NPCs (and doors, elevators, ships: anything the server lists as an NPC) green,
-        /// monsters reddish, players, pets and trusts blue. <b>Provisional:</b> the captures show only an NPC and a player;
-        /// where pets and trusts go is our guess.
+        /// The dot for an entity (#925): NPCs (and doors, elevators, ships: anything the server lists as an NPC) green;
+        /// players blue, or pink when <paramref name="inPartyOrAlliance"/>; every pet and Trust yellow, whoever owns it;
+        /// monsters none. Retail on local LSB, 2026-12-10, East Ronfaure by the San d'Oria gate: two gate guards, a party
+        /// member and its wyvern, a stranger and its automaton, a Trust, Fafnir (8.7 yalms out, no dot), then the stranger
+        /// and a fourth player joined as an alliance party (both turned pink).
         /// </summary>
-        public static DotKind Classify(EntityType type) => type switch
+        public static DotKind Classify(EntityType type, bool inPartyOrAlliance) => type switch
         {
-            EntityType.Monster => DotKind.Monster,
-            EntityType.Player or EntityType.Pet or EntityType.Trust => DotKind.Player,
+            EntityType.Monster => DotKind.None,
+            EntityType.Player => inPartyOrAlliance ? DotKind.PartyMember : DotKind.Player,
+            EntityType.Pet or EntityType.Trust => DotKind.Pet,
             _ => DotKind.Npc,
         };
+
+        /// <summary>
+        /// The radar's dots from the entities <paramref name="near"/> the local player <paramref name="me"/> (#925), into
+        /// <paramref name="into"/> (cleared first) in the order they are drawn: entity index order, as retail draws them, so
+        /// a pet or Trust (index 0x700 and up) lies over its master. Leaves out the player, entities not spawned or not drawn,
+        /// and those <see cref="Classify"/> gives no dot. Sorts <paramref name="near"/> in place.
+        /// </summary>
+        public static void RadarDots(List<WorldEntity> near, WorldEntity me, PartyState party, List<(WorldEntity Entity, DotKind Kind)> into)
+        {
+            into.Clear();
+            near.Sort(static (a, b) => a.TargetIndex.CompareTo(b.TargetIndex));
+            foreach (var entity in near)
+            {
+                if (ReferenceEquals(entity, me) || !entity.IsSpawned || !entity.IsDrawn) continue;
+                var kind = Classify(entity.Type, party.HasMember(entity.ServerId));
+                if (kind != DotKind.None) into.Add((entity, kind));
+            }
+        }
 
         /// <summary>
         /// A bearing in degrees clockwise from north [0, 360) of a direction (<paramref name="east"/>, <paramref name="north"/>)

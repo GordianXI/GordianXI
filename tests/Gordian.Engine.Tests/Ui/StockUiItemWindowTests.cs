@@ -280,9 +280,11 @@ namespace Gordian.Engine.Tests.Ui
         {
             var h = new Harness();
             StockUiItemRow? started = null;
-            h.Menus.ItemSubTarget = (row, targets) =>
+            string? line = null;
+            h.Menus.ItemSubTarget = (row, targets, help) =>
             {
                 started = row;
+                line = help;
                 h.Menus.CloseAll(); // the cursor's owner closes the menus
                 return true;
             };
@@ -292,6 +294,7 @@ namespace Gordian.Engine.Tests.Ui
             h.Menus.Activate();
             h.Menus.Activate();
             Assert.Equal(itemId, started!.Value.ItemId);
+            Assert.Equal(StockUiItems.SelectTargetToUseItem, line); // retail's help 4 (#1090)
             Assert.Empty(h.Uses);
             Assert.False(h.Menus.IsOpen);
             var back = h.Menus.ResumeItemWindow()!;
@@ -310,8 +313,8 @@ namespace Gordian.Engine.Tests.Ui
             h.Menus.Activate();
             var action = h.Menus.Top!;
             Assert.True(action.IsGreyed(StockUiItems.UseButton));
-            Assert.Equal(StockUiItems.DropButton, action.SelectedButtonId);
-            action.SelectedButtonId = StockUiItems.UseButton;
+            // Retail opens Use / Drop on Use every time, a greyed Use too (#1090).
+            Assert.Equal(StockUiItems.UseButton, action.SelectedButtonId);
             h.Menus.Activate();
             Assert.Empty(h.Uses);
             Assert.Contains("Bronze Cap cannot be used.", h.Notices);
@@ -341,8 +344,10 @@ namespace Gordian.Engine.Tests.Ui
             uint stack = list.ItemRows.First(r => r.ItemId == Chestnut).Count;
             Assert.True(stack > 1);
             h.Menus.Activate();
-            h.Menus.Activate(); // Drop (Use is greyed)
-            // Auto-sort's Yes / No under Use / Drop, "Dispose of item?", No under the cursor.
+            Assert.Equal(StockUiItems.UseButton, h.Menus.Top!.SelectedButtonId); // on Use, greyed or not (#1090)
+            h.Menus.Top!.SelectedButtonId = StockUiItems.DropButton;
+            h.Menus.Activate();
+            // Auto-sort's Yes / No under Use / Drop, "Dispose of item?", No under the cursor; "Items" with no count (#1090).
             var prompt = h.Menus.Top!;
             Assert.False(prompt.IsQuantity);
             Assert.False(list.ShowsQuantity);
@@ -350,6 +355,10 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(stack, prompt.ItemDropCount);
             Assert.Equal(StockUiItems.SortNoButton, prompt.SelectedButtonId);
             Assert.Equal(StockUiItems.HelpDisposeOfItem, list.ItemHelpBar!.Value.HelpTextId);
+            Assert.Null(list.ItemHelpBar!.Value.Numerator);
+            // Use / Drop keeps Drop's orange but no pointer under the question (#1090).
+            var action = prompt.Parent!;
+            Assert.Equal((true, false), (action.HidesItemCursor, action.HidesItemSelection));
             prompt.SelectedButtonId = StockUiItems.SortYesButton;
             h.Menus.Activate();
             var dropped = await h.Dropped.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
@@ -432,7 +441,8 @@ namespace Gordian.Engine.Tests.Ui
             h.Menus.Activate();
             var action = h.Menus.Top!;
             Assert.True(action.IsGreyed(StockUiItems.DropButton));
-            Assert.True(list.HasItemActionOver);
+            // Use / Drop: "Items" with no count in the help bar (retail on local LSB, 2026-12-11, #1090).
+            Assert.Equal((StockUiItems.TitleItems, (int?)null), (list.ItemHelpBar!.Value.Title, list.ItemHelpBar!.Value.Numerator));
             action.SelectedButtonId = StockUiItems.DropButton;
             h.Menus.Activate();
             Assert.Contains("Bronze Cap is equipped and cannot be dropped.", h.Notices);
@@ -447,13 +457,26 @@ namespace Gordian.Engine.Tests.Ui
             var options = h.Menus.Top!;
             Assert.True(options.IsItemOptions);
             Assert.Equal(StockUiItems.AutoSortButton, options.SelectedButtonId);
+            // Retail on local LSB (2026-12-11, #1090): the title box names the option under the cursor, with no count.
+            Assert.Equal((StockUiItems.TitleAutoSort, (int?)null), (list.ItemHelpBar!.Value.Title, list.ItemHelpBar!.Value.Numerator));
+            options.SelectedButtonId = StockUiItems.ManualSortButton;
+            Assert.Equal(StockUiItems.TitleManualSort, list.ItemHelpBar!.Value.Title);
+            options.SelectedButtonId = StockUiItems.RecycleBinButton;
+            Assert.Equal(StockUiItems.TitleRecycleBin, list.ItemHelpBar!.Value.Title);
+            options.SelectedButtonId = StockUiItems.AutoSortButton;
             h.Menus.Activate();
             var confirm = h.Menus.Top!;
             Assert.True(confirm.IsSortConfirm);
             Assert.Equal(StockUiItems.SortNoButton, confirm.SelectedButtonId); // No under the cursor (retail capture)
-            Assert.Equal(StockUiItems.HelpSortList, list.ItemHelpBar!.Value.HelpTextId);
+            // "Sort items?" under "Items" with no count, and the options stay drawn over the Yes / No.
+            var bar = list.ItemHelpBar!.Value;
+            Assert.Equal((StockUiItems.TitleItems, (int?)null, StockUiItems.SortItemsPrompt), (bar.Title, bar.Numerator, bar.HelpText));
+            Assert.False(confirm.OverlapsAuthored(options));
+            // Neither the list nor the options show a cursor under the question, and Auto loses its orange (#1090).
+            Assert.Equal((true, true, true, false), (list.HidesItemCursor, options.HidesItemCursor, options.HidesItemSelection, confirm.HidesItemCursor));
             h.Menus.Activate(); // No: back to the options
             Assert.Same(options, h.Menus.Top);
+            Assert.Equal((true, false, false), (list.HidesItemCursor, options.HidesItemCursor, options.HidesItemSelection));
             Assert.Empty(h.Sorts);
             h.Menus.Activate();
             h.Menus.Top!.SelectedButtonId = StockUiItems.SortYesButton;
@@ -462,10 +485,17 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Same(list, h.Menus.Top);
             // Type 1 (by category): crystals, usable items, head gear by level, then the rest.
             Assert.Equal(new ushort[] { FireCrystal, Potion, EchoDrops, LeatherBandana, Brass, BronzeCap, Chestnut }, list.ItemRows.Select(r => r.ItemId));
+            Assert.False(list.HidesItemCursor);
             // + again from the list opens the options; pressed on them it returns to the list.
             Assert.True(h.Menus.ToggleItemOptions());
+            h.Menus.Top!.SelectedButtonId = StockUiItems.RecycleBinButton;
             Assert.True(h.Menus.ToggleItemOptions());
             Assert.Same(list, h.Menus.Top);
+            // They open again where their cursor was, after closing the Items window too (retail, #1090).
+            h.Menus.CloseAll();
+            h.OpenFromMainMenu(4);
+            Assert.True(h.Menus.ToggleItemOptions());
+            Assert.Equal(StockUiItems.RecycleBinButton, h.Menus.Top!.SelectedButtonId);
         }
 
         /// <summary>Two temporary items (container 3, 50 slots as LandSandBoat gives it): a usable Potion and a chestnut.</summary>
@@ -571,6 +601,8 @@ namespace Gordian.Engine.Tests.Ui
             Assert.True(list.IsManualSort); // the mode stays for the next pair (round 1, 2026-10-12)
             Assert.Null(list.ManualSortFrom);
             Assert.Equal(new ushort[] { Potion, BronzeCap, Chestnut, EchoDrops, LeatherBandana, Brass, FireCrystal }, list.ItemRows.Select(r => r.ItemId));
+            // The cursor stays on its row, now the moved item's (retail on local LSB, 2026-12-11, #1090).
+            Assert.Equal((3, Chestnut), (list.SelectedButtonId, list.SelectedItemRow!.Value.ItemId));
             // Echo Drops (fourth) onto Potion (first): it goes above it.
             list.SelectedButtonId = 4;
             h.Menus.Activate();
@@ -708,7 +740,7 @@ namespace Gordian.Engine.Tests.Ui
             // The combined branch's cursor sets the menus aside rather than closing them, then calls ResumeItemWindow: the list
             // must come back alone, so one Cancel leaves it (round 2, 2026-10-12: two Cancels were needed).
             var h = new Harness();
-            h.Menus.ItemSubTarget = (row, targets) => true;
+            h.Menus.ItemSubTarget = (row, targets, help) => true;
             var list = h.OpenFromMainMenu(4);
             int depth = h.Menus.OpenMenus.Count;
             h.SelectItem(list, Potion);
@@ -847,11 +879,14 @@ namespace Gordian.Engine.Tests.Ui
                 var h = WithPouch(ContainerId.Inventory, 9, DateTime.UtcNow.AddSeconds(-equippedAgo));
                 h.Inventory.SetEquip(EquipSlotId.Waist, ContainerId.Inventory, 9);
                 bool cursor = false;
-                h.Menus.ItemSubTarget = (row, targets) => cursor = true;
+                string? line = null;
+                h.Menus.ItemSubTarget = (row, targets, help) => { line = help; return cursor = true; };
                 var list = h.Menus.OpenItems(null, new StockUiTargetContext(StockUiTargetKind.Self, 0x01020304, "Knot"))!;
                 h.SelectItem(list, (ushort)BulletPouch.ItemId);
                 h.Menus.Activate();
                 Assert.Equal(expectUse, cursor);
+                // From the command menu's Items, "Items" over an empty help line (retail on local LSB, 2026-12-11, #1090).
+                Assert.Equal(expectUse ? string.Empty : null, line);
                 Assert.Empty(h.Uses);
             }
         }
@@ -867,8 +902,9 @@ namespace Gordian.Engine.Tests.Ui
             Assert.False(row.IsUseReadyAt(t0.AddSeconds(5)));
             Assert.True(row.IsUseReadyAt(t0.AddSeconds(11)));
             h.SelectItem(list, (ushort)BulletPouch.ItemId);
-            Assert.Equal("<1/1 0:05/[1:00:00, 0:10]>", list.DescribedUseFooter(t0.AddSeconds(5)));
-            Assert.Equal("<1/1 0:00/[1:00:00, 0:10]>", list.DescribedUseFooter(t0.AddSeconds(11)));
+            Assert.Equal(new StockUiUseFooter("<1/1 0:05/[1:00:00, 0:10]>", StockUiFooterTone.FullCharges), list.DescribedUseFooter(t0.AddSeconds(5)));
+            Assert.Equal(new StockUiUseFooter("<1/1 0:00/[1:00:00, 0:10]>", StockUiFooterTone.FullCharges), list.DescribedUseFooter(t0.AddSeconds(11)));
+            Assert.True(list.DescribedItemWorn);
             Assert.Equal("<1/1 0:10/[1:00:00, 0:10]>", StockUiItemDescription.Footer(BulletPouch)); // retail image-18, not worn
         }
 
@@ -959,9 +995,10 @@ namespace Gordian.Engine.Tests.Ui
             var grid = h.OpenFromMainMenu(2);
             Assert.True(grid.IsEquipment);
             Assert.Equal(BronzeCap, grid.EquippedItemIn(StockUiCheck.ButtonOf(EquipSlotId.Head)));
-            // Beside the grid: "Storage Options", then the inventory's equipment (not the potions or crystals).
+            // Beside the grid: "Storage Options", then the inventory's equipment (not the potions or crystals), in the Type 1
+            // order: head pieces by level, highest first (#1091).
             Assert.True(grid.CompanionRows[0].IsStorageOptions);
-            Assert.Equal(new ushort[] { BronzeCap, LeatherBandana, Brass }, grid.CompanionRows.Skip(1).Select(r => r.ItemId));
+            Assert.Equal(new ushort[] { LeatherBandana, Brass, BronzeCap }, grid.CompanionRows.Skip(1).Select(r => r.ItemId));
             Assert.True(grid.OverlapsAuthored(h.Menus.OpenMenus[0])); // the list covers the main menu's corner
             grid.SelectedButtonId = StockUiCheck.ButtonOf(EquipSlotId.Head);
             Assert.Equal(new StockUiItemHelpBar("Equipment", null, null, -1), grid.ItemHelpBar); // the synthetic grid has no help ids
@@ -973,16 +1010,18 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal("Equipment", list.ItemHelpBar!.Value.Title);
             var rows = list.ItemRows;
             Assert.True(rows[0].IsStorageOptions);
-            Assert.Equal(new ushort[] { BronzeCap, LeatherBandana, Brass }, rows.Skip(1).Select(r => r.ItemId));
-            Assert.Equal(2, list.SelectedButtonId); // the cursor on the worn cap
-            Assert.True(rows[1].Equipped);
-            Assert.False(rows[2].Greyed); // WAR 30 wears the Leather Bandana (Lv.30 WAR)
-            Assert.True(rows[3].Greyed);  // Brass Cap: WHM only
-            list.SelectedButtonId = 4;
+            Assert.Equal(new ushort[] { LeatherBandana, Brass, BronzeCap }, rows.Skip(1).Select(r => r.ItemId));
+            // The cursor on "Storage Options", the item info window empty (#1091).
+            Assert.Equal(1, list.SelectedButtonId);
+            Assert.Equal(0, list.DescribedItem);
+            Assert.True(rows[3].Equipped);
+            Assert.False(rows[1].Greyed); // WAR 30 wears the Leather Bandana (Lv.30 WAR)
+            Assert.True(rows[2].Greyed);  // Brass Cap: WHM only
+            list.SelectedButtonId = 3;
             h.Menus.Activate();
             Assert.Contains("Your current job cannot equip that item.", h.Notices);
             Assert.Empty(h.Equips);
-            list.SelectedButtonId = 3;
+            list.SelectedButtonId = 2;
             h.Menus.Activate();
             Assert.Equal(((byte)6, EquipSlotId.Head, ContainerId.Inventory), Assert.Single(h.Equips));
             Assert.Same(grid, h.Menus.Top);
@@ -997,7 +1036,8 @@ namespace Gordian.Engine.Tests.Ui
             var grid = h.OpenFromMainMenu(2);
             grid.SelectedButtonId = StockUiCheck.ButtonOf(EquipSlotId.Head);
             h.Menus.Activate();
-            h.Menus.Activate(); // the cursor starts on the worn cap
+            h.Menus.Top!.SelectedButtonId = 4; // the worn cap, after the Leather Bandana and the Brass Cap
+            h.Menus.Activate();
             Assert.Equal(((byte)0, EquipSlotId.Head, ContainerId.Inventory), Assert.Single(h.Equips));
         }
 
@@ -1012,11 +1052,14 @@ namespace Gordian.Engine.Tests.Ui
             var list = h.Menus.Top!;
             Assert.Equal(ContainerId.Inventory, list.ItemContainer);
             Assert.Single(list.ItemRows); // Storage Options only: no main weapon in the inventory
+            Assert.False(list.HidesItemCursor); // the list takes input
             list.SelectedButtonId = 1;
             h.Menus.Activate();
             var storage = h.Menus.Top!;
             Assert.True(storage.IsEquipStorageMenu);
             Assert.Equal(1, storage.SelectedButtonId);
+            Assert.False(storage.OverlapsAuthored(list)); // the list and its item info window stay up beside the choice (#1091)
+            Assert.True(list.HidesItemCursor); // with no pointer or highlight on it (#1091)
             Assert.True(storage.IsGreyed(StockUiItems.EquipStorageButtonOf(ContainerId.Wardrobe2)));
             storage.SelectedButtonId = StockUiItems.EquipStorageButtonOf(ContainerId.Wardrobe2);
             h.Menus.Activate();
@@ -1028,6 +1071,64 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(ContainerId.Wardrobe, grid.EquipContainer);
             var sword = list.ItemRows[1];
             Assert.Equal((BronzeSword, ContainerId.Wardrobe), (sword.ItemId, sword.Container));
+        }
+
+        [Fact]
+        public void Equipment_GridKnowsTheWardrobeEachPieceIsWornFrom()
+        {
+            // Retail draws the wardrobe's number at a worn icon's top right, none for the inventory (#1091).
+            var h = new Harness();
+            h.Inventory.SetItem(ContainerId.Wardrobe2, 3, BronzeSword, 1, ItemLockFlag.Normal);
+            h.Inventory.SetEquip(EquipSlotId.Main, ContainerId.Wardrobe2, 3);
+            h.Inventory.SetEquip(EquipSlotId.Head, ContainerId.Inventory, 4);
+            var grid = h.OpenFromMainMenu(2);
+            Assert.Equal(2, grid.WornWardrobeIn(StockUiCheck.ButtonOf(EquipSlotId.Main)));
+            Assert.Equal(0, grid.WornWardrobeIn(StockUiCheck.ButtonOf(EquipSlotId.Head)));
+            Assert.Equal(0, grid.WornWardrobeIn(StockUiCheck.ButtonOf(EquipSlotId.Feet)));
+            Assert.Equal(0, StockUiItems.WardrobeNumber(ContainerId.Inventory));
+            Assert.Equal(1, StockUiItems.WardrobeNumber(ContainerId.Wardrobe));
+            Assert.Equal(8, StockUiItems.WardrobeNumber(ContainerId.Wardrobe8));
+            Assert.Equal(0, StockUiItems.WardrobeNumber(ContainerId.MogSafe));
+        }
+
+        [Fact]
+        public void Equipment_ListBesideTheGridKeepsTheSlotListsStorageAfterCancel()
+        {
+            // Retail: Confirm on the Main slot lists Mog Wardrobe 2, and the list beside the grid keeps it after Cancel (#1091).
+            var h = new Harness();
+            h.Inventory.SetItem(ContainerId.Wardrobe2, 3, BronzeSword, 1, ItemLockFlag.Normal);
+            h.Inventory.SetEquip(EquipSlotId.Main, ContainerId.Wardrobe2, 3);
+            var grid = h.OpenFromMainMenu(2);
+            Assert.Equal(ContainerId.Inventory, grid.EquipContainer);
+            grid.SelectedButtonId = StockUiCheck.ButtonOf(EquipSlotId.Main);
+            h.Menus.Activate();
+            Assert.Equal(ContainerId.Wardrobe2, h.Menus.Top!.ItemContainer);
+            h.Menus.CloseTop();
+            Assert.Same(grid, h.Menus.Top);
+            Assert.Equal(ContainerId.Wardrobe2, grid.EquipContainer);
+            Assert.Equal(BronzeSword, grid.CompanionRows[1].ItemId);
+        }
+
+        [Fact]
+        public void TypeOneOrder_PutsAmmoBySkillFirst()
+        {
+            // Retail lists an Iron Arrow (Lv.14, archery) before a Sleep Bolt (Lv.20, marksmanship) (#1091).
+            var arrow = new ItemRecord { ItemId = 17320, Level = 14, Skill = 25, ItemType = StockUiItems.ItemTypeWeapon, EquipSlotsMask = 1 << (int)EquipSlotId.Ammo };
+            var bolt = new ItemRecord { ItemId = 18149, Level = 20, Skill = 26, ItemType = StockUiItems.ItemTypeWeapon, EquipSlotsMask = 1 << (int)EquipSlotId.Ammo };
+            Assert.True(StockUiItems.CompareByCategory(arrow, bolt, 17320, 18149) < 0);
+        }
+
+        [Fact]
+        public void Equipment_SlotListFollowsTheInventoryType()
+        {
+            var h = new Harness();
+            var type1 = StockUiItems.EquipRows(h.Inventory, ContainerId.Inventory, EquipSlotId.Head, h.Menus.ItemLookup, h.Character, 1);
+            Assert.Equal(new ushort[] { LeatherBandana, Brass, BronzeCap }, type1.Skip(1).Select(r => r.ItemId));
+            var type2 = StockUiItems.EquipRows(h.Inventory, ContainerId.Inventory, EquipSlotId.Head, h.Menus.ItemLookup, h.Character, 2);
+            Assert.Equal(new ushort[] { Brass, BronzeCap, LeatherBandana }, type2.Skip(1).Select(r => r.ItemId)); // by name
+            Assert.True(type2[0].IsStorageOptions);
+            var slotOrder = StockUiItems.EquipRows(h.Inventory, ContainerId.Inventory, EquipSlotId.Head, h.Menus.ItemLookup, h.Character);
+            Assert.Equal(new ushort[] { BronzeCap, LeatherBandana, Brass }, slotOrder.Skip(1).Select(r => r.ItemId));
         }
 
         [Fact]
@@ -1166,7 +1267,14 @@ namespace Gordian.Engine.Tests.Ui
             var help = Gordian.Core.Resources.Tables.DMsgStringTable.Parse(File.ReadAllBytes(Path.Combine(GameDirectory, "ROM", "165", "75.DAT")))!;
             Assert.Equal("Select an item.", help.Records[StockUiItems.HelpSelectItem].PrimaryText);
             Assert.Equal("Select item to move.", help.Records[StockUiItems.HelpSelectItemToMove].PrimaryText);
-            Assert.Equal("Sort list?", help.Records[StockUiItems.HelpSortList].PrimaryText);
+            Assert.Equal("Select target to use item on.", help.Records[StockUiItems.HelpSelectTargetToUseItem].PrimaryText);
+            // Auto's question and the options' titles (ROM/165/77 and /76, #1090).
+            var strings = Gordian.Core.Resources.Tables.DMsgStringTable.Parse(File.ReadAllBytes(Path.Combine(GameDirectory, "ROM", "165", "77.DAT")))!;
+            Assert.Equal(StockUiItems.SortItemsPrompt, strings.Records[StockUiItems.SortItemsText].PrimaryText);
+            var titles = Gordian.Core.Resources.Tables.DMsgStringTable.Parse(File.ReadAllBytes(Path.Combine(GameDirectory, "ROM", "165", "76.DAT")))!;
+            Assert.Equal((StockUiItems.TitleAutoSort, StockUiItems.TitleManualSort, StockUiItems.TitleRecycleBin),
+                (titles.Records[StockUiItems.TitleAutoSortId].PrimaryText, titles.Records[StockUiItems.TitleManualSortId].PrimaryText,
+                    titles.Records[StockUiItems.TitleRecycleBinId].PrimaryText));
 
             // The flows run on the retail frames.
             var h = new Harness();

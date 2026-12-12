@@ -452,6 +452,28 @@ namespace Gordian.Engine.Tests.Graphics
             AssertNear(p.WorldPosition, c.Origin);
         }
 
+        /// <summary>
+        /// #941: a parent drawn larger than its scale (a geomancy bubble's <c>oya1</c>, 3.53 times by the bubble's model)
+        /// spreads its following children by as much: the glows <c>ko00</c> sit wide of the geomancer, not on her head.
+        /// </summary>
+        [Fact]
+        public void TransformFollowingChild_SpreadsWithTheParentsDrawnSize()
+        {
+            var parentDef = Surf(life: 1000, framesPerEmission: 10000);   // scale (20, 1, 20)
+            parentDef.Initializers.Add(new ParticleOpcode(0x44, 20, new[] { 0u, IdArg("kid1") }));
+            parentDef.Updaters.Add(new ParticleOpcode(0x33, 20, Array.Empty<uint>()));
+            var childDef = Surf(life: 1000, framesPerEmission: 10000);
+            childDef.Setup!.BasePosition = new Vector3(1f, 0f, 0f);
+            var (parent, child) = ParentAndChild(parentDef, childDef, "kid1");
+            parent.SizeScale = 3.5f;
+
+            parent.Update(1f, Frame);
+            parent.Update(1f, Frame);
+            var p = parent.Particles[0];
+            var c = Assert.Single(child.Particles);
+            AssertNear(p.WorldPosition + new Vector3(70f, 0f, 0f), c.WorldPosition);
+        }
+
         [Fact]
         public void ParentCopyInitializers_TakeTheParentsRotationScaleColorAndUv()
         {

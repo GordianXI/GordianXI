@@ -14,7 +14,7 @@ namespace Gordian.Engine.Tests.Ui
     /// </summary>
     public class StockUiMapTests
     {
-        private static UiMenuDefinition List(string name, params int[] ids)
+        internal static UiMenuDefinition List(string name, params int[] ids)
         {
             var buttons = new List<UiMenuButton>();
             for (int i = 0; i < ids.Length; i++)
@@ -58,11 +58,12 @@ namespace Gordian.Engine.Tests.Ui
             // #481: Castle Zvahl Keep (maps 1-4) with the character on floor 4.
             var menus = Controller(162, new List<string>());
             menus.CurrentMapFloor = () => 4;
+            menus.PlayerMapPoint = (zone, map) => map == 4 ? (100f, 200f) : null;
             Assert.True(menus.OpenMainMenu());
             menus.Activate(); // Map
             var map = menus.MapWindow!;
             Assert.Equal(4, map.MapNumber);
-            Assert.True(map.MapCentreOnPlayer); // the drawer centres it once it knows the character's map point
+            Assert.Equal((100f, 200f), map.MapFocus); // the drawer puts it at retail's anchor (#1030)
             // A floor the zone has no map for (or none known) keeps the first map.
             menus.CurrentMapFloor = () => -1;
             menus.CloseAll();
@@ -122,7 +123,7 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Empty(notices);
         }
 
-        /// <summary>The movement input pans the map and the camera input zooms it, between covering the window and 4 times that (round 1).</summary>
+        /// <summary>The movement input pans the map and the camera input zooms it, between covering the window and 4 times that (round 1); it opens at twice the first (#1030).</summary>
         [Fact]
         public void MapView_PansAndZooms_WithinItsLimits()
         {
@@ -130,7 +131,7 @@ namespace Gordian.Engine.Tests.Ui
             Assert.True(menus.OpenMainMenu());
             menus.Activate();
             var map = menus.MapWindow!;
-            Assert.Equal(1f, map.MapZoom);
+            Assert.Equal(StockUiMap.OpeningZoom, map.MapZoom); // retail opens zoomed in (#1030)
 
             menus.MoveMapView(0, 0, 10, 0);
             Assert.Equal(StockUiMap.MaxZoom, map.MapZoom);
@@ -141,7 +142,8 @@ namespace Gordian.Engine.Tests.Ui
 
             float x = map.MapCenterX;
             menus.MoveMapView(0.2f, 0, 0, 0);
-            Assert.True(map.MapCenterX > x);
+            // At retail's speed: 0.23 of the map a second at the covering size, less zoomed in (#1030).
+            Assert.Equal(x + 0.2f * StockUiMap.PanPerSecond / map.MapZoom, map.MapCenterX, 5);
             // The drawer keeps the map covering the window: a quarter of the map visible either side of the centre.
             menus.MoveMapView(10f, 10f, 0, 0);
             map.ClampMapCenter(0.25f, 0.25f);

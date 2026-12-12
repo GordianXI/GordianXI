@@ -36,7 +36,7 @@ namespace Gordian.App.Tests.Graphics
         private static float[] CellStarts(StockUiLogFont font, string jobs)
         {
             var starts = new float[jobs.Length + 1];
-            for (int i = 0; i < jobs.Length; i++) starts[i + 1] = starts[i] + StockUiPeopleWindow.JobsCellOf(font, jobs[i]);
+            for (int i = 0; i < jobs.Length; i++) starts[i + 1] = starts[i] + StockUiPeopleWindow.JobsCellOf(jobs[i]);
             return starts;
         }
 

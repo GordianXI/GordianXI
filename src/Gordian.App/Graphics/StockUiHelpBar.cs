@@ -10,8 +10,9 @@ namespace Gordian.App.Graphics
     /// <summary>
     /// The help bar at the top of the screen, one layout for every window that has one (#418; until then the Items, check and
     /// Magic / Key Items windows each drew their own copy): the title in <c>titlewin</c> (16,16) and the help line in
-    /// <c>helpwind</c> (130,16) stretched to 16 px short of the screen's right edge, both in the log font 8 px in and centred
-    /// on the box's height (retail captures 2026-10-11/12 of the Items, Magic and check windows). An item list's title
+    /// <c>helpwind</c> (130,16) stretched to 16 px short of the screen's right edge, both in the log font centred on the box's
+    /// height, the help line 8 px in (retail captures 2026-10-11/12 of the Items, Magic and check windows) and the title 4 px
+    /// in (<see cref="TitleTextX"/>, #948). An item list's title
     /// carries the "23/30" fraction after it in the small font, the "/" at x 88 and y 12 (retail raises the used count above
     /// the "/"; the maintainer asked for it inline after rounds 2 and 3, 2026-10-12).
     /// <para>
@@ -28,6 +29,15 @@ namespace Gordian.App.Graphics
     {
         private const float TextX = 8, HelpRightMargin = 16, FractionSlashX = 88, FractionY = 12;
 
+        /// <summary>
+        /// The title's inset from either side of <c>titlewin</c> (layout px). Retail on local LSB (1:1 captures of 2026-12-08 and
+        /// 2026-12-10, Bastok Markets, #948) starts "Bid", "Price Set" and "Price History" with their first ink 5 px into the
+        /// 112-px box (the log font's capitals start a pixel right of the pen) and fits "Price History" (103 px in the log font)
+        /// with its last ink 10 px before the box's right edge. With the help line's 8 px on both sides (96 px of room) that
+        /// title scrolled as "History  Pr".
+        /// </summary>
+        private const float TitleTextX = 4;
+
         /// <summary>A scrolling title's speed (layout px a second) and the gap before it comes round again (about three spaces).</summary>
         private const float MarqueeSpeed = 22, MarqueeGap = 24;
 
@@ -37,6 +47,9 @@ namespace Gordian.App.Graphics
         /// are not measured (no video yet).
         /// </summary>
         private const float HelpScrollSpeed = 30, HelpScrollPause = 1.5f;
+
+        /// <summary>The width (layout px) a title fits in without scrolling, in a title box <paramref name="boxWidth"/> wide.</summary>
+        internal static float TitleRoom(float boxWidth) => boxWidth - 2 * TitleTextX;
 
         /// <summary>
         /// How far (layout px) a help line <paramref name="overflow"/> px wider than its box has scrolled left at
@@ -157,11 +170,11 @@ namespace Gordian.App.Graphics
                 // The help bar keeps the DAT's translucent fade (the maintainer's retail check, #454 round A2).
                 renderer.DrawMenu(titleWindow, t, includeButtons: false);
                 float titleY = t.Y + (titleWindow.Frame.Height - StockUiLogFont.CellHeight) * 0.5f * s;
-                float room = titleWindow.Frame.Width - 2 * TextX;
+                float room = TitleRoom(titleWindow.Frame.Width);
                 float titleWidth = StockUiTextBoxes.MeasureLine(font, logFont, title);
                 if (titleWidth <= room)
                 {
-                    StockUiTextBoxes.DrawLine(renderer, font, logFont, title, t.X + TextX * s, titleY, s);
+                    StockUiTextBoxes.DrawLine(renderer, font, logFont, title, t.X + TitleTextX * s, titleY, s);
                 }
                 else
                 {
@@ -172,10 +185,10 @@ namespace Gordian.App.Graphics
                     float period = titleWidth + MarqueeGap;
                     double seconds = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
                     float offset = (float)(seconds * MarqueeSpeed % period);
-                    renderer.SetClip(t.X + TextX * s, t.Y, room * s, titleWindow.Frame.Height * s);
+                    renderer.SetClip(t.X + TitleTextX * s, t.Y, room * s, titleWindow.Frame.Height * s);
                     for (int copy = 0; copy < 2; copy++)
                     {
-                        float x = t.X + (TextX - offset + copy * period) * s;
+                        float x = t.X + (TitleTextX - offset + copy * period) * s;
                         if (logFont != null) logFont.Draw(renderer, title, x, titleY, s, StockUiMenuWindow.White, snap: false);
                         else StockUiTextBoxes.DrawLine(renderer, font, logFont, title, x, titleY, s);
                     }

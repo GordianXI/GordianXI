@@ -226,10 +226,17 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// A character's cell in the jobs column, in frame pixels: <see cref="JobsCellWidth"/>, or a bracket's own advance at
-        /// <see cref="JobsScale"/> (retail, 2026-12-03).
+        /// A bracket's cell in the jobs column, in frame pixels: the 7-px advance the log font gave a bracket when the column was
+        /// fitted to retail (2026-12-03), at <see cref="JobsScale"/>. The log font now takes retail's own bracket advance, 8
+        /// (#823), which would put the closing bracket a pixel nearer the rank emblem than retail's.
         /// </summary>
-        internal static float JobsCellOf(StockUiLogFont logFont, char c) => c is '[' or ']' ? logFont.GetAdvance(c) * JobsScale : JobsCellWidth;
+        internal const float JobsBracketWidth = 7 * JobsScale;
+
+        /// <summary>
+        /// A character's cell in the jobs column, in frame pixels: <see cref="JobsCellWidth"/>, or <see cref="JobsBracketWidth"/>
+        /// for a bracket (retail, 2026-12-03).
+        /// </summary>
+        internal static float JobsCellOf(char c) => c is '[' or ']' ? JobsBracketWidth : JobsCellWidth;
 
         /// <summary>
         /// The jobs column in the log font at <see cref="JobsScale"/>, monospaced as retail draws it: each character centred in
@@ -242,7 +249,7 @@ namespace Gordian.App.Graphics
             {
                 char c = jobs[i];
                 float advance = logFont.GetAdvance(c) * glyphScale;
-                float cell = JobsCellOf(logFont, c) * s;
+                float cell = JobsCellOf(c) * s;
                 if (c != ' ') logFont.Draw(renderer, jobs.AsSpan(i, 1), x + (cell - advance) * 0.5f, y, glyphScale, StockUiMenuWindow.White);
                 x += cell;
             }

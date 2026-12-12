@@ -1,6 +1,7 @@
 // src/Gordian.Core/Resources/EntityModelLoader.cs
 using System;
 using System.Collections.Generic;
+using Gordian.Core.Animation;
 using Gordian.Core.Diagnostics;
 using Gordian.Core.Resources.Containers;
 using Gordian.Core.Resources.Graphics;
@@ -501,6 +502,7 @@ namespace Gordian.Core.Resources
 
             // Last, as the motion packs above regroup the clips.
             ApplyChairPack(model, race, packByFileId);
+            ApplyNpcMotionSet(model, race, secondWaistSet, packByFileId);
             if (key.Mannequin) ApplyMannequinPose(model, race, packByPath);
 
             var packRoutines = new Dictionary<string, RawMotionRoutine>(StringComparer.Ordinal);
@@ -577,18 +579,55 @@ namespace Gordian.Core.Resources
         internal static void ApplyChairPack(EntityModel model, CharacterRace race, Func<int, RawDatContainer?> packByFileId)
         {
             var (packId, waistId) = CharacterEquipmentResolver.GetChairPackFileIds(race);
-            if (packId < 0 || packByFileId(packId) is not { } pack) return;
+            if (JoinRacePack(model, packId, waistId, packByFileId) is not { } joined) return;
+            foreach (var clip in joined.Clips) model.Animations.TryAdd(clip.Name, clip);
+            AddRoutines(model, joined.Pack.Routines);
+            model.RebuildMotionRoutines();
+        }
+
+        /// <summary>
+        /// A race motion pack stored as a parts file (legs and upper body) and a waist file (<paramref name="waistId"/>, read
+        /// when present), its clips joined by stem (<see cref="JoinBodyRegionParts"/>); null when the parts file is missing or
+        /// any clip keys a joint <paramref name="model"/>'s skeleton lacks, as a pack meant for another skeleton would: it
+        /// never replaces the race's own clips then. Used by the chair pack and the NPC motion set.
+        /// </summary>
+        private static (RawDatContainer Pack, List<AnimationClip> Clips)? JoinRacePack(EntityModel model, int partsId, int waistId, Func<int, RawDatContainer?> packByFileId)
+        {
+            if (partsId < 0 || packByFileId(partsId) is not { } pack) return null;
             var clips = new List<AnimationClip>(pack.Animations);
             if (packByFileId(waistId) is { } waist) clips.AddRange(waist.Animations);
             int count = model.Skeleton?.Count ?? 0;
-            foreach (var joined in JoinBodyRegionParts(clips))
+            var joined = JoinBodyRegionParts(clips);
+            foreach (var clip in joined)
             {
-                // A pack meant for another skeleton would key joints this one lacks; never let it replace the race's own clips.
-                foreach (int joint in joined.Tracks.Keys) if (count > 0 && joint >= count) return;
-                model.Animations.TryAdd(joined.Name, joined);
+                foreach (int joint in clip.Tracks.Keys) if (count > 0 && joint >= count) return null;
             }
-            AddRoutines(model, pack.Routines);
-            model.RebuildMotionRoutines();
+            return (pack, joined);
+        }
+
+        /// <summary>
+        /// The race's NPC motion set (#967, <see cref="CharacterEquipmentResolver.GetNpcMotionSetFileIds"/>): its idle, walk and
+        /// run, joined from the set's legs and upper body and the waist file's parts, go in beside the race's own under
+        /// <see cref="NpcStanceResolver.NpcIdleClip"/>, <see cref="NpcStanceResolver.NpcWalkClip"/> and
+        /// <see cref="NpcStanceResolver.NpcRunClip"/>, keeping their names (<c>idl</c>, <c>wlk</c>, <c>run</c>), as the retail
+        /// client reports Gondebaud's NPC idle as <c>idl0</c>. <see cref="NpcStanceResolver"/> plays them for a race-model NPC
+        /// sent with sub-animation 1. A set keyed to joints this skeleton lacks is left out.
+        /// </summary>
+        internal static void ApplyNpcMotionSet(EntityModel model, CharacterRace race, bool secondWaistSet, Func<int, RawDatContainer?> packByFileId)
+        {
+            var (partsId, waistId) = CharacterEquipmentResolver.GetNpcMotionSetFileIds(race, secondWaistSet);
+            if (JoinRacePack(model, partsId, waistId, packByFileId) is not { } joined) return;
+            foreach (var clip in joined.Clips)
+            {
+                string? key = clip.Name switch
+                {
+                    "idl" => NpcStanceResolver.NpcIdleClip,
+                    "wlk" => NpcStanceResolver.NpcWalkClip,
+                    "run" => NpcStanceResolver.NpcRunClip,
+                    _ => null,
+                };
+                if (key != null) model.Animations[key] = clip;
+            }
         }
 
         /// <summary>
@@ -789,26 +828,48 @@ namespace Gordian.Core.Resources
         /// <summary>
         /// The render scale per size class from the model's first <c>info</c> section (Section 0x45 bytes 10-13 over 100;
         /// see <see cref="EntityModel.SizeScaleFor"/>), or null without one. A byte of 0, 0xFF (unset, xi-model-viewer
-        /// "default") or under 10 reads as 1: some models carry 0 or 1 in byte 13 next to 82 / 87 / 92, which is no size.
+        /// "default") or under 10 reads as 1: the player race DATs carry 0 or 1 in byte 13 next to 82 / 87 / 92, which is
+        /// their mount size class, not a size (<see cref="ReadMountSizeClass"/>).
         /// Section format referenced from xi-model-viewer (https://github.com/vekien/xi-model-viewer) <c>ui/js/dat/inspect.js</c>.
         /// </summary>
         internal static float[]? ReadSizeScales(ReadOnlySpan<byte> dat)
         {
-            var headers = DatSectionWalker.ReadHeaders(dat);
-            for (int h = 0; h < headers.Count; h++)
+            int offset = InfoOffset(dat, "info", 14);
+            if (offset < 0) return null;
+            var scales = new float[4];
+            for (int i = 0; i < 4; i++)
             {
-                var head = headers[h];
-                if (head.TypeCode != DatSectionType.Info || !head.DatId.StartsWith("info", StringComparison.Ordinal)
-                    || head.DataSizeBytes < 14 || head.DataOffset + 14 > dat.Length) continue;
-                var scales = new float[4];
-                for (int i = 0; i < 4; i++)
-                {
-                    byte b = dat[head.DataOffset + 10 + i];
-                    scales[i] = b is < 10 or 0xFF ? 1f : b / 100f;
-                }
-                return scales;
+                byte b = dat[offset + 10 + i];
+                scales[i] = b is < 10 or 0xFF ? 1f : b / 100f;
             }
-            return null;
+            return scales;
+        }
+
+        /// <summary>
+        /// A player race's mount size class (#768): its race DAT's <c>info</c> byte 13, 1 for the Elvaan (male and female) and
+        /// the Galka, 0 for the Hume, Tarutaru and Mithra (read 2026-12-02). A mount is drawn at its own <c>info</c> size for
+        /// this class (<see cref="EntityModel.SizeScaleFor"/>, <see cref="MountModels.MountScale"/>). 0 for any other value
+        /// (the NPC child races carry a size there) or without an <c>info</c> section. **Beyond xi-model-viewer**, which does
+        /// not name byte 13.
+        /// </summary>
+        internal static byte ReadMountSizeClass(ReadOnlySpan<byte> dat)
+        {
+            int offset = InfoOffset(dat, "info", 14);
+            return offset >= 0 && dat[offset + 13] == 1 ? (byte)1 : (byte)0;
+        }
+
+        /// <summary>
+        /// Where the data of the DAT's first Info section (0x45) named <paramref name="id"/> with at least
+        /// <paramref name="minBytes"/> bytes starts (<c>info</c>, a mount's <c>moun</c>); -1 without one.
+        /// </summary>
+        internal static int InfoOffset(ReadOnlySpan<byte> dat, string id, int minBytes)
+        {
+            foreach (var head in DatSectionWalker.ReadHeaders(dat))
+            {
+                if (head.TypeCode == DatSectionType.Info && head.DatId.StartsWith(id, StringComparison.Ordinal)
+                    && head.DataSizeBytes >= minBytes && head.DataOffset + minBytes <= dat.Length) return head.DataOffset;
+            }
+            return -1;
         }
 
         /// <summary>The weapon slot of a <c>wepN</c> mesh section, or null.</summary>

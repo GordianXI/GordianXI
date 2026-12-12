@@ -606,12 +606,12 @@ namespace Gordian.Core.Tests.Network
             Assert.Equal((ushort)BlockaidMode.Toggle, res.ActionParam);
             Assert.Equal((ushort)BlockaidMode.Enable, ChatCommandRouter.Parse("/blockaid on").ActionParam);
             Assert.Equal((ushort)BlockaidMode.Disable, ChatCommandRouter.Parse("/blockaid off").ActionParam);
-            Assert.Equal(ChatCommandResultKind.LocalNotice, ChatCommandRouter.Parse("/blockaid maybe").Kind);
+            Assert.Equal((ushort)BlockaidMode.Toggle, ChatCommandRouter.Parse("/blockaid maybe").ActionParam); // retail ignores the word (#1064)
             res = ChatCommandRouter.Parse("/monsterskill 12 Goblin", ChatSendKind.Say, world);
             Assert.Equal(ChatCommandResultKind.MonsterSkill, res.Kind);
             Assert.Equal(12, res.ActionParam);
             Assert.Equal(0x20001234u, res.TargetServerId);
-            Assert.Equal(ChatCommandResultKind.LocalNotice, ChatCommandRouter.Parse("/ms").Kind);
+            Assert.Equal(ChatCommandResultKind.CommandError, ChatCommandRouter.Parse("/ms").Kind);
             res = ChatCommandRouter.Parse("/refa all");
             Assert.Equal(ChatCommandResultKind.ReleaseTrust, res.Kind);
             Assert.Equal("all", res.Message);
@@ -651,7 +651,6 @@ namespace Gordian.Core.Tests.Network
         [InlineData("/point", EmoteId.Point, 0)]
         [InlineData("/farewell", EmoteId.Goodbye, 0)]
         [InlineData("/hurray", EmoteId.Hurray, 1)]
-        [InlineData("/em clap", EmoteId.Clap, 0)]
         public void ChatCommandRouter_EmoteCommands_MapToProtocolIds(string input, EmoteId emote, ushort param)
         {
             var res = ChatCommandRouter.Parse(input);
@@ -664,7 +663,7 @@ namespace Gordian.Core.Tests.Network
         public void ChatCommandRouter_Sit_IsNotAnEmote()
         {
             Assert.NotEqual(ChatCommandResultKind.Emote, ChatCommandRouter.Parse("/sit").Kind);
-            Assert.Equal(ChatCommandResultKind.LocalNotice, ChatCommandRouter.Parse("/em sit").Kind);
+            Assert.Equal(ChatCommandResultKind.SendChat, ChatCommandRouter.Parse("/em sit").Kind);
         }
     }
 }

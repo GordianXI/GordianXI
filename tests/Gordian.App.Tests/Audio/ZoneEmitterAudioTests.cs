@@ -43,6 +43,29 @@ namespace Gordian.App.Tests.Audio
             Assert.Equal(0, mixer.ActiveVoices);
         }
 
+        /// <summary>
+        /// #1026: a generator under <c>weat/&lt;weather&gt;</c> (Eastern Altepa's sandstorm tornadoes) runs only in that weather;
+        /// GordianXI ran it in every weather.
+        /// </summary>
+        [Fact]
+        public void WeatherSource_PlaysOnlyInItsWeather()
+        {
+            var tornado = new ZoneSoundEmitter("se01", 2211, new Vector3(100, 0, 0), 30, 100, Array.Empty<Vector3>(), null, true, 1, "f_ri/weat/sand");
+            Assert.Equal("sand", tornado.Weather);
+            var (player, mixer) = Make(tornado);
+            player.Update(new Vector3(90, 0, 0), 0.5f, "suny");
+            mixer.Mix(new short[64]);
+            Assert.Equal(0, mixer.ActiveVoices);
+
+            player.Update(new Vector3(90, 0, 0), 0.5f, "sand");
+            mixer.Mix(new short[64]);
+            Assert.Equal(1, mixer.ActiveVoices);
+
+            player.Update(new Vector3(90, 0, 0), 0.5f, "suny");
+            mixer.Mix(new short[2 * 1000]);
+            Assert.Equal(0, mixer.ActiveVoices);
+        }
+
         [Fact]
         public void TimeOfDayVolume_SilencesTheSourceAtNight()
         {
