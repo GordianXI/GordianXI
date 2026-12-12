@@ -49,6 +49,26 @@ public class ControllerFollowupTests
     }
 
     /// <summary>
+    /// When another member holds slot 0 (they led, or joined first), D-pad Down still goes down the window's rows: you on
+    /// the top row, then the others in slot order (#1078).
+    /// </summary>
+    [Fact]
+    public void VerticalDPad_StartsOnYourTopRow_WhenAnotherMemberHoldsSlotZero()
+    {
+        using var session = Session(new InputProfileHub(InputProfile.CreateCompact()));
+        session.World.UpsertEntity(new PlayerEntity(2, 2) { Name = "Leader", IsSpawned = true });
+        session.World.UpsertEntity(new PlayerEntity(3, 3) { Name = "Third", IsSpawned = true });
+        session.Party.UpsertMember(new PartyMember { ServerId = 2, MemberNumber = 0, IsLeader = true });
+        session.Party.UpsertMember(new PartyMember { ServerId = 1, MemberNumber = 1 });
+        session.Party.UpsertMember(new PartyMember { ServerId = 3, MemberNumber = 2 });
+        foreach (uint id in new uint[] { 1, 2, 3, 1 })
+        {
+            Press(session, GamepadButton.DPadDown);
+            Assert.Equal(id, session.ActionService.CurrentTarget?.ServerId);
+        }
+    }
+
+    /// <summary>
     /// The party list's cursor arrow (#675, round 2): on the current target's row in your party or the alliance, however it
     /// was targeted; the sub-target cursor's member while that is up.
     /// </summary>

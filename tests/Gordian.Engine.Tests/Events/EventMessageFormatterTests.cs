@@ -26,6 +26,24 @@ namespace Gordian.Engine.Tests.Events
             Assert.Equal(new[] { "Obtained: Fire Crystal.", "You have 250 gil right." }, lines);
         }
 
+        /// <summary>
+        /// #1009: the chocobo raising lines' 0x84 tag prints the event string its value names, the chocobo's name LandSandBoat
+        /// sends as string 0 (Bastok Mines 13187, Zopago); with no string it stays a visible placeholder.
+        /// </summary>
+        [Fact]
+        public void ChocoboNameTag_PrintsTheEventString()
+        {
+            // "Lately, " 0x01 0x05 0x84 0x82 0x80 0x80 0x80 " has been making an awful fuss at night."
+            var raw = Ascii("Lately, ").Concat(new byte[] { 0x01, 0x05, EventMessageFormatter.ChocoboNameKind, 0x82, 0x80, 0x80, 0x80 })
+                .Concat(Ascii(" has been making an awful fuss at night.")).ToArray();
+            var message = EventMessageDecoder.Decode(raw);
+
+            var named = new SimpleMessageContext(new[] { 7 }) { Strings = new[] { "GFat", "G", "Fat", "Fat" } };
+            Assert.Equal("Lately, GFat has been making an awful fuss at night.", Assert.Single(EventMessageFormatter.FormatLines(message, named)));
+            Assert.Equal("Lately, <84:0> has been making an awful fuss at night.",
+                Assert.Single(EventMessageFormatter.FormatLines(message, new SimpleMessageContext(new[] { 7 }))));
+        }
+
         /// <summary>The home point list's question (round 1 of #168): the full-width parentheses read as retail shows them.</summary>
         [Fact]
         public void FullWidthParentheses_ReadAsASpaceAndHalfWidthOnes()
@@ -37,14 +55,46 @@ namespace Gordian.Engine.Tests.Events
         }
 
         [Fact]
+        public void FormatQueryOptions_GivesEachChoiceTheItemItNames()
+        {
+            // The Sparks exchange's rows (Southern San d'Oria 15548, #1033): "Spend?" 07 0B, then 7F 80 01 {01 05 23 p1} ". ("
+            // 0A 10 ")" per row, then "None.". 0x23 resolves through the context (the log name in game).
+            byte[] Row(byte item, byte cost) => new byte[] { 0x7F, 0x80, 0x01, 0x01, 0x05, (byte)'#', 0x82, (byte)(0x80 | item), 0x80, 0x80 }
+                .Concat(Ascii(". (")).Concat(new byte[] { 0x0A, cost }).Concat(Ascii(")")).Concat(new byte[] { 0x07 }).ToArray();
+            var raw = Ascii("Spend?").Concat(new byte[] { 0x07, 0x0B }).Concat(Row(1, 3)).Concat(Row(2, 4)).Concat(Ascii("None."))
+                .Concat(new byte[] { 0x7F, 0x31, 0x00, 0x07 }).ToArray();
+            var context = new SimpleMessageContext(new[] { 0, 4181, 4182, 10, 7500 }, "Player", "Npc",
+                (kind, id) => kind == EventMessageFormatter.ItemKind ? id switch { 4181 => "scroll of Instant Warp", 4182 => "scroll of Instant Reraise", _ => null } : null);
+
+            var (comments, choices) = EventMessageFormatter.FormatQueryOptions(EventMessageDecoder.Decode(raw), context);
+            Assert.Equal("Spend?", Assert.Single(comments).Text);
+            Assert.Equal(new[] { "Scroll of Instant Warp. (10)", "Scroll of Instant Reraise. (7500)", "None." }, choices.Select(c => c.Text.Text));
+            Assert.Equal(new ushort[] { 4181, 4182, 0 }, choices.Select(c => c.ItemId));
+            var run = Assert.Single(choices[0].Text.Runs, r => r.Category == Gordian.Engine.Ui.ChatLogRunCategory.Item);
+            Assert.Equal("Scroll of Instant Warp", choices[0].Text.Text.Substring(run.Start, run.Length));
+        }
+
+        [Fact]
+        public void FormatQueryOptions_ACountedItemTagNamesItsSecondValue()
+        {
+            // 01 09 29 (count parameter 0, item parameter 1): the item is the second value's (#1033).
+            var raw = Ascii("Take?").Concat(new byte[] { 0x07, 0x0B, 0x01, 0x09, (byte)')', 0x82, 0x80, 0x80, 0x80, 0x82, 0x81, 0x80, 0x80 })
+                .Concat(Ascii(".")).Concat(new byte[] { 0x07 }).Concat(Ascii("None.")).Concat(new byte[] { 0x7F, 0x31, 0x00 }).ToArray();
+            var context = new SimpleMessageContext(new[] { 3, 4096 }, "Player", "Npc", (kind, id) => id == 4096 ? "fire crystals" : null);
+            var (_, choices) = EventMessageFormatter.FormatQueryOptions(EventMessageDecoder.Decode(raw), context);
+            Assert.Equal((ushort)4096, choices[0].ItemId);
+            Assert.Equal((ushort)0, choices[1].ItemId);
+        }
+
+        [Fact]
         public void FormatQuery_SplitsCommentsFromChoices()
         {
             var raw = Ascii("What will you do?").Concat(new byte[] { 0x07, 0x0B }).Concat(Ascii("Travel.")).Concat(new byte[] { 0x07 })
                 .Concat(Ascii("Set.")).Concat(new byte[] { 0x07 }).Concat(Ascii("Never mind.")).Concat(new byte[] { 0x7F, 0x31, 0x00 }).ToArray();
             var message = EventMessageDecoder.Decode(raw);
-            var (comments, choices) = EventMessageFormatter.FormatQuery(message, new SimpleMessageContext());
-            Assert.Equal(new[] { "What will you do?" }, comments);
-            Assert.Equal(new[] { "Travel.", "Set.", "Never mind." }, choices);
+            var (comments, choices) = EventMessageFormatter.FormatQueryOptions(message, new SimpleMessageContext());
+            Assert.Equal(new[] { "What will you do?" }, comments.Select(c => c.Text));
+            Assert.Equal(new[] { "Travel.", "Set.", "Never mind." }, choices.Select(c => c.Text.Text));
         }
 
         [Fact]
@@ -251,5 +301,15 @@ namespace Gordian.Engine.Tests.Events
             var lines = EventMessageFormatter.FormatLines(EventMessageDecoder.Decode(raw), new SimpleMessageContext());
             Assert.Equal(new[] { "Home point set!" }, lines);
         }
+
+        /// <summary>
+        /// The gil code 0xB4: thousands separators and " gil" (retail's "You buy the 12 fire crystals for 1,080 gil.", local LSB
+        /// 2026-12-08, #947; "obtains 300 gil.").
+        /// </summary>
+        [Theory]
+        [InlineData(1080, "1,080 gil")]
+        [InlineData(300, "300 gil")]
+        public void FormatNumber_GilCode_SeparatesThousands(int value, string text) =>
+            Assert.Equal(text, EventMessageFormatter.FormatNumber(0xB4, value));
     }
 }

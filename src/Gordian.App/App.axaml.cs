@@ -44,7 +44,7 @@ public partial class App : Application
         Gordian.Engine.Events.EventDialogController.SharedRoutines = () => AppResourceManager.Instance?.GetSharedRoutineEffects()?.Routines;
         // Weapon skill / ability / spell effects (#132): decoded on the network thread when the action arrives, so the
         // renderer finds them cached instead of parsing the DAT mid-frame.
-        Gordian.Core.Animation.ActionMotionLibrary.EffectsPreloader = fileId => AppResourceManager.Instance?.GetSceneEffects(fileId);
+        Gordian.Core.Animation.ActionMotionLibrary.EffectsPreloader = (fileId, directory) => AppResourceManager.Instance?.GetSceneEffects(fileId, directory);
         // Zone routines an event starts (0x2D, #226): their length from the loaded zone, for the event's 0x54 wait.
         Gordian.Engine.Events.EventDialogController.ZoneRoutineFrames = (zoneId, routine) =>
         {

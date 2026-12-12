@@ -221,6 +221,35 @@ namespace Gordian.Engine.Ui
         /// <summary>The editor's line the Line Edit options are for (0-5).</summary>
         public int MacroLine { get; internal set; }
 
+        /// <summary>
+        /// The help bar's title over this macro window: "MacroPalette" over the book windows; over the palette editor the macro
+        /// under the cursor, over the macro editor the macro being edited, or "Edit Macros" when it has no title or a field is
+        /// typed in (#1081, retail on local LSB 2026-12-11: "Find" on Ctrl1, "Edit Macros" on an empty key and while typing,
+        /// the new title once a line was kept).
+        /// </summary>
+        public string MacroHelpTitle
+        {
+            get
+            {
+                if (MacroView is StockUiMacroView.BookList or StockUiMacroView.BookOptions) return StockUiMacroMenus.PaletteTitle;
+                if (MacroLibrary is not { } library) return StockUiMacroMenus.EditTitle;
+                string title = MacroView switch
+                {
+                    StockUiMacroView.PaletteEditor when SelectedButtonId is >= 1 and <= MacroLibrary.MacrosPerSet =>
+                        library.Get(SlotOfKey(SelectedButtonId)).Title,
+                    StockUiMacroView.Editor when MacroFieldButton == 0 => library.Get(MacroSlot).Title,
+                    _ => string.Empty,
+                };
+                return title.Length > 0 ? title : StockUiMacroMenus.EditTitle;
+            }
+        }
+
+        private MacroSlot SlotOfKey(int buttonId)
+        {
+            var (palette, key) = StockUiMacroMenus.KeyOfButton(buttonId);
+            return new MacroSlot(MacroBook, MacroSet, palette, key);
+        }
+
         /// <summary>The help line under "Edit Macros": "Macro Set &lt;book&gt; (#&lt;set&gt;)".</summary>
         public string MacroSetCaption => MacroLibrary is { } library
             ? $"Macro Set {library.GetBookTitle(MacroBook)} (#{MacroSet + 1})"
@@ -308,14 +337,15 @@ namespace Gordian.Engine.Ui
         private bool ProcessMacroField(InputState input)
         {
             if (!MacroField.IsOpen) return false;
-            if (!HasMacroWindow && !_namingSet)
+            // A marker's name is typed in its slot: once the Markers list has closed (the menus closed under it), it goes too.
+            if (!HasMacroWindow && (!_naming || (_markerNameEdit != null && MarkerList == null)))
             {
                 MacroField.Cancel();
                 return false;
             }
             // Cancel does what Escape does: a macro line keeps its text as Confirm does (retail, the maintainer's check
             // 2026-10-13); Change Name drops it.
-            if (input.WasActionTriggered(InputAction.Confirm)) MacroField.Commit();
+            if (input.WasActionTriggered(InputAction.Confirm)) MacroField.Confirm();
             else if (input.WasActionTriggered(InputAction.Cancel)) MacroField.Escape();
             else if (input.WasActionTriggered(InputAction.MenuUp)) MacroField.HandleKey(GordianKey.Up, InputModifiers.None);
             else if (input.WasActionTriggered(InputAction.MenuDown)) MacroField.HandleKey(GordianKey.Down, InputModifiers.None);
@@ -542,7 +572,8 @@ namespace Gordian.Engine.Ui
                     editor.MacroSlot = slot;
                     editor.MacroBook = slot.Book;
                     editor.MacroSet = slot.Set;
-                    editor.SelectedButtonId = StockUiMacroMenus.EditorFirstLine;
+                    // The cursor starts on Prev (#1081, retail on local LSB 2026-12-11).
+                    editor.SelectedButtonId = StockUiMacroMenus.EditorPrev;
                 }
                 opened = editor != null;
             }
@@ -575,7 +606,11 @@ namespace Gordian.Engine.Ui
             }
         }
 
-        /// <summary>Starts typing in the editor's title (button 3) or a line (4-9); Up / Down keep the text and move the cursor.</summary>
+        /// <summary>
+        /// Starts typing in the editor's title (button 3) or a line (4-9); Up / Down keep the text and move the cursor, and so
+        /// does Enter, down (#1081, retail on local LSB 2026-12-11: Enter after the title or a line goes on typing in the
+        /// box below; on the last line it stops typing and the cursor stays there).
+        /// </summary>
         private void BeginMacroFieldEdit(StockUiOpenMenu editor, MacroLibrary library, int button)
         {
             if (MacroField.IsOpen) MacroField.Commit();
@@ -584,8 +619,8 @@ namespace Gordian.Engine.Ui
             bool title = button == StockUiMacroMenus.EditorTitle;
             int line = button - StockUiMacroMenus.EditorFirstLine;
             lock (_sync) editor.MacroFieldButton = button;
-            if (title) MacroField.Open(macro.Title, MacroLibrary.MaxTitleLength, (typed, step) => Committed(new ChatText(typed), step));
-            else MacroField.OpenRich(macro.RichLines[line], MacroLibrary.MaxLineLength, MacroLibrary.PhraseLength, AutoTranslate?.Invoke(), Committed);
+            if (title) MacroField.Open(macro.Title, MacroLibrary.MaxTitleLength, (typed, step) => Committed(new ChatText(typed), step), enterStep: 1);
+            else MacroField.OpenRich(macro.RichLines[line], MacroLibrary.MaxLineLength, MacroLibrary.PhraseLength, AutoTranslate?.Invoke(), Committed, enterStep: 1);
             void Committed(ChatText typed, int step)
             {
                 var current = library.Get(slot);

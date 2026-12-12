@@ -210,6 +210,13 @@ namespace Gordian.Engine.Sessions
             Locomotion.Update(elapsed);
         }
 
+        /// <summary>
+        /// One game step (#964): the App's game loop runs it for every session 30 times a second with whole 60 Hz frames
+        /// (<see cref="Timing.GameFrameClock"/>), as retail updates its game; capture mode once per presented frame, before
+        /// that frame's <see cref="Update"/>. The event dialog and its VM advance here, not on the 16 ms input tick.
+        /// </summary>
+        public void StepGame(TimeSpan step) => Events.Tick(step);
+
         /// <summary>The character's macros, palettes and macro runner (#339), kept per character (<see cref="Gordian.Engine.Macros.MacroStore"/>).</summary>
         public Gordian.Engine.Macros.MacroController Macros { get; }
 
@@ -359,7 +366,7 @@ namespace Gordian.Engine.Sessions
             Chat.PageSize = window => ActionService.UiSettings.GetValue(
                 window == 2 ? Ui.StockUiSettingKey.Window2MaxLines : Ui.StockUiSettingKey.Window1MaxLines);
             Chat.Execute = (line, kind) => ActionService.ExecuteCommandAsync(line, kind);
-            Chat.Refuse = ActionService.RefuseWhileUnconscious;
+            Chat.Refuse = ActionService.Refuse;
             Chat.ExecuteRich = async (parsed, text) =>
             {
                 if (parsed.Kind == ChatCommandResultKind.SendTell) await ChatModule.SendTellAsync(parsed.Recipient, text).ConfigureAwait(false);
@@ -400,6 +407,7 @@ namespace Gordian.Engine.Sessions
                 return names;
             };
             ActionService.Menus.TellTargetSelected = name => Chat.Input.TellTarget = name;
+            ActionService.Menus.TellOpened = name => Chat.OpenTell(name);
             ActionService.Menus.HasLinkshell = slot => Party.HasLinkshell(slot);
             // The main menu's Party entry (#397): the list that fits the party state, and Disband / leaving.
             ActionService.Menus.PartyContext = () =>
@@ -436,15 +444,18 @@ namespace Gordian.Engine.Sessions
             Chat.ExpandTokens = ActionService.ExpandChatTokens;
             Chat.Macros = () => Macros.Library;
             Events.Attach(NetworkManager.Progression, ProgressionModule, World, LocalPlayer, Chat, ActionService.Menus, () => CharacterName,
-                Party, index => _ = EntityModule.RequestEntityInfoAsync(index));
+                Party, index => _ = EntityModule.RequestEntityInfoAsync(index, sendNow: false));
             Locomotion.Events = Events;
             // Event opcodes 0xA6 / 0x75 send the sub-map packets (C2S 0x0EB / 0x0F2) through the zone module.
             Events.Lifecycle = NetworkManager.Parser.LifecycleModule;
+            // Event opcode 0x73 casts a spell between two actors (the field manuals' support spells, #953) as S2C 0x03A does.
+            Events.PlayMagic = SchedulerPlayback.PlayMagic;
             // Event opcode 0x8C asks guild NPCs for recipes (C2S 0x058) and reads the S2C 0x031 answers (#405).
             Events.Crafting = NetworkManager.Parser.CraftingModule;
             // System messages (S2C 0x053) and everyone's emotes (S2C 0x05A, ours included): text from the client's own
             // message tables, the emote motion on the caster.
             Messages.Attach(Commands, World, LocalPlayer, Chat, () => CharacterName);
+            Messages.ItemLookup = id => ActionService.Menus.ItemLookup?.Invoke(id);
             // The NPC shop (Tier 2 chunk 6c): S2C 0x03E / 0x03C / 0x03D drive the shop windows through the inventory
             // state; the windows send 0x083 (buy) and 0x084 + 0x085 (appraise, sell). A zone change ends the shop.
             // The gamepad key-assignment list edits the user's shared profile, so every character gets the change (#21, #314).
@@ -458,14 +469,18 @@ namespace Gordian.Engine.Sessions
             ActionService.Menus.ShopAppraise = (count, itemId, slot) => InventoryModule.AppraiseShopItemAsync(count, itemId, slot);
             ActionService.Menus.ShopSellConfirm = () => InventoryModule.ConfirmShopSaleAsync();
             Inventory.ShopChanged += ActionService.Menus.OnShopChanged;
+            // Walking away from the merchant closes the shop and the guild shop (#1011), as the Auction House's distance check does.
+            ActionService.Menus.MerchantPosition = TalkedToAnchor;
+            Locomotion.LocomotionUpdated += (position, _, _) => ActionService.Menus.CheckShopDistance(position);
+            ActionService.LocalPlayerMoved += (position, _) => ActionService.Menus.CheckShopDistance(position);
             Inventory.ShopPurchased += (index, count) =>
             {
-                // Retail prints the purchase itself on 0x03F ("You buy 12 Ronfaure chestnuts from the shop.").
+                // Retail prints the purchase itself on 0x03F ("You buy 12 Ronfaure chestnuts from the shop."), pale yellow (#1016).
                 foreach (var item in Inventory.SnapshotShopItems())
                 {
                     if (item.ShopIndex != index) continue;
-                    Chat.Log.Add(new Ui.ChatLogLine(Ui.ChatLogChannel.System,
-                        Ui.ChatLogItemText.Describe("You buy ", Ui.StockUiShop.Lookup(ActionService.Menus.ItemLookup, item.ItemId), count, " from the shop."), DateTime.Now));
+                    Chat.Log.Add(new Ui.ChatLogLine(Ui.ChatLogChannel.Echo,
+                        Ui.StockUiShop.BuyLine(Ui.StockUiShop.Lookup(ActionService.Menus.ItemLookup, item.ItemId), count), DateTime.Now));
                     return;
                 }
             };
@@ -574,7 +589,7 @@ namespace Gordian.Engine.Sessions
             };
             Inventory.GuildTransactionReceived += t =>
             {
-                foreach (var line in Ui.GuildShopLog.FormatTransactionRich(t, id => ActionService.Menus.ItemLookup?.Invoke(id), Messages)) Chat.Log.Add(new Ui.ChatLogLine(Ui.ChatLogChannel.System, line, DateTime.Now));
+                foreach (var line in Ui.GuildShopLog.TransactionLines(t, id => ActionService.Menus.ItemLookup?.Invoke(id), Messages, DateTime.Now)) Chat.Log.Add(line);
             };
             Inventory.GuildListCompleted += (sells, items) =>
             {
@@ -608,6 +623,8 @@ namespace Gordian.Engine.Sessions
                 // pet again (S2C 0x068) when it comes along.
                 Pet.Clear();
                 Commands.OnZoneChanged();
+                // A macro still running (waiting out a /wait) stops at a zone change, as retail's does (#1111 review).
+                Macros.Runner.Stop();
             };
             // Every zone-in prints the zone's name, as retail does (#579); held until the app attaches the zone name table.
             ZoneArrival = new Ui.ZoneArrivalLog(line => Chat.Log.Add(Ui.ChatLogChannel.System, line));
@@ -823,6 +840,8 @@ namespace Gordian.Engine.Sessions
 
         public void Dispose()
         {
+            // A waiting macro must not send its later lines after a logout or a character switch.
+            Macros.Runner.Stop();
             _inputProfiles.Changed -= OnSharedInputProfileChanged;
             _chatLogFile.Dispose();
             NetworkManager.Dispose();

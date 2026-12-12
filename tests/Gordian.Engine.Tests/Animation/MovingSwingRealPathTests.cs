@@ -95,7 +95,14 @@ namespace Gordian.Engine.Tests.Animation
             input.SetKeyDown(key);
             for (int i = 0; i < 100; i++) Frame();
             Assert.Equal(expected, me.Animation.Current);
-            Assert.Equal(walking, me.Speed < 40); // the walk moves at half the run's speed
+            // #1084: strafes at 3.75 yalms/s, steps back and walks at a third of the run (5.0), runs at the run
+            byte speed = expected switch
+            {
+                AnimationCategory.CombatMoveLeft or AnimationCategory.CombatMoveRight => 38,
+                AnimationCategory.CombatMoveBackward => 17,
+                _ => walking ? (byte)17 : (byte)50,
+            };
+            Assert.Equal(speed, me.Speed);
             var locomotion = NpcStanceResolver.ResolveTargetClip(model, expected);
             Assert.Same(locomotion, me.Animation.CurrentClip);
             return (model, me, Frame, locomotion);

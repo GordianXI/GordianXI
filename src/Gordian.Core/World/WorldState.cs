@@ -381,7 +381,14 @@ namespace Gordian.Core.World
                 if (_actorEffects.Count >= MaxPendingMapSchedulers) _actorEffects.RemoveAt(0);
                 _actorEffects.Add(request with { ZoneId = _currentZoneId, PostedAt = ActorColorTrack.Now });
             }
+            ActorEffectPosted?.Invoke(request);
         }
+
+        /// <summary>
+        /// Raised after an actor effect is queued (<see cref="PostActorEffect"/>), on the thread that queued it (the network
+        /// thread for S2C 0x038 / 0x03A, the game tick for an event's 0x2C): the cutscene capture's timeline lists it.
+        /// </summary>
+        public event Action<ActorEffectRequest>? ActorEffectPosted;
 
         /// <summary>
         /// How long a queued actor effect waits for a viewport before it is dropped, in seconds: as long as a queued body

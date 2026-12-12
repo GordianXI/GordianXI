@@ -61,6 +61,8 @@ namespace Gordian.App.Graphics
         /// which stays in the passengers' frame. Identity in every other zone.
         /// </summary>
         private Matrix4x4 _sceneryTransform = Matrix4x4.Identity;
+        /// <summary>The sky's turn this frame (<see cref="ZoneEnvironmentSettings.SkyTurn"/>, #936).</summary>
+        private Matrix4x4 _skyTurn = Matrix4x4.Identity;
         private readonly BoundingFrustum _sceneryFrustum = new();
         private BoundingFrustum? _cameraFrustum;
 
@@ -73,7 +75,6 @@ namespace Gordian.App.Graphics
         /// <summary>Pins a voyage zone's Route, progress and direction (offscreen comparisons with retail); null uses the timetable.</summary>
         public (string Route, float Progress, bool Reversed)? VoyagePositionOverride { get; set; }
         private DoorAnimator? _doorAnimator;
-        private static readonly double TimestampSeconds = 1.0 / System.Diagnostics.Stopwatch.Frequency;
 
         /// <summary>
         /// The displayed session's world, whose elevator entities drive the zone's moving platforms.
@@ -269,6 +270,8 @@ namespace Gordian.App.Graphics
         private Gordian.Engine.Events.EventPresentation? _sceneEffectSource;
         private long _sceneEffectSequence;
         private Matrix4x4 _cameraToWorld = Matrix4x4.Identity;
+        private float _cameraNearClip = 0.1f;
+        private float _cameraFieldOfView = Gordian.Engine.Graphics.ViewportCamera.DefaultFieldOfViewDegrees * MathF.PI / 180f;
         private readonly List<uint> _staleEffectActors = new();
 
         /// <summary>
@@ -286,8 +289,9 @@ namespace Gordian.App.Graphics
         /// (<see cref="ActionEffectPlayer.SpansToTheOtherActor"/>, #731).
         /// <paramref name="SizeScale"/> multiplies each particle's size before the anchor: what a generator that names an actor
         /// takes on top of its frame (<see cref="ActorScaledSize"/>, #813).
+        /// <paramref name="WithParticles"/> marks a surface that sorts with the particles (<see cref="SortsWithParticles"/>, #938).
         /// </summary>
-        internal readonly record struct EffectDraw(GpuWeatherSkySubmesh Mesh, float Distance, ZoneParticleEmitter? Emitter, Matrix4x4? Anchor, bool OnModel = false, bool Surface = false, bool Action = false, float SpanLength = 1f, float SizeScale = 1f);
+        internal readonly record struct EffectDraw(GpuWeatherSkySubmesh Mesh, float Distance, ZoneParticleEmitter? Emitter, Matrix4x4? Anchor, bool OnModel = false, bool Surface = false, bool Action = false, float SpanLength = 1f, float SizeScale = 1f, bool WithParticles = false);
 
         /// <summary>
         /// The largest negative generator z offset (op 0x30) drawn as a pull toward the eye, in yalms. The level up text
@@ -387,13 +391,65 @@ namespace Gordian.App.Graphics
         /// spirit hovering past the centre sorted before it and the river painted over it, the spirit's particles writing no
         /// depth to stop it (#458). Drawing the surfaces first, like the blended water submeshes of Pass 3, keeps anything
         /// above the water in front of it (*inference*; how the client orders its effect lists is not known).
+        /// <para>
+        /// A depth-writing surface with a small z offset seen from below (<see cref="SortsWithParticles"/>) is the exception:
+        /// it sorts with the particles by <see cref="SurfaceSortDistance"/> (#938).
+        /// </para>
         /// </summary>
         internal static int EffectDrawOrder(EffectDraw a, EffectDraw b)
         {
-            if (a.Mesh.Layer.DepthWrite != b.Mesh.Layer.DepthWrite) return a.Mesh.Layer.DepthWrite ? -1 : 1;
-            if (a.Surface != b.Surface) return a.Surface ? -1 : 1;
+            int groupA = EffectDrawGroup(a), groupB = EffectDrawGroup(b);
+            if (groupA != groupB) return groupA.CompareTo(groupB);
             return b.Distance.CompareTo(a.Distance);
         }
+
+        /// <summary>The group of <see cref="EffectDrawOrder"/>: 0 depth writers, 1 surfaces, 2 particles.</summary>
+        private static int EffectDrawGroup(EffectDraw draw) =>
+            draw.WithParticles ? 2
+            : draw.Mesh.Layer.DepthWrite ? 0
+            : draw.Surface ? 1
+            : 2;
+
+        /// <summary>
+        /// Whether a static zone surface sorts with the particles instead of drawing before them: one that writes depth,
+        /// carries a positive z offset (op 0x30) of at most <see cref="WeatherSkyLayer.MaxDepthOffsetDistance"/> (larger ones
+        /// are painter weights that keep a sea behind everything: Bibiki Bay's <c>umi1</c> +20,001, Selbina's <c>sea1</c> /
+        /// <c>sea2</c> / <c>scol</c> +2,800 to +3,000), and lies wholly above the camera. West Sarutabaruta's seas
+        /// <c>umi1</c> / <c>umi4</c> carry +0.5 and lie about 5 yalms above the plain west of the Tarutaru outpost, so a
+        /// camera there looks up at their underside, and retail draws no spell effect over it: a geomancer's burst stops in
+        /// a straight line at the sea's edge and the sea's luma does not move by one level while her aura lasts, whether the
+        /// camera looks toward the sea's base or away from it (LSB, (-392, 30, -472), Indi-Regen and Indi-Fury, 2026-12-08
+        /// and 2026-12-10, #938, #942). From above a sea retail draws the burst over the water (Bibiki Bay's shallows,
+        /// 2026-12-10), so a camera above the surface keeps the old order. PROVISIONAL: fitted to those seas.
+        /// </summary>
+        internal static bool SortsWithParticles(WeatherSkyLayer layer, Vector3 camera, Vector3 boundsMin) =>
+            layer.IsWorldEffect && layer.DepthWrite && !layer.FollowCamera
+            && layer.DepthOffset > 0 && layer.DepthOffset <= WeatherSkyLayer.MaxDepthOffsetDistance
+            && camera.Y < boundsMin.Y;
+
+        /// <summary>
+        /// The painter's distance of a surface that sorts with the particles (<see cref="SortsWithParticles"/>): the camera's
+        /// distance to the nearest point of the mesh's bounds, plus its z offset. A sea's base can lie hundreds of yalms off,
+        /// while the eye under it is a few yalms from its underside: under West Sarutabaruta's <c>umi4</c> the eye 1.6 yalms
+        /// up is 3.5 yalms below it, 4 with the offset, so the sea draws after a geomancer's bubble 6 yalms away and hides it,
+        /// as retail does (#938).
+        /// </summary>
+        internal static float SurfaceSortDistance(Vector3 camera, Vector3 boundsMin, Vector3 boundsMax, WeatherSkyLayer layer) =>
+            Vector3.Distance(camera, Vector3.Clamp(camera, boundsMin, boundsMax)) + layer.DepthOffset;
+
+        /// <summary>
+        /// A static generator layer's mesh-to-world transform. Generator rotation is authored in raw DAT axes; the (-x, -y, z)
+        /// display flip negates X and Y rotations.
+        /// </summary>
+        private static Matrix4x4 LayerWorld(Vector3 scale, Vector3 rotation, Vector3 center) =>
+            Matrix4x4.CreateScale(scale) *
+            Matrix4x4.CreateRotationX(-rotation.X) *
+            Matrix4x4.CreateRotationY(-rotation.Y) *
+            Matrix4x4.CreateRotationZ(rotation.Z) *
+            Matrix4x4.CreateTranslation(center);
+
+        /// <summary>A layer's transform at its authored place, scale and turn, before any animation.</summary>
+        private static Matrix4x4 LayerPlacement(WeatherSkyLayer layer) => LayerWorld(layer.Scale, layer.Rotation, layer.Position);
 
         private Dictionary<WeatherSkyLayer, ZoneParticleEmitter> _emitters = new(ReferenceEqualityComparer.Instance);
         private ScenePostProcess? _postProcess;
@@ -474,6 +530,19 @@ namespace Gordian.App.Graphics
         private readonly List<MapSchedulerRequest> _mapSchedulerRequests = new();
         private Vector3 _viewerFloorProbe = new(float.NaN);
         private bool _viewerInSubEnvironment;
+
+        /// <summary>
+        /// The frame's floor test published for other threads (<see cref="ViewerFloor"/>): zone id × 2 + 1 when the camera
+        /// stands on a sub-environment floor, × 2 when not, -1 before the shown zone's first frame.
+        /// </summary>
+        private int _publishedViewerFloor = -1;
+
+        /// <summary>
+        /// The zone shown and whether the camera stood on a floor linked to a sub-environment in its last frame (#1026: the
+        /// indoor ambient loop), or null before that zone's first frame. Read from any thread.
+        /// </summary>
+        public (int ZoneId, bool InSubEnvironment)? ViewerFloor =>
+            System.Threading.Volatile.Read(ref _publishedViewerFloor) is int v and >= 0 ? (v >> 1, (v & 1) != 0) : null;
         private const float EmitterWarmupFrames = 1200.0f;
         private readonly List<GpuSubmesh> _fallbackSubmeshes = new();
         private GpuSubmesh? _groundPlaneSubmesh;
@@ -720,6 +789,15 @@ namespace Gordian.App.Graphics
             /// Largest vertex distance from the mesh origin, for culling scaled particle draws.
             /// </summary>
             public float BoundingRadius { get; init; }
+
+            /// <summary>
+            /// The mesh's bounds in the world at the layer's authored place, scale and turn (no animation), for a static world
+            /// surface's sort (<see cref="SurfaceSortDistance"/>).
+            /// </summary>
+            public Vector3 WorldMin { get; init; }
+
+            /// <inheritdoc cref="WorldMin"/>
+            public Vector3 WorldMax { get; init; }
 
             /// <summary>
             /// A weighted-mesh layer's morph targets: each particle's draw blends them into <see cref="VertexBuffer"/>
@@ -1200,6 +1278,7 @@ namespace Gordian.App.Graphics
             _subEnvironmentActorLights.Clear();
             _effectEnvironments.Clear();
             _viewerFloorProbe = new Vector3(float.NaN);
+            System.Threading.Volatile.Write(ref _publishedViewerFloor, -1);
             ResetZoneVisibility();
             var envWaterUv = zone?.EnvironmentData?.WaterUVScroll;
             _waterScrollVelocity = (envWaterUv.HasValue && envWaterUv.Value != Vector2.Zero)
@@ -1888,7 +1967,15 @@ namespace Gordian.App.Graphics
                 var rSet = factory.CreateResourceSet(new ResourceSetDescription(shared.SceneLayout, ub));
 
                 float radiusSquared = 0.0f;
-                foreach (var vertex in group.Vertices) radiusSquared = MathF.Max(radiusSquared, vertex.Position.LengthSquared());
+                Matrix4x4 placed = LayerPlacement(layer);
+                Vector3 worldMin = new(float.MaxValue), worldMax = new(float.MinValue);
+                foreach (var vertex in group.Vertices)
+                {
+                    radiusSquared = MathF.Max(radiusSquared, vertex.Position.LengthSquared());
+                    Vector3 world = Vector3.Transform(vertex.Position, placed);
+                    worldMin = Vector3.Min(worldMin, world);
+                    worldMax = Vector3.Max(worldMax, world);
+                }
                 // Morph weights can reach past a target (51328's uw starts at 1.5 / -0.5): cull on twice the farthest one.
                 if (morph != null) radiusSquared = MathF.Pow(2.0f * morph.BoundingRadius(), 2.0f);
 
@@ -1909,6 +1996,8 @@ namespace Gordian.App.Graphics
                     NoCull = group.NoCull,
                     Textures = textures,
                     BoundingRadius = MathF.Sqrt(radiusSquared),
+                    WorldMin = worldMin,
+                    WorldMax = worldMax,
                     Morph = morph,
                     MorphVertices = morph != null ? new MeshVertex[group.Vertices.Length] : null,
                     VertexBuffer = vb,
@@ -1948,6 +2037,18 @@ namespace Gordian.App.Graphics
             camera.AspectRatio = aspect;
             _cloudAccumulatedTime += deltaSeconds;
 
+            // A voyage zone moves its scenery past the vessel (#403); everything drawn with the scene uniform's World moves with it.
+            _sceneryTransform = LoadedZone?.Vessel is { IsVoyage: true } vesselZone && VoyagePositionOverride is { } pinned &&
+                                vesselZone.Routes.Find(r => r.Name == pinned.Route) is { } pinnedRoute
+                ? VoyageSchedule.SceneryTransform(new VoyagePosition(pinnedRoute, pinned.Progress, pinned.Reversed))
+                : LoadedZone?.Vessel is { IsVoyage: true }
+                ? VoyageSchedule.GetSceneryTransform(LoadedZone, VoyageClockOverride ?? World?.Clock.GetEarthSecondsSinceEpoch(DateTime.UtcNow) ?? VanaTime.GetEarthSecondsSinceEpoch(DateTime.UtcNow),
+                    VoyageClockOverride == null ? World?.ZoneLoginInfo?.ShipRun : null)
+                : Matrix4x4.Identity;
+            // The sky, its sun and the sunlight turn with the scenery (#936).
+            environment.SetSkyTurn(_sceneryTransform);
+            _skyTurn = environment.SkyTurn;
+
             float fogFar = (environment.FogEnabled && environment.FogEnd > environment.FogStart) ? environment.FogEnd : -1.0f;
             float fogRange = Math.Max(0.001f, fogFar - environment.FogStart);
             var sceneUniform = new ZoneSceneUniform
@@ -1967,14 +2068,6 @@ namespace Gordian.App.Graphics
                 TerrainTone = new Vector4(TerrainTone.X, TerrainTone.Y, ZoneWind.CyclePhase(_cloudAccumulatedTime), TerrainTone.W)
             };
 
-            // A voyage zone moves its scenery past the vessel (#403); everything drawn with the scene uniform's World moves with it.
-            _sceneryTransform = LoadedZone?.Vessel is { IsVoyage: true } vesselZone && VoyagePositionOverride is { } pinned &&
-                                vesselZone.Routes.Find(r => r.Name == pinned.Route) is { } pinnedRoute
-                ? VoyageSchedule.SceneryTransform(new VoyagePosition(pinnedRoute, pinned.Progress, pinned.Reversed))
-                : LoadedZone?.Vessel is { IsVoyage: true }
-                ? VoyageSchedule.GetSceneryTransform(LoadedZone, VoyageClockOverride ?? World?.Clock.GetEarthSecondsSinceEpoch(DateTime.UtcNow) ?? VanaTime.GetEarthSecondsSinceEpoch(DateTime.UtcNow),
-                    VoyageClockOverride == null ? World?.ZoneLoginInfo?.ShipRun : null)
-                : Matrix4x4.Identity;
             sceneUniform.World = _sceneryTransform;
             ResolveShownInteriors();
             // The lens the frame is drawn with: an event's or a /campose pose's own, not the orbit's (#766).
@@ -2037,6 +2130,11 @@ namespace Gordian.App.Graphics
                 ? MovingPlatforms.Evaluate(LoadedZone?.Collision, World, World.Clock.GetEarthSecondsSinceEpoch(DateTime.UtcNow))
                 : Array.Empty<PlatformHeight>();
 
+            if (LoadedZone is { } shown)
+            {
+                System.Threading.Volatile.Write(ref _publishedViewerFloor, shown.ZoneId * 2 + (IsViewerInSubEnvironment(camera.Position) ? 1 : 0));
+            }
+
             // Zone particle emitters (surf, weather, lamp lights) advance before the world draws, so this frame's point
             // lights shine on the terrain.
             if (EnableZoneEffects && _emitters.Count > 0)
@@ -2084,14 +2182,14 @@ namespace Gordian.App.Graphics
                 int moonPhaseIndex = CurrentMoonPhaseIndex();
                 float dayFraction = environment.TimeOfDayHours / 24.0f;
 
-                // Sky layers come from the zone's directory for the active weather; zones that author no directory for an
-                // elemental weather (rain, snow, thdr, ...) fall back to its canonical category (clod, suny, fine, mist).
+                // Sky layers come from the zone's directory for the active weather; a weather the zone authors nothing for
+                // shows the clear set (#1024).
                 // Celestial bodies are weather-scoped too: e.g. only fine/suny author star and moon, so overcast skies have none.
-                string skyWeather = ResolveLayerWeather(_weatherSkySubmeshes, activeWeather);
+                string skyWeather = ResolveZoneWeather(activeWeather);
                 // During a weather change the outgoing weather's layers fade out as the incoming ones fade in; a layer both
                 // weathers author (e.g. fine and suny share the moon and stars) stays at full strength.
                 string? fadingSkyWeather = environment.PreviousWeatherId is { } previousWeather
-                    ? ResolveLayerWeather(_weatherSkySubmeshes, previousWeather)
+                    ? ResolveZoneWeather(previousWeather)
                     : null;
                 if (string.Equals(fadingSkyWeather, skyWeather, StringComparison.OrdinalIgnoreCase)) fadingSkyWeather = null;
                 float weatherBlend = Math.Clamp(environment.WeatherBlend, 0.0f, 1.0f);
@@ -2356,7 +2454,7 @@ namespace Gordian.App.Graphics
             if (EnableZoneEffects && (_effectSubmeshes.Count > 0 || _actorEffects.Count > 0 || WeaponEffectCount > 0 || IndiAuraCount > 0 || _sceneEffects.Count > 0 || ActionEffectCount > 0 ||
                                       FootEffectCount > 0 || HasInteriorEffects()))
             {
-                string effectWeather = ResolveLayerWeather(_effectSubmeshes, environment.WeatherId ?? "fine");
+                string effectWeather = ResolveZoneEffectWeather(environment.WeatherId ?? "fine");
                 Vector3 effectSunDir = Vector3.Normalize(environment.SunDirection);
                 int effectDayOfWeek = CurrentDayOfWeek();
                 int effectMoonPhase = CurrentMoonPhaseIndex();
@@ -2381,7 +2479,10 @@ namespace Gordian.App.Graphics
                         sortDistance = Vector3.Distance(camera.Position, Vector3.Transform(effectMesh.BasePosition, _sceneryTransform));
                     }
                     var effectEmitter = _emitters.GetValueOrDefault(effectMesh.Layer);
-                    _effectDrawList.Add(new EffectDraw(effectMesh, sortDistance, effectEmitter, effectEmitter != null ? sceneryAnchor : null, Surface: effectEmitter == null));
+                    // A depth-writing sea with a small offset, seen from below, sorts with the particles by its nearest point (#938).
+                    bool withParticles = effectEmitter == null && sceneryAnchor == null && SortsWithParticles(effectMesh.Layer, camera.Position, effectMesh.WorldMin);
+                    if (withParticles) sortDistance = SurfaceSortDistance(camera.Position, effectMesh.WorldMin, effectMesh.WorldMax, effectMesh.Layer);
+                    _effectDrawList.Add(new EffectDraw(effectMesh, sortDistance, effectEmitter, effectEmitter != null ? sceneryAnchor : null, Surface: effectEmitter == null, WithParticles: withParticles));
                 }
                 AddActorEffectDraws(camera);
                 AddWeaponEffectDraws(camera);
@@ -2395,7 +2496,7 @@ namespace Gordian.App.Graphics
 
 
                 Pipeline? currentEffectPipeline = null;
-                foreach (var (effectMesh, _, emitter, anchor, onModel, _, action, spanLength, sizeScale) in _effectDrawList)
+                foreach (var (effectMesh, _, emitter, anchor, onModel, _, action, spanLength, sizeScale, _) in _effectDrawList)
                 {
                     var effectUniform = EffectSceneUniform(effectMesh.Layer, sceneUniform);
                     if (emitter != null)
@@ -2945,10 +3046,13 @@ namespace Gordian.App.Graphics
             // Sun and moon generators ride the celestial orbit 900 yalms out; the moon is opposite the sun.
             Vector3 lightDirection = skyMesh.AttachType == ParticleAttachType.Moon ? -sunDir : sunDir;
             bool attachedToLight = skyMesh.AttachType is ParticleAttachType.Sun or ParticleAttachType.Moon;
+            // On a voyage the camera-following sky turns with the scenery about the eye (#936): the sunset band, the pole
+            // star and the star fields keep the scenery's bearings. The sun and moon are turned already (SunDirection).
+            Matrix4x4 skyTurn = layer.IsWorldEffect || attachedToLight ? Matrix4x4.Identity : _skyTurn;
             Vector3 center = attachedToLight
                 ? camera.Position + lightDirection * 900.0f
-                : skyMesh.FollowCamera ? camera.Position + skyMesh.BasePosition : skyMesh.BasePosition;
-            center += ToDisplay(EvaluateClockVector(layer.ClockPositionCurves, dayFraction));
+                : skyMesh.FollowCamera ? camera.Position + Vector3.TransformNormal(skyMesh.BasePosition, skyTurn) : skyMesh.BasePosition;
+            center += Vector3.TransformNormal(ToDisplay(EvaluateClockVector(layer.ClockPositionCurves, dayFraction)), skyTurn);
             Vector3 scale = EvaluateClockScale(layer.ClockScaleCurves, skyMesh.Scale, dayFraction);
 
             if (layer.IsWorldEffect)
@@ -2998,6 +3102,7 @@ namespace Gordian.App.Graphics
                         Matrix4x4.CreateRotationX(-rotation.X) *
                         Matrix4x4.CreateRotationY(-rotation.Y) *
                         Matrix4x4.CreateRotationZ(rotation.Z) *
+                        skyTurn *
                         Matrix4x4.CreateTranslation(center);
                 // A voyage zone's scenery effects (its river) move with the scenery (#403).
                 if (layer.IsWorldEffect && !skyMesh.FollowCamera && !layer.OnVessel) world *= _sceneryTransform;
@@ -3451,7 +3556,8 @@ namespace Gordian.App.Graphics
             if (ownScale is { } scale) actor = actor with { ModelToWorld = RescaledAnchor(actor.Ground, scale) };
             foreach (var (layer, emitter) in instance.Emitters)
             {
-                if (emitter.Particles.Count == 0 || !byLayer.TryGetValue(layer, out var meshes)) continue;
+                // An emitter with nothing to draw yet still takes its size scale, which its children are laid out in (#941).
+                if ((emitter.Particles.Count == 0 && !ActorEffectScale.NamesAnActor(emitter.Template.Definition)) || !byLayer.TryGetValue(layer, out var meshes)) continue;
                 // A child generator rides its parent's attachment, not its own header's (#593).
                 var definition = instance.PlacementOf(emitter.Template);
                 uint targetId = instance.TargetOf(emitter.Template);
@@ -3476,6 +3582,7 @@ namespace Gordian.App.Graphics
                 }
                 Matrix4x4 frame = DisplayFlip * joint * anchor.ModelToWorld;
                 float sizeScale = 1f;
+                float childLayout = 1f;
                 var own = emitter.Template.Definition;
                 if (!onTarget && ActorEffectScale.NamesAnActor(own))
                 {
@@ -3487,7 +3594,11 @@ namespace Gordian.App.Graphics
                     float size = ActorEffectScale.Of(own.ScaleSizeActor, own.ScaleSizeAmount, drawn, skeleton);
                     frame = ActorScaledFrame(joint, anchor.ModelToWorld, position);
                     sizeScale = ActorScaledSize(own, size, position);
+                    childLayout = ChildLayoutScale(size, position);
                 }
+                // Its children are laid out in its particles' drawn size (#941).
+                emitter.SizeScale = childLayout;
+                if (emitter.Particles.Count == 0) continue;
                 float distance = ModelEffectSortDistance(Vector3.Distance(camera.Position, anchor.ModelToWorld.Translation), own);
                 foreach (var mesh in meshes) _effectDrawList.Add(new EffectDraw(mesh, distance, emitter, frame, OnModel: true, SpanLength: spanLength, SizeScale: sizeScale));
             }
@@ -3525,6 +3636,15 @@ namespace Gordian.App.Graphics
         /// </summary>
         internal static float ActorScaledSize(ParticleGeneratorDefinition definition, float sizeScale, float positionScale) =>
             FacesTheCameraInWorld(definition) || positionScale <= 1e-6f ? sizeScale : sizeScale / positionScale;
+
+        /// <summary>
+        /// The size a parent's particles are drawn at relative to the frame its following children are placed in
+        /// (<see cref="ZoneParticleEmitter.SizeScale"/>, #941): the actor's size scale over its position scale, which the
+        /// frame already applies to the children's offsets. Unlike <see cref="ActorScaledSize"/> it is the same for a
+        /// camera-facing parent, whose own drawn size leaves the frame out.
+        /// </summary>
+        internal static float ChildLayoutScale(float sizeScale, float positionScale) =>
+            positionScale <= 1e-6f ? sizeScale : sizeScale / positionScale;
 
         /// <summary>The uniform scale of a model-to-world transform (<c>EntityRenderer</c>'s size class scale): a basis row's length.</summary>
         internal static float AnchorScale(in Matrix4x4 modelToWorld) => new Vector3(modelToWorld.M11, modelToWorld.M12, modelToWorld.M13).Length();
@@ -3597,6 +3717,8 @@ namespace Gordian.App.Graphics
             // display-space positions (-x, -y, z), so the camera's basis (the billboard basis) at the eye takes them to the
             // world as they are: raw -Y rises on screen (the 70443 sparkles drift up, #192).
             _cameraToWorld = CreateBillboardBasis(camera.Right, camera.Up, camera.Forward) * Matrix4x4.CreateTranslation(camera.Position);
+            _cameraNearClip = camera.NearClip;
+            _cameraFieldOfView = camera.ViewFieldOfView;
             var cameraFrame = new ZoneParticleFrame(Vector3.Zero, dayFraction, daylight, Vector3.UnitZ, dayOfWeek, moonPhase);
             _idleSceneEffects.Clear();
             foreach (var (key, slot) in _sceneEffects)
@@ -3679,6 +3801,7 @@ namespace Gordian.App.Graphics
                     if (emitter.Particles.Count == 0 || !byLayer.TryGetValue(layer, out var meshes)) continue;
                     Matrix4x4 frame;
                     float sortDistance = distance;
+                    float sizeScale = 1f;
                     // A child generator is placed by its parent's attachment and space, not its own header's (#593).
                     var placement = slot.Player.Instance.PlacementOf(emitter.Template);
                     if (SceneEffectPlayer.FollowsCameraPosition(placement))
@@ -3687,16 +3810,60 @@ namespace Gordian.App.Graphics
                     }
                     else if (SceneEffectPlayer.IsCameraSpace(placement))
                     {
-                        frame = _cameraToWorld;
+                        (frame, sizeScale) = CameraSpaceFrame(emitter.Template.Definition, placement, _cameraToWorld, _cameraNearClip, _cameraFieldOfView);
                         sortDistance = 0.0f;
                     }
                     else
                     {
                         frame = DisplayFlip * JointFrame(placement, anchor) * slot.ModelToWorld;
                     }
-                    foreach (var mesh in meshes) _effectDrawList.Add(new EffectDraw(mesh, sortDistance, emitter, frame));
+                    foreach (var mesh in meshes) _effectDrawList.Add(new EffectDraw(mesh, sortDistance, emitter, frame, SizeScale: sizeScale));
                 }
             }
+        }
+
+        /// <summary>
+        /// How far beyond the near plane a camera-space generator nearer than it is moved (<see cref="CameraSpaceFrame"/>).
+        /// </summary>
+        internal const float CameraSpaceNearMargin = 1.5f;
+
+        /// <summary>
+        /// The vertical lens camera-space generators are drawn with, whatever the camera's: retail draws the rank-up banner
+        /// the same size at 40 and 80 degrees (362 and 367 px wide at 1920 x 1080, its lens set with the retail camera
+        /// tool, local LSB, 2026-12-11, #1032), and that size is GordianXI's at the default 57.5 (368 px offscreen, 377 in
+        /// game with the camera posed at 57.5). *Measured* for the banner only.
+        /// </summary>
+        internal const float CameraSpaceFieldOfViewDegrees = Gordian.Engine.Graphics.ViewportCamera.DefaultFieldOfViewDegrees;
+
+        /// <summary>
+        /// The frame a camera-space generator (setup flag 0x04) is drawn in, and the size scale its particles take on top
+        /// of it: <paramref name="cameraToWorld"/>, scaled about the eye.
+        /// <list type="bullet">
+        /// <item>Across the view (x, y) by the camera's lens over <see cref="CameraSpaceFieldOfViewDegrees"/>, so the
+        /// generator covers the same part of the screen whatever the camera's lens (<paramref name="fieldOfView"/>, vertical,
+        /// radians), as retail draws it.</item>
+        /// <item>As a whole, when the generator's base lies nearer than the near plane, to put it
+        /// <see cref="CameraSpaceNearMargin"/> times the near plane away. A uniform scale about the eye leaves the picture
+        /// as it was and changes only the clipping. The rank-up banners of op 0x7D (file 5112 + n: <c>g0r0</c> and the other
+        /// letters) are authored 0.021 in front of the eye, under GordianXI's 0.1 near plane, so they were clipped whole
+        /// (#1032); the blink cards of Port Jeuno 324 (0.3) are not moved.</item>
+        /// </list>
+        /// Particles that face the camera in world space take only their position from the frame
+        /// (<see cref="DrawEmitterParticles"/>), so they get the scale across the view as their size; the others get it
+        /// through the frame. The depth is <paramref name="placement"/>'s, the generator that places
+        /// <paramref name="generator"/> (its parent, for a child-only generator, #593); the billboard is
+        /// <paramref name="generator"/>'s own.
+        /// </summary>
+        internal static (Matrix4x4 Frame, float SizeScale) CameraSpaceFrame(ParticleGeneratorDefinition generator, ParticleGeneratorDefinition placement,
+            Matrix4x4 cameraToWorld, float nearClip, float fieldOfView)
+        {
+            float depth = placement.Setup?.BasePosition.Z ?? 0f;
+            float wanted = nearClip * CameraSpaceNearMargin;
+            float near = depth > 0f && depth < wanted ? wanted / depth : 1f;
+            float lens = MathF.Tan(fieldOfView * 0.5f) / MathF.Tan(CameraSpaceFieldOfViewDegrees * MathF.PI / 360f);
+            float across = near * lens;
+            if (near == 1f && MathF.Abs(lens - 1f) < 1e-5f) return (cameraToWorld, 1f);
+            return (Matrix4x4.CreateScale(across, across, near) * cameraToWorld, FacesTheCameraInWorld(generator) ? across : 1f);
         }
 
         /// <summary>
@@ -3727,7 +3894,7 @@ namespace Gordian.App.Graphics
         /// </summary>
         private void UpdateZoneEmitters(ViewportCamera camera, ZoneEnvironmentSettings environment, float deltaSeconds)
         {
-            _effectWeather = ResolveLayerWeather(_effectSubmeshes, environment.WeatherId ?? "fine");
+            _effectWeather = ResolveZoneEffectWeather(environment.WeatherId ?? "fine");
             // In a voyage zone the emitters are simulated in the scenery's frame, so they see the eye there (#403).
             Vector3 eye = camera.Position, forward = camera.Forward;
             if (!_sceneryTransform.IsIdentity && Matrix4x4.Invert(_sceneryTransform, out var toScenery))
@@ -3864,6 +4031,7 @@ namespace Gordian.App.Graphics
         /// <summary>
         /// True while the floor under the camera belongs to a placement linked to a sub-environment (a cave or interior).
         /// The client picks the viewer's environment from the floor under the camera; re-cast only when the eye moves.
+        /// The sound takes the zone's indoor ambient loop there too (#1026, <see cref="ViewerFloor"/>).
         /// </summary>
         private bool IsViewerInSubEnvironment(Vector3 eye)
         {
@@ -3889,17 +4057,13 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// The weather directory whose generator layers draw for the active weather: the weather itself when the zone
-        /// authors layers for it, otherwise its canonical category (clod, suny, fine, mist).
+        /// The weather set whose sky layers draw for the server's weather: the weather itself when the zone authors a sky for
+        /// it, otherwise the clear set (<see cref="ZoneEnvironmentData.ResolveWeather"/>, #1024).
         /// </summary>
-        private static string ResolveLayerWeather(List<GpuWeatherSkySubmesh> layers, string activeWeather)
-        {
-            foreach (var candidate in layers)
-            {
-                if (candidate.Layer.WeatherIds.Contains(activeWeather)) return activeWeather;
-            }
-            return VanaTime.GetCanonicalWeatherCategory(activeWeather);
-        }
+        private string ResolveZoneWeather(string weather) => LoadedZone?.EnvironmentData?.ResolveWeather(weather) ?? weather;
+
+        /// <summary>The weather whose world effects run (<see cref="ZoneEnvironmentData.ResolveEffectWeather"/>).</summary>
+        private string ResolveZoneEffectWeather(string weather) => LoadedZone?.EnvironmentData?.ResolveEffectWeather(weather) ?? weather;
 
         private static Vector3 EvaluateClockScale(KeyFrameCurve?[]? curves, Vector3 scale, float dayFraction)
         {
@@ -4171,7 +4335,7 @@ namespace Gordian.App.Graphics
         private void DrawDoors(ZoneSceneUniform sceneUniform, BoundingFrustum frustum, ref int draws, ref int visible, ref int culled)
         {
             if (_doorSubmeshes.Count == 0) return;
-            double now = System.Diagnostics.Stopwatch.GetTimestamp() * TimestampSeconds;
+            double now = Gordian.Core.World.SceneClock.Seconds;
             if (World != null) _doorAnimator?.Update(World, now);
 
             foreach (var submesh in _doorSubmeshes)
@@ -4213,6 +4377,10 @@ namespace Gordian.App.Graphics
         private readonly Dictionary<FurnitureModel, ZoneModelCache.SharedModel> _furnitureMeshes = new(ReferenceEqualityComparer.Instance);
         private readonly Dictionary<ushort, System.Threading.Tasks.Task<FurnitureModel?>> _furnitureLoads = new();
 
+        // The furniture's light references in the room on screen (FurnitureLightSet); released with the furniture.
+        private DeviceBuffer? _furnitureLightRefs;
+        private ResourceSet? _furnitureLightSet;
+
         /// <summary>
         /// Draws the furniture as <see cref="DrawDoors"/> draws a leaf: a model's meshes are uploaded once per device, around
         /// their origin, and shared by every window (#585); each piece's place is a per-draw world transform in the scene
@@ -4222,6 +4390,7 @@ namespace Gordian.App.Graphics
         {
             var furniture = Furniture;
             if (furniture == null || furniture.Count == 0) return;
+            var lights = FurnitureLightSet();
             foreach (var piece in furniture)
             {
                 if (GetFurnitureModel(piece.Model, resourceManager) is not { } model) continue;
@@ -4239,7 +4408,7 @@ namespace Gordian.App.Graphics
                     SetPlacedPipeline(ForSubmesh(submesh.IsBlend ? _terrainBlendPipeline : submesh.IsFoliage ? _cutoutPipeline : _pipeline, submesh.NoCull));
                     _commandList.SetGraphicsResourceSet(0, _uploads.PushUniform(_sceneLayout, moved));
                     _commandList.SetGraphicsResourceSet(1, _textureCache.GetOrCreateResourceSet(submesh.TextureName, model.Textures));
-                    _commandList.SetGraphicsResourceSet(2, submesh.LightSet ?? _noLightSet);
+                    _commandList.SetGraphicsResourceSet(2, lights);
                     _commandList.SetVertexBuffer(0, submesh.VertexBuffer);
                     _commandList.SetIndexBuffer(submesh.IndexBuffer, IndexFormat.UInt16);
                     _commandList.DrawIndexed(submesh.IndexCount, 1, submesh.IndexStart, 0, 0);
@@ -4247,6 +4416,37 @@ namespace Gordian.App.Graphics
                     visible++;
                 }
             }
+        }
+
+        /// <summary>
+        /// The point lights furniture takes (#950): the lights the room's own placements reference, the most referenced first,
+        /// at most four. A furniture model carries no light references, and drawn without lights it stood dark grey beside the
+        /// lamp-lit walls (a Mog House room's environment has no sun and a low ambient: its lamp carries it, lighting.md).
+        /// Every room that shows furniture (0x121-0x123, the second floors 0x267-0x26A) has one light, <c>l_01</c> under the
+        /// ceiling, and every lit placement in it references that light, so each piece is lit as the floor and walls round
+        /// it are, as retail draws the Oak Bed. *Inference* from the data and the retail look: no reference says how the
+        /// retail client binds lights to furniture.
+        /// </summary>
+        internal static int[] FurnitureLightSlots(ZoneGeometry? room)
+        {
+            if (room == null) return Array.Empty<int>();
+            var counts = new Dictionary<int, int>();
+            foreach (var group in room.MeshGroups)
+            {
+                foreach (int slot in group.PointLightSlots) counts[slot] = counts.GetValueOrDefault(slot) + 1;
+            }
+            return counts.OrderByDescending(c => c.Value).ThenBy(c => c.Key).Take(4).Select(c => c.Key).ToArray();
+        }
+
+        /// <summary>This renderer's light set for the room's furniture (<see cref="FurnitureLightSlots"/>), made on first use in a room.</summary>
+        private ResourceSet FurnitureLightSet()
+        {
+            if (_furnitureLightSet != null) return _furnitureLightSet;
+            int[] slots = FurnitureLightSlots(LoadedZone);
+            if (slots.Length == 0) return _noLightSet;
+            _furnitureLightRefs = _shared.CreateLightRefsBuffer(slots);
+            _furnitureLightSet = _shared.Device.ResourceFactory.CreateResourceSet(new ResourceSetDescription(_shared.LightLayout, _shared.LightTableBuffer, _furnitureLightRefs));
+            return _furnitureLightSet;
         }
 
         /// <summary>A furnishing's shared GPU copy with this renderer's reference; null while it is being read again.</summary>
@@ -4274,12 +4474,16 @@ namespace Gordian.App.Graphics
             return model;
         }
 
-        /// <summary>Gives back this renderer's furniture references (the models stay on the GPU for other windows).</summary>
+        /// <summary>Gives back this renderer's furniture references (the models stay on the GPU for other windows) and frees its furniture light set.</summary>
         private void ReleaseFurniture()
         {
             foreach (var model in _furnitureMeshes.Values) _shared.ZoneModels.Release(model);
             _furnitureMeshes.Clear();
             _furnitureLoads.Clear();
+            _furnitureLightSet?.Dispose();
+            _furnitureLightRefs?.Dispose();
+            _furnitureLightSet = null;
+            _furnitureLightRefs = null;
         }
 
         /// <summary>The frame's scene uniform set for a zone submesh: its sub-environment's, else the zone's.</summary>

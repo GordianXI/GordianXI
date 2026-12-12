@@ -295,6 +295,27 @@ namespace Gordian.Core.Tests.World
             Assert.Equal(0x016, outboundId);
         }
 
+        /// <summary>
+        /// C2S 0x016 goes out at once by default; an event's request for a missing NPC (<c>sendNow: false</c>) is queued for
+        /// the next regular datagram instead (#986).
+        /// </summary>
+        [Fact]
+        public async Task EntityPacketModule_RequestEntityInfo_FlushesOnlyWhenSentNow()
+        {
+            var sent = new List<(ushort Id, bool HighPriority)>();
+            Task SendCallback(ReadOnlyMemory<byte> mem, bool isHighPriority)
+            {
+                sent.Add(((ushort)(BinaryPrimitives.ReadUInt16LittleEndian(mem.Span) & 0x1FF), isHighPriority));
+                return Task.CompletedTask;
+            }
+            var module = new EntityPacketModule(new WorldState(), new LocalPlayerState(), SendCallback);
+
+            await module.RequestEntityInfoAsync(2000);
+            await module.RequestEntityInfoAsync(2001, sendNow: false);
+
+            Assert.Equal(new[] { ((ushort)0x016, true), ((ushort)0x016, false) }, sent);
+        }
+
         [Fact]
         public void WorldEntity_InterpolatePosition_SmoothlyAdvancesTowardsTarget()
         {

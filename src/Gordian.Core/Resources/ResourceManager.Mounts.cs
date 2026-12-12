@@ -15,7 +15,6 @@ namespace Gordian.Core.Resources
         private readonly ConcurrentDictionary<CharacterRace, (List<AnimationClip> Clips, List<RawMotionRoutine> Routines)?> _mountPacks = new();
         private ConditionalWeakTable<EntityModel, EntityModel> _riders = new();
         private ConditionalWeakTable<EntityModel, ConcurrentDictionary<byte, EntityModel?>> _poseRiders = new();
-        private ConditionalWeakTable<EntityModel, StrongBox<float>> _mountScales = new();
         private readonly ConcurrentDictionary<string, MountSeating.RideData?> _rideData = new();
         private readonly ConcurrentDictionary<string, ActorEffectSet?> _mountEffects = new();
 
@@ -106,17 +105,7 @@ namespace Gordian.Core.Resources
             return rider != null;
         }
 
-        /// <summary>How much the chocobo is scaled under <paramref name="rider"/> (#87, <see cref="MountModels.MountScale"/>), computed once per rider.</summary>
-        public float GetMountScale(EntityModel rider) => _mountScales.GetValue(rider, r => new StrongBox<float>(MountModels.MountScale(r))).Value;
-
-        /// <summary>
-        /// The race factor every mount is scaled by under <paramref name="character"/> (#87 round 7): the chocobo's, the
-        /// <see cref="MountModels.MountScale"/> of its race's chocobo riding pack; 1 for a race without a pack.
-        /// </summary>
-        public float GetRaceMountScale(EntityModel character, CharacterRace race) =>
-            TryGetRiderModel(character, race, out var chocoboRider) && chocoboRider != null ? GetMountScale(chocoboRider) : 1f;
-
-        /// <summary>A mount's ride data (size, pose per race; #87 round 5, <see cref="MountSeating.Read"/>), read once per mount; null for the chocobo.</summary>
+        /// <summary>A mount's ride data (pose and turn per race; #87 round 5, <see cref="MountSeating.Read"/>), read once per mount; null for the chocobo.</summary>
         public MountSeating.RideData? GetRideData(in MountAppearance mount)
         {
             if (!mount.IsMounted || mount.RidesChocobo) return null;
@@ -151,7 +140,6 @@ namespace Gordian.Core.Resources
             _riderHeadRise = new ConditionalWeakTable<EntityModel, StrongBox<float>>();
             _riders = new ConditionalWeakTable<EntityModel, EntityModel>();
             _poseRiders = new ConditionalWeakTable<EntityModel, ConcurrentDictionary<byte, EntityModel?>>();
-            _mountScales = new ConditionalWeakTable<EntityModel, StrongBox<float>>();
         }
     }
 }

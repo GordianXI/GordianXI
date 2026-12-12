@@ -85,5 +85,29 @@ namespace Gordian.Core.Resources.Containers
 
             return source.Slice(header.DataOffset, header.DataSizeBytes);
         }
+
+        /// <summary>
+        /// The sections of directory <paramref name="name"/> of a DAT, its header to its own end section, as a DAT of their
+        /// own; null when the file has no such directory.
+        /// </summary>
+        public static byte[]? DirectorySlice(ReadOnlySpan<byte> dat, string name)
+        {
+            var headers = ReadHeaders(dat);
+            for (int i = 0; i < headers.Count; i++)
+            {
+                if (headers[i].TypeCode != DatSectionType.Directory || headers[i].DatId != name) continue;
+                int depth = 0;
+                for (int j = i; j < headers.Count; j++)
+                {
+                    if (headers[j].TypeCode == DatSectionType.Directory) depth++;
+                    else if (headers[j].TypeCode == DatSectionType.End && --depth == 0)
+                    {
+                        return dat[headers[i].Offset..(headers[j].Offset + headers[j].SizeBytes)].ToArray();
+                    }
+                }
+                return null;
+            }
+            return null;
+        }
     }
 }

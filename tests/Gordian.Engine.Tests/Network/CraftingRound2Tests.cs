@@ -188,6 +188,17 @@ namespace Gordian.Engine.Tests.Network
             Assert.Equal(new[] { "You sell a seashell to the guild.", "The guild could not purchase the full amount. Its stock of that item became full." }, partial);
         }
 
+        /// <summary>#1016: the purchase or sale is retail's pale yellow, as an NPC shop's; the failures and the stock note stay white.</summary>
+        [Fact]
+        public void GuildTransaction_TheTradeIsPaleYellow_TheRestWhite()
+        {
+            var partial = GuildShopLog.TransactionLines(new GuildTransaction(false, 640, 10, -1), id => new ItemRecord { ItemId = id, Name = "Seashell", LogName = "seashell", StackSize = 12 },
+                null, DateTime.Now).ToArray();
+            Assert.Equal(new[] { ChatLogChannel.Echo, ChatLogChannel.System }, partial.Select(l => l.Channel));
+            var failed = GuildShopLog.TransactionLines(new GuildTransaction(true, 0, 0, -3), null, null, DateTime.Now).Single();
+            Assert.Equal(ChatLogChannel.System, failed.Channel);
+        }
+
         [Fact]
         public void GuildList_And_Status_Lines()
         {

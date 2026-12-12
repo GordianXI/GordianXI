@@ -199,6 +199,28 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(NamePlateColor.Dead, NamePlateStyle.Color(pet, NamePlateFlags.None, 1, None, None));
         }
 
+        /// <summary>
+        /// #1022: a KO'd player's name is grey, another player's and your own alike, in a party too (retail on local
+        /// LandSandBoat, Bastok Mines, 2026-12-10); a living one leaving the zone (status 3 with HP) keeps its colour.
+        /// </summary>
+        [Theory]
+        [InlineData(LocalPlayerState.StatusDead, 0, NamePlateColor.Dead)]
+        [InlineData(LocalPlayerState.StatusDeadUnengaged, 0, NamePlateColor.Dead)]
+        [InlineData(LocalPlayerState.StatusDead, 100, NamePlateColor.Player)]
+        [InlineData(0, 0, NamePlateColor.Player)]
+        public void Color_KnockedOutPlayerIsGrey(byte status, byte hpp, NamePlateColor expected)
+        {
+            const uint local = 1;
+            var self = new PlayerEntity(local, 0x400) { Name = "Caliper", AnimationState = status, Hpp = hpp };
+            var other = new PlayerEntity(2, 0x401) { Name = "Fathom", AnimationState = status, Hpp = hpp };
+            var party = new uint[] { local, 2 };
+
+            Assert.Equal(expected, NamePlateStyle.Color(self, NamePlateFlags.None, local, party, party));
+            Assert.Equal(expected, NamePlateStyle.Color(other, NamePlateFlags.None, local, None, None));
+            var partyColour = expected == NamePlateColor.Dead ? NamePlateColor.Dead : NamePlateColor.Party;
+            Assert.Equal(partyColour, NamePlateStyle.Color(other, NamePlateFlags.None, local, party, party));
+        }
+
         [Fact]
         public void Color_ClassifiesMonstersByClaim()
         {

@@ -133,27 +133,6 @@ namespace Gordian.Core.World
         }
 
         /// <summary>
-        /// Maps an authentic 4-character FFXI weather code into one of the four primary authored
-        /// DAT sky environment categories ("fine", "suny", "clod", "mist").
-        /// Protocol specification referenced from LandSandBoat (https://github.com/LandSandBoat/server)
-        /// and xi-tools (https://github.com/vekien/xi-tools).
-        /// </summary>
-        public static string GetCanonicalWeatherCategory(string? weatherId)
-        {
-            if (string.IsNullOrWhiteSpace(weatherId)) return "fine";
-            string w = weatherId.Trim().ToLowerInvariant();
-
-            return w switch
-            {
-                "suny" or "dryw" or "heat" => "suny",
-                "clod" or "rain" or "squl" or "dust" or "sand" or "stom" or
-                "snow" or "bliz" or "thdr" or "bolt" or "dark" or "fogd" => "clod",
-                "mist" => "mist",
-                _ => "fine"
-            };
-        }
-
-        /// <summary>
         /// Computes the authentic Vana'diel moon phase percentage (0% to 100%) for a given Earth UTC date/time.
         /// Protocol specification and 84-day lunar calendar referenced from LandSandBoat (https://github.com/LandSandBoat/server).
         /// </summary>
@@ -189,6 +168,21 @@ namespace Gordian.Core.World
 
             if (daysMod == 42L || daysMod == 0L) return 0;
             return daysMod < 42L ? 1 : 2;
+        }
+
+        /// <summary>The weekday names in <see cref="GetDayOfWeekIndex(DateTime)"/> order.</summary>
+        public static readonly string[] WeekdayNames = { "Firesday", "Earthsday", "Watersday", "Windsday", "Iceday", "Lightningday", "Lightsday", "Darksday" };
+
+        /// <summary>
+        /// The calendar date and time of <paramref name="vanadielSeconds"/> since the epoch: 360-day years from C.E. 886 (the
+        /// epoch, 2002-01-01 Earth), 30-day months, eight weekdays (<see cref="WeekdayNames"/>).
+        /// Calendar referenced from LandSandBoat (https://github.com/LandSandBoat/server).
+        /// </summary>
+        public static (long Year, int Month, int Day, int Weekday, int Hour, int Minute) GetDate(long vanadielSeconds)
+        {
+            long day = vanadielSeconds / SecondsPerVanadielDay;
+            return (day / 360 + 886, (int)(day % 360 / 30) + 1, (int)(day % 30) + 1, (int)(day % 8),
+                (int)(vanadielSeconds % SecondsPerVanadielDay / 3600), (int)(vanadielSeconds % 3600 / 60));
         }
 
         /// <summary>

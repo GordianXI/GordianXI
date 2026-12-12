@@ -33,16 +33,10 @@ namespace Gordian.Engine.Sessions
             Inventory.EquipsetChanged += () => menus.OnEquipSetValidated(Inventory.SnapshotEquipsetValidation());
             Chat.ImportEquipmentSets = folder => Ui.RetailEquipSets.Import(folder, ActionService.EquipmentSets);
 
-            // S2C 0x009 messages the client's short list does not know print from the system message table (MsgStd ids), the
-            // style lock's "Style lock mode enabled." among them (round 1: they printed as "Msg#267").
-            Gordian.Engine.Ui.StandardMessages.TableText = (id, parameters) =>
-            {
-                int[] numbers = Gordian.Engine.Ui.StandardMessages.TryGetNumbers(parameters, out uint first, out uint second)
-                    ? new[] { unchecked((int)first), unchecked((int)second) }
-                    : Array.Empty<int>();
-                var lines = Messages.FormatTableMessage(id, numbers);
-                return lines == null ? null : string.Join(" ", lines).Trim();
-            };
+            // S2C 0x009 messages print from the system message table (MsgStd ids) with their numbers and names, in the
+            // colour the message's code gives: the style lock's "Style lock mode enabled." (round 1: "Msg#267"), "Bevel
+            // examines you." (#1070), "Dice roll! Gauge rolls 347!" (#1065).
+            Gordian.Engine.Ui.StandardMessages.Table = (id, parameters) => Messages.FormatSystemTableMessage(id, parameters);
 
             // The style lock: the server's on / off messages, zone-ins and job changes.
             ChatModule.SystemMessageReceived += message => ActionService.NoteSystemMessage(message.MessageId);

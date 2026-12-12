@@ -538,7 +538,7 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         /// <summary>
-        /// #385 (retail, 2026-11-08): the set prompts are written from the window's top left; No keeps the options, and Esc goes back
+        /// #385 (retail, 2026-11-08): No on a set prompt keeps the options, and Esc goes back
         /// to the set list, closing the options too.
         /// </summary>
         [Fact]
@@ -548,7 +548,7 @@ namespace Gordian.Engine.Tests.Ui
             h.Book.Set(2, new EquipmentSet("Kept").WithPiece(EquipSlotId.Head, EquipmentSetPiece.Item(ContainerId.Inventory, 4, BronzeCap)));
             var options = h.OpenOptions(2);
             h.Choose(StockUiEquipSets.DeleteButton);
-            Assert.True(h.Menus.Top!.PromptTextLeft);
+            Assert.True(h.Menus.Top!.IsPrompt);
             h.Choose(2); // No
             for (int i = 0; i < 50 && !ReferenceEquals(h.Menus.Top, options); i++) await Task.Delay(10, TestContext.Current.CancellationToken);
             Assert.Same(options, h.Menus.Top);
@@ -891,11 +891,13 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(PlayerActionResultKind.Warning, missing.Kind);
             Assert.Contains("Lauan Shield", missing.Message);
             Assert.Empty(h.Sent);
-            foreach (string bad in new[] { "/equipset", "/equipset 0", "/equipset 201", "/equipset x", "/equipset 2" })
+            // Retail: no set, a word and a number out of range are its command error (#1064); an empty set is GordianXI's warning.
+            foreach (string bad in new[] { "/equipset", "/equipset 0", "/equipset 201", "/equipset x" })
             {
                 var result = await h.Service.ExecuteCommandAsync(bad);
-                Assert.Equal(PlayerActionResultKind.Warning, result.Kind);
+                Assert.Equal(PlayerActionResultKind.CommandError, result.Kind);
             }
+            Assert.Equal(PlayerActionResultKind.Warning, (await h.Service.ExecuteCommandAsync("/equipset 2")).Kind);
             Assert.Empty(h.Sent);
         }
 
@@ -923,7 +925,7 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(StyleLockStatus.On, h.Service.StyleLock);
 
             h.Sent.Clear();
-            Assert.Equal(PlayerActionResultKind.Warning, (await h.Service.ExecuteCommandAsync("/lockstyleset 7 loud")).Kind);
+            Assert.Equal(PlayerActionResultKind.CommandError, (await h.Service.ExecuteCommandAsync("/lockstyleset 7 loud")).Kind);
             Assert.Equal(PlayerActionResultKind.Warning, (await h.Service.ExecuteCommandAsync("/lockstyleset 8")).Kind); // empty
             Assert.Empty(h.Sent);
         }

@@ -12,10 +12,11 @@ namespace Gordian.Engine.Ui
     /// (#800) <see cref="AugmentLines"/> marks, line for line, the lines drawn in the augment colour. The first page of an
     /// item with augments carries their footer (<see cref="AugmentFooter"/>: a rank, a craftsmanship, a serial number) at
     /// the bottom right, on a line of its own above the item's own footer when it has one ("&lt;Item Level:119&gt;");
-    /// <see cref="AugmentFooterHighlighted"/> draws it in the highlight colour (a bundle at its top rank).
+    /// <see cref="AugmentFooterHighlighted"/> draws it in the highlight colour (a bundle at its top rank). <see cref="FooterTone"/>
+    /// is the item's own footer's colour (#892: enchanted equipment's, full, pale blue).
     /// </summary>
     public sealed record StockUiItemDescriptionPage(IReadOnlyList<string> Lines, string Footer, bool HasMore, IReadOnlyList<bool>? AugmentLines = null,
-        string AugmentFooter = "", bool AugmentFooterHighlighted = false)
+        string AugmentFooter = "", bool AugmentFooterHighlighted = false, StockUiFooterTone FooterTone = StockUiFooterTone.Plain)
     {
         /// <summary>Whether this is an augment page (the page after the description's that lists the augments).</summary>
         public bool IsAugmentPage => AugmentLines != null;
@@ -88,10 +89,21 @@ namespace Gordian.Engine.Ui
         public const int FirstPageBodyLines = 8, NextPageBodyLines = 9;
 
         /// <summary>
-        /// The text width of the item info windows (366 wide, the text from x 48 to 8 px before the right edge), in layout px:
-        /// every line is wrapped to it.
+        /// The text's left edge in the item info windows, in layout px from the window's left: the pen of every line. Retail on
+        /// local LSB (2026-12-07 and 2026-12-10, #823; both windows at x 16, UI at 1x) starts its text's ink at x 68 where
+        /// GordianXI's 48 started it at 65, the glyphs being the same.
         /// </summary>
-        public const float TextWidth = 366 - 48 - 8;
+        public const float TextX = 51;
+
+        /// <summary>
+        /// The text width of the item info windows (366 wide, the text from <see cref="TextX"/> to 2 px before the right edge),
+        /// in layout px: every line is wrapped to it. Measured with retail's spacing (<c>StockUiLogFont</c>'s retail advances),
+        /// retail keeps a line of 313 px on one line (the Bronze knife's "Lv.1 WAR/THF/PLD/DRK/BRD/RNG/SAM/", its ink to x 378
+        /// of a window at 16-381; the Brewer's escutcheon's 311, the scroll of Dia's and Ferreous's diary's 309) and breaks one
+        /// of 314 (the augment "[2]Elemental weapon skill damage +65%", #800) or 315 (the diary's "war hammer became coated with
+        /// a thick"); local LSB, 2026-12-05 and 2026-12-07, #823. Until #823 the text ran from x 48 to 8 px before the edge, 310 px.
+        /// </summary>
+        public const float TextWidth = 366 - TextX - 2;
 
         /// <summary>The measure used without a font (tests, the Core alone): about 42 characters to a line, the log font's ~7.4 px each.</summary>
         public static readonly Func<string, float> DefaultMeasure = StockUiTextLayout.FixedAdvance(TextWidth / 42f);
@@ -125,25 +137,39 @@ namespace Gordian.Engine.Ui
             "Main", "Sub", "Range", "Ammo", "Head", "Body", "Hands", "Legs", "Feet", "Neck", "Waist", "Ear", "Ear", "Ring", "Ring", "Back",
         };
 
-        /// <summary>Weapon skill names by skill id (LandSandBoat <c>SKILLTYPE</c>), for the weapon line.</summary>
+        /// <summary>
+        /// The weapon line's skill names by skill id (LandSandBoat <c>SKILLTYPE</c>). Retail shortens the instruments ("(String
+        /// Instr.)", "(Wind Instr.)": the Maple harp and the Flute) and calls the fishing skill's rods and bait "(Fishing
+        /// Tackle)" (the Mithran fishing rod, the Little worm; local LSB, 2026-12-10, #823).
+        /// </summary>
         private static readonly Dictionary<byte, string> SkillNames = new()
         {
             [1] = "Hand-to-Hand", [2] = "Dagger", [3] = "Sword", [4] = "Great Sword", [5] = "Axe", [6] = "Great Axe",
             [7] = "Scythe", [8] = "Polearm", [9] = "Katana", [10] = "Great Katana", [11] = "Club", [12] = "Staff",
-            [25] = "Archery", [26] = "Marksmanship", [27] = "Throwing", [41] = "String Instrument", [42] = "Wind Instrument",
-            [45] = "Handbell", [48] = "Fishing",
+            [25] = "Archery", [26] = "Marksmanship", [27] = "Throwing", [41] = "String Instr.", [42] = "Wind Instr.",
+            [45] = "Handbell", [FishingSkill] = "Fishing Tackle",
         };
 
-        /// <summary>The slot and races line: "[Head]All Races"; a weapon names its skill in parentheses.</summary>
+        /// <summary>The fishing skill (LandSandBoat <c>SKILLTYPE</c> 48): rods and bait.</summary>
+        private const byte FishingSkill = 48;
+
+        /// <summary>The first armour slot (Head): the main, sub, range and ammo slots before it are the weapon slots.</summary>
+        private const int FirstArmourSlot = 4;
+
+        /// <summary>
+        /// The slot and races line: "[Head]All Races"; a weapon names its skill in parentheses ("(Dagger)All Races"). An item
+        /// for a weapon slot without a skill names no slot: retail writes a shield, a grip and ammunition with no skill
+        /// ("Joiner's aspis", "Pole grip", "Fire bomblet", "Happy egg") as "All Races" alone (local LSB, 2026-12-07 and
+        /// 2026-12-10, #823).
+        /// </summary>
         public static string SlotLine(ItemRecord record)
         {
             string slot;
             if (record.Skill != 0 && SkillNames.TryGetValue(record.Skill, out var skill)) slot = $"({skill})";
-            else if (record.ShieldSize > 0) slot = "[Shield]";
             else
             {
                 slot = string.Empty;
-                for (int i = 0; i < SlotNames.Length; i++)
+                for (int i = FirstArmourSlot; i < SlotNames.Length; i++)
                 {
                     if (record.CanEquipSlot(i))
                     {
@@ -200,11 +226,13 @@ namespace Gordian.Engine.Ui
         /// The level and jobs line(s): "Lv.71 WAR/PLD/DRK", "All Jobs" when every job may equip it; wrapped to the text
         /// width by <paramref name="measure"/> (<see cref="DefaultMeasure"/> without one). Retail separates the jobs with
         /// "/" and breaks a long list after a slash, which stays at the end of the line ("Lv.71 WAR/BLM/RDM/THF/PLD/DRK/",
-        /// then "BST/BRD/...", round 1 of the 2026-10-24 test, image-11, #448).
+        /// then "BST/BRD/...", round 1 of the 2026-10-24 test, image-11, #448). Fishing tackle has none: retail leaves "Lv.1
+        /// All Jobs" off the rods and bait (the Lu Shang's and Ebisu fishing rods, the Slice of bluetail, the Little worm) and
+        /// only those, keeping it on other level-1, every-job equipment (local LSB, 2026-12-07, #823).
         /// </summary>
         public static List<string> LevelLines(ItemRecord record, Func<string, float>? measure = null)
         {
-            if (record.Level == 0 || record.Level == ushort.MaxValue || record.JobsMask == 0) return new List<string>();
+            if (record.Level == 0 || record.Level == ushort.MaxValue || record.JobsMask == 0 || record.Skill == FishingSkill) return new List<string>();
             measure ??= FontMeasure ?? DefaultMeasure;
             const uint allJobs = 0x7FFFFE; // jobs 1-22
             string level = string.Create(CultureInfo.InvariantCulture, $"Lv.{record.Level}");
@@ -269,25 +297,32 @@ namespace Gordian.Engine.Ui
             bool equipment = StockUiItems.IsEquipment(record);
             string slotLine = equipment ? SlotLine(record) : string.Empty;
             var body = StockUiTextLayout.Wrap(record.Description, measure, TextWidth);
+            // Equipment with no description keeps an empty line for it: retail draws the Maple harp and the Flute (both with an
+            // empty description) as the name, the slot line, a blank line and "Lv.1 BRD" (local LSB, 2026-12-10, #823).
+            if (equipment && body.Count == 0) body.Add(string.Empty);
             var level = equipment ? LevelLines(record, measure) : new List<string>();
             string footer = Footer(record);
+            var tone = StockUiItems.IsUsableEquipment(record) ? StockUiFooterTone.FullCharges : StockUiFooterTone.Plain;
             // The augment footer goes on the first page; beside the item's own footer it takes a line, and the page a line less
             // of the description (retail's Nyame helm: seven lines, "<Type:B/Rank:10[15]/NextRP:11200>", "<Item Level:119>").
             bool augmentLine = StockUiItemDescriptionPage.TakesOwnLine(augments.Footer, footer);
+            // A job list that wraps takes its further lines from the first page's description, so the page stays within the
+            // tallest window (PROVISIONAL: retail not seen with a full first page and a wrapped job list).
+            int firstPageBody = FirstPageBodyLines - (augmentLine ? 1 : 0) - Math.Max(0, level.Count - 1);
 
             var pages = new List<StockUiItemDescriptionPage>();
             int at = 0;
             bool first = true;
             do
             {
-                int take = Math.Min(body.Count - at, first ? FirstPageBodyLines - (augmentLine ? 1 : 0) : NextPageBodyLines);
+                int take = Math.Min(body.Count - at, first ? firstPageBody : NextPageBodyLines);
                 var lines = new List<string>(MaxLines) { name };
                 if (slotLine.Length > 0) lines.Add(slotLine);
                 lines.AddRange(body.GetRange(at, take));
                 at += take;
                 if (first) lines.AddRange(level);
                 pages.Add(new StockUiItemDescriptionPage(lines, footer, at < body.Count,
-                    AugmentFooter: first ? augments.Footer : string.Empty, AugmentFooterHighlighted: first && augments.FooterHighlighted));
+                    AugmentFooter: first ? augments.Footer : string.Empty, AugmentFooterHighlighted: first && augments.FooterHighlighted, FooterTone: tone));
                 first = false;
             }
             while (at < body.Count);
@@ -307,7 +342,7 @@ namespace Gordian.Engine.Ui
                     tints.Add(augments.Lines[i].Augment);
                 }
                 // The augment page keeps the item's own footer (retail's Nyame helm: "<Item Level:119>" under its augments).
-                pages.Add(new StockUiItemDescriptionPage(lines, footer, false, tints));
+                pages.Add(new StockUiItemDescriptionPage(lines, footer, false, tints, FooterTone: tone));
             }
             // With an augment page the pages turn round, and retail draws the arrow on every page.
             if (augments.Lines.Count > 0)

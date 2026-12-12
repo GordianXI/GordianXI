@@ -79,10 +79,16 @@ namespace Gordian.Engine.Tests.Events
                 Gordian.Engine.Input.InputProfile.CreateCompact(), parser.World, parser.LocalPlayer) { Chat = chat, Events = events };
 
             parser.Progression.StartEvent(Actor, 0x60, 0, 155, 0);
+            events.Tick(Frame);
             locomotion.Update(Frame);
             Assert.True(events.IsActive);
             chat.Input.Open();
-            for (int i = 0; i < 90 && events.IsActive; i++) locomotion.Update(Frame);
+            // The game step, then the input tick, as the App runs them (#964).
+            for (int i = 0; i < 90 && events.IsActive; i++)
+            {
+                events.Tick(Frame);
+                locomotion.Update(Frame);
+            }
             Assert.True(chat.Input.IsOpen);
             Assert.False(events.IsActive);
         }

@@ -258,6 +258,25 @@ namespace Gordian.Engine.Tests.Macros
         }
 
         [Fact]
+        public void EditorField_ConfirmPicksTheMenusRowBeforeMovingOn()
+        {
+            // The macro editor's fields go on to the field below on Enter / Confirm (#1081); with the menu open, Confirm (the
+            // gamepad's) picks the row first, as Enter does.
+            var field = new StockUiTextField();
+            int step = int.MinValue;
+            field.OpenRich(new ChatText(string.Empty), MacroLibrary.MaxLineLength, MacroLibrary.PhraseLength, Catalog("Stone", "Stoneskin"),
+                (_, s) => step = s, enterStep: 1);
+            field.InsertText("Sto");
+            field.HandleKey(GordianKey.Tab, InputModifiers.None);
+            field.Confirm();
+            Assert.True(field.IsOpen);
+            Assert.Equal("Stone", field.Text);
+            field.Confirm();
+            Assert.False(field.IsOpen);
+            Assert.Equal(1, step);
+        }
+
+        [Fact]
         public void PlainField_TakesNoPhrases()
         {
             var field = new StockUiTextField();

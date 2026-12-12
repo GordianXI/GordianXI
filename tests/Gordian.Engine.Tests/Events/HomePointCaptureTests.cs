@@ -62,7 +62,9 @@ namespace Gordian.Engine.Tests.Events
                     var query = host.Queries[answered];
                     var message = dialog.GetMessage(query.Message)!;
                     var context = new SimpleMessageContext(Enumerable.Range(0, 40).Select(zone.GetMessageParameter).ToArray());
-                    var (comments, choices) = EventMessageFormatter.FormatQuery(message, context);
+                    var (richComments, options) = EventMessageFormatter.FormatQueryOptions(message, context);
+                    var comments = richComments.Select(c => c.Text).ToList();
+                    var choices = options.Select(o => o.Text.Text).ToList();
                     foreach (var call in host.MapCalls.Skip(mapLogged)) _output.WriteLine($"   map: {call}");
                     mapLogged = host.MapCalls.Count;
                     _output.WriteLine($"query {query.Message} default {query.Default} hidden 0x{query.Hidden:X}: {string.Join(" | ", comments)}");

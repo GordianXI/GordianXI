@@ -2,7 +2,6 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
-using Gordian.Core.World;
 
 namespace Gordian.Core.Resources.Graphics
 {
@@ -136,6 +135,8 @@ namespace Gordian.Core.Resources.Graphics
         private readonly Dictionary<string, ParticleGeneratorDefinition> _particleGenerators =
             new(StringComparer.OrdinalIgnoreCase);
         private readonly List<WeatherSkyLayer> _weatherSkyLayers = new();
+        private readonly HashSet<string> _effectWeathers = new(StringComparer.OrdinalIgnoreCase);
+        private HashSet<string>? _skyWeathers;
 
         public IReadOnlyDictionary<string, List<EnvironmentKeyframe>> WeatherKeyframes => _weatherKeyframes;
         public IReadOnlyDictionary<string, KeyFrameCurve> KeyFrameCurves => _keyFrameCurves;
@@ -157,7 +158,52 @@ namespace Gordian.Core.Resources.Graphics
         /// </summary>
         public IEnumerable<string> SubEnvironmentIds => _subEnvironments.Keys;
 
-        public void AddKeyframe(string weather, EnvironmentKeyframe keyframe) => Add(_weatherKeyframes, weather, keyframe);
+        public void AddKeyframe(string weather, EnvironmentKeyframe keyframe)
+        {
+            Add(_weatherKeyframes, weather, keyframe);
+            _skyWeathers = null;
+        }
+
+        /// <summary>Records that the zone's weather directory <paramref name="weather"/> holds world effects (rain, birds, sea glints).</summary>
+        public void AddEffectWeather(string weather)
+        {
+            if (!string.IsNullOrEmpty(weather)) _effectWeathers.Add(weather);
+        }
+
+        /// <summary>
+        /// The weather set whose sky and lighting the zone shows for the server's <paramref name="weather"/>: the weather
+        /// itself when the zone authors a sky for it (0x2F keyframes or sky layers), otherwise the clear set <c>fine</c>, and
+        /// for a zone without one the first of <c>suny</c>, <c>clod</c> and <c>mist</c> it has (#1024). A rain day in West
+        /// Ronfaure, which has no <c>rain</c> directory, shows retail's blue sky (local LSB, 2026-12-10: <c>!setweather 6</c>,
+        /// 7 and 15 in West Ronfaure and Pashhow Marshlands beside the retail client, 30-90 s after each change).
+        /// </summary>
+        public string ResolveWeather(string? weather)
+        {
+            var authored = _skyWeathers ??= CollectSkyWeathers();
+            if (!string.IsNullOrEmpty(weather) && authored.Contains(weather)) return weather;
+            foreach (var fallback in FairFallback)
+            {
+                if (authored.Contains(fallback)) return fallback;
+            }
+            return weather ?? "fine";
+        }
+
+        /// <summary>
+        /// The weather whose world effects run: the weather itself when the zone has effects for it (Pashhow's wind gusts,
+        /// whose directory has no sky), otherwise the sky's set (<see cref="ResolveWeather"/>).
+        /// </summary>
+        public string ResolveEffectWeather(string? weather) =>
+            !string.IsNullOrEmpty(weather) && _effectWeathers.Contains(weather) ? weather : ResolveWeather(weather);
+
+        private HashSet<string> CollectSkyWeathers()
+        {
+            var authored = new HashSet<string>(_weatherKeyframes.Keys, StringComparer.OrdinalIgnoreCase);
+            foreach (var layer in _weatherSkyLayers)
+            {
+                authored.UnionWith(layer.WeatherIds);
+            }
+            return authored;
+        }
 
         /// <summary>
         /// Adds a keyframe of sub-environment <paramref name="environmentId"/> (a <c>ev??</c> directory) for a weather.
@@ -218,15 +264,17 @@ namespace Gordian.Core.Resources.Graphics
             if (layer != null)
             {
                 _weatherSkyLayers.Add(layer);
+                _skyWeathers = null;
             }
         }
 
         /// <summary>
-        /// Interpolates lighting, fog, and sky dome slices for the given time of day (in hours, e.g. 14.5 for 2:30 PM).
+        /// Interpolates lighting, fog, and sky dome slices for the given time of day (in hours, e.g. 14.5 for 2:30 PM), from
+        /// the keyframes of <see cref="ResolveWeather"/>'s directory for <paramref name="weather"/>.
         /// An indoor zone (see <see cref="IsIndoorOnly"/>) ignores the weather and keeps its fair-weather keyframes.
         /// </summary>
         public EnvironmentKeyframe? Interpolate(float timeOfDayHours, string? weather = null) =>
-            Interpolate(_weatherKeyframes, timeOfDayHours, IsIndoorOnly ? null : weather, null);
+            Interpolate(_weatherKeyframes, timeOfDayHours, IsIndoorOnly ? null : ResolveWeather(weather), null);
 
         /// <summary>
         /// True when every weather keyframe carries the indoor flag (a dungeon, a Mog House room, a stage zone). Such a
@@ -249,8 +297,7 @@ namespace Gordian.Core.Resources.Graphics
             }
         }
 
-        private static readonly string[] CloudyFallback = ["clod", "mist", "fine", "suny", "weat", "default"];
-        private static readonly string[] MistyFallback = ["mist", "clod", "fine", "suny", "weat", "default"];
+        /// <summary>The sets a weather the zone does not author falls back to, in order (#1024).</summary>
         private static readonly string[] FairFallback = ["fine", "suny", "clod", "mist", "weat", "default"];
 
         private static EnvironmentKeyframe? Interpolate(Dictionary<string, List<EnvironmentKeyframe>> source, float timeOfDayHours, string? weather,
@@ -262,28 +309,12 @@ namespace Gordian.Core.Resources.Graphics
             if (!string.IsNullOrEmpty(weather))
             {
                 source.TryGetValue(weather, out frames);
-                if (frames == null || frames.Count == 0)
-                {
-                    string canonical = VanaTime.GetCanonicalWeatherCategory(weather);
-                    if (!string.Equals(canonical, weather, StringComparison.OrdinalIgnoreCase))
-                    {
-                        source.TryGetValue(canonical, out frames);
-                    }
-                }
             }
 
             if (frames == null || frames.Count == 0)
             {
-                // Fallback: If requested weather maps to an overcast or foggy category, prioritize "clod" or "mist"
-                // before "fine" so stormy weathers receive dark overcast lighting and fog instead of sunny daylight.
-                string canonical = VanaTime.GetCanonicalWeatherCategory(weather);
-                string[] fallbackOrder = string.Equals(canonical, "clod", StringComparison.OrdinalIgnoreCase)
-                    ? CloudyFallback
-                    : string.Equals(canonical, "mist", StringComparison.OrdinalIgnoreCase)
-                        ? MistyFallback
-                        : FairFallback;
-
-                foreach (var pref in fallbackOrder)
+                // A weather with no keyframes of its own takes the clear set's, as retail does (#1024).
+                foreach (var pref in FairFallback)
                 {
                     if (source.TryGetValue(pref, out frames) && frames.Count > 0)
                     {

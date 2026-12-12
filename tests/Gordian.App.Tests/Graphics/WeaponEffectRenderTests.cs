@@ -30,9 +30,14 @@ namespace Gordian.App.Tests.Graphics
         private static readonly ushort[] Afterglow = { 546, 555, 573, 833, 918 };
         private const ushort PlainWeapon = 319;
 
-        private static PlayerEntity Holder(uint id, ushort mainModel, float x)
+        // The bodies' animation clock: one 60 fps frame per render, whatever the machine's load. On the wall clock a slow run
+        // posed the plain and glowing holders apart, and the pose difference counted as glow over a body (#855).
+        private readonly FixedAnimationClock _clock = new();
+
+        private PlayerEntity Holder(uint id, ushort mainModel, float x)
         {
             var player = new PlayerEntity(id, (ushort)(id & 0x3FF)) { Hpp = 100, KeepsEventHeight = true };
+            _clock.Attach(player);
             player.Appearance.GrapIdTable[0] = (ushort)((1 << 8) | 1);
             player.Appearance.GrapIdTable[6] = (ushort)(0x6000 | mainModel);
             player.EventPose = new EventPose(new Vector3(x, -8.2f, 9f), 0f, 0f);
@@ -82,7 +87,11 @@ namespace Gordian.App.Tests.Graphics
                     foreach (var e in drawn) rm.TryLoadEntityModel(e, out _);
                     // Drawn as they are, not fading in as newly seen entities do (#575).
                     renderer.EntityRenderer!.ShowWithoutFadeIn();
-                    for (int i = 0; i < frames; i++) renderer.Render(camera, env, 1 / 60f, Width, Height, entities: drawn, resourceManager: rm, present: false, targetFramebuffer: fb);
+                    for (int i = 0; i < frames; i++)
+                    {
+                        _clock.Advance(1 / 60f);
+                        renderer.Render(camera, env, 1 / 60f, Width, Height, entities: drawn, resourceManager: rm, present: false, targetFramebuffer: fb);
+                    }
                     cl.Begin(); cl.CopyTexture(rtColor, staging); cl.End(); gd.SubmitCommands(cl); gd.WaitForIdle();
                     var map = gd.Map(staging, NeoVeldrid.MapMode.Read);
                     var rgba = new byte[Width * Height * 4];
@@ -150,9 +159,12 @@ namespace Gordian.App.Tests.Graphics
                 // Every holder glows; the colour leans to its family: Relic white, Mythic blue, Empyrean red, Ergon green,
                 // Prime purple (red and blue over green).
                 for (int c = 0; c < columns; c++) Assert.True(changed[c] > 30, $"model {Afterglow[c]} should glow ({changed[c]} pixels)");
-                // The generators' z offset (+0.2, op 0x30) keeps the glow behind its wearer: drawn in front, as before #8 round
-                // 2, 32 % of the glow lay over the bodies (477 of 1,495 pixels); pushed back, 23 % (299 of 1,273), at the rim.
-                Assert.True(overBody < glowPixels * 0.28f, $"the wearers should cover their glow ({overBody} of {glowPixels} pixels on a body)");
+                // The generators' z offset (+0.2, op 0x30) keeps the glow behind its wearer, so only the rim the particles
+                // overhang lies over a body. With the bodies on a fixed 60 fps clock the share is the same every run: pushed back
+                // 27.3 % on D3D11 (327 of 1,196), drawn in front (no push) 31.9 % (412 of 1,293), 2026-12-11. The limit sits
+                // between them. The earlier spread (28-35 %, limits 28, 30.5 and 32 %) came from the wall-clock frame claim posing
+                // the plain and glowing holders apart under load; 32 % also let a glow drawn in front pass (#855).
+                Assert.True(overBody < glowPixels * 0.295f, $"the wearers should cover their glow ({overBody} of {glowPixels} pixels on a body)");
                 Vector3 Mean(int c) => added[c] / changed[c];
                 Assert.True(Mean(1).Z > Mean(1).X, $"Mythic should be blue: {Mean(1)}");
                 Assert.True(Mean(2).X > Mean(2).Y * 1.3f && Mean(2).X > Mean(2).Z * 1.3f, $"Empyrean should be red: {Mean(2)}");

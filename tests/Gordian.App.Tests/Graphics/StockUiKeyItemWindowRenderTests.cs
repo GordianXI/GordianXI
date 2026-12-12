@@ -170,9 +170,8 @@ namespace Gordian.App.Tests.Graphics
                 Assert.True(screen.Resources.TryGetString(DMsgCategory.MenuMessages, id, out var text));
                 var prompt = menus.OpenYesNo(text, defaultYes: false, _ => { });
                 Assert.NotNull(prompt);
-                // Written upright from the top left and wrapped there, as the options' Confirm opens them (#385, retail 2026-11-08).
-                prompt!.PromptTextLeft = true;
-                var f = prompt.Menu.Frame;
+                // Written upright from the top left and wrapped there, as every prompt is (#385, retail 2026-11-08; #1023).
+                var f = prompt!.Menu.Frame;
                 var at = StockUiLayout.Place(f.Anchor, f.X, f.Y, f.Width, f.Height, 1, screen.Width, screen.Height);
                 byte[] shot = screen.Render(r => StockUiMenuWindow.Draw(r, screen.Library, screen.Font, prompt, at, 0, logFont: screen.LogFont, screen: layout), $"gpu_set_prompt_{id}.png");
                 Assert.False(SpillsRight(screen, shot, at, f), $"prompt {id} runs out of its window");

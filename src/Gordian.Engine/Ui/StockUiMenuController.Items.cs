@@ -99,8 +99,21 @@ namespace Gordian.Engine.Ui
         /// <summary>Whether the Equipment grid has its item list open over it (the list then takes the cursor and the description).</summary>
         public bool IsListOpen => ItemOwner?.HasChild(this, m => m.IsItemList) == true;
 
-        /// <summary>Whether a Use / Drop window is open over this item list (retail then shows the description right under the list).</summary>
-        public bool HasItemActionOver => ItemOwner?.HasChild(this, m => m.ItemAction != null) == true;
+        /// <summary>
+        /// The main menu's Items list, its options and Use / Drop draw no cursor while a window over them takes input: no
+        /// pointer, and on the list no slot box or highlight bar either (retail on local LSB, 2026-12-11, #1090). The
+        /// Equipment window's list under its storage choice shows none either (#1091, same day).
+        /// </summary>
+        public bool HidesItemCursor =>
+            (ItemListKind == StockUiItemListKind.Items || (IsItemOptions || ItemAction != null) && Parent is { ItemListKind: StockUiItemListKind.Items }
+                || ItemListKind == StockUiItemListKind.Equipment && EquipSetNumber == 0)
+            && ItemOwner is { } owner && !ReferenceEquals(owner.Top, this);
+
+        /// <summary>
+        /// The options under Auto's question show no chosen option either: Auto goes back to its plain look (retail on local
+        /// LSB, 2026-12-11, #1090). Use / Drop under Drop's question keeps Drop's orange.
+        /// </summary>
+        public bool HidesItemSelection => IsItemOptions && ItemOwner?.HasChild(this, m => m.IsSortConfirm) == true;
 
         /// <summary>The help bar this window draws: only the item list or grid nearest the top of the stack draws one.</summary>
         public StockUiItemHelpBar? ItemHelpBar => ItemOwner?.ItemHelpBarFor(this);
@@ -115,6 +128,12 @@ namespace Gordian.Engine.Ui
         /// <summary>The item worn in the slot a grid button shows (0 when empty or not the Equipment grid).</summary>
         public ushort EquippedItemIn(int buttonId) => IsEquipment ? WornPiece(buttonId).ItemId : (ushort)0;
 
+        /// <summary>
+        /// The Mog Wardrobe the item worn in a grid button's slot is worn from (1-8, drawn at its icon's top right), or 0 for one
+        /// worn from the inventory, an empty slot or another window (#1091, retail on local LSB 2026-12-11).
+        /// </summary>
+        public int WornWardrobeIn(int buttonId) => IsEquipment && WornPiece(buttonId) is { ItemId: not 0 } worn ? StockUiItems.WardrobeNumber(worn.Container) : 0;
+
         /// <summary>The item worn in the slot a grid button shows, and where it is (none when empty).</summary>
         private DescribedInstance WornPiece(int buttonId) =>
             StockUiCheck.TryGetSlot(buttonId, out var slot) && StockUiItems.EquippedItem(Inventory, slot) is { } worn
@@ -124,7 +143,8 @@ namespace Gordian.Engine.Ui
         /// <summary>
         /// The item whose description the window shows in the item info window (#418: one source for every window that has
         /// one, <see cref="Described"/>): an item list's row under the cursor, the Equipment, Equipment Sets, mannequin, synthesis
-        /// or trade grid's slot, the check window's slot, the Treasure Pool's, shop's or Auction House's row; 0 for none.
+        /// or trade grid's slot, the check window's slot, the Treasure Pool's, shop's or Auction House's row, an event query's
+        /// option that names an item, or the item an event shows (<see cref="EventItem"/>); 0 for none.
         /// </summary>
         public ushort DescribedItem => Described().ItemId;
 
@@ -185,6 +205,13 @@ namespace Gordian.Engine.Ui
                     ? new(check.Info.ItemIn(checkedSlot), DescribedOrigin.Checked, Slot: (byte)checkedSlot)
                     : default;
             }
+            if (IsQuery)
+            {
+                // An event query's option that names an item (the Sparks exchange's rows, #1033); 0 for the others.
+                int index = EntryIndex(button);
+                return new(index >= 0 && index < QueryOptions.Count ? QueryOptions[index].ItemId : (ushort)0);
+            }
+            if (EventItem != 0) return new(EventItem);
             return new(IsTreasureList ? SelectedTreasureRow?.ItemId ?? 0
                 : IsShopList ? SelectedShopRow?.ItemId ?? 0
                 : IsAuctionList ? SelectedAuctionRow?.ItemId ?? 0
@@ -275,21 +302,32 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// The live footer of the described enchanted equipment (<see cref="StockUiItems.UseFooter"/>: charges left and the
-        /// countdown), for an item list's row or the Equipment grid's slot; null for anything else (the page's own footer).
+        /// countdown) and its colour by the charges left (#892), for an item list's row or the Equipment grid's slot; null for
+        /// anything else (the page's own footer).
         /// </summary>
-        public string? DescribedUseFooter(DateTime utcNow)
+        public StockUiUseFooter? DescribedUseFooter(DateTime utcNow)
         {
             if (IsItemList)
             {
                 if (SelectedItemRow is not { IsStorageOptions: false, UsableWhileWorn: true } row || ItemLookup?.Invoke(row.ItemId) is not { } known) return null;
-                return StockUiItems.UseFooter(known, row.ChargesLeft, row.UseReadyAtUtc, utcNow, row.Equipped);
+                return new StockUiUseFooter(StockUiItems.UseFooter(known, row.ChargesLeft, row.UseReadyAtUtc, utcNow, row.Equipped),
+                    StockUiItems.UseFooterTone(known, row.ChargesLeft));
             }
             if (!IsEquipment || !StockUiCheck.TryGetSlot(SelectedButtonId, out var slot) || Inventory is not { } inventory) return null;
             if (StockUiItems.EquippedItem(inventory, slot) is not { } item || ItemLookup?.Invoke(item.ItemId) is not { } record
                 || StockUiItems.IsUsable(record) || !StockUiItems.IsUsableEquipment(record)) return null;
             var ready = StockUiItems.UsableAtUtc(record, item.ExtData, inventory.GetEquippedAtUtc(slot), utcNow, ItemOwner?.Clock);
-            return StockUiItems.UseFooter(record, StockUiItems.ChargesLeft(record, item.ExtData), ready, utcNow);
+            int charges = StockUiItems.ChargesLeft(record, item.ExtData);
+            return new StockUiUseFooter(StockUiItems.UseFooter(record, charges, ready, utcNow), StockUiItems.UseFooterTone(record, charges));
         }
+
+        /// <summary>
+        /// Whether <see cref="DescribedItem"/> is one we wear: an item list's equipped row, or the Equipment grid's slot. Retail
+        /// draws its name green in the item info window (#892: the Chocobo beret and Chrono bullet, local LSB, 2026-12-07).
+        /// </summary>
+        public bool DescribedItemWorn =>
+            IsItemList ? SelectedItemRow is { IsStorageOptions: false, Equipped: true }
+            : IsEquipment && DescribedItem != 0;
 
         /// <summary>
         /// The description pages built for one item, its extra data and the font measure they were wrapped with
@@ -307,6 +345,9 @@ namespace Gordian.Engine.Ui
         /// <summary>
         /// The description pages of <see cref="DescribedItem"/> (empty without an item or its record), its augment page last
         /// (#800), built once per item and extra data (and again when the HUD's font measure arrives) rather than on every read.
+        /// An item <see cref="ItemLookup"/> has no record for stays empty until the item changes: the lookup is fixed for the
+        /// window's life and reads the install's item tables, so its answer for an id does not change. Until #863 an empty
+        /// build was rebuilt on every read, which the item info windows do every frame.
         /// </summary>
         public IReadOnlyList<StockUiItemDescriptionPage> DescriptionPages => CurrentDescription().Pages;
 
@@ -318,8 +359,7 @@ namespace Gordian.Engine.Ui
             var extData = ExtDataOf(described);
             var measure = StockUiItemDescription.FontMeasure;
             var build = _descriptionBuild;
-            if (build == null || build.ItemId != id || build.ExtData != extData || !ReferenceEquals(build.Measure, measure)
-                || (id != 0 && build.Pages.Count == 0))
+            if (build == null || build.ItemId != id || build.ExtData != extData || !ReferenceEquals(build.Measure, measure))
             {
                 // Two threads may build at once; each builds from what it read and publishes in one write, so the later write
                 // wins and is whole.
@@ -409,11 +449,18 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Starts the sub-target cursor (retail's &lt;st&gt;) for an item that can be used on others (the maintainer's retail
-        /// check, 2026-10-11: a Potion goes to the sub-target cursor). Arguments: the row (container, slot) and the item's
-        /// valid targets; true when the cursor started (the menus then close). Without it, <see cref="ItemUseTarget"/> picks
-        /// the target.
+        /// check, 2026-10-11: a Potion goes to the sub-target cursor). Arguments: the row (container, slot), the item's
+        /// valid targets and the help bar's line under "Items" (<see cref="ItemSubTargetHelp"/>); true when the cursor
+        /// started (the menus then close). Without it, <see cref="ItemUseTarget"/> picks the target.
         /// </summary>
-        public Func<StockUiItemRow, ushort, bool>? ItemSubTarget { get; set; }
+        public Func<StockUiItemRow, ushort, string, bool>? ItemSubTarget { get; set; }
+
+        /// <summary>
+        /// The help bar's line over an item's sub-target cursor: "Select target to use item on." (help 4) from the main menu's
+        /// Items, none from the command menu's (retail on local LSB, 2026-12-11, #1090: "Items" over an empty line).
+        /// </summary>
+        private string ItemSubTargetHelp(StockUiOpenMenu list) => list.ItemListKind == StockUiItemListKind.Usable ? string.Empty
+            : MenuHelpText?.Invoke(StockUiItems.HelpSelectTargetToUseItem) is { Length: > 0 } line ? line : StockUiItems.SelectTargetToUseItem;
 
         /// <summary>The main job and level the Equipment list checks items against.</summary>
         public Func<StockUiEquipCharacter>? EquipCharacter { get; set; }
@@ -432,6 +479,12 @@ namespace Gordian.Engine.Ui
 
         /// <summary>The client's own order of a container's items (auto / manual sort), as slots; kept for the session.</summary>
         private readonly Dictionary<ContainerId, List<byte>> _itemOrder = new();
+
+        /// <summary>
+        /// Where the main menu Items list's options last had the cursor: they open there again, after closing the Items window
+        /// too (retail on local LSB, 2026-12-11, #1090).
+        /// </summary>
+        private int _lastItemOptionsButton = StockUiItems.AutoSortButton;
 
         /// <summary>The Equipment grid's last slot and the Items list's last place, remembered as retail keeps the cursor.</summary>
         private int _lastEquipButton = 1;
@@ -506,7 +559,7 @@ namespace Gordian.Engine.Ui
             grid.SelectedButtonId = definition.FindButton(_lastEquipButton) != null ? _lastEquipButton : FirstSelectable(definition);
             lock (_sync)
             {
-                grid.CompanionRows = StockUiItems.EquipRows(Inventory, grid.EquipContainer, null, ItemLookup, Character());
+                grid.CompanionRows = StockUiItems.EquipRows(Inventory, grid.EquipContainer, null, ItemLookup, Character(), SortType);
                 PushOpen(grid);
             }
             Changed?.Invoke();
@@ -630,13 +683,12 @@ namespace Gordian.Engine.Ui
             var rows = menu.ItemListKind switch
             {
                 StockUiItemListKind.Equipment when menu.EquipSetNumber > 0 => StockUiEquipSets.SetRows(Inventory, menu.ItemContainer, menu.ItemEquipSlot, ItemLookup, MenuMessageText),
-                StockUiItemListKind.Equipment => StockUiItems.EquipRows(Inventory, menu.ItemContainer, menu.ItemEquipSlot, ItemLookup, Character()),
+                StockUiItemListKind.Equipment => StockUiItems.EquipRows(Inventory, menu.ItemContainer, menu.ItemEquipSlot, ItemLookup, Character(), SortType),
                 StockUiItemListKind.Usable => CommandMenuRows(),
                 StockUiItemListKind.Crystals => StockUiSynthesis.CrystalRows(OrderedRows(ContainerId.Inventory)),
                 StockUiItemListKind.SynthesisMaterials when menu.Parent is { IsSynthesisGrid: true } grid =>
                     StockUiSynthesis.MaterialRows(OrderedRows(ContainerId.Inventory), grid.SynthesisCrystal, grid.SynthesisSlots),
                 StockUiItemListKind.SynthesisHistory => StockUiSynthesis.HistoryRows(HistoryEntries(), ItemLookup),
-                StockUiItemListKind.GuildSell => StockUiGuildShop.InventoryRows(Inventory?.SnapshotGuildSellList() ?? Array.Empty<GuildItemEntry>(), OrderedRows(ContainerId.Inventory)),
                 StockUiItemListKind.AuctionSell => AuctionSellRows(),
                 StockUiItemListKind.Picker when menu.Picker is { } picker => picker.Rows(OrderedRows(ContainerId.Inventory)),
                 StockUiItemListKind.Items when menu.ItemContainer == ContainerId.Inventory => WithTemporaryItems(OrderedRows(ContainerId.Inventory), usableOnly: false),
@@ -703,7 +755,7 @@ namespace Gordian.Engine.Ui
                     }
                     else if (menu.IsEquipment)
                     {
-                        menu.CompanionRows = StockUiItems.EquipRows(Inventory, menu.EquipContainer, null, ItemLookup, Character());
+                        menu.CompanionRows = StockUiItems.EquipRows(Inventory, menu.EquipContainer, null, ItemLookup, Character(), SortType);
                         changed = true;
                     }
                     else if (menu.Mannequin is { } mannequin)
@@ -739,11 +791,12 @@ namespace Gordian.Engine.Ui
             else if (changed) Changed?.Invoke();
         }
 
-        /// <summary>Remembers where an item window's cursor was (the Items list's place, the Equipment grid's slot).</summary>
+        /// <summary>Remembers where an item window's cursor was (the Items list's place, its options' choice, the Equipment grid's slot).</summary>
         private void RememberItemWindow(StockUiOpenMenu menu)
         {
             if (menu.IsEquipment) _lastEquipButton = menu.SelectedButtonId;
             else if (menu.ItemListKind == StockUiItemListKind.Items) _lastItemsPlace = (menu.FirstRow, menu.SelectedButtonId);
+            else if (menu.IsItemOptions && menu.Parent is { ItemListKind: StockUiItemListKind.Items }) _lastItemOptionsButton = menu.SelectedButtonId;
         }
 
         /// <summary>Cancel in Manual sort leaves the mode (the list stays open); true when it did.</summary>
@@ -759,7 +812,7 @@ namespace Gordian.Engine.Ui
             var library = _library;
             if (library != null && library.TryGetMenu(top.IsActionList ? OptionsMenuFor(top.ActionCategory) : OptionsMenuOf(top), out var definition))
             {
-                var options = new StockUiOpenMenu(definition, top, Array.Empty<string>(), null) { IsItemOptions = !top.IsActionList, IsActionOptions = top.IsActionList };
+                var options = new StockUiOpenMenu(definition, top, Array.Empty<string>(), null) { IsItemOptions = !top.IsActionList, IsActionOptions = top.IsActionList, ItemOwner = this };
                 options.SelectedButtonId = StockUiItems.ManualSortButton;
                 PushOpen(options);
             }
@@ -786,7 +839,7 @@ namespace Gordian.Engine.Ui
         /// "Recycling Bin", "No. of Items" while a count is chosen), the fraction after it ("29/30" used / total for the
         /// inventory, "2/29" listed / held for the command menu's usable items, the bin's "0/10"; none for Equipment), and the
         /// help of the window taking input (its selected button's, else its own; the list's "Select an item.", Manual sort's
-        /// "Select item to move.", Auto's "Sort list?"). Only the item list or grid nearest the top draws it. A trade keeps
+        /// "Select item to move.", Auto's "Sort items?"). Only the item list or grid nearest the top draws it. A trade keeps
         /// its title and fraction over its picker, the picker's count prompt and the gil prompt (<see cref="StockUiTrade.HelpTitle"/>:
         /// "Items 2/80" with a player, "Trade" in the hand-over; retail on local LSB, 2026-12-07, #912).
         /// </summary>
@@ -800,9 +853,13 @@ namespace Gordian.Engine.Ui
             }
             if (!ReferenceEquals(baseWindow, window) || open.Length == 0) return null;
             var top = open[^1];
+            // A sale's Sell / Cancel window leaves the title box empty, and its fee and "Place ... ?" questions the whole bar
+            // (retail on local LSB, 2026-12-10, #946).
+            if (window.AuctionSaleConfirm) return new StockUiItemHelpBar(string.Empty, null, null, -1);
             var trade = window.IsTradeWindow ? window : window.Picker != null && window.Parent is { IsTradeWindow: true } owner ? owner : null;
             string title = window.ItemListKind == StockUiItemListKind.AuctionSell
-                    ? top.AuctionView == StockUiAuctionView.Price ? StockUiAuction.PriceTitle : StockUiAuction.AuctionTitle
+                    ? top.AuctionView == StockUiAuctionView.Price ? StockUiAuction.PriceTitle
+                        : top.AuctionView == StockUiAuctionView.SellConfirm ? string.Empty : StockUiAuction.AuctionTitle
                 : trade != null ? StockUiTrade.HelpTitle(trade.IsNpcTrade)
                 : top.IsQuantity ? StockUiItems.TitleQuantity
                 : window.ItemListKind == StockUiItemListKind.RecycleBin ? StockUiItems.TitleRecycleBin
@@ -814,12 +871,35 @@ namespace Gordian.Engine.Ui
                 : window.EquipSetNumber > 0 ? StockUiEquipSets.Title
                 : window.IsEquipment || window.ItemListKind == StockUiItemListKind.Equipment ? StockUiItems.TitleEquipment
                 : StockUiItems.TitleItems;
+            // The options name the one under the cursor in the title box, with no count (retail on local LSB, 2026-12-11,
+            // #1090); Auto's question, Use / Drop and Drop's question show "Items" with no count.
+            int titleId = top.IsItemOptions && ReferenceEquals(top.Parent, window) && window.ItemListKind == StockUiItemListKind.Items
+                ? top.SelectedButtonId switch
+                {
+                    StockUiItems.AutoSortButton => StockUiItems.TitleAutoSortId,
+                    StockUiItems.ManualSortButton => StockUiItems.TitleManualSortId,
+                    StockUiItems.RecycleBinButton => StockUiItems.TitleRecycleBinId,
+                    _ => -1,
+                }
+                : -1;
+            if (titleId >= 0) title = MenuTitleText?.Invoke(titleId) is { Length: > 0 } optionTitle ? optionTitle
+                : titleId switch
+                {
+                    StockUiItems.TitleAutoSortId => StockUiItems.TitleAutoSort,
+                    StockUiItems.TitleManualSortId => StockUiItems.TitleManualSort,
+                    _ => StockUiItems.TitleRecycleBin,
+                };
+            bool countless = titleId >= 0;
+            for (int i = open.Length - 1; i >= 0 && !countless && !ReferenceEquals(open[i], window); i--)
+            {
+                countless = open[i].IsSortConfirm || open[i].ItemAction != null || open[i].ItemDropConfirm != null;
+            }
             int? numerator = null, denominator = null;
-            if (trade is { IsNpcTrade: false })
+            if (!countless && trade is { IsNpcTrade: false })
             {
                 (numerator, denominator) = StockUiItems.Fill(Inventory, ContainerId.Inventory);
             }
-            else if (!top.IsQuantity)
+            else if (!countless && !top.IsQuantity)
             {
                 switch (window.ItemListKind)
                 {
@@ -855,11 +935,13 @@ namespace Gordian.Engine.Ui
                 }
             }
             int help = -1;
-            for (int i = open.Length - 1; i >= 0 && help < 0; i--)
+            string? helpText = null;
+            for (int i = open.Length - 1; i >= 0 && help < 0 && helpText == null; i--)
             {
                 var menu = open[i];
                 if (menu.AuctionHelpId >= 0) help = menu.AuctionHelpId; // the Auction House's Sell, Price Set and prompts (#90)
-                else if (menu.IsSortConfirm) help = StockUiItems.HelpSortList;
+                // Auto's question is the menus' "Sort items?", not help 80 "Sort list?" (retail on local LSB, 2026-12-11, #1090).
+                else if (menu.IsSortConfirm) helpText = MenuStringText?.Invoke(StockUiItems.SortItemsText) is { Length: > 0 } sortText ? sortText : StockUiItems.SortItemsPrompt;
                 else if (menu.ItemDropConfirm != null) help = StockUiItems.HelpDisposeOfItem;
                 else if (menu.ItemListKind == StockUiItemListKind.SynthesisMaterials) help = StockUiSynthesis.HelpSelectMaterials;
                 else if (menu.Picker is { HelpTextId: >= 0 } pickerHelp) help = pickerHelp.HelpTextId;
@@ -877,7 +959,7 @@ namespace Gordian.Engine.Ui
                 else if (menu.IsItemList) help = StockUiItems.HelpSelectItem;
                 if (ReferenceEquals(menu, window)) break;
             }
-            return new StockUiItemHelpBar(title, numerator, denominator, help);
+            return new StockUiItemHelpBar(title, numerator, denominator, help, helpText);
         }
 
         /// <summary>
@@ -896,8 +978,9 @@ namespace Gordian.Engine.Ui
             var library = _library;
             if (top is not { ItemListKind: StockUiItemListKind.Items or StockUiItemListKind.Storage, IsManualSort: false } || library == null
                 || !library.TryGetMenu(OptionsMenuOf(top), out var definition)) return false;
-            var options = new StockUiOpenMenu(definition, top, Array.Empty<string>(), null) { IsItemOptions = true };
-            options.SelectedButtonId = StockUiItems.AutoSortButton;
+            var options = new StockUiOpenMenu(definition, top, Array.Empty<string>(), null) { IsItemOptions = true, ItemOwner = this };
+            // The Items options open where their cursor last was (retail, #1090).
+            options.SelectedButtonId = top.ItemListKind == StockUiItemListKind.Items ? _lastItemOptionsButton : StockUiItems.AutoSortButton;
             lock (_sync) PushOpen(options);
             Changed?.Invoke();
             return true;
@@ -946,9 +1029,6 @@ namespace Gordian.Engine.Ui
                 case StockUiItemListKind.SynthesisHistory:
                     ChooseHistoryRecipe(list);
                     return;
-                case StockUiItemListKind.GuildSell:
-                    PickGuildSale(list, row);
-                    return;
                 case StockUiItemListKind.Storage:
                     MoveFromStorage(list, row);
                     return;
@@ -971,13 +1051,14 @@ namespace Gordian.Engine.Ui
             bool usable = StockUiItems.IsUsable(record, row.Equipped) && Contains(StockUiItems.UsableContainers, row.Container);
             if (!usable) greyed.Add(StockUiItems.UseButton);
             if (row.Equipped || row.Container == ContainerId.RecycleBin) greyed.Add(StockUiItems.DropButton);
-            var menu = new StockUiOpenMenu(definition, list, Array.Empty<string>(), null) { ItemAction = row };
+            var menu = new StockUiOpenMenu(definition, list, Array.Empty<string>(), null) { ItemAction = row, ItemOwner = this };
             menu.SetGreyed(greyed.Count > 0 ? greyed : null);
             // Worn enchanted equipment: Use is greyed while its equip or reuse delay runs, and comes back when it ends
             // (the maintainer on retail, round 2 of the 2026-11-22 test).
             bool waiting = usable && row.UsableAtUtc is { } usableAt && usableAt > DateTime.UtcNow;
             if (waiting) menu.SetGreyedUntil(StockUiItems.UseButton, row.UsableAtUtc!.Value);
-            menu.SelectedButtonId = usable && !waiting || greyed.Contains(StockUiItems.DropButton) ? StockUiItems.UseButton : StockUiItems.DropButton;
+            // Retail opens it on Use every time, a greyed Use and after a Drop included (local LSB, 2026-12-11, #1090).
+            menu.SelectedButtonId = StockUiItems.UseButton;
             lock (_sync) PushOpen(menu);
             Changed?.Invoke();
         }
@@ -1043,7 +1124,7 @@ namespace Gordian.Engine.Ui
             {
                 // The cursor's owner closes the menus; remember the list so it can come back afterwards.
                 _itemsResume = (list.ItemListKind ?? StockUiItemListKind.Items, context, list.FirstRow, list.SelectedButtonId, list);
-                if (subTarget(row, record.ValidTargets)) return;
+                if (subTarget(row, record.ValidTargets, ItemSubTargetHelp(list))) return;
                 _itemsResume = null;
             }
             var (target, error) = ItemUseTarget?.Invoke(record.ValidTargets, context) ?? (null, "Items cannot be used in this session.");
@@ -1335,9 +1416,9 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Manual sort: the first Confirm picks the item, the second the place; the first item takes the second's place (below
-        /// it when it was above, above it when it was below; the maintainer's retail check, 2026-10-11). The order is the
-        /// client's (LandSandBoat has no packet to reorder a container). The mode stays for the next pair until Cancel (the
-        /// maintainer's round 1, 2026-10-12).
+        /// it when it was above, above it when it was below; the maintainer's retail check, 2026-10-11), and the cursor stays
+        /// on that row, now the moved item's (#1090). The order is the client's (LandSandBoat has no packet to reorder a
+        /// container). The mode stays for the next pair until Cancel (the maintainer's round 1, 2026-10-12).
         /// </summary>
         private void ManualSortStep(StockUiOpenMenu list)
         {
@@ -1358,7 +1439,11 @@ namespace Gordian.Engine.Ui
                     for (int i = temporary; i < list.ItemRows.Count; i++) inventoryRows.Add(list.ItemRows[i]);
                     _itemOrder[list.ItemContainer] = StockUiItems.MoveInOrder(inventoryRows, from - temporary, index - temporary);
                     list.ManualSortFrom = null;
+                    // The cursor stays on its row, where the moved item now is; it does not follow the item it was on
+                    // (retail on local LSB, 2026-12-11, #1090).
+                    (int cursor, int firstRow) = (list.SelectedButtonId, list.FirstRow);
                     FillItemRows(list);
+                    (list.SelectedButtonId, list.FirstRow, list.ScrollFrom) = (cursor, firstRow, firstRow);
                 }
             }
             Changed?.Invoke();
@@ -1382,7 +1467,7 @@ namespace Gordian.Engine.Ui
                 if (list.Parent is { IsEquipment: true } grid)
                 {
                     grid.EquipContainer = container;
-                    grid.CompanionRows = StockUiItems.EquipRows(Inventory, container, null, ItemLookup, Character());
+                    grid.CompanionRows = StockUiItems.EquipRows(Inventory, container, null, ItemLookup, Character(), SortType);
                 }
                 list.FirstRow = 0;
                 list.ScrollFrom = 0;
@@ -1394,7 +1479,8 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Confirm on a grid slot: the list beside the grid shows that slot's items, from the storage the worn item is in (else
-        /// the storage shown), the cursor on the first item (the maintainer's retail captures, 2026-10-11).
+        /// the storage shown), the cursor on "Storage Options" with the item info window empty, and the grid's own list takes
+        /// that storage too (#1091, retail on local LSB 2026-12-11).
         /// </summary>
         private void ActivateEquipmentSlot(StockUiOpenMenu grid, UiMenuButton button)
         {
@@ -1434,15 +1520,10 @@ namespace Gordian.Engine.Ui
             lock (_sync)
             {
                 FillItemRows(list);
-                list.SelectedButtonId = list.ItemRows.Count > 1 ? 2 : 1;
-                if (worn != null)
-                {
-                    var rows = list.ItemRows;
-                    for (int i = 1; i < rows.Count && i < list.VisibleRows; i++)
-                    {
-                        if (rows[i].Container == worn.Container && rows[i].Slot == worn.Slot) list.SelectedButtonId = i + 1;
-                    }
-                }
+                list.SelectedButtonId = 1;
+                // The list beside the grid shows that storage from now on, after Cancel too (#1091, retail on local LSB 2026-12-11).
+                grid.EquipContainer = list.ItemContainer;
+                grid.CompanionRows = StockUiItems.EquipRows(Inventory, grid.EquipContainer, null, ItemLookup, Character(), SortType);
                 PushOpen(list);
             }
             Changed?.Invoke();

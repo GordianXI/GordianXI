@@ -141,6 +141,15 @@ namespace Gordian.Engine.Events
         /// </summary>
         public const byte TrustMessageKind = 0x88;
 
+        /// <summary>
+        /// The raised chocobo's name in the chocobo raising lines (0x01 kind 0x84, "Lately, {84} has been making an awful fuss
+        /// at night.", Bastok Mines 13187): the event's string parameter the value names (#1009). LandSandBoat sends the
+        /// chocobo's full name as string 0 (S2C 0x05D, <c>updateEventString(fullName, firstName, lastName, ...)</c> in
+        /// <c>scripts/globals/hobbies/chocobo_raising/event_vm.lua</c>; "Chocobo" while it is unnamed), and every one of
+        /// Bastok Mines' tags names parameter 0. <b>Beyond xi-tools:</b> its kind list does not name 0x84.
+        /// </summary>
+        public const byte ChocoboNameKind = 0x84;
+
         /// <summary>A merit's name by number (0x7F 0xB0: the merit id / 2, as LandSandBoat's S2C 0x029 carries it).</summary>
         public const byte MeritKind = 0xB0;
 
@@ -166,17 +175,10 @@ namespace Gordian.Engine.Events
         /// <summary>Every line of the message (choices included, one per line).</summary>
         public static List<string> FormatLines(EventMessage message, IEventMessageContext context) => Texts(FormatRichLines(message, context));
 
-        /// <summary>The lines before the choice list, and the choices (empty without a 0x0B code).</summary>
-        public static (List<string> Comments, List<string> Choices) FormatQuery(EventMessage message, IEventMessageContext context)
-        {
-            var (comments, choices) = FormatRichQuery(message, context);
-            return (Texts(comments), Texts(choices));
-        }
-
         /// <summary><see cref="FormatLines"/> with each line's styled runs (#633).</summary>
         public static List<ChatLogText> FormatRichLines(EventMessage message, IEventMessageContext context)
         {
-            var (comments, choices) = FormatRichQuery(message, context);
+            var (comments, choices) = FormatRichQuery(message, context, null);
             comments.AddRange(choices);
             return comments;
         }
@@ -189,13 +191,29 @@ namespace Gordian.Engine.Events
         }
 
         /// <summary>
-        /// <see cref="FormatQuery"/> with each line's styled runs (#633): the text a <c>1F c</c> colour code or a
-        /// <c>1E n</c> highlight covers, and every substitution tagged with what it is (an item, a key item, a spell, an
-        /// ability, a name, a number; <see cref="ChatLogRunCategory"/>), each with its colour from
-        /// <see cref="StockUiTextColors"/>. A colour code holds until the next one, across the message's line breaks; a
-        /// highlight until <c>1E 01</c>.
+        /// The lines before the choice list, and the choices (empty without a 0x0B code), each with its styled runs
+        /// (<see cref="FormatRichQuery"/>) and the item it names: the id of its first item tag (kinds 0x23-0x2A), 0 for a choice
+        /// that names none (#1033: the Sparks exchange's rows, which the item info window describes).
         /// </summary>
-        public static (List<ChatLogText> Comments, List<ChatLogText> Choices) FormatRichQuery(EventMessage message, IEventMessageContext context)
+        public static (List<ChatLogText> Comments, List<(ChatLogText Text, ushort ItemId)> Choices) FormatQueryOptions(EventMessage message,
+            IEventMessageContext context)
+        {
+            var items = new List<ushort>();
+            var (comments, choices) = FormatRichQuery(message, context, items);
+            var options = new List<(ChatLogText, ushort)>(choices.Count);
+            for (int i = 0; i < choices.Count; i++) options.Add((choices[i], items[i]));
+            return (comments, options);
+        }
+
+        /// <summary>
+        /// The lines before the choice list, and the choices (empty without a 0x0B code), each with its styled runs (#633): the
+        /// text a <c>1F c</c> colour code or a <c>1E n</c> highlight covers, and every substitution tagged with what it is (an
+        /// item, a key item, a spell, an ability, a name, a number; <see cref="ChatLogRunCategory"/>), each with its colour from
+        /// <see cref="StockUiTextColors"/>. A colour code holds until the next one, across the message's line breaks; a
+        /// highlight until <c>1E 01</c>. <paramref name="choiceItems"/>, when given, gets each choice's item id.
+        /// </summary>
+        private static (List<ChatLogText> Comments, List<ChatLogText> Choices) FormatRichQuery(EventMessage message, IEventMessageContext context,
+            List<ushort>? choiceItems)
         {
             var comments = new List<ChatLogText>();
             var choices = new List<ChatLogText>();
@@ -204,14 +222,20 @@ namespace Gordian.Engine.Events
             bool inChoices = false;
             int caseMode = 0;
             byte? colourCode = null, highlight = null;
+            ushort lineItem = 0;
 
             void Flush()
             {
                 var text = new ChatLogText(line.ToString(), runs.ToArray());
                 line.Clear();
                 runs.Clear();
-                if (inChoices) choices.Add(text);
+                if (inChoices)
+                {
+                    choices.Add(text);
+                    choiceItems?.Add(lineItem);
+                }
                 else if (text.Text.Length > 0 || comments.Count > 0) comments.Add(text);
+                lineItem = 0;
             }
 
             // Text in the current colour code / highlight, or a substitution of a category (its own colour first).
@@ -282,7 +306,9 @@ namespace Gordian.Engine.Events
                         }
                         else
                         {
-                            Substitute(FormatName(segment, context), NameCategory(segment));
+                            var category = NameCategory(segment);
+                            if (category == ChatLogRunCategory.Item && lineItem == 0) lineItem = ItemIdOf(segment, context);
+                            Substitute(FormatName(segment, context), category);
                         }
                         break;
                     case EventMessageSegmentKind.Selector:
@@ -351,8 +377,24 @@ namespace Gordian.Engine.Events
             if (line.Length > 0 || (inChoices && choices.Count == 0)) Flush();
             // Trailing empty lines (a prompt after a line break) are not rows.
             while (comments.Count > 0 && comments[^1].Text.Length == 0) comments.RemoveAt(comments.Count - 1);
-            while (choices.Count > 0 && choices[^1].Text.Length == 0) choices.RemoveAt(choices.Count - 1);
+            while (choices.Count > 0 && choices[^1].Text.Length == 0)
+            {
+                choices.RemoveAt(choices.Count - 1);
+                choiceItems?.RemoveAt(choiceItems.Count - 1);
+            }
             return (comments, choices);
+        }
+
+        /// <summary>The value of a 0x01 tag that holds the id it names: the second for the counted kinds 0x29 / 0x2A (count, item), else the first.</summary>
+        private static int IdValueIndex(in EventMessageSegment segment) => segment.Code is 0x29 or 0x2A && segment.Values is { Count: >= 2 } ? 1 : 0;
+
+        /// <summary>The item an item tag names (<see cref="IdValueIndex"/>), 0 for none.</summary>
+        private static ushort ItemIdOf(in EventMessageSegment segment, IEventMessageContext context)
+        {
+            var values = segment.Values;
+            if (values is not { Count: > 0 }) return 0;
+            int id = context.GetNumber(values[IdValueIndex(segment)]);
+            return id is > 0 and <= ushort.MaxValue ? (ushort)id : (ushort)0;
         }
 
         /// <summary>The in-line highlight code (<c>1E n</c>; xi-tools gives it one argument byte).</summary>
@@ -381,7 +423,9 @@ namespace Gordian.Engine.Events
         /// digits, 0x95 hexadecimal (upper case), 0x96 binary. The forms follow xi-tools' names for the codes
         /// (TWO_DIGIT_VALUE, FOUR_DIGIT_VALUE, HEX_VALUE, BINARY_VALUE) and the corpus lines that use them. The
         /// basic-message table (file 7027) adds 0x9B, the number in tenths ("skill rises {7F 9B 01} points", retail
-        /// "rises 0.1 points"), and 0xB4, an amount of gil ("obtains {7F B4 00}.", retail "obtains 300 gil.").
+        /// "rises 0.1 points"), and 0xB4, an amount of gil with thousands separators ("obtains {7F B4 00}.", retail "obtains
+        /// 300 gil."; the Auction House's bid line, system message 177 / 188, retail "You buy the 12 fire crystals for 1,080
+        /// gil.", local LSB 2026-12-08, #947).
         /// </summary>
         public static string FormatNumber(byte code, int value) => code switch
         {
@@ -391,7 +435,7 @@ namespace Gordian.Engine.Events
             0x96 => Convert.ToString(value, 2),
             0x9B => (value < 0 ? "-" : string.Empty) + (Math.Abs((long)value) / 10).ToString(CultureInfo.InvariantCulture) + "."
                     + (Math.Abs((long)value) % 10).ToString(CultureInfo.InvariantCulture),
-            0xB4 => value.ToString(CultureInfo.InvariantCulture) + " gil",
+            0xB4 => value.ToString("N0", CultureInfo.InvariantCulture) + " gil",
             _ => value.ToString(CultureInfo.InvariantCulture),
         };
 
@@ -427,12 +471,12 @@ namespace Gordian.Engine.Events
         }
 
         /// <summary>
-        /// The text of a 0x01 tag. Item kinds 0x23-0x2A (xi-tools docs/dialog/format.md): 0x23 the item's name, 0x24 and
-        /// 0x26-0x28 its singular log name, 0x25 its plural log name, 0x29 / 0x2A (two values: count parameter, item
+        /// The text of a 0x01 tag. Item kinds 0x23-0x2A (xi-tools docs/dialog/format.md): 0x23, 0x24 and 0x26-0x28 the item's
+        /// singular log name (0x23 too, as retail prints it, #1033; xi-tools calls 0x23 the name), 0x25 its plural log name, 0x29 / 0x2A (two values: count parameter, item
         /// parameter) the singular or plural log name by the count; 0x03 / 0x04 a number; 0x33 / 0x36 a key item's name,
         /// 0x35 its plural; 0x37 / 0x38 a zone's name; 0x17 a weather's adjective, 0x18 its noun; 0x40 / 0x41 a Records of
-        /// Eminence objective's name; 0x88 a Trust's line. Others, and names the context cannot resolve, print as
-        /// &lt;kind id&gt;.
+        /// Eminence objective's name; 0x84 the event string the value names (the raised chocobo's name); 0x88 a Trust's
+        /// line. Others, and names the context cannot resolve, print as &lt;kind id&gt;.
         /// </summary>
         private static string FormatName(EventMessageSegment segment, IEventMessageContext context)
         {
@@ -443,8 +487,13 @@ namespace Gordian.Engine.Events
             {
                 return context.GetMessageEntity(kind - MessageEntityKind)?.Name ?? string.Empty;
             }
+            if (kind == ChocoboNameKind)
+            {
+                int index = values is { Count: > 0 } ? values[0] : 0;
+                return context.GetEventString(index) ?? $"<{kind:X2}:{index}>";
+            }
             int first = values is { Count: > 0 } ? context.GetNumber(values[0]) : 0;
-            int id = first;
+            int id = values is { Count: > 0 } ? context.GetNumber(values[IdValueIndex(segment)]) : 0;
             byte resolveAs = kind;
             switch (kind)
             {
@@ -460,7 +509,6 @@ namespace Gordian.Engine.Events
                 case 0x2A:
                     if (values is { Count: >= 2 })
                     {
-                        id = context.GetNumber(values[1]);
                         resolveAs = first == 1 ? ItemLogNameKind : ItemPluralKind;
                     }
                     else

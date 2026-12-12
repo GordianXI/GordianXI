@@ -105,6 +105,9 @@ namespace Gordian.Engine.Tests.Ui
             public readonly StockUiMenuController Menus = new() { Library = Library() };
             public readonly List<string> Notices = new();
             public readonly List<string> Errors = new();
+
+            /// <summary>The pale yellow lines: "Target out of range." and "Select a target to trade with." (#1001).</summary>
+            public readonly List<string> Echoes = new();
             public readonly List<string> Sent = new();
             public StockUiTradeTarget? Target;
 
@@ -133,6 +136,7 @@ namespace Gordian.Engine.Tests.Ui
                 Menus.MenuMessageText = id => id == StockUiTrade.AlreadyPlacedMenuMessage ? "Already placed in trade slot." : null;
                 Menus.NoticePosted += Notices.Add;
                 Menus.ErrorPosted += Errors.Add;
+                Menus.EchoPosted += Echoes.Add;
                 Menus.TradeTargetOf = id => id is { } serverId ? Known.TryGetValue(serverId, out var t) ? t : null : Target;
                 Menus.TradeRequest = (id, index) => Record($"0x032 {id:X8} {index:X}");
                 Menus.TradeRespond = (kind, counter) => Record($"0x033 {kind} {counter}");
@@ -267,7 +271,7 @@ namespace Gordian.Engine.Tests.Ui
             h.Menus.CloseAll();
             h.CursorStarts = false;
             h.MainMenuTrade(null);
-            Assert.Equal("Select a target to trade with.", h.Notices.Last());
+            Assert.Equal("Select a target to trade with.", h.Echoes.Last());
         }
 
         [Fact]
@@ -837,11 +841,13 @@ namespace Gordian.Engine.Tests.Ui
             h.Menus.CheckTradeRange();
             Assert.Null(h.Menus.TradeWindow);
             Assert.False(h.Menus.IsOpen);
-            Assert.Equal("Target out of range.", h.Errors.Single());
+            Assert.Equal("Target out of range.", h.Echoes.Single());
+            Assert.Empty(h.Errors);
             Assert.Equal("0x033 Cancel 0", h.Sent.Single());
             // The partner's client cancelled for it too: no second line.
             h.Inventory.SetTradeStatus(TradeResultKind.Cancel, PartnerId, PartnerIndex);
-            Assert.Single(h.Errors);
+            Assert.Single(h.Echoes);
+            Assert.Empty(h.Errors);
         }
 
         [Fact]
@@ -852,7 +858,8 @@ namespace Gordian.Engine.Tests.Ui
             h.Open();
             h.Inventory.SetTradeStatus(TradeResultKind.Cancel, PartnerId, PartnerIndex);
             Assert.Null(h.Menus.TradeWindow);
-            Assert.Equal("Target out of range.", h.Errors.Single());
+            Assert.Equal("Target out of range.", h.Echoes.Single());
+            Assert.Empty(h.Errors);
             Assert.Empty(h.Sent);
         }
 
@@ -933,7 +940,8 @@ namespace Gordian.Engine.Tests.Ui
             h.Menus.TradeEntityPresent = id => id != PartnerId;
             h.Inventory.ReceiveTradeRequest(PartnerId, PartnerIndex);
             h.MainMenuTrade(null);
-            Assert.Equal("Target out of range.", h.Errors.Single());
+            Assert.Equal("Target out of range.", h.Echoes.Single());
+            Assert.Empty(h.Errors);
             Assert.Empty(h.Sent);
             Assert.Equal(0u, h.Inventory.TradeRequesterServerId);
             Assert.Equal(StockUiMenuEntries.MainMenu, h.Menus.Top!.Name);
@@ -957,18 +965,36 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Empty(h.Errors);
         }
 
+        [Fact]
+        public void TradeLines_TakeTheColourOfTheirTableCode_ElseTheFallbacks()
+        {
+            // With the table loaded the code its row opens with decides the colour (#1001); a row with none keeps the fallback's.
+            var h = new Harness();
+            h.Menus.SystemMessageColourCode = id => id == StockUiTrade.OutOfRange ? StandardMessages.ErrorPinkCode : null;
+            h.Menus.TradeDistanceTo = id => id == NpcId ? 8f : null;
+            h.MainMenuTrade(h.Known[NpcId]);
+            Assert.Equal(new[] { "Target out of range." }, h.Errors);
+            Assert.Empty(h.Echoes);
+
+            h.Menus.SystemMessageColourCode = _ => null;
+            h.MainMenuTrade(h.Known[NpcId]);
+            Assert.Equal(new[] { "Target out of range." }, h.Echoes);
+        }
+
         [Theory]
         [InlineData(5.9f, true)]
         [InlineData(6.0f, false)]
         [InlineData(9.7f, false)]
         public void NpcTrade_SixYalmsOrMore_IsOutOfRange(float distance, bool opens)
         {
-            // Retail on local LSB (2026-12-03, Ceraule): the hand-over at 5.9 yalms, "Target out of range." at 6.0 and 9.7.
+            // Retail on local LSB (2026-12-03, Ceraule): the hand-over at 5.9 yalms, "Target out of range." at 6.0 and 9.7,
+            // in the pale yellow of the client's lines (#1001).
             var h = new Harness();
             h.Menus.TradeDistanceTo = id => id == NpcId ? distance : null;
             h.MainMenuTrade(h.Known[NpcId]);
             Assert.Equal(opens, h.Menus.Top?.Name == StockUiTrade.NpcMenu);
-            Assert.Equal(opens ? Array.Empty<string>() : new[] { "Target out of range." }, h.Errors);
+            Assert.Equal(opens ? Array.Empty<string>() : new[] { "Target out of range." }, h.Echoes);
+            Assert.Empty(h.Errors);
         }
 
         [Fact]
@@ -1017,6 +1043,29 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Same(window, h.Menus.Top);
             h.Inventory.SetMyTradeItem(0, StockUiTrade.GilItemId, 1500, 0);
             Assert.Equal(1500u, window.TradeGil);
+        }
+
+        [Fact]
+        public void Gil_TheArrowKeysStepTheAmount_CappedAtTheGilHeld()
+        {
+            // The trade's gil prompt is Price Set (#944): Left x3, Up gives 1,000; Up past the 5,000 gil held stops there.
+            var h = new Harness();
+            var keys = new MenuKeyboard(h.Menus);
+            var window = h.Open();
+            window.SelectedButtonId = StockUiTrade.GilButton;
+            h.Menus.Activate();
+            var price = h.Menus.Top!;
+            Assert.Equal(StockUiAuctionPriceFor.TradeGil, price.PriceFor);
+            Assert.True(h.Menus.MacroField.PassesGameKeys);
+
+            keys.Press(GordianKey.Left, GordianKey.Left, GordianKey.Left, GordianKey.Up);
+            Assert.Equal(1000u, StockUiAuction.ParsePrice(h.Menus.MacroField.Text));
+            Assert.Equal(3, price.AuctionPriceDigit);
+            keys.Press(GordianKey.Up, GordianKey.Up, GordianKey.Up, GordianKey.Up, GordianKey.Up);
+            Assert.Equal(5000u, StockUiAuction.ParsePrice(h.Menus.MacroField.Text));
+            Assert.True(h.Menus.MacroField.PassesGameKeys);
+            keys.Press(GordianKey.Enter);
+            Assert.Equal(new[] { "0x034 5000 65535 0 0" }, h.Sent);
         }
 
         [Fact]
@@ -1114,6 +1163,9 @@ namespace Gordian.Engine.Tests.Ui
                 var lines = messages.FormatTableMessage(id, Array.Empty<int>(), new[] { "Cybin" });
                 Assert.NotNull(lines);
                 Assert.Equal(StockUiTrade.FallbackText(id, "Cybin"), string.Join(" ", lines!).Trim());
+                // The colour with no table matches the code the row opens with (#1001); 138 is not measured, so a notice.
+                var fromCode = StandardMessages.ChannelFor(messages.TableColourCode(id));
+                Assert.Equal(fromCode == ChatLogChannel.System ? ChatLogChannel.Notice : fromCode, StockUiTrade.ChannelOf(id));
             }
         }
 

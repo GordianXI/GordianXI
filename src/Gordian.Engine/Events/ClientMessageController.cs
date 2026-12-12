@@ -4,6 +4,8 @@ using System.Collections.Generic;
 using Gordian.Core.Animation;
 using Gordian.Core.Diagnostics;
 using Gordian.Core.Network.Packets;
+using Gordian.Core.Resources;
+using Gordian.Core.Resources.Models;
 using Gordian.Core.Resources.Tables;
 using Gordian.Engine.Animation;
 using Gordian.Engine.Ui;
@@ -19,7 +21,7 @@ namespace Gordian.Engine.Events
     /// system channel.</item>
     /// <item>S2C 0x05A emotes, our own included (the server echoes C2S 0x05D to everyone in range and to us): the emote
     /// table's line ("Name waves to Target.") to the emote channel unless the mode is motion-only, and the race's emote
-    /// motion on the caster (<see cref="EmoteMotion"/>, the same banks event opcode 0x6E plays) unless the mode is
+    /// motion on the caster (<see cref="EmoteMotion.PlayerMotion"/>; a job emote with its particles) unless the mode is
     /// text-only.</item>
     /// </list>
     /// Handlers run on the network thread: the log and the animation queue are thread-safe, and the DATs are read once.
@@ -27,9 +29,10 @@ namespace Gordian.Engine.Events
     public sealed class ClientMessageController
     {
         private readonly ClientMessageTables _tables;
-        private readonly Func<string, byte[]?>? _pathLoader;
+        private readonly Func<int, byte[]?>? _fileLoader;
+        private readonly ActionMotionLibrary _library;
         private readonly object _bankSync = new();
-        private readonly Dictionary<(CharacterRace Race, int Emote, int Variant), EventMotionBank?> _emoteBanks = new();
+        private readonly Dictionary<(CharacterRace Race, int Slot), EventMotionBank?> _emoteBanks = new();
 
         private WorldState? _world;
         private LocalPlayerState? _player;
@@ -37,14 +40,19 @@ namespace Gordian.Engine.Events
         private Func<string> _playerName = () => string.Empty;
 
         /// <summary>
-        /// A controller reading its tables through <paramref name="tables"/> (default: the app's file-id loader) and the
-        /// emote motions through <paramref name="pathLoader"/> (default: <see cref="EventDialogController.DatPathLoader"/>).
+        /// A controller reading its tables through <paramref name="tables"/> (default: the app's file-id loader), the emote
+        /// motions through <paramref name="fileLoader"/> (default: <see cref="ZoneDatLoader.Load"/>) and the job emotes
+        /// through <paramref name="library"/> (default: <see cref="ActionMotionLibrary.Shared"/>).
         /// </summary>
-        public ClientMessageController(ClientMessageTables? tables = null, Func<string, byte[]?>? pathLoader = null)
+        public ClientMessageController(ClientMessageTables? tables = null, Func<int, byte[]?>? fileLoader = null, ActionMotionLibrary? library = null)
         {
             _tables = tables ?? new ClientMessageTables();
-            _pathLoader = pathLoader;
+            _fileLoader = fileLoader;
+            _library = library ?? ActionMotionLibrary.Shared;
         }
+
+        /// <summary>Looks an item up (the session's item table), for the weapon <c>/hurray</c> draws; null plays the unarmed one.</summary>
+        public Func<ushort, ItemRecord?>? ItemLookup { get; set; }
 
         /// <summary>Resolves the names of the items a message names, instead of <see cref="EventDialogController.NameResolver"/> (tests).</summary>
         public Func<byte, int, string?>? NameResolver { get; set; }
@@ -89,6 +97,13 @@ namespace Gordian.Engine.Events
         public IReadOnlyList<string>? FormatTableMessage(int messageId, IReadOnlyList<int> numbers, IReadOnlyList<string>? strings = null) =>
             FormatTableMessageRich(messageId, numbers, strings)?.ConvertAll(l => l.Text);
 
+        /// <summary>
+        /// <see cref="FormatTableMessage"/> as one log line: the lines joined with a space and trimmed (a bid's answer, an
+        /// S2C 0x009 message the client's short list does not know). Null when the table or the message is not available.
+        /// </summary>
+        public string? FormatTableLine(int messageId, IReadOnlyList<int> numbers, IReadOnlyList<string>? strings = null) =>
+            FormatTableMessage(messageId, numbers, strings) is { } lines ? string.Join(" ", lines).Trim() : null;
+
         /// <summary><see cref="FormatTableMessage"/> with each line's styled runs (the item's name as an item run, #633).</summary>
         public List<ChatLogText>? FormatTableMessageRich(int messageId, IReadOnlyList<int> numbers, IReadOnlyList<string>? strings = null)
         {
@@ -100,6 +115,38 @@ namespace Gordian.Engine.Events
                 CountOneIsArticle = true,
             };
             return EventMessageFormatter.FormatRichLines(decoded, context);
+        }
+
+        /// <summary>
+        /// An S2C 0x009 message from the system message table: its parameters' numbers (<c>Para0</c>-<c>Para3</c>) and
+        /// names (<c>string2</c> and <c>string3</c> as string parameters 2 and 3, the table's <c>1C 02</c> / <c>1C 03</c>:
+        /// "{string2} examines you.", "Dice roll! {string2} rolls {string3}!"), and the colour code the message opens with.
+        /// Null when the table or the message is not available.
+        /// </summary>
+        public StandardMessages.TableMessage? FormatSystemTableMessage(int messageId, SystemMessageParameters parameters)
+        {
+            var decoded = _tables.SystemMessages?.GetMessage(messageId);
+            if (decoded == null) return null;
+            var lines = FormatTableMessageRich(messageId, new[] { parameters.Para0, parameters.Para1, parameters.Para2, parameters.Para3 },
+                new[] { string.Empty, string.Empty, parameters.String2, parameters.String3 });
+            return lines == null ? null : new StandardMessages.TableMessage(lines, OpeningColourCode(decoded));
+        }
+
+        /// <summary>
+        /// The colour code (<c>1F c</c>) system message <paramref name="messageId"/> opens with, which sets its line's colour
+        /// (<see cref="StandardMessages.TableLine"/>); null when the table, the message or the code is not there.
+        /// </summary>
+        public byte? TableColourCode(int messageId) =>
+            _tables.SystemMessages?.GetMessage(messageId) is { } decoded ? OpeningColourCode(decoded) : null;
+
+        private static byte? OpeningColourCode(EventMessage message)
+        {
+            foreach (var segment in message.Segments)
+            {
+                if (segment.Kind == EventMessageSegmentKind.Colour) return segment.Argument is > 0 and < 0x100 ? (byte)segment.Argument : null;
+                if (segment.Kind == EventMessageSegmentKind.Text && segment.Text.Length > 0) return null;
+            }
+            return null;
         }
 
         private void OnSystemMessage(SystemMessageInfo message)
@@ -155,9 +202,11 @@ namespace Gordian.Engine.Events
         }
 
         /// <summary>
-        /// Plays the emote's motion on the caster: the race's emote bank, loaded once per race, emote and variant
-        /// (the nation for <c>/salute</c>, from <c>Param</c>), as an event motion. Fixed-model entities and emotes without
-        /// a motion slot (dances, bell, job emotes) play nothing. Returns whether a motion was queued.
+        /// Plays the emote's motion on the caster (<see cref="EmoteMotion.PlayerMotion"/>): a body-only emote as an event motion
+        /// from the race's emote block, loaded once per race and slot; a job emote as a presentation (the body, its
+        /// particles and its sounds toward the emote's target, as an action's presentation plays). <c>/hurray</c> picks its draw from the weapon
+        /// in <c>Param</c> (an item id, XiPackets world/server/0x005A). Fixed-model entities and emotes retail plays no motion
+        /// for play nothing. Returns whether a motion was queued.
         /// </summary>
         public bool PlayEmoteMotion(EmoteEcho emote)
         {
@@ -166,37 +215,60 @@ namespace Gordian.Engine.Events
             var appearance = entity.DrawnAppearance;
             var race = (CharacterRace)((appearance.FaceModel >> 8) & 0xFF);
             if (appearance.ModelId > 0 || race == CharacterRace.Unknown) return false;
-            int variant = emote.EmoteId == (ushort)EmoteId.Salute ? emote.Param : 0;
-            var bank = EmoteBank(race, emote.EmoteId, variant);
+            int skill = emote.EmoteId == (ushort)EmoteId.Hurray && emote.Param != 0 ? ItemLookup?.Invoke(emote.Param)?.Skill ?? 0 : 0;
+            if (EmoteMotion.PlayerMotion(emote.EmoteId, emote.Param, skill) is not { } motion) return false;
+            long now = System.Diagnostics.Stopwatch.GetTimestamp();
+            if (motion.IsPackage) return PlayPackage(entity, emote, race, motion, now);
+            var bank = EmoteBank(race, motion);
             if (bank == null) return false;
             entity.Animation.AddEventMotionBank(bank);
             entity.Animation.EnqueueAction(new ActionRequest
             {
                 ActorId = entity.ServerId,
                 Motion = ActionMotion.EventMotion,
-                Routine = EmoteMotion.RoutineName(emote.EmoteId),
-                ReceivedTimestamp = System.Diagnostics.Stopwatch.GetTimestamp(),
+                Routine = EmoteMotion.PlayerRoutineName(motion),
+                ReceivedTimestamp = now,
             });
             return true;
         }
 
-        private EventMotionBank? EmoteBank(CharacterRace race, int emote, int variant)
+        private bool PlayPackage(WorldEntity entity, EmoteEcho emote, CharacterRace race, EmoteMotion.PlayerEmoteMotion motion, long now)
+        {
+            int block = EmoteMotion.EmoteBlockFileId(race);
+            if (block == 0) return false;
+            var asset = _library.ResolveEmotePackage(block + motion.FileIndex, $"em{motion.Routine:D2}", block + EmoteMotion.WaistBlockOffset + motion.FileIndex);
+            if (asset == null) return false;
+            uint target = emote.HasTarget && FindEntity(emote.TargetId, emote.TargetIndex) is { } found ? found.ServerId : entity.ServerId;
+            // As an action's presentation: the body plays the package's main, and the effect tracker starts its particles
+            // and generator sounds from the request (ActionEffectTracker, ActionSoundTracker).
+            entity.Animation.EnqueueAction(new ActionRequest
+            {
+                ActorId = entity.ServerId,
+                Motion = ActionMotion.None,
+                Asset = asset,
+                TargetId = target,
+                ReceivedTimestamp = now,
+            });
+            return true;
+        }
+
+        private EventMotionBank? EmoteBank(CharacterRace race, EmoteMotion.PlayerEmoteMotion motion)
         {
             lock (_bankSync)
             {
-                if (_emoteBanks.TryGetValue((race, emote, variant), out var cached)) return cached;
+                if (_emoteBanks.TryGetValue((race, motion.Slot), out var cached)) return cached;
                 EventMotionBank? bank = null;
-                var loader = _pathLoader ?? EventDialogController.DatPathLoader;
+                var loader = _fileLoader ?? ZoneDatLoader.Load;
                 try
                 {
-                    bank = loader == null ? null : EmoteMotion.LoadBank(race, emote, variant, loader);
+                    bank = loader == null ? null : EmoteMotion.LoadPlayerBank(race, motion, loader);
                 }
                 catch (Exception ex)
                 {
-                    GordianLog.Warn(LogCategories.Emote, $"Emote {emote} of {race} could not be read: {ex.Message}");
+                    GordianLog.Warn(LogCategories.Emote, $"Emote slot {motion.Slot} of {race} could not be read: {ex.Message}");
                 }
                 // Not cached without a loader: the app sets it after the session starts.
-                if (loader != null) _emoteBanks[(race, emote, variant)] = bank;
+                if (loader != null) _emoteBanks[(race, motion.Slot)] = bank;
                 return bank;
             }
         }

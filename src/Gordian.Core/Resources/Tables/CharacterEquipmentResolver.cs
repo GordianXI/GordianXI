@@ -329,6 +329,35 @@ namespace Gordian.Core.Resources.Tables
         public const int ChairPackBaseFileId = 38607;
 
         /// <summary>
+        /// The file ids of the race's NPC motion set (#967) and of its waist parts: the idle, walk and run a race-model NPC
+        /// sent with sub-animation 1 plays in place of the race's own. The set is 32616 + the race's slot in the retail race
+        /// order (<see cref="GetRetailRaceIndex"/>, the Tarutaru with one each), holding <c>idl0</c> / <c>idl1</c>,
+        /// <c>wlk0</c> / <c>wlk1</c>, <c>run0</c> / <c>run1</c> and an unused <c>id10</c> / <c>id11</c>; its waist parts
+        /// (<c>idl2</c>, <c>wlk2</c>, <c>run2</c>, <c>id12</c>) are 32648 + the slot, or 32680 + the slot for the second waist
+        /// set (<paramref name="secondWaistSet"/>), as the race's locomotion waist pack is +3 or +4. Found by scanning the
+        /// retail file table (2026-12-09) for the 93.3-tick <c>idl0</c> the retail client reports for Gondebaud (Southern
+        /// San d'Oria, Elvaan male, LandSandBoat <c>animation_sub: 1</c>): file 32618, 15 frames at 9 fps, its legs and upper
+        /// body keyed to the Elvaan male skeleton, against the race's 128-tick <c>idl0</c> (<c>ROM/37/31</c>). The parts key
+        /// the race's joint counts (legs 16 on Elvaan, 14 on Tarutaru, 24 on Mithra, 18 on Galka). (-1, -1) for a race
+        /// without one. <b>Beyond xi-tools / XiPackets</b>, which do not name these files.
+        /// </summary>
+        public static (int Parts, int Waist) GetNpcMotionSetFileIds(CharacterRace race, bool secondWaistSet = false)
+        {
+            int index = GetRetailRaceIndex(race);
+            if (index < 0) return (-1, -1);
+            return (NpcMotionSetBaseFileId + index, (secondWaistSet ? NpcMotionSetSecondWaistBaseFileId : NpcMotionSetWaistBaseFileId) + index);
+        }
+
+        /// <summary>The Hume male's NPC motion set, the first of <see cref="GetNpcMotionSetFileIds"/>.</summary>
+        public const int NpcMotionSetBaseFileId = 32616;
+
+        /// <summary>The Hume male's NPC motion set waist parts, first waist set (<see cref="GetNpcMotionSetFileIds"/>).</summary>
+        public const int NpcMotionSetWaistBaseFileId = 32648;
+
+        /// <summary>The Hume male's NPC motion set waist parts, second waist set (<see cref="GetNpcMotionSetFileIds"/>).</summary>
+        public const int NpcMotionSetSecondWaistBaseFileId = 32680;
+
+        /// <summary>
         /// Returns the race's zero-indexed slot in the retail PC race ordering
         /// (HumeM, HumeF, ElvaanM, ElvaanF, Taru, TaruF, Mithra, Galka), used to index
         /// race-ordered motion tables such as <see cref="MotionBattleBaseFileId"/>.

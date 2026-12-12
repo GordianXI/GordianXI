@@ -5,14 +5,15 @@ using Gordian.Core.Resources.Graphics;
 namespace Gordian.App.Graphics
 {
     /// <summary>
-    /// The mouse pointer's art, drawn in code (GordianXI's own, MIT): a yellow arrow and the ring shown over a
-    /// clickable menu entry. Retail's arrow is a Windows cursor in the client's FFXiResource.dll and its hover ring is
-    /// not in any UI DAT found so far; neither is copied. These are look-alikes in the same spirit (a warm yellow
-    /// arrow with a dark outline; a grey ring), not traced from retail, so they differ in shape and shading.
+    /// The pointers' art, drawn in code (GordianXI's own, MIT): the mouse pointer's yellow arrow and the ring shown over a
+    /// clickable menu entry, and the small bronze pointer on a keyboard selection (<see cref="Selection"/>). Retail's arrow
+    /// is a Windows cursor in the client's FFXiResource.dll and its hover ring is not in any UI DAT found so far; neither
+    /// is copied. These are look-alikes in the same spirit (a warm yellow arrow with a dark outline; a grey ring), not
+    /// traced from retail, so they differ in shape and shading.
     /// </summary>
     public static class StockUiPointerArt
     {
-        /// <summary>Both images are this square size (RGBA, straight alpha).</summary>
+        /// <summary>The arrow and the ring are this square size (RGBA, straight alpha).</summary>
         public const int Size = 32;
 
         /// <summary>The arrow's tip, the pointer's hotspot, in image pixels.</summary>
@@ -29,6 +30,23 @@ namespace Gordian.App.Graphics
 
         public static DecodedTexture Arrow => ArrowTexture.Value;
         public static DecodedTexture Ring => RingTexture.Value;
+
+        /// <summary>The selection pointer's image size (RGBA, straight alpha); its tip is the image's top-left pixel.</summary>
+        public const int SelectionWidth = 9, SelectionHeight = 12;
+
+        private static readonly Lazy<DecodedTexture> SelectionTexture = new(() =>
+            new DecodedTexture("gordian:selection-pointer", SelectionWidth, SelectionHeight, BuildSelection()));
+
+        /// <summary>
+        /// The small bronze pointer retail puts on a keyboard selection, here the selected log's top-left corner (#1083): an
+        /// arrowhead about 7 x 10 px at UI scale 1 pointing up and left, dark brown (about 100, 60, 40) with its upper right
+        /// edge lit pale peach (about 236, 198, 160), read off 1:1 retail captures at 1920 x 1080 (local LSB, 2026-12-11 and
+        /// 2026-12-12). Not in any UI DAT searched; drawn here as a look-alike, not traced.
+        /// </summary>
+        public static DecodedTexture Selection => SelectionTexture.Value;
+
+        // The selection pointer's outline, tip first (image pixels).
+        private static readonly (float X, float Y)[] SelectionShape = { (0, 0), (7, 5), (4, 10) };
 
         // The arrow outline, tip first (image pixels): a classic pointer with a short tail.
         private static readonly (float X, float Y)[] ArrowShape =
@@ -82,6 +100,49 @@ namespace Gordian.App.Graphics
                     rgba[i] = (byte)Lerp(outR, r, w);
                     rgba[i + 1] = (byte)Lerp(outG, g, w);
                     rgba[i + 2] = (byte)Lerp(outB, b, w);
+                    rgba[i + 3] = (byte)(255 * a);
+                }
+            }
+            return rgba;
+        }
+
+        private static byte[] BuildSelection()
+        {
+            var rgba = new byte[SelectionWidth * SelectionHeight * 4];
+            var fill = new float[SelectionWidth * SelectionHeight];
+            for (int y = 0; y < SelectionHeight; y++)
+            {
+                for (int x = 0; x < SelectionWidth; x++)
+                {
+                    int inside = 0;
+                    for (int sy = 0; sy < 4; sy++)
+                        for (int sx = 0; sx < 4; sx++)
+                            if (Contains(SelectionShape, x + (sx + 0.5f) / 4, y + (sy + 0.5f) / 4)) inside++;
+                    fill[y * SelectionWidth + x] = inside / 16f;
+                }
+            }
+            for (int y = 0; y < SelectionHeight; y++)
+            {
+                for (int x = 0; x < SelectionWidth; x++)
+                {
+                    float f = fill[y * SelectionWidth + x], edge = 0;
+                    for (int dy = -1; dy <= 1; dy++)
+                        for (int dx = -1; dx <= 1; dx++)
+                        {
+                            int nx = x + dx, ny = y + dy;
+                            if (nx >= 0 && ny >= 0 && nx < SelectionWidth && ny < SelectionHeight) edge = Math.Max(edge, fill[ny * SelectionWidth + nx]);
+                        }
+                    // A faint dark edge (half opacity) around the brown body, lit pale peach along the upper right edge (the line from
+                    // the tip to (7, 5)), fading over 2.5 px from it.
+                    float a = Math.Max(f, edge * 0.5f);
+                    if (a <= 0) continue;
+                    float px = x + 0.5f, py = y + 0.5f;
+                    float fromLit = MathF.Abs(5 * px - 7 * py) / MathF.Sqrt(74);
+                    float lit = Math.Clamp(1 - fromLit / 2.5f, 0, 1), w = f / a;
+                    int i = (y * SelectionWidth + x) * 4;
+                    rgba[i] = (byte)Lerp(30, Lerp(100, 236, lit), w);
+                    rgba[i + 1] = (byte)Lerp(24, Lerp(60, 198, lit), w);
+                    rgba[i + 2] = (byte)Lerp(36, Lerp(40, 160, lit), w);
                     rgba[i + 3] = (byte)(255 * a);
                 }
             }

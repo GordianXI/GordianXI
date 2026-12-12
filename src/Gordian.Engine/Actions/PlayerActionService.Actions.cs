@@ -10,6 +10,7 @@ using Gordian.Core.Diagnostics;
 using Gordian.Engine.Input;
 using Gordian.Core.Network;
 using Gordian.Core.Network.Packets;
+using Gordian.Core.Resources.Tables;
 using Gordian.Engine.Ui;
 using Gordian.Core.World;
 
@@ -143,9 +144,12 @@ namespace Gordian.Engine.Actions
         /// <c>/ma</c>, <c>/ja</c>, <c>/ws</c>: the action by name (quoted or not, any case) or id, then the target: a name, a
         /// placeholder (<c>&lt;t&gt;</c>, <c>&lt;me&gt;</c>, <c>&lt;bt&gt;</c>, <c>&lt;p0&gt;</c>-<c>&lt;p5&gt;</c>,
         /// <c>&lt;lastst&gt;</c>, or the sub-target cursor <c>&lt;st&gt;</c>, <c>&lt;stpc&gt;</c>, <c>&lt;stnpc&gt;</c>,
-        /// <c>&lt;stpt&gt;</c>, <c>&lt;stal&gt;</c>), or none, which uses yourself for an action only you can take and
-        /// otherwise opens the sub-target cursor (as retail does for a macro without a target; PROVISIONAL). Without the
-        /// game's tables, numeric ids only, and no target means the current target (else yourself).
+        /// <c>&lt;stpt&gt;</c>, <c>&lt;stal&gt;</c>). Retail refuses the rest with its command error and sends nothing: no
+        /// action, an unknown name, a name nobody here has, and no target at all, even for an action only you can take and
+        /// with something targeted (<c>/ma "Cure"</c>, <c>/ma "Stoneskin"</c>, <c>/ja "Divine Seal"</c>, <c>/ma "Dia"</c> on a
+        /// targeted monster); a weapon skill without a target out of battle gets "You can only use that command during
+        /// battle." instead (retail on local LSB, 2026-12-11, WHM/WAR, #1064). Without the game's tables, numeric ids only,
+        /// and no target means the current target (else yourself).
         /// </summary>
         private async Task<PlayerActionResult> RunTypedActionAsync(ActionKind kind, ChatCommandResult cmd)
         {
@@ -166,13 +170,25 @@ namespace Gordian.Engine.Actions
                     name = shorter;
                 }
             }
+            bool noTarget = targetArg.Length == 0 && cmd.TargetServerId == 0;
+            if (catalog != null && noTarget && kind == ActionKind.WeaponSkill && Combat?.IsEngaged != true)
+            {
+                GordianLog.Info(LogCategories.Action, $"Not sending weapon skill \"{name}\": no target and not engaged (retail's battle-only line).");
+                return PlayerActionResult.Warn(OnlyDuringBattleText, resultKind);
+            }
             if (id == null)
             {
-                return catalog == null
-                    ? PlayerActionResult.Warn($"Cannot use \"{name}\" by name: the game's spell and ability tables are not loaded. Use its number.", resultKind)
-                    : PlayerActionResult.Warn($"Unknown {Describe(kind)}: \"{name}\".", resultKind);
+                if (name.Length == 0) return PlayerActionResult.CommandError(resultKind); // /ma alone (#1064)
+                if (catalog == null) return PlayerActionResult.Warn($"Cannot use \"{name}\" by name: the game's spell and ability tables are not loaded. Use its number.", resultKind);
+                GordianLog.Info(LogCategories.Action, $"Not sending {Describe(kind)} \"{name}\": no such name (retail's command error).");
+                return PlayerActionResult.CommandError(resultKind);
             }
             ushort actionId = (ushort)id.Value;
+            if (catalog != null && !CanUse(catalog, kind, actionId))
+            {
+                GordianLog.Info(LogCategories.Action, $"Not sending {Describe(kind)} {catalog.Name(kind, actionId) ?? $"#{actionId}"}: the character cannot use it on its jobs (retail's command error).");
+                return PlayerActionResult.CommandError(resultKind);
+            }
             string label = catalog?.Name(kind, actionId) ?? $"{Describe(kind)} #{actionId}";
             var flags = WithPianissimo(kind, actionId, TargetFlagsOf(catalog, kind, actionId));
 
@@ -195,7 +211,7 @@ namespace Gordian.Engine.Actions
                             ? (flags == ActionTargetFlags.None ? narrowed : flags & (narrowed | ActionTargetFlags.NoTrust))
                             : (flags == ActionTargetFlags.None ? AnyKind : flags);
                         return StartSubTarget(label, bits, entity => UseActionAsync(kind, actionId, entity), null, SubTargetMenus.Close,
-                            kind, actionId, default, 0, picks: typed.Picks, placeholder: token);
+                            kind, actionId, default, 0, picks: typed.Picks, placeholder: token, typed: true);
                     }
                     var entity = ResolveTargetToken(token, out string? problem);
                     if (entity == null) return PlayerActionResult.Warn(problem ?? $"{targetArg}: no such target.", resultKind);
@@ -205,22 +221,42 @@ namespace Gordian.Engine.Actions
                 {
                     return await UseActionAsync(kind, actionId, named).ConfigureAwait(false);
                 }
-                return PlayerActionResult.Warn($"{targetArg} is not here.", resultKind);
+                GordianLog.Info(LogCategories.Action, $"Not sending {Describe(kind)} {label}: no \"{targetArg}\" here (retail's command error).");
+                return PlayerActionResult.CommandError(resultKind);
             }
             if (catalog == null) return await LegacyNoTargetAsync(kind, actionId).ConfigureAwait(false);
-            return await UseActionWithoutTargetAsync(kind, actionId, label, flags).ConfigureAwait(false);
+            GordianLog.Info(LogCategories.Action, $"Not sending {Describe(kind)} {label}: no target given (retail's command error).");
+            return PlayerActionResult.CommandError(resultKind);
         }
 
-        /// <summary>No target given: yourself when only you may be the target, else the sub-target cursor.</summary>
-        private async Task<PlayerActionResult> UseActionWithoutTargetAsync(ActionKind kind, ushort id, string name, ActionTargetFlags flags)
+        /// <summary>
+        /// Retail's line for a weapon skill typed without a target out of battle, in place of its command error (retail on
+        /// local LSB, 2026-12-11, #1064: <c>/ws</c> and <c>/ws "Hexa Strike"</c> unengaged).
+        /// </summary>
+        public const string OnlyDuringBattleText = "You can only use that command during battle.";
+
+        /// <summary>
+        /// Whether the character can use a typed action at all: a spell it has learned that its main or support job casts at
+        /// its level, a job ability or pet command S2C 0x0AC lists for it. Retail refuses the others itself with its command
+        /// error and sends nothing (on local LSB, #627: <c>/ma "Holy"</c> and <c>/ja "Provoke"</c> on a BLM/RDM; #1015:
+        /// <c>/ma "Meteor"</c>). Weapon skills are left to the server, and so is a job point gift
+        /// (<see cref="StockUiActionMenu.IsCastable"/>).
+        /// </summary>
+        private bool CanUse(ActionCatalog catalog, ActionKind kind, ushort id)
         {
-            if (flags == ActionTargetFlags.Self || flags == ActionTargetFlags.None)
+            switch (kind)
             {
-                var self = LocalEntity();
-                if (self == null) return PlayerActionResult.Warn("Your character is not in the zone yet.", ResultKind(kind));
-                return await SendActionAsync(kind, id, self.ServerId, self.TargetIndex).ConfigureAwait(false);
+                case ActionKind.Spell:
+                    var spells = catalog.Tables.Spells;
+                    if (id >= spells.Count || spells[id] is not { } spell || !_localPlayer.HasSpell(id)) return false;
+                    return StockUiActionMenu.IsCastable(spell, (int)_localPlayer.MainJob, _localPlayer.MainJobLevel, (int)_localPlayer.SubJob, _localPlayer.SubJobLevel);
+                case ActionKind.JobAbility:
+                    // Pet abilities (Blood Pacts, Ready moves) are job abilities 512 + their bit in 0x0AC's pet list.
+                    const int petAbilityBase = StockUiActionMenu.PetCommandBase - CommandRecord.JobAbilityBase;
+                    return id < petAbilityBase ? _localPlayer.HasJobAbility(id) : _localPlayer.HasPetAbility((ushort)(id - petAbilityBase));
+                default:
+                    return true;
             }
-            return BeginSubTarget(kind, id, name, flags);
         }
 
         /// <summary>The behaviour before name lookup (no tables): the current target, else yourself; a weapon skill needs a target.</summary>
@@ -382,12 +418,9 @@ namespace Gordian.Engine.Actions
         /// </summary>
         private WorldEntity? AllianceSlotEntity(int party, int slot)
         {
-            var members = _partyModule.State.Members;
-            var me = members.FirstOrDefault(m => m.ServerId == _localPlayer.ServerId);
-            byte ownParty = me?.PartyNumber ?? 0;
-            var others = members.Where(m => m.PartyNumber != ownParty).GroupBy(m => m.PartyNumber).OrderBy(g => g.Key).ToList();
+            var others = PartyWindowOrder.OtherParties(_partyModule.State.Members, _localPlayer.ServerId).ToList();
             if (party < 1 || party > others.Count) return null;
-            var list = others[party - 1].OrderBy(m => m.MemberNumber).ToList();
+            var list = others[party - 1];
             if (slot < 0 || slot >= list.Count) return null;
             return _world.TryGetByServerId(list[slot].ServerId, out var entity) ? entity : null;
         }
@@ -395,10 +428,7 @@ namespace Gordian.Engine.Actions
         /// <summary>The member in a slot (1-5) of your own party, in party window order, if in the zone.</summary>
         private WorldEntity? PartySlotEntity(int slot)
         {
-            var members = _partyModule.State.Members;
-            var me = members.FirstOrDefault(m => m.ServerId == _localPlayer.ServerId);
-            byte ownParty = me?.PartyNumber ?? 0;
-            var others = members.Where(m => m.PartyNumber == ownParty && m.ServerId != _localPlayer.ServerId).OrderBy(m => m.MemberNumber).ToList();
+            var others = OwnPartyMembers().Where(m => m.ServerId != _localPlayer.ServerId).ToList();
             if (slot < 1 || slot > others.Count) return null;
             return _world.TryGetByServerId(others[slot - 1].ServerId, out var entity) ? entity : null;
         }
@@ -526,11 +556,12 @@ namespace Gordian.Engine.Actions
         }
 
         /// <summary>
-        /// Starts the sub-target cursor for a typed action given no target: see
+        /// Starts the sub-target cursor for an action of a known kind and id, with the menus closed, as a typed placeholder
+        /// does but without its checks (the area guide tests); see
         /// <see cref="BeginSubTarget(string, ActionTargetFlags, Func{WorldEntity, Task{PlayerActionResult}}, WorldEntity?, SubTargetMenus, bool, string?, Func{WorldEntity, bool}?)"/>.
         /// </summary>
-        public PlayerActionResult BeginSubTarget(ActionKind kind, ushort id, string name, ActionTargetFlags allowed) =>
-            StartSubTarget(name, allowed, entity => UseActionAsync(kind, id, entity), null, SubTargetMenus.Close, kind, id, default, 0);
+        internal PlayerActionResult BeginSubTarget(ActionKind kind, ushort id, string name, ActionTargetFlags allowed) =>
+            StartSubTarget(name, allowed, entity => UseActionAsync(kind, id, entity), null, SubTargetMenus.Close, kind, id, default, 0, typed: true);
 
         /// <summary>
         /// Starts the sub-target cursor: the entry point for anything that needs a target picked on screen (spells,
@@ -558,7 +589,8 @@ namespace Gordian.Engine.Actions
         private PlayerActionResult StartSubTarget(string name, ActionTargetFlags allowed, Func<WorldEntity, Task<PlayerActionResult>> onConfirm,
             WorldEntity? preferred, SubTargetMenus menus, ActionKind kind, ushort id, ContainerId container, byte slot, Action? onFinished = null,
             bool startOnPreferred = false, string? help = null, Func<WorldEntity, bool>? filter = null,
-            Func<WorldEntity, bool>? picks = null, bool walksYou = false, string? placeholder = null)
+            Func<WorldEntity, bool>? picks = null, bool walksYou = false, string? placeholder = null, string? helpTitle = null,
+            bool typed = false)
         {
             ArgumentNullException.ThrowIfNull(onConfirm);
             var self = LocalEntity();
@@ -601,12 +633,17 @@ namespace Gordian.Engine.Actions
                 Kind = kind,
                 Id = id,
                 Help = help,
+                HelpTitle = helpTitle,
                 Filter = filter,
                 ItemContainer = container,
                 ItemSlot = slot,
             };
             GordianLog.Info(LogCategories.Action, $"Sub-target cursor for {name} (targets 0x{(int)allowed:X3}{(placeholder != null ? $", typed <{placeholder}>" : "")}) on {start.Name}.");
             SubTargetChanged?.Invoke();
+            // A typed command's cursor beeps as it opens away from your target (retail se10 for "/ma "Cure" <st>" with nothing
+            // targeted, nothing when it starts on the target you hold; #1073). One a menu Confirm opened adds nothing to that
+            // Confirm's se2, whatever it starts on (retail, same day).
+            if (typed && start.ServerId != CurrentTarget?.ServerId) Menus.RaiseSoundCue(StockUiSoundCue.TargetSwitch);
             return PlayerActionResult.Info($"{name}: select a target.");
         }
 
@@ -651,6 +688,8 @@ namespace Gordian.Engine.Actions
             if (!Takes(selection, entity) || entity.ServerId == selection.Current.ServerId) return false;
             selection.Current = entity;
             SubTargetChanged?.Invoke();
+            // Retail beeps se10 each time the cursor moves to another entity (#1073: Tab; the other keys follow it).
+            Menus.RaiseSoundCue(StockUiSoundCue.TargetSwitch);
             return true;
         }
 
@@ -682,6 +721,8 @@ namespace Gordian.Engine.Actions
             var selection = _subTarget;
             if (selection == null) return PlayerActionResult.Warn("No target is being selected.");
             _subTarget = null;
+            // Retail plays "Target Selection" (se9) as the cursor's Confirm takes the target (#1073).
+            Menus.RaiseSoundCue(StockUiSoundCue.TargetSelect);
             EndSubTarget(selection);
             var target = selection.Current;
             LastSubTarget = target;
@@ -702,16 +743,18 @@ namespace Gordian.Engine.Actions
         /// allowed; Confirm sends C2S 0x037 with count 0 (LandSandBoat rejects any other count) for the item at
         /// <paramref name="container"/> / <paramref name="slot"/>. Open menus step aside and come back afterwards (retail
         /// capture 2026-10-11: a potion from the command menu's Items goes to the sub-target cursor). Returns whether the
-        /// cursor started; without a target allowed nearby, a notice is posted and nothing starts.
+        /// cursor started; without a target allowed nearby, a notice is posted and nothing starts. <paramref name="helpTitle"/>
+        /// and <paramref name="help"/> replace the help bar's item name and "Select target of item." (the Items windows'
+        /// "Items" / "Select target to use item on.", #1090).
         /// </summary>
         public bool BeginItemSubTarget(ContainerId container, byte slot, ushort itemId, int validTargets, WorldEntity? preferred = null,
-            Action? onFinished = null)
+            Action? onFinished = null, string? helpTitle = null, string? help = null)
         {
             var allowed = ItemTargetFlags.ToActionTargets(validTargets);
             if (allowed == ActionTargetFlags.None) allowed = ActionTargetFlags.Self;
             string name = Menus.ItemLookup?.Invoke(itemId)?.Name is { Length: > 0 } itemName ? itemName : $"Item #{itemId}";
             var result = StartSubTarget(name, allowed, entity => UseItemOnAsync(container, slot, itemId, entity), preferred,
-                SubTargetMenus.StepAside, ActionKind.Item, itemId, container, slot, onFinished);
+                SubTargetMenus.StepAside, ActionKind.Item, itemId, container, slot, onFinished, help: help, helpTitle: helpTitle);
             if (!result.Success) Menus.PostNotice(result.Message);
             return result.Success;
         }
@@ -819,9 +862,7 @@ namespace Gordian.Engine.Actions
         /// <summary>Your party's members (not the alliance's other parties) in the party window's order.</summary>
         private IEnumerable<PartyMember> OwnPartyMembers()
         {
-            var members = _partyModule.State.Members;
-            int ownParty = members.FirstOrDefault(m => m.ServerId == _localPlayer.ServerId)?.PartyNumber ?? 0;
-            return members.Where(m => m.PartyNumber == ownParty).OrderBy(m => m.MemberNumber);
+            return PartyWindowOrder.OwnParty(_partyModule.State.Members, _localPlayer.ServerId);
         }
 
         /// <summary>A party member's entity, or one standing in for a member in another zone (name and ids only, not in the world).</summary>

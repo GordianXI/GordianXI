@@ -145,9 +145,9 @@ namespace Gordian.App.Graphics
         /// <summary>
         /// The value at <paramref name="fraction"/> (0.99 for the 99th percentile) of <paramref name="sorted"/>, which is
         /// sorted ascending and not empty: the smallest value at or above that share of the samples. Shared with the
-        /// <see cref="FrameBenchmark"/> (#687).
+        /// <see cref="FrameBenchmark"/> (#687) and the capture's cost lines.
         /// </summary>
-        internal static float Percentile(ReadOnlySpan<float> sorted, double fraction) =>
+        internal static T Percentile<T>(ReadOnlySpan<T> sorted, double fraction) =>
             sorted[Math.Clamp((int)Math.Ceiling(sorted.Length * fraction) - 1, 0, sorted.Length - 1)];
 
         /// <summary>

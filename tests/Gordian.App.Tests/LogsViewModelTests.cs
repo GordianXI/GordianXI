@@ -140,6 +140,24 @@ namespace Gordian.App.Tests
         }
 
         [Fact]
+        public async Task SystemLog_AStackTraceAppendedLaterKeepsTheErrorsLevel()
+        {
+            string system = Write(Path.Combine("system", "gordian_2026-11-14.log"), "[10:00:02.000] [ERROR] [SESSION] Login failed");
+            using var vm = new LogsViewModel(() => _root, () => null);
+            vm.Start();
+            vm.SelectedNode = LogTreeBuilder.Find(vm.Nodes, system);
+            await vm.LoadSelectedAsync();
+            vm.LevelFilterIndex = 4; // errors only
+
+            Append(system, "System.InvalidOperationException: boom\n[10:00:03.000] [INFO] [APP] next\n");
+            vm.Poll();
+
+            Assert.Equal(new[] { "[10:00:02.000] [ERROR] [SESSION] Login failed", "System.InvalidOperationException: boom" },
+                vm.Lines.Select(l => l.Text));
+            Assert.Equal(LogLevel.Error, vm.Lines[1].Level);
+        }
+
+        [Fact]
         public async Task SystemLog_FiltersByLevelAndSearch_WithStackTracesKeepingTheirLevel()
         {
             string system = Write(Path.Combine("system", "gordian_2026-11-14.log"),

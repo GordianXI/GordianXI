@@ -176,7 +176,27 @@ namespace Gordian.Engine.Tests.World
             // LandSandBoat sends MOUNT_SPEED (80) halved while mounted; retail moves 8 yalms/s (Mounts.mp4).
             local.UpdateFromCharStatus(new S2C_0x037_CharStatus(CharStatus(5, 0, 1, 40)));
             Assert.Equal(80, controller.GetEffectiveRunSpeed(entity));
-            Assert.Equal(40, controller.GetEffectiveWalkSpeed(entity));
+            Assert.Equal(8f / 3f, controller.GetEffectiveWalkSpeedYalms(entity), 3);
+        }
+
+        /// <summary>#1084: mounted, retail strafed at about 7.5 yalms/s, twice the on-foot strafe, as the run is doubled.</summary>
+        [Fact]
+        public void LocomotionController_StrafesMountedAtTwiceTheOnFootStrafe()
+        {
+            var world = new WorldState();
+            var local = new LocalPlayerState { ServerId = 0x01000001 };
+            var entity = new PlayerEntity(0x01000001, 1) { SpeedBase = 50 };
+            world.UpsertEntity(entity);
+            var input = new InputState();
+            var profile = InputProfile.CreateCompact();
+            profile.Bind(InputAction.StrafeRight, new InputChord(GordianKey.X));
+            var controller = new PlayerLocomotionController(input, profile, world, local);
+            local.UpdateFromCharStatus(new S2C_0x037_CharStatus(CharStatus(5, 0, 1, 40)));
+
+            input.SetKeyDown(GordianKey.X);
+            controller.Update(TimeSpan.FromSeconds(1.0));
+
+            Assert.Equal(PlayerLocomotionController.StrafeSpeedYalms * 2f, new Vector2(entity.Position.X, entity.Position.Z).Length(), 2);
         }
 
         [Fact]
@@ -348,40 +368,42 @@ namespace Gordian.Engine.Tests.World
 
         public static TheoryData<CharacterRace, float> RaceScales => new()
         {
-            { CharacterRace.HumeMale, 1.000f }, { CharacterRace.HumeFemale, 0.995f }, { CharacterRace.ElvaanMale, 1.233f },
-            { CharacterRace.ElvaanFemale, 1.216f }, { CharacterRace.TaruMale, 0.955f }, { CharacterRace.TaruFemale, 0.955f },
-            { CharacterRace.Mithra, 0.982f }, { CharacterRace.Galka, 1.298f },
+            { CharacterRace.HumeMale, 1f }, { CharacterRace.HumeFemale, 1f }, { CharacterRace.ElvaanMale, 1.25f },
+            { CharacterRace.ElvaanFemale, 1.25f }, { CharacterRace.TaruMale, 1f }, { CharacterRace.TaruFemale, 1f },
+            { CharacterRace.Mithra, 1f }, { CharacterRace.Galka, 1.25f },
         };
 
         /// <summary>
-        /// Round 2 (image-9.png, the video of 2026-10-23): retail scales the mount by the rider's race. Each race's riding pack
-        /// is authored on a chocobo scaled by its hip height over the Hume male's: through <c>chi</c>, <c>run</c> and
-        /// <c>wlk</c> its hips stay 0.28-0.42 x s over the scaled chocobo's seat (reference 1) and 0.15-0.55 x s ahead of it (0.34 and
-        /// 0.27 at rest). So the pack carries the chocobo's bob, which another mount's seat replaces.
+        /// #768: the chocobo is drawn at its <c>info</c> size for the rider's mount size class (100, or 125 for the Elvaan and
+        /// Galka; retail on local LSB, 2026-12-02), and each race's riding pack sits on it as authored: through <c>chi</c>,
+        /// <c>run</c> and <c>wlk</c> the rider's seat (reference 107) stays 0.12-0.27 over the chocobo's seat (reference 1) and
+        /// 0.21-0.46 ahead of it, in the chocobo's units. So the pack carries the chocobo's bob, which another mount's seat replaces.
         /// </summary>
         [Theory]
         [MemberData(nameof(RaceScales))]
-        public void RetailRidingPacks_FollowAChocoboScaledByRace(CharacterRace race, float expectedScale)
+        public void RetailRidingPacks_SitOnTheChocoboAtItsSizeForTheRace(CharacterRace race, float expectedScale)
         {
             var rm = Retail();
             if (rm == null) return;
             Assert.True(rm.TryLoadMountModel(MountAppearance.FromWire(5, 0, 1), out var chocobo));
             var character = EntityModelLoader.AssembleCharacter(race, 1, new ushort[9], rm.LoadDatBytes, rm.LoadDatBytesByFileId)!;
             Assert.True(rm.TryGetRiderModel(character, race, out var rider));
-            float scale = rm.GetMountScale(rider!);
-            Assert.InRange(scale, expectedScale - 0.005f, expectedScale + 0.005f);
+            Assert.Equal(character.MountSizeClass, rider!.MountSizeClass);
+            float scale = MountModels.MountScale(chocobo!, character);
+            Assert.Equal(expectedScale, scale, 3);
             foreach (var name in new[] { "chi", "run", "wlk" })
             {
-                var clip = rider!.Animations[name];
+                var clip = rider.Animations[name];
                 for (int i = 0; i < 6; i++)
                 {
                     float t = i * clip.DurationSeconds / 6;
-                    var hips = Gordian.Core.Resources.Graphics.SkeletonPoseEvaluator.EvaluatePose(character.Skeleton!, clip, t, true).Translations[2];
+                    var pose = Gordian.Core.Resources.Graphics.SkeletonPoseEvaluator.EvaluatePose(character.Skeleton!, clip, t, true);
+                    var riderSeat = MountModels.ReferencePoint(rider, pose, MountModels.RiderSeatReference);
                     var own = chocobo!.Animations.TryGetValue(clip.Name, out var c) ? c : chocobo.Animations["idl"];
                     var chocoboPose = Gordian.Core.Resources.Graphics.SkeletonPoseEvaluator.EvaluatePose(chocobo.Skeleton!, own, t, true);
                     var seat = MountModels.ReferencePoint(chocobo, chocoboPose, MountModels.ChocoboSeatReference) * scale;
-                    Assert.InRange(-(hips.Y - seat.Y) / scale, 0.28f, 0.42f);
-                    Assert.InRange((hips.X - seat.X) / scale, 0.15f, 0.55f);
+                    Assert.InRange(-(riderSeat.Y - seat.Y) / scale, 0.10f, 0.30f);
+                    Assert.InRange((riderSeat.X - seat.X) / scale, 0.18f, 0.48f);
                 }
             }
         }
@@ -390,28 +412,33 @@ namespace Gordian.Engine.Tests.World
             rm.GetRideData(MountAppearance.FromWire(85, (byte)(mountId + 1), 1))!;
 
         /// <summary>
-        /// Round 7: each mount's size is its Info byte 10 (raptor 85, Fenrir 60, Magic Pot 50, Beetle 130) times the rider's
-        /// race factor, the chocobo's: Tarutaru &lt; Mithra &lt; Hume &lt; Elvaan &lt; Galka, as retail's Fenrirs (image-13.png).
-        /// The chocobo has no ride data (the pack's race scale sizes it).
+        /// #768: every mount is drawn at its own <c>info</c> size for the rider's mount size class: byte 10 under a Hume,
+        /// Tarutaru or Mithra, byte 11 under an Elvaan or Galka, times the rider's draw scale. The raptor 85 / 100, the Magic
+        /// Pot 50 / 50, the Beetle 130 / 130, the chocobo 100 / 125; Fenrir keeps its 60 under every rider (the maintainer's
+        /// retail check, #768 review). Sizes here are as drawn, under a medium Hume (draw scale 1) and a medium Galka (0.96).
+        /// The chocobo has no ride data (its riding pack seats the rider).
         /// </summary>
         [Fact]
-        public void RetailRideData_BaseSizeTimesTheRaceFactor()
+        public void RetailMounts_TakeTheirInfoSizeForTheRidersClass()
         {
             var rm = Retail();
             if (rm == null) return;
             Assert.Null(rm.GetRideData(MountAppearance.FromWire(5, 0, 1)));
-            Assert.Equal(0.85f, Ride(rm, 1).BaseScale, 3); // raptor
-            Assert.Equal(0.60f, Ride(rm, 9).BaseScale, 3); // Fenrir
-            Assert.Equal(0.50f, Ride(rm, 12).BaseScale, 3); // Magic Pot
-            Assert.Equal(1.30f, Ride(rm, 10).BaseScale, 3); // Beetle
-            float Factor(CharacterRace race) => rm.GetRaceMountScale(
-                EntityModelLoader.AssembleCharacter(race, 1, new ushort[9], rm.LoadDatBytes, rm.LoadDatBytesByFileId)!, race);
-            float taru = Factor(CharacterRace.TaruMale), mithra = Factor(CharacterRace.Mithra), hume = Factor(CharacterRace.HumeMale),
-                elvaan = Factor(CharacterRace.ElvaanMale), galka = Factor(CharacterRace.Galka);
-            Assert.True(taru < mithra && mithra < hume && hume < elvaan && elvaan < galka);
-            Assert.Equal(1f, hume, 2);
-            Assert.InRange(0.85f * elvaan, 1.02f, 1.07f); // image-12.png's raptor fits: Elvaan 1.04, Galka 1.11
-            Assert.InRange(0.85f * galka, 1.08f, 1.13f);
+            var hume = EntityModelLoader.AssembleCharacter(CharacterRace.HumeMale, 1, new ushort[9], rm.LoadDatBytes, rm.LoadDatBytesByFileId)!;
+            var galka = EntityModelLoader.AssembleCharacter(CharacterRace.Galka, 1, new ushort[9], rm.LoadDatBytes, rm.LoadDatBytesByFileId)!;
+            const float HumeDraw = 1f, GalkaDraw = 0.96f;
+            void Drawn(MountAppearance mount, float underHume, float underGalka)
+            {
+                Assert.True(rm.TryLoadMountModel(mount, out var model));
+                Assert.Equal(underHume, HumeDraw * MountModels.MountScale(mount, model!, hume, HumeDraw), 3);
+                Assert.Equal(underGalka, GalkaDraw * MountModels.MountScale(mount, model!, galka, GalkaDraw), 3);
+            }
+            MountAppearance Mount(byte mountId) => MountAppearance.FromWire(85, (byte)(mountId + 1), 1);
+            Drawn(MountAppearance.FromWire(5, 0, 1), 1f, 1.2f); // chocobo
+            Drawn(Mount(1), 0.85f, 0.96f); // raptor
+            Drawn(Mount(9), 0.6f, 0.6f); // Fenrir, one size
+            Drawn(Mount(12), 0.5f, 0.48f); // Magic Pot
+            Drawn(Mount(10), 1.3f, 1.248f); // Beetle
         }
 
         /// <summary>
@@ -438,10 +465,10 @@ namespace Gordian.Engine.Tests.World
         }
 
         [Fact]
-        public void RideData_ReadsTheInfoScalesAndThePoses()
+        public void RideData_ReadsThePosesAndTurns()
         {
             // An "info" section (16-byte header + body) with scales 85 / 100 / 115 / 140 at bytes 10-13, then a "moun" one with
-            // poses 6 3 6 3 3 3 3 6 at bytes 8-15.
+            // poses 6 3 6 3 3 3 3 6 at bytes 8-15. The ride data is the moun section; the size is the model's own info.
             var dat = new byte[64];
             void Section(int at, string id)
             {
@@ -454,12 +481,11 @@ namespace Gordian.Engine.Tests.World
             new byte[] { 6, 3, 6, 3, 3, 3, 3, 6 }.CopyTo(dat, 48 + 8);
             dat[48 + 1] = 0xEC; // Hume female -20
             var data = MountSeating.Read(dat)!;
-            Assert.Equal(new[] { 0.85f, 1.00f, 1.15f, 1.40f }, data.Scales);
-            Assert.Equal(0.85f, data.BaseScale);
             Assert.Equal(0f, data.YawFor(CharacterRace.HumeMale));
             Assert.Equal(-20 * MathF.PI * 2f / 256f, data.YawFor(CharacterRace.HumeFemale), 5);
             Assert.Equal(3, data.PoseFor(CharacterRace.Mithra));
             Assert.Null(MountSeating.Read(new byte[8]));
+            Assert.Null(MountSeating.Read(dat.AsSpan(0, 32))); // the info section alone: no ride data
             Assert.Equal(48, MountSeating.SeatReference(CharacterRace.HumeMale));
             Assert.Equal(55, MountSeating.SeatReference(CharacterRace.Galka));
         }

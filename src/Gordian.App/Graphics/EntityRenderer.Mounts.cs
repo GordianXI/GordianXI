@@ -63,11 +63,11 @@ namespace Gordian.App.Graphics
         /// Advances and poses the mount of a mounted entity (its own state, the rider's movement category) and works out the
         /// rider's place (#87, round 5, all from the mount's data, <see cref="MountSeating"/>):
         /// <list type="bullet">
-        /// <item>A chocobo is scaled by the rider's race (<see cref="MountModels.MountScale"/>) and the chocobo riding pack fits it
-        /// as authored.</item>
-        /// <item>Any other mount is drawn at its own size (Info byte 10) times the race's chocobo factor (round 7). The rider holds the pose the
-        /// mount gives its race, its hips on the race's seat reference (r48 + race) in the mount's current pose, so it bobs with
-        /// the mount.</item>
+        /// <item>Every mount is drawn at its own <c>info</c> size for the rider's mount size class (<see cref="MountModels.MountScale"/>,
+        /// #768), within the rider's draw scale <paramref name="drawScale"/>; Fenrir at one size under every rider.</item>
+        /// <item>On a chocobo the chocobo riding pack fits it as authored.</item>
+        /// <item>On any other mount the rider holds the pose the mount gives its race, its seat on the race's seat reference
+        /// (r48 + race) in the mount's current pose, so it bobs with the mount.</item>
         /// </list>
         /// Frees the mount's palette and returns null when the entity does not ride. <paramref name="frameSeconds"/> is the rider's
         /// own claim of the frame's time (<see cref="EntityAnimationState.ClaimFrameTime"/>): the mount advances by exactly what the
@@ -76,7 +76,7 @@ namespace Gordian.App.Graphics
         /// drifted in and out of phase.
         /// </summary>
         private MountRide? PrepareMount(CommandList cl, WorldEntity entity, in MountFrame frame, EntityModel? character, ResourceManager? resources,
-            bool engaged, bool isLocalPlayer, float frameSeconds)
+            bool engaged, bool isLocalPlayer, float frameSeconds, float drawScale)
         {
             uint key = MountPaletteKey(entity.ServerId);
             if (!frame.Mount.IsMounted || resources == null || !resources.TryLoadMountModel(frame.Mount, out var mount)
@@ -96,36 +96,33 @@ namespace Gordian.App.Graphics
             }
             var palette = _jointPaletteByEntity.GetOrAdd(key, NewJointPalette);
             palette.Set = UpdateJointPalette(mount, gpuModel.JointLimit, entity.MountAnimation, null, Vector2.Zero, null, palette.Poses, out var pose);
-            var ride = PrepareRide(cl, entity, frame, character, resources, mount, gpuModel, palette, key, pose);
+            var ride = PrepareRide(cl, entity, frame, character, resources, mount, gpuModel, palette, key, pose, drawScale);
             return ride is { } prepared ? prepared with { Pose = pose } : null;
         }
 
         private MountRide? PrepareRide(CommandList cl, WorldEntity entity, in MountFrame frame, EntityModel? character, ResourceManager resources,
-            EntityModel mount, GpuEntityModel gpuModel, JointPaletteEntry palette, uint key, SkeletonPoseEvaluator.EvaluatedPose pose)
+            EntityModel mount, GpuEntityModel gpuModel, JointPaletteEntry palette, uint key, SkeletonPoseEvaluator.EvaluatedPose pose,
+            float drawScale)
         {
             var rider = character != null ? RiderOrSelf(entity, frame, character, resources) : null;
             bool riding = rider != null && !ReferenceEquals(rider, character);
             var race = RaceOf(entity);
-            // Every mount takes the chocobo's race factor (round 7: retail's Fenrir grows from the Tarutaru to the Galka,
-            // image-13.png); the straddling pack's chocobo is scaled by it alone.
-            float raceFactor = riding && frame.Mount.RidesChocobo ? resources.GetMountScale(rider!)
-                : character is { IsCharacter: true } ? resources.GetRaceMountScale(character, race) : 1f;
+            // Every mount, the chocobo too, at its own info size for the rider's mount size class, within the rider's draw
+            // scale (#768): the straddling pack sits on the chocobo at that size as authored. Fenrir keeps one size.
+            float scale = MountModels.MountScale(frame.Mount, mount, character, drawScale);
             if (frame.Departing)
             {
                 // Leaving after a dismount: at the rider's origin, run forward and faded by its coff; the rider is not moved.
-                float departScale = frame.Mount.RidesChocobo ? raceFactor : (resources.GetRideData(frame.Mount)?.BaseScale ?? 1f) * raceFactor;
-                return new MountRide(mount, gpuModel, palette, key, departScale, Matrix4x4.Identity, 0f, frame.ForwardYalms, frame.Alpha);
+                return new MountRide(mount, gpuModel, palette, key, scale, Matrix4x4.Identity, 0f, frame.ForwardYalms, frame.Alpha);
             }
             if (frame.Mount.RidesChocobo)
             {
                 // The name plate: the rider's own overhead point raised with its seated head (round 9).
                 float plate = riding ? resources.GetRiderHeadRise(rider!) + StraddlePlateMargin : 0f;
-                return new MountRide(mount, gpuModel, palette, key, raceFactor, Matrix4x4.Identity, plate);
+                return new MountRide(mount, gpuModel, palette, key, scale, Matrix4x4.Identity, plate);
             }
 
-            // Any other mount is drawn at its own size (Info byte 10) times the race factor.
             var data = resources.GetRideData(frame.Mount);
-            float scale = (data?.BaseScale ?? 1f) * raceFactor;
             byte riderPose = data?.PoseFor(race) ?? MountSeating.StraddlePose;
             int seatReference = MountSeating.SeatReference(race);
             var seat = scale * (MountModels.HasReference(mount, seatReference)

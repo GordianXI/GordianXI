@@ -13,7 +13,10 @@ namespace Gordian.App.Graphics
     /// </summary>
     public sealed class EventPoseSmoother
     {
-        /// <summary>How fast a turn closes its remaining angle, per second (exponential; about 95% in 0.4 s).</summary>
+        /// <summary>
+        /// How fast a turn closes its remaining angle, per second (exponential, the same at any frame rate: a 30 fps frame
+        /// leaves 77% of it). The event VM's turn timing assumes the same ease (<c>EventVm.TurnEaseRate</c>, #969).
+        /// </summary>
         public const float TurnRate = 8f;
 
         /// <summary>How much faster than its walk speed the drawing may move to catch up with the pose.</summary>
@@ -84,7 +87,7 @@ namespace Gordian.App.Graphics
             }
             else
             {
-                Heading += turn * Math.Min(1f, dt * TurnRate);
+                Heading += turn * (1f - MathF.Exp(-dt * TurnRate));
             }
         }
     }

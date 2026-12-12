@@ -997,48 +997,5 @@ namespace Gordian.App.Tests.Graphics
             Assert.NotNull(propSun);
             Assert.NotNull(propMilkyWay);
         }
-
-        [Fact]
-        public void ZoneEnvironmentData_Interpolate_PrefersClodForRainAndStormWeathers()
-        {
-            var envData = new Gordian.Core.Resources.Graphics.ZoneEnvironmentData();
-            var fineKf = new Gordian.Core.Resources.Graphics.EnvironmentKeyframe
-            {
-                Hour = 12,
-                TerrainSunColor = new System.Numerics.Vector4(1.0f, 1.0f, 0.9f, 1.0f),
-                TerrainFogColor = new System.Numerics.Vector4(0.8f, 0.9f, 1.0f, 1.0f)
-            };
-            var clodKf = new Gordian.Core.Resources.Graphics.EnvironmentKeyframe
-            {
-                Hour = 12,
-                TerrainSunColor = new System.Numerics.Vector4(0.4f, 0.4f, 0.45f, 1.0f),
-                TerrainFogColor = new System.Numerics.Vector4(0.5f, 0.5f, 0.55f, 1.0f)
-            };
-
-            envData.AddKeyframe("fine", fineKf);
-            envData.AddKeyframe("clod", clodKf);
-
-            // "rain", "snow", "thdr", etc. map canonically to "clod" and should select clodKf
-            var rainResult = envData.Interpolate(12f, "rain");
-            Assert.NotNull(rainResult);
-            Assert.Equal(clodKf.TerrainSunColor, rainResult.TerrainSunColor);
-
-            var snowResult = envData.Interpolate(12f, "snow");
-            Assert.NotNull(snowResult);
-            Assert.Equal(clodKf.TerrainSunColor, snowResult.TerrainSunColor);
-
-            var thdrResult = envData.Interpolate(12f, "thdr");
-            Assert.NotNull(thdrResult);
-            Assert.Equal(clodKf.TerrainSunColor, thdrResult.TerrainSunColor);
-
-            // "fine" or "wind" maps to "fine" and should select fineKf
-            var fineResult = envData.Interpolate(12f, "fine");
-            Assert.NotNull(fineResult);
-            Assert.Equal(fineKf.TerrainSunColor, fineResult.TerrainSunColor);
-
-            var windResult = envData.Interpolate(12f, "wind");
-            Assert.NotNull(windResult);
-            Assert.Equal(fineKf.TerrainSunColor, windResult.TerrainSunColor);
-        }
     }
 }
