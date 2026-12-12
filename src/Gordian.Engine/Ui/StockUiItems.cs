@@ -539,7 +539,9 @@ namespace Gordian.Engine.Ui
         /// archery, marksmanship); ammo (the ammo slot, fishing lures included); instruments and other range-slot tools (string,
         /// wind, handbell, fishing); shields; then head, body, hands, legs, feet, neck, waist, back, earrings, rings; then
         /// everything else (materials, linkshells, furnishings, key-like items). Equipment within a group goes by level
-        /// descending (the item level when it has one: 119 before 99), then item id; the other groups by item id.
+        /// descending (the item level when it has one: 119 before 99), then item id; the other groups by item id. Ammo goes by
+        /// skill first as weapons do (#1091, retail on local LSB 2026-12-11: an Iron Arrow, Lv.14 archery, before a Sleep
+        /// Bolt, Lv.20 marksmanship).
         /// </summary>
         public static int SortCategory(ItemRecord? record)
         {
@@ -573,7 +575,7 @@ namespace Gordian.Engine.Ui
             if (ca != cb) return ca.CompareTo(cb);
             if (a != null && b != null && IsEquipment(a))
             {
-                if (ca == 20 && a.Skill != b.Skill) return a.Skill.CompareTo(b.Skill);
+                if (ca is 20 or 30 && a.Skill != b.Skill) return a.Skill.CompareTo(b.Skill);
                 int byLevel = SortLevel(b).CompareTo(SortLevel(a));
                 if (byLevel != 0) return byLevel;
             }
@@ -656,14 +658,17 @@ namespace Gordian.Engine.Ui
         public static List<byte> AutoOrder(IEnumerable<StockUiItemRow> rows, Func<ushort, ItemRecord?>? lookup, int type = 1)
         {
             var sorted = new List<StockUiItemRow>(rows);
-            sorted.Sort((a, b) =>
-            {
-                int by = type == 2
-                    ? string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase)
-                    : CompareByCategory(lookup?.Invoke(a.ItemId), lookup?.Invoke(b.ItemId), a.ItemId, b.ItemId);
-                return by != 0 ? by : a.Slot.CompareTo(b.Slot);
-            });
+            sorted.Sort((a, b) => CompareForSort(a, b, lookup, type));
             return sorted.ConvertAll(r => r.Slot);
+        }
+
+        /// <summary>Two rows in the order of the Config's Inventory Type (<see cref="AutoOrder"/>), equal items by slot.</summary>
+        private static int CompareForSort(in StockUiItemRow a, in StockUiItemRow b, Func<ushort, ItemRecord?>? lookup, int type)
+        {
+            int by = type == 2
+                ? string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase)
+                : CompareByCategory(lookup?.Invoke(a.ItemId), lookup?.Invoke(b.ItemId), a.ItemId, b.ItemId);
+            return by != 0 ? by : a.Slot.CompareTo(b.Slot);
         }
 
         /// <summary>
@@ -696,14 +701,16 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// The Equipment list: "Storage Options ▶" first, then the equipment in <paramref name="container"/> in slot order,
-        /// only the items that fit <paramref name="slot"/> when one is given (after Confirm on a grid slot), every piece of
-        /// equipment otherwise (the list beside the grid while the cursor is on it; the maintainer's captures, 2026-10-11).
-        /// Items the job or level cannot wear, and items worn in another slot, are greyed (PROVISIONAL); the item in the slot
-        /// itself is marked worn, and Confirm on it removes it.
+        /// The Equipment list: "Storage Options ▶" first, then the equipment in <paramref name="container"/>, only the items
+        /// that fit <paramref name="slot"/> when one is given (after Confirm on a grid slot), every piece of equipment otherwise
+        /// (the list beside the grid while the cursor is on it; the maintainer's captures, 2026-10-11). With
+        /// <paramref name="sortType"/> the equipment is in that Inventory Type's order (<see cref="AutoOrder"/>), as retail
+        /// lists both (#1091, local LSB 2026-12-11: the Main list great sword, axe, then great axes by id; the Body list by
+        /// level, highest first); without it, slot order. Items the job or level cannot wear, and items worn in another slot,
+        /// are greyed; the item in the slot itself is marked worn, and Confirm on it removes it.
         /// </summary>
         public static List<StockUiItemRow> EquipRows(InventoryState? inventory, ContainerId container, EquipSlotId? slot, Func<ushort, ItemRecord?>? lookup,
-            StockUiEquipCharacter character)
+            StockUiEquipCharacter character, int? sortType = null)
         {
             var rows = new List<StockUiItemRow> { new(0, StorageOptionsText, 0, container, 0, IsStorageOptions: true) };
             if (inventory == null) return rows;
@@ -725,8 +732,15 @@ namespace Gordian.Engine.Ui
                 rows.Add(new StockUiItemRow(item.ItemId, record.Name, item.Count, container, item.Slot, Math.Max(1, (int)record.StackSize),
                     Equipped: isEquipped, Greyed: reason != null, GreyedReason: reason));
             }
+            if (sortType is { } type) rows.Sort(1, rows.Count - 1, Comparer<StockUiItemRow>.Create((a, b) => CompareForSort(a, b, lookup, type)));
             return rows;
         }
+
+        /// <summary>
+        /// The number retail draws for a storage in the Equipment window (#1091): 1-8 for Mog Wardrobe 1-8 (on worn pieces'
+        /// icons and in the box on "Storage Options"), 0 for the inventory and the storages equipment is not worn from.
+        /// </summary>
+        public static int WardrobeNumber(ContainerId container) => Math.Max(0, EquipStorageButtonOf(container) - 1);
 
         /// <summary>The Equipment list's first row (retail capture 2026-10-11).</summary>
         public const string StorageOptionsText = "Storage Options";

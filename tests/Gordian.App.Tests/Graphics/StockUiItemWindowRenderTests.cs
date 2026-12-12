@@ -25,6 +25,9 @@ namespace Gordian.App.Tests.Graphics
             inventory.SetItem(ContainerId.Inventory, 3, 12448, 1, ItemLockFlag.Normal);   // Bronze Cap
             inventory.SetItem(ContainerId.Inventory, 4, 16535, 1, ItemLockFlag.Normal);   // Bronze Sword
             inventory.SetEquip(EquipSlotId.Head, ContainerId.Inventory, 3);
+            inventory.SetContainerSizes(ContainerId.Wardrobe2, 80, 80);
+            inventory.SetItem(ContainerId.Wardrobe2, 1, 16535, 1, ItemLockFlag.Normal);   // Bronze Sword, worn from Mog Wardrobe 2
+            inventory.SetEquip(EquipSlotId.Main, ContainerId.Wardrobe2, 1);
             var menus = new StockUiMenuController
             {
                 Library = screen.Library,
@@ -67,6 +70,22 @@ namespace Gordian.App.Tests.Graphics
             Assert.True(screen.HasLightPixel(equipment, gx - 114 + 60, gx - 114 + 108, gy + 109 + 5), "no DEX value");
             // Attack under the grid, before Defense.
             Assert.True(screen.HasLightPixel(equipment, gx + 55, gx + 88, gy + 149 + 5), "no Attack value");
+            // The sword worn from Mog Wardrobe 2 has the wardrobe's yellow tab along its slot's top right edge (#1091).
+            var main = grid.Menu.FindButton(StockUiCheck.ButtonOf(EquipSlotId.Main))!;
+            var tab = screen.Pixel(equipment, gx + main.X + 28, gy + main.Y);
+            Assert.True(tab.R > tab.B + 60 && tab.G > tab.B + 60, $"no yellow wardrobe tab on Main: {tab}");
+
+            // Confirm on Main: the list holds Mog Wardrobe 2, the cursor on "Storage Options" with the wardrobe's number box.
+            grid.SelectedButtonId = main.ButtonId;
+            menus.Activate();
+            var slotList = menus.Top!;
+            Assert.Equal(ContainerId.Wardrobe2, slotList.ItemContainer);
+            var listFrame = slotList.Menu.Frame;
+            var lat = StockUiLayout.Place(listFrame.Anchor, listFrame.X, listFrame.Y, listFrame.Width, listFrame.Height, 1, screen.Width, screen.Height);
+            byte[] listShot = screen.Render(r => StockUiMenuWindow.Draw(r, screen.Library, screen.Font, slotList, lat, 0, logFont: screen.LogFont, screen: layout), "gpu_equipment_slot_list.png");
+            var row = slotList.Menu.FindButton(1)!;
+            var box = screen.Pixel(listShot, (int)lat.X + row.X + 2, (int)lat.Y + row.Y + 1);
+            Assert.True(box.R > box.B + 40 && box.G > box.B + 40, $"no yellow number box on Storage Options: {box}");
         }
 
         /// <summary>

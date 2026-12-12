@@ -995,9 +995,10 @@ namespace Gordian.Engine.Tests.Ui
             var grid = h.OpenFromMainMenu(2);
             Assert.True(grid.IsEquipment);
             Assert.Equal(BronzeCap, grid.EquippedItemIn(StockUiCheck.ButtonOf(EquipSlotId.Head)));
-            // Beside the grid: "Storage Options", then the inventory's equipment (not the potions or crystals).
+            // Beside the grid: "Storage Options", then the inventory's equipment (not the potions or crystals), in the Type 1
+            // order: head pieces by level, highest first (#1091).
             Assert.True(grid.CompanionRows[0].IsStorageOptions);
-            Assert.Equal(new ushort[] { BronzeCap, LeatherBandana, Brass }, grid.CompanionRows.Skip(1).Select(r => r.ItemId));
+            Assert.Equal(new ushort[] { LeatherBandana, Brass, BronzeCap }, grid.CompanionRows.Skip(1).Select(r => r.ItemId));
             Assert.True(grid.OverlapsAuthored(h.Menus.OpenMenus[0])); // the list covers the main menu's corner
             grid.SelectedButtonId = StockUiCheck.ButtonOf(EquipSlotId.Head);
             Assert.Equal(new StockUiItemHelpBar("Equipment", null, null, -1), grid.ItemHelpBar); // the synthetic grid has no help ids
@@ -1009,16 +1010,18 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal("Equipment", list.ItemHelpBar!.Value.Title);
             var rows = list.ItemRows;
             Assert.True(rows[0].IsStorageOptions);
-            Assert.Equal(new ushort[] { BronzeCap, LeatherBandana, Brass }, rows.Skip(1).Select(r => r.ItemId));
-            Assert.Equal(2, list.SelectedButtonId); // the cursor on the worn cap
-            Assert.True(rows[1].Equipped);
-            Assert.False(rows[2].Greyed); // WAR 30 wears the Leather Bandana (Lv.30 WAR)
-            Assert.True(rows[3].Greyed);  // Brass Cap: WHM only
-            list.SelectedButtonId = 4;
+            Assert.Equal(new ushort[] { LeatherBandana, Brass, BronzeCap }, rows.Skip(1).Select(r => r.ItemId));
+            // The cursor on "Storage Options", the item info window empty (#1091).
+            Assert.Equal(1, list.SelectedButtonId);
+            Assert.Equal(0, list.DescribedItem);
+            Assert.True(rows[3].Equipped);
+            Assert.False(rows[1].Greyed); // WAR 30 wears the Leather Bandana (Lv.30 WAR)
+            Assert.True(rows[2].Greyed);  // Brass Cap: WHM only
+            list.SelectedButtonId = 3;
             h.Menus.Activate();
             Assert.Contains("Your current job cannot equip that item.", h.Notices);
             Assert.Empty(h.Equips);
-            list.SelectedButtonId = 3;
+            list.SelectedButtonId = 2;
             h.Menus.Activate();
             Assert.Equal(((byte)6, EquipSlotId.Head, ContainerId.Inventory), Assert.Single(h.Equips));
             Assert.Same(grid, h.Menus.Top);
@@ -1033,7 +1036,8 @@ namespace Gordian.Engine.Tests.Ui
             var grid = h.OpenFromMainMenu(2);
             grid.SelectedButtonId = StockUiCheck.ButtonOf(EquipSlotId.Head);
             h.Menus.Activate();
-            h.Menus.Activate(); // the cursor starts on the worn cap
+            h.Menus.Top!.SelectedButtonId = 4; // the worn cap, after the Leather Bandana and the Brass Cap
+            h.Menus.Activate();
             Assert.Equal(((byte)0, EquipSlotId.Head, ContainerId.Inventory), Assert.Single(h.Equips));
         }
 
@@ -1048,11 +1052,14 @@ namespace Gordian.Engine.Tests.Ui
             var list = h.Menus.Top!;
             Assert.Equal(ContainerId.Inventory, list.ItemContainer);
             Assert.Single(list.ItemRows); // Storage Options only: no main weapon in the inventory
+            Assert.False(list.HidesItemCursor); // the list takes input
             list.SelectedButtonId = 1;
             h.Menus.Activate();
             var storage = h.Menus.Top!;
             Assert.True(storage.IsEquipStorageMenu);
             Assert.Equal(1, storage.SelectedButtonId);
+            Assert.False(storage.OverlapsAuthored(list)); // the list and its item info window stay up beside the choice (#1091)
+            Assert.True(list.HidesItemCursor); // with no pointer or highlight on it (#1091)
             Assert.True(storage.IsGreyed(StockUiItems.EquipStorageButtonOf(ContainerId.Wardrobe2)));
             storage.SelectedButtonId = StockUiItems.EquipStorageButtonOf(ContainerId.Wardrobe2);
             h.Menus.Activate();
@@ -1064,6 +1071,64 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(ContainerId.Wardrobe, grid.EquipContainer);
             var sword = list.ItemRows[1];
             Assert.Equal((BronzeSword, ContainerId.Wardrobe), (sword.ItemId, sword.Container));
+        }
+
+        [Fact]
+        public void Equipment_GridKnowsTheWardrobeEachPieceIsWornFrom()
+        {
+            // Retail draws the wardrobe's number at a worn icon's top right, none for the inventory (#1091).
+            var h = new Harness();
+            h.Inventory.SetItem(ContainerId.Wardrobe2, 3, BronzeSword, 1, ItemLockFlag.Normal);
+            h.Inventory.SetEquip(EquipSlotId.Main, ContainerId.Wardrobe2, 3);
+            h.Inventory.SetEquip(EquipSlotId.Head, ContainerId.Inventory, 4);
+            var grid = h.OpenFromMainMenu(2);
+            Assert.Equal(2, grid.WornWardrobeIn(StockUiCheck.ButtonOf(EquipSlotId.Main)));
+            Assert.Equal(0, grid.WornWardrobeIn(StockUiCheck.ButtonOf(EquipSlotId.Head)));
+            Assert.Equal(0, grid.WornWardrobeIn(StockUiCheck.ButtonOf(EquipSlotId.Feet)));
+            Assert.Equal(0, StockUiItems.WardrobeNumber(ContainerId.Inventory));
+            Assert.Equal(1, StockUiItems.WardrobeNumber(ContainerId.Wardrobe));
+            Assert.Equal(8, StockUiItems.WardrobeNumber(ContainerId.Wardrobe8));
+            Assert.Equal(0, StockUiItems.WardrobeNumber(ContainerId.MogSafe));
+        }
+
+        [Fact]
+        public void Equipment_ListBesideTheGridKeepsTheSlotListsStorageAfterCancel()
+        {
+            // Retail: Confirm on the Main slot lists Mog Wardrobe 2, and the list beside the grid keeps it after Cancel (#1091).
+            var h = new Harness();
+            h.Inventory.SetItem(ContainerId.Wardrobe2, 3, BronzeSword, 1, ItemLockFlag.Normal);
+            h.Inventory.SetEquip(EquipSlotId.Main, ContainerId.Wardrobe2, 3);
+            var grid = h.OpenFromMainMenu(2);
+            Assert.Equal(ContainerId.Inventory, grid.EquipContainer);
+            grid.SelectedButtonId = StockUiCheck.ButtonOf(EquipSlotId.Main);
+            h.Menus.Activate();
+            Assert.Equal(ContainerId.Wardrobe2, h.Menus.Top!.ItemContainer);
+            h.Menus.CloseTop();
+            Assert.Same(grid, h.Menus.Top);
+            Assert.Equal(ContainerId.Wardrobe2, grid.EquipContainer);
+            Assert.Equal(BronzeSword, grid.CompanionRows[1].ItemId);
+        }
+
+        [Fact]
+        public void TypeOneOrder_PutsAmmoBySkillFirst()
+        {
+            // Retail lists an Iron Arrow (Lv.14, archery) before a Sleep Bolt (Lv.20, marksmanship) (#1091).
+            var arrow = new ItemRecord { ItemId = 17320, Level = 14, Skill = 25, ItemType = StockUiItems.ItemTypeWeapon, EquipSlotsMask = 1 << (int)EquipSlotId.Ammo };
+            var bolt = new ItemRecord { ItemId = 18149, Level = 20, Skill = 26, ItemType = StockUiItems.ItemTypeWeapon, EquipSlotsMask = 1 << (int)EquipSlotId.Ammo };
+            Assert.True(StockUiItems.CompareByCategory(arrow, bolt, 17320, 18149) < 0);
+        }
+
+        [Fact]
+        public void Equipment_SlotListFollowsTheInventoryType()
+        {
+            var h = new Harness();
+            var type1 = StockUiItems.EquipRows(h.Inventory, ContainerId.Inventory, EquipSlotId.Head, h.Menus.ItemLookup, h.Character, 1);
+            Assert.Equal(new ushort[] { LeatherBandana, Brass, BronzeCap }, type1.Skip(1).Select(r => r.ItemId));
+            var type2 = StockUiItems.EquipRows(h.Inventory, ContainerId.Inventory, EquipSlotId.Head, h.Menus.ItemLookup, h.Character, 2);
+            Assert.Equal(new ushort[] { Brass, BronzeCap, LeatherBandana }, type2.Skip(1).Select(r => r.ItemId)); // by name
+            Assert.True(type2[0].IsStorageOptions);
+            var slotOrder = StockUiItems.EquipRows(h.Inventory, ContainerId.Inventory, EquipSlotId.Head, h.Menus.ItemLookup, h.Character);
+            Assert.Equal(new ushort[] { BronzeCap, LeatherBandana, Brass }, slotOrder.Skip(1).Select(r => r.ItemId));
         }
 
         [Fact]

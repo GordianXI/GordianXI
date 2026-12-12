@@ -92,8 +92,12 @@ namespace Gordian.App.Graphics
         /// </summary>
         internal static readonly UiColor PickedTint = new(0x80, 0x50, 0x3A, 0x80);
 
-        /// <summary>The stats side's main job (peak (58, 161, 214), blue) and bonuses (peak (110, 212, 116), green).</summary>
-        private static readonly UiColor MainJobTint = new(0x1D, 0x50, 0x6B, 0x80), BonusTint = new(0x37, 0x6A, 0x3A, 0x80),
+        /// <summary>
+        /// The stats side's bonuses (peak (110, 212, 116), green). The main job line is white like the others: retail on local
+        /// LSB, 2026-12-11 (#1091), in the Equipment and Status windows of a WAR/SAM with its job points mastered. The capture
+        /// of 2026-10-11 had a Bard's line blue (peak (58, 161, 214)); what turns it blue is not known.
+        /// </summary>
+        private static readonly UiColor BonusTint = new(0x37, 0x6A, 0x3A, 0x80),
             MalusTint = new(0x80, 0x40, 0x40, 0x80);
 
         /// <summary>An item list: rows, scrollbar, the help bar, the bin's companion inventory list and the description.</summary>
@@ -128,8 +132,10 @@ namespace Gordian.App.Graphics
             if (menu.ItemHelpBar is { } bar) DrawHelpBar(renderer, library, font, logFont, menu, bar, placement, screen);
             // Retail draws no item info while the Auction House's Sell / Cancel is open over the sell list (2026-12-10, #948).
             if (menu.ItemListKind == StockUiItemListKind.AuctionSell && menu.AuctionRowChosen && !menu.AuctionSaleConfirm) return;
+            // On "Storage Options" the Equipment list's item info window is drawn empty (#1091, retail on local LSB 2026-12-11).
             if (menu.ItemListKind == StockUiItemListKind.Equipment) DrawDescription(renderer, library, font, logFont, menu, placement,
-                menu.EquipSetNumber > 0 ? EquipSetDescriptionX : StockUiItems.EquipDescriptionX, placement.Y + (DescriptionTop - frame.Y) * s);
+                menu.EquipSetNumber > 0 ? EquipSetDescriptionX : StockUiItems.EquipDescriptionX, placement.Y + (DescriptionTop - frame.Y) * s,
+                emptyWhenNone: menu.EquipSetNumber == 0);
             else if (menu.ItemListKind == StockUiItemListKind.Picker && menu.Parent is { IsTradeWindow: true }) DrawDescription(renderer, library, font, logFont, menu, placement,
                 // The trade picker's: under the trade windows beside "Current Gil", with the count prompt open too (retail, 2026-12-07, #868).
                 StockUiTrade.DescriptionX, placement.Y + (DescriptionTop - frame.Y) * s);
@@ -170,7 +176,9 @@ namespace Gordian.App.Graphics
                 float ry = areaY + (i - first) * pitch * s;
                 if (row.IsStorageOptions)
                 {
-                    DrawStorageOptions(renderer, library, font, areaX, ry, firstRow.Height, s);
+                    // The wardrobe's number box is checked on the Equipment window's lists only (#1091), not Equipment Sets'.
+                    int wardrobe = menu.EquipSetNumber == 0 ? StockUiItems.WardrobeNumber(row.Container) : 0;
+                    DrawStorageOptions(renderer, library, font, areaX, ry, firstRow.Height, s, wardrobe);
                     continue;
                 }
                 // A worn piece whose Use is not ready: grey in the command menu's list, the worn green in the main menu's;
@@ -200,19 +208,42 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// The Equipment list's first row (retail capture 2026-10-11): "Storage Options" in the menus' bold italic (the title
-        /// font) from 37 px into the row, then the right page arrow (comwin #32).
+        /// font) from 34 px into the row, then the white right arrow the menu labels use ("Chat ▶": <c>keytop</c> 243,95
+        /// 10 x 12 with its shadow 2 px down and right; #1091). With a Mog Wardrobe shown, the row's slot box holds the
+        /// wardrobe's number (<see cref="DrawStorageNumber"/>).
         /// </summary>
-        private static void DrawStorageOptions(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, float x, float y, float rowHeight, float s)
+        private static void DrawStorageOptions(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, float x, float y, float rowHeight, float s,
+            int wardrobe)
         {
             const float TextX = 34, ArrowGap = 3;
             var titles = StockUiTitleText.For(library);
             float width = titles.Measure(StockUiItems.StorageOptionsText, font);
             float textY = y + (rowHeight - 11) * 0.5f * s;
+            if (wardrobe > 0) DrawStorageNumber(renderer, font, x, y, s, wardrobe);
             titles.Draw(renderer, StockUiItems.StorageOptionsText, x + TextX * s, textY, s, font);
-            if (library.TryGetGroup("comwin", out var comwin) && comwin.Images.Count > 32)
-            {
-                renderer.DrawImage(comwin.Images[32], x + (TextX + width + ArrowGap) * s, y + (rowHeight - 9) * 0.5f * s, s);
-            }
+            float arrowX = x + (TextX + width + ArrowGap) * s, arrowY = y + (rowHeight - ArrowHeight) * 0.5f * s;
+            renderer.DrawTextureRect(ArrowTexture, ArrowSourceX, ArrowSourceY, ArrowWidth, ArrowHeight, arrowX + 2 * s, arrowY + 2 * s,
+                ArrowWidth * s, ArrowHeight * s, ArrowShadow);
+            renderer.DrawTextureRect(ArrowTexture, ArrowSourceX, ArrowSourceY, ArrowWidth, ArrowHeight, arrowX, arrowY, ArrowWidth * s, ArrowHeight * s, White);
+        }
+
+        /// <summary>The menu labels' right arrow (<c>keytops3</c> #1 "Chat ▶" draws it from <c>keytop</c>).</summary>
+        private const string ArrowTexture = "keytop";
+        private const float ArrowSourceX = 243, ArrowSourceY = 95, ArrowWidth = 10, ArrowHeight = 12;
+        private static readonly UiColor ArrowShadow = new(0x00, 0x00, 0x00, 0x60);
+
+        /// <summary>
+        /// The wardrobe's number on the Storage Options row's 16 x 16 slot box (#1091, retail on local LSB 2026-12-11): the
+        /// wardrobe's colour over the box, strong at its top (alpha 0x70, estimated) and gone at its bottom, the digit white in the menu font, centred.
+        /// The cursor's orange edge on the box in the captures is the cursor's own, as on any row.
+        /// </summary>
+        private static void DrawStorageNumber(StockUiRenderer renderer, UiFont font, float x, float y, float s, int wardrobe)
+        {
+            const short Box = 16;
+            Quad(renderer, x, y, s, Box, Box, WardrobeColour(wardrobe, 0x70), WardrobeColour(wardrobe, 0x70), WardrobeColour(wardrobe, 0),
+                WardrobeColour(wardrobe, 0));
+            string digit = wardrobe.ToString(CultureInfo.InvariantCulture);
+            renderer.DrawText(font, digit, x + (Box * s - font.MeasureWidth(digit) * s) * 0.5f, y + (Box * s - font.LineHeight * s) * 0.5f, s);
         }
 
         /// <summary>A list drawn beside another window without the cursor: its frame, slot boxes and rows from the first.</summary>
@@ -244,7 +275,12 @@ namespace Gordian.App.Graphics
             float s = placement.Scale;
             var definition = menu.Menu;
             var frame = definition.Frame;
-            StockUiItemGrid.Draw(renderer, menu.ItemLookup, definition, placement, menu.EquippedItemIn);
+            // A piece worn from a Mog Wardrobe shows the wardrobe's number at its icon's top right (#1091, retail on local LSB
+            // 2026-12-11), as a stack's count is drawn over a list icon.
+            StockUiItemGrid.Draw(renderer, menu.ItemLookup, definition, placement, menu.EquippedItemIn, (button, item, x, y) =>
+            {
+                if (item != 0 && menu.WornWardrobeIn(button.ButtonId) is int wardrobe and > 0) DrawWardrobeNumber(renderer, font, x, y, s, wardrobe);
+            });
             DrawStats(renderer, library, font, menu, placement);
             DrawCombatStats(renderer, font, menu, placement);
             if (library.TryGetMenu(StockUiItems.GilMenu, out var gil) && menu.Inventory is { } inventory)
@@ -260,6 +296,69 @@ namespace Gordian.App.Graphics
             if (menu.ItemHelpBar is { } bar) DrawHelpBar(renderer, library, font, logFont, menu, bar, placement, screen);
             if (!menu.IsListOpen) DrawDescription(renderer, library, font, logFont, menu, placement, StockUiItems.EquipDescriptionX,
                 placement.Y + (DescriptionTop - frame.Y) * s);
+        }
+
+        /// <summary>
+        /// Where a grid icon's wardrobe number goes: its right edge <see cref="WardrobeDigitRight"/> px into the 32 x 32 slot and
+        /// its cell's top <see cref="WardrobeDigitTop"/> px down, in the stack counts' small white font (#1091: the retail
+        /// capture's digits end 2 px in from the slot's right edge and start 5 px below its top, measured beside GordianXI's).
+        /// </summary>
+        private const float WardrobeDigitRight = 30, WardrobeDigitTop = 2;
+
+        /// <summary>
+        /// Each Mog Wardrobe's colour (#1091): retail on local LSB, 2026-12-11, a WAR/SAM wearing pieces from all eight, the peak
+        /// of the tab at each worn icon's top right: 1 (47, 47, 182) blue, 2 (182, 182, 1) yellow, 3 (47, 182, 47) green,
+        /// 4 (182, 47, 47) red, 5 (138, 1, 138) purple, 6 (92, 138, 182) light blue, 7 (182, 182, 182) white, 8 (47, 47, 47).
+        /// </summary>
+        private static readonly UiColor[] WardrobeColours =
+        {
+            new(0x18, 0x18, 0x5B, 0x80), new(0x5B, 0x5B, 0x01, 0x80), new(0x18, 0x5B, 0x18, 0x80), new(0x5B, 0x18, 0x18, 0x80),
+            new(0x45, 0x01, 0x45, 0x80), new(0x2E, 0x45, 0x5B, 0x80), new(0x5B, 0x5B, 0x5B, 0x80), new(0x18, 0x18, 0x18, 0x80),
+        };
+
+        /// <summary>The wardrobe's colour at <paramref name="alpha"/> (0x80 = opaque).</summary>
+        private static UiColor WardrobeColour(int wardrobe, byte alpha) => WardrobeColours[(wardrobe - 1) % WardrobeColours.Length] with { A = alpha };
+
+        /// <summary>
+        /// The wardrobe's tab over a grid icon's top right quarter (#1091, same capture): a 2 px edge along the slot's top (full
+        /// from the corner, fading toward the slot's middle) and right (about 0.8 at the corner, gone 16 px down), and a faint
+        /// tint of the quarter fading toward its bottom left. The shape is read off 20x crops; the tint's strength is an estimate.
+        /// </summary>
+        private static void DrawWardrobeTab(StockUiRenderer renderer, float x, float y, float s, int wardrobe)
+        {
+            const short Half = 16, Edge = 2;
+            byte none = 0, faint = 0x24, tint = 0x58, edge = 0x68, full = 0x80;
+            Quad(renderer, x + Half * s, y, s, Half, Half, WardrobeColour(wardrobe, faint), WardrobeColour(wardrobe, tint),
+                WardrobeColour(wardrobe, none), WardrobeColour(wardrobe, faint));
+            Quad(renderer, x + Half * s, y, s, Half, Edge, WardrobeColour(wardrobe, edge), WardrobeColour(wardrobe, full),
+                WardrobeColour(wardrobe, edge), WardrobeColour(wardrobe, full));
+            Quad(renderer, x + (2 * Half - Edge) * s, y + Edge * s, s, Edge, Half - Edge, WardrobeColour(wardrobe, edge),
+                WardrobeColour(wardrobe, edge), WardrobeColour(wardrobe, none), WardrobeColour(wardrobe, none));
+        }
+
+        /// <summary>
+        /// A flat quad <paramref name="width"/> x <paramref name="height"/> layout px at screen (<paramref name="x"/>,
+        /// <paramref name="y"/>), with a colour at each corner, from a white texel of <c>gauge</c>.
+        /// </summary>
+        private static void Quad(StockUiRenderer renderer, float x, float y, float s, short width, short height, UiColor topLeft, UiColor topRight,
+            UiColor bottomLeft, UiColor bottomRight)
+        {
+            renderer.DrawPart(new UiSpritePart
+            {
+                TopLeft = new UiPoint(0, 0), TopRight = new UiPoint(width, 0), BottomLeft = new UiPoint(0, height), BottomRight = new UiPoint(width, height),
+                SourceX = 1, SourceY = 1, SourceWidth = 1, SourceHeight = 1,
+                ColorTopLeft = topLeft, ColorTopRight = topRight, ColorBottomLeft = bottomLeft, ColorBottomRight = bottomRight,
+                TextureName = "menu    gauge",
+            }, x, y, s);
+        }
+
+        /// <summary>The wardrobe's tab and number over a worn grid icon at screen (<paramref name="x"/>, <paramref name="y"/>) (#1091).</summary>
+        private static void DrawWardrobeNumber(StockUiRenderer renderer, UiFont font, float x, float y, float s, int wardrobe)
+        {
+            DrawWardrobeTab(renderer, x, y, s, wardrobe);
+            float ts = s * StockUiPartyWindow.TextScale;
+            string text = wardrobe.ToString(CultureInfo.InvariantCulture);
+            renderer.DrawText(font, text, x + WardrobeDigitRight * s - font.MeasureWidth(text) * ts, y + WardrobeDigitTop * s, ts);
         }
 
         /// <summary>
@@ -307,7 +406,7 @@ namespace Gordian.App.Graphics
             void Right(float right, float y, string text, UiColor? tint = null) =>
                 renderer.DrawText(font, text, at.X + right * s - font.MeasureWidth(text) * ts, at.Y + y * s, ts, tint);
             Left(0, stats.Name);
-            Left(1, stats.MainJob, MainJobTint);
+            Left(1, stats.MainJob);
             Left(2, stats.SubJob);
             Left(3, stats.ItemLevelLine);
             var inv = CultureInfo.InvariantCulture;
