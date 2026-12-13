@@ -106,7 +106,11 @@ namespace Gordian.App.Graphics
                 if (LoadedZone?.Vessel is { IsVoyage: true } && LoadedZone.ZoneId == vesselZone) continue;
                 var vessel = GetTransportVessel(vesselZone, resourceManager);
                 if (vessel == null) continue;
-                if (!TryGetShipPathPose(entity, out var shipPosition, out float heading))
+                if (TryGetShipPathPose(entity, out var shipPosition, out float heading, out bool hidden))
+                {
+                    if (hidden) continue; // still out of sight, or gone after leaving (#587)
+                }
+                else
                 {
                     // Where the ship's playback is at this frame's time (#713; the session's tick plays it back).
                     (shipPosition, float shipHeading) = entity.PoseAt(WorldEntity.ClockSeconds);
@@ -121,13 +125,14 @@ namespace Gordian.App.Graphics
         internal double? ShipClockOverride { get; set; }
 
         /// <summary>
-        /// A ship sailing into or out of its dock (#587): the pose of its animation's way (<see cref="ShipPaths"/>) on the
-        /// transport clock; false for a ship whose animation has no known way, which is drawn where the server puts it.
+        /// A ship sailing into or out of its dock (#587): the pose of its animation's motion (<see cref="ShipPaths"/>) on the
+        /// transport clock, or <paramref name="hidden"/> while the motion has it out of sight; false for a ship whose
+        /// animation has no known motion, which is drawn where the server puts it.
         /// </summary>
-        private bool TryGetShipPathPose(WorldEntity entity, out Vector3 position, out float heading)
+        private bool TryGetShipPathPose(WorldEntity entity, out Vector3 position, out float heading, out bool hidden)
         {
             double now = ShipClockOverride ?? World?.Clock.GetEarthSecondsSinceEpoch(DateTime.UtcNow) ?? VanaTime.GetEarthSecondsSinceEpoch(DateTime.UtcNow);
-            return ShipPaths.TryGetPose(entity, now, ShipClockOverride == null ? World?.TransportClockSkewSeconds ?? 0.0 : 0.0, out position, out heading);
+            return ShipPaths.TryGetPose(entity, now, ShipClockOverride == null ? World?.TransportClockSkewSeconds ?? 0.0 : 0.0, out position, out heading, out hidden);
         }
 
         /// <summary>

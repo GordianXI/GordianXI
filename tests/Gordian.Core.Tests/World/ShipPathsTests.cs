@@ -17,7 +17,8 @@ namespace Gordian.Core.Tests.World
         [Fact]
         public void TheManaclipperLeavesBibikiBay_BowFirstWest_ThenOutToTheEast()
         {
-            Assert.True(ShipPaths.TryGet(17, 19, out var path));
+            Assert.True(ShipPaths.TryGet(17, 19, out var motion));
+            var path = Assert.Single(motion.Legs);
             Assert.Equal(ShipPathKind.Departure, path.Kind);
 
             var (start, heading) = path.PoseAt(0);
@@ -31,21 +32,32 @@ namespace Gordian.Core.Tests.World
             var (late, _) = path.PoseAt(37);
             Assert.InRange(Vector2.Distance(new(late.X, late.Z), new(507f, 501f)), 0f, 25f);
 
-            // Held at the ends.
+            // A leg holds its ends; the motion lies at the dock before it and is gone after it.
             Assert.Equal(path.PoseAt(path.Seconds).Position, path.PoseAt(path.Seconds + 100).Position);
             Assert.Equal(start, path.PoseAt(-5).Position);
+            Assert.True(motion.TryPoseAt(-5, out var before, out _));
+            Assert.Equal(start, before);
+            Assert.False(motion.TryPoseAt(path.Seconds + 1, out _, out _));
         }
 
         [Fact]
         public void AnArrival_SlowsToRestAtTheDock_BowWest()
         {
-            Assert.True(ShipPaths.TryGet(17, 18, out var path));
+            Assert.True(ShipPaths.TryGet(17, 18, out var motion));
+            var path = Assert.Single(motion.Legs);
             Assert.Equal(ShipPathKind.Arrival, path.Kind);
             var (end, heading) = path.PoseAt(path.Seconds);
             Assert.True(Vector3.Distance(BibikiDock, end) < 0.01f, $"{end}");
             Assert.InRange(Wire(heading), 126, 130);
             // Still at the dock long after: a docked ship keeps its arrival animation and stamp (LandSandBoat ship.cpp).
-            Assert.True(Vector3.Distance(BibikiDock, path.PoseAt(path.Seconds + 300).Position) < 0.01f);
+            Assert.True(motion.TryPoseAt(path.Seconds + 300, out var long_after, out _));
+            Assert.True(Vector3.Distance(BibikiDock, long_after) < 0.01f);
+            // It passes south of the rocks at the bay's mouth (x 660-770, z 656-724; round 2: it went through them).
+            for (float t = 0; t <= path.Seconds; t += 0.25f)
+            {
+                var (p, _) = path.PoseAt(t);
+                Assert.False(p.X is > 650f and < 775f && p.Z > 645f, $"{t}: {p}");
+            }
 
             // Slowing down: the last second covers less than a second halfway.
             float last = Vector3.Distance(path.PoseAt(path.Seconds - 1).Position, end);
@@ -56,7 +68,8 @@ namespace Gordian.Core.Tests.World
         [Fact]
         public void TheBarge_SlidesOffTheSouthLandingBowNorth_ThenRunsUpTheRiver()
         {
-            Assert.True(ShipPaths.TryGet(16, 19, out var path));
+            Assert.True(ShipPaths.TryGet(16, 19, out var motion));
+            var path = Assert.Single(motion.Legs);
             var (start, heading) = path.PoseAt(0);
             Assert.Equal(SouthLanding, start);
             Assert.InRange(Wire(heading), 190, 194);
@@ -64,30 +77,87 @@ namespace Gordian.Core.Tests.World
             var (sliding, slidingHeading) = path.PoseAt(10);
             Assert.True(sliding.X > SouthLanding.X && sliding.Z > SouthLanding.Z);
             Assert.InRange(Wire(slidingHeading), 185, 199);
+            // LandSandBoat's 31 s: about 105 yalms up the river.
+            var (lsb, _) = path.PoseAt(31);
+            Assert.InRange(lsb.Z, -450f, -425f);
+            // Then on round the bend and out of sight of the landing (round 2: it stopped a little north of it), and gone.
             var (late, _) = path.PoseAt(path.Seconds);
-            Assert.True(late.Z > -450f, $"{late}");
+            Assert.True(late.Z > -330f && late.X < 200f, $"{late}");
+            Assert.False(motion.TryPoseAt(path.Seconds + 1, out _, out _));
+        }
+
+        [Fact]
+        public void EveryMotion_StartsOrEndsAtItsDock_AndKeepsMoving()
+        {
+            Assert.Equal(12, System.Linq.Enumerable.Count(ShipPaths.All));
+            foreach (var motion in ShipPaths.All)
+            {
+                foreach (var leg in motion.Legs)
+                {
+                    var dock = leg.Kind == ShipPathKind.Arrival ? leg.Points[^1] : leg.Points[0];
+                    var (atDock, heading) = leg.PoseAt(leg.Kind == ShipPathKind.Arrival ? leg.Seconds : 0);
+                    Assert.True(Vector3.Distance(dock, atDock) < 0.01f, $"{motion.Ship}/{motion.Animation}: {atDock}");
+                    Assert.Equal(leg.DockHeading, Wire(heading) % 256);
+                    // No stalls: every second covers ground until the last (an arrival's) or after the first (a departure's).
+                    for (float t = 1; t < leg.Seconds - 1; t++)
+                        Assert.True(Vector3.Distance(leg.PoseAt(t).Position, leg.PoseAt(t + 1).Position) > 0.2f, $"{motion.Ship}/{motion.Animation} at {t}");
+                }
+            }
+        }
+
+        [Fact]
+        public void AnArrival_ThatStartsLate_IsOutOfSightUntilThen()
+        {
+            // The Manaclipper at Purgonorgo Isle: in sight 12 s after the stamp, at the berth by LandSandBoat's 51 s.
+            Assert.True(ShipPaths.TryGet(17, 20, out var motion));
+            Assert.False(motion.TryPoseAt(5, out _, out _));
+            Assert.True(motion.TryPoseAt(13, out var coming, out _));
+            Assert.True(coming.Z > -150f, $"{coming}");
+            Assert.InRange(motion.End, 50f, 52f);
+            Assert.True(motion.TryPoseAt(motion.End, out var docked, out _));
+            Assert.True(Vector2.Distance(new(docked.X, docked.Z), new(-391.373f, -364.2f)) < 0.01f);
+        }
+
+        [Fact]
+        public void AnOutOfServicePass_Lands_Waits_ThenLeavesOutOfSight()
+        {
+            // The barge at the South Landing (23): in from the north bow south, at the berth from 30 s to 52 s, then south.
+            Assert.True(ShipPaths.TryGet(16, 23, out var motion));
+            Assert.Equal(2, motion.Legs.Length);
+            Assert.True(motion.TryPoseAt(2, out var coming, out _));
+            Assert.True(coming.Z > -450f, $"{coming}");
+            Assert.True(motion.TryPoseAt(40, out var landed, out float heading));
+            Assert.True(Vector3.Distance(SouthLanding, landed) < 0.01f);
+            Assert.Equal(64, Wire(heading));
+            Assert.True(motion.TryPoseAt(60, out var leaving, out _));
+            Assert.True(leaving.Z < SouthLanding.Z, $"{leaving}");
+            Assert.False(motion.TryPoseAt(motion.End + 1, out _, out _));
         }
 
         [Fact]
         public void APose_FollowsTheEntitysAnimationAndStamp()
         {
             var ship = new WorldEntity(0x01004180, 0x180, EntityType.Ship) { ShipNumber = 17, AnimationState = 19, TransportStartSeconds = 5000 };
-            Assert.True(ShipPaths.TryGetPose(ship, 5000.0, 0.0, out var position, out _));
+            Assert.True(ShipPaths.TryGetPose(ship, 5000.0, 0.0, out var position, out _, out bool hidden));
+            Assert.False(hidden);
             Assert.Equal(BibikiDock, position);
-            Assert.True(ShipPaths.TryGetPose(ship, 5009.0, 0.0, out var later, out _));
+            Assert.True(ShipPaths.TryGetPose(ship, 5009.0, 0.0, out var later, out _, out _));
             Assert.True(later.X < BibikiDock.X);
             // The clock skew delays the start as it does for elevators.
-            Assert.True(ShipPaths.TryGetPose(ship, 5009.0, 9.0, out var skewed, out _));
+            Assert.True(ShipPaths.TryGetPose(ship, 5009.0, 9.0, out var skewed, out _, out _));
             Assert.Equal(BibikiDock, skewed);
+            // Gone once it has left.
+            Assert.True(ShipPaths.TryGetPose(ship, 5100.0, 0.0, out _, out _, out hidden));
+            Assert.True(hidden);
 
-            // No way known: drawn where the server puts it.
-            ship.AnimationState = 22;
-            Assert.False(ShipPaths.TryGetPose(ship, 5009.0, 0.0, out _, out _));
+            // Nothing known: drawn where the server puts it.
+            ship.AnimationState = 26;
+            Assert.False(ShipPaths.TryGetPose(ship, 5009.0, 0.0, out _, out _, out _));
             ship.AnimationState = 19;
             ship.ShipNumber = 6;
-            Assert.False(ShipPaths.TryGetPose(ship, 5009.0, 0.0, out _, out _));
+            Assert.False(ShipPaths.TryGetPose(ship, 5009.0, 0.0, out _, out _, out _));
             ship.ShipNumber = null;
-            Assert.False(ShipPaths.TryGetPose(ship, 5009.0, 0.0, out _, out _));
+            Assert.False(ShipPaths.TryGetPose(ship, 5009.0, 0.0, out _, out _, out _));
         }
 
         [Fact]
