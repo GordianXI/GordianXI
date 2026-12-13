@@ -943,7 +943,7 @@ namespace Gordian.App.Graphics
         {
             var open = menus.OpenMenus;
             _menuPlacements.Clear();
-            // The opening and closing effects (#698): presentation only, the menus take input as soon as they open.
+            // The opening and closing effects (#698); the menus hold Confirm and the arrows over the first 0.3 s of an opening.
             double now = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
             bool menusShown = !menus.Suspended && !session.Chat.HidesMenus;
             _windowEffects.Update(open, now, session.ActionService.UiSettings.IsOn(StockUiSettingKey.WindowEffect), menusShown);
@@ -953,6 +953,7 @@ namespace Gordian.App.Graphics
             {
                 menus.SetScreenPlacements(_menuPlacements);
                 _windowEffects.EndFrame(now);
+                PublishInputHold(menus, open, now);
                 if (open.Count > 0) return;
                 DrawClosingWindows(renderer, now);
                 if (Drag.Unlocked && library.TryGetMenu("menuwind", out var closedMenu))
@@ -988,6 +989,7 @@ namespace Gordian.App.Graphics
             if (root.Hidden)
             {
                 menus.SetScreenPlacements(_menuPlacements);
+                PublishInputHold(menus, open, now);
                 return;
             }
             var authoredRoot = StockUiLayout.Place(rootFrame.Anchor, rootFrame.X, rootFrame.Y, rootFrame.Width, rootFrame.Height, root.Scale, width, height);
@@ -1159,6 +1161,7 @@ namespace Gordian.App.Graphics
                 _menuPlacements.Add(new StockUiMenuPlacement(menu, placement.X, placement.Y, placement.Scale));
             }
             _windowEffects.EndFrame(now);
+            PublishInputHold(menus, open, now);
             DrawClosingWindows(renderer, now);
             if (_font is { } infoFont && open.LastOrDefault(m => m.IsActionList) is { } actionList && _windowEffects.Opening(actionList, now).ShowsContents)
             {
@@ -1171,6 +1174,14 @@ namespace Gordian.App.Graphics
 
         /// <summary>The open menus' opening and closing effects (#698).</summary>
         private readonly StockUiWindowEffects _windowEffects = new();
+
+        /// <summary>Tells the menus whether the top window is still in its opening's input hold (#698).</summary>
+        private void PublishInputHold(StockUiMenuController menus, IReadOnlyList<StockUiOpenMenu> open, double now)
+        {
+            var top = open.Count > 0 ? open[^1] : null;
+            double until = top != null ? _windowEffects.InputHeldUntil(top) : double.NegativeInfinity;
+            menus.SetInputHold(top != null && until > now ? new StockUiInputHold(top, until) : null);
+        }
 
         /// <summary>The windows that closed collapsing where they were last drawn (#698).</summary>
         private void DrawClosingWindows(StockUiRenderer renderer, double now)

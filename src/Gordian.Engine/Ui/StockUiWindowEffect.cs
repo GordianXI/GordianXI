@@ -68,6 +68,16 @@ namespace Gordian.Engine.Ui
         /// <summary>The replaced window's collapse in seconds.</summary>
         public const double CollapseSeconds = CollapseFrames * FrameSeconds;
 
+        /// <summary>
+        /// Confirm and the arrows pressed during an opening wait until this many frames into it, where the oversized panel
+        /// starts, and then act: retail played se2 for a Confirm pressed 0.1 s into the main menu's opening about 0.30 s in and
+        /// then acted on it (AkadenTK, 2026-12-12). The arrows follow the maintainer's call for #698 (round 2, 2026-12-12).
+        /// </summary>
+        public const int InputHoldFrames = 9;
+
+        /// <summary>The input hold in seconds.</summary>
+        public const double InputHoldSeconds = InputHoldFrames * FrameSeconds;
+
         /// <summary>Opening: the first panel's share of the window's width on frames 0-7 (solid on 0-2, a fading ghost on 3-7).</summary>
         internal static readonly float[] OpenGhost = { 0.12f, 0.24f, 0.34f, 0.49f, 0.62f, 0.74f, 0.86f, 0.93f };
 
@@ -146,10 +156,17 @@ namespace Gordian.Engine.Ui
     }
 
     /// <summary>
+    /// The top window's input hold during its opening (#698), published by the HUD to the menus each frame
+    /// (<see cref="StockUiMenuController.SetInputHold"/>): Confirm and the arrows pressed on <paramref name="Top"/> before
+    /// <paramref name="HeldUntil"/> (Stopwatch seconds) wait until then and act, as retail's do.
+    /// </summary>
+    public sealed record StockUiInputHold(StockUiOpenMenu Top, double HeldUntil);
+
+    /// <summary>
     /// Keeps the opening and closing effects of the open stock menus (#698), fed by the HUD once a frame: <see cref="Update"/>
-    /// with the stack, <see cref="Placed"/> for each window drawn, then <see cref="EndFrame"/>. Presentation only: the menus
-    /// take input the moment they open, whatever the effect shows (the maintainer's call; retail holds a Confirm pressed during
-    /// the opening until about 0.30 s in, then acts on it).
+    /// with the stack, <see cref="Placed"/> for each window drawn, then <see cref="EndFrame"/>. The menus hold Confirm and the
+    /// arrows pressed during the first <see cref="StockUiWindowEffect.InputHoldFrames"/> frames of an opening and act on them
+    /// then (<see cref="InputHeldUntil"/>), as retail does.
     /// <para>
     /// A window seen for the first time opens. A window drawn last frame and not this one (closed, or hidden by the window
     /// opened over it) collapses where it was. A window that opens as another collapses keeps the same 12-frame clock but
@@ -157,7 +174,9 @@ namespace Gordian.Engine.Ui
     /// after the 3-frame collapse of the window it replaced. A window that takes the place of another with the same frame at
     /// the same depth of the stack (the main menu's pages, a list rebuilt) is the same window to the eye and does not open
     /// again. A window shown again when the one over it closes opens again (retail's Options under Use / Drop). A window that
-    /// closes with nothing opening plays the whole close (Escape).
+    /// closes with nothing opening plays the whole close (Escape). A window its parent already showed beside itself
+    /// (<see cref="StockUiOpenMenu.IsShownCompanion"/>: the options + / Y moves the cursor to) neither opens when pushed nor
+    /// collapses when it goes back to its parent: it never left the screen (round 2 of the 2026-12-09 test).
     /// </para>
     /// </summary>
     public sealed class StockUiWindowEffects
@@ -223,6 +242,12 @@ namespace Gordian.Engine.Ui
                 // Options window reopens when Escape closes the item action menu over it.
                 bool shownAgain = _started.ContainsKey(menu) && _wasActive && !_placedBefore.ContainsKey(menu);
                 if (_started.ContainsKey(menu) && !shownAgain) continue;
+                if (!shownAgain && menu.IsShownCompanion && menu.Parent is { } parent && _placedBefore.ContainsKey(parent))
+                {
+                    // + / Y on a list: the options it showed beside itself take the cursor, already on screen.
+                    _started[menu] = (double.NegativeInfinity, false);
+                    continue;
+                }
                 // Taken as replacing another until the frame shows that nothing collapsed with it (EndFrame).
                 _started[menu] = (now, true);
                 _opened.Add(menu);
@@ -245,6 +270,8 @@ namespace Gordian.Engine.Ui
             foreach (var (menu, at) in _placedBefore)
             {
                 if (_placed.ContainsKey(menu) || _rebuilt.Contains(menu)) continue;
+                // The options going back to the list that shows them beside itself stay on screen.
+                if (menu.IsShownCompanion && menu.Parent is { } parent && _placed.ContainsKey(parent)) continue;
                 _closing.Add(new StockUiClosingWindow(menu, at, now, replaced));
                 collapsed = true;
             }
@@ -263,6 +290,15 @@ namespace Gordian.Engine.Ui
             if (start.Replaces && age < StockUiWindowEffect.CollapseSeconds) return StockUiWindowEffectFrame.Nothing;
             return StockUiWindowEffect.Opening(age);
         }
+
+        /// <summary>
+        /// Until when (Stopwatch seconds) Confirm and the arrows on <paramref name="menu"/> wait: <see cref="StockUiWindowEffect.InputHoldFrames"/>
+        /// frames into its opening (its clock, from the key for a window replacing another), or negative infinity when it is not
+        /// opening or the effect is off.
+        /// </summary>
+        public double InputHeldUntil(StockUiOpenMenu menu) => _active && _started.TryGetValue(menu, out var start)
+            ? start.Start + StockUiWindowEffect.InputHoldSeconds
+            : double.NegativeInfinity;
 
         /// <summary>The help bar's opacity over a stack opened from nothing: 0 to 1 over the opening, 1 otherwise.</summary>
         public float HelpBarOpacity(double now) => MenusOpenedAt is double at

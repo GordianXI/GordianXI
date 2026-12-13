@@ -176,5 +176,52 @@ namespace Gordian.Engine.Tests.Ui
             Assert.True(other.Opening(main, 1).ShowsContents);
             Assert.Empty(other.Closing);
         }
+
+        [Fact]
+        public void Tracker_OptionsAListShowsBesideItself_NeitherOpenNorCollapse_WhenPlusMovesTheCursor()
+        {
+            // Round 2 of the 2026-12-09 test: + / Y on the Items list puts the cursor on its Options, already on screen; the
+            // window effect played on them again.
+            var effects = new StockUiWindowEffects();
+            var items = Window("inventor", 16, 48, 182, 190);
+            effects.Update(new[] { items }, 0, enabled: true);
+            effects.Placed(items, new StockUiPlacement(16, 48, 1, false));
+            effects.EndFrame(0);
+
+            var options = new StockUiOpenMenu(new UiMenuDefinition { Name = "itemsort", Frame = new UiMenuFrame { X = 400, Y = 16, Width = 96, Height = 64 } },
+                items, Array.Empty<string>(), null) { IsItemOptions = true };
+            Assert.True(options.IsShownCompanion);
+            effects.Update(new[] { items, options }, 1, enabled: true);
+            effects.Placed(items, new StockUiPlacement(16, 48, 1, false));
+            effects.Placed(options, new StockUiPlacement(400, 16, 1, false));
+            effects.EndFrame(1);
+            Assert.True(effects.Opening(options, 1).ShowsContents);
+            Assert.Equal(double.NegativeInfinity, effects.InputHeldUntil(options));
+            Assert.Empty(effects.Closing);
+
+            // + again: the cursor back on the list, the options still beside it.
+            effects.Update(new[] { items }, 2, enabled: true);
+            effects.Placed(items, new StockUiPlacement(16, 48, 1, false));
+            effects.EndFrame(2);
+            Assert.Empty(effects.Closing);
+            Assert.True(effects.Opening(items, 2).ShowsContents);
+        }
+
+        [Fact]
+        public void Tracker_HoldsInputOverTheFirst9FramesOfAnOpening()
+        {
+            // Retail acted on a Confirm pressed 0.1 s into the main menu's opening about 0.30 s in, where the oversized panel starts.
+            Assert.Equal(0.3, StockUiWindowEffect.InputHoldSeconds, 6);
+            var effects = new StockUiWindowEffects();
+            var main = Window("menuwind");
+            effects.Update(new[] { main }, 10, enabled: true);
+            effects.Placed(main, new StockUiPlacement(100, 50, 1, false));
+            effects.EndFrame(10);
+            Assert.Equal(10.3, effects.InputHeldUntil(main), 6);
+
+            var off = new StockUiWindowEffects();
+            off.Update(new[] { main }, 10, enabled: false);
+            Assert.Equal(double.NegativeInfinity, off.InputHeldUntil(main));
+        }
     }
 }
