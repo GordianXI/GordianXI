@@ -82,7 +82,7 @@ namespace Gordian.Core.Tests.World
             Assert.InRange(lsb.Z, -450f, -425f);
             // Then on round the bend and out of sight of the landing (round 2: it stopped a little north of it), and gone.
             var (late, _) = path.PoseAt(path.Seconds);
-            Assert.True(late.Z > -330f && late.X < 200f, $"{late}");
+            Assert.True(late.Z > -330f && late.X < 215f, $"{late}");
             Assert.False(motion.TryPoseAt(path.Seconds + 1, out _, out _));
         }
 
@@ -121,17 +121,64 @@ namespace Gordian.Core.Tests.World
         [Fact]
         public void AnOutOfServicePass_Lands_Waits_ThenLeavesOutOfSight()
         {
-            // The barge at the South Landing (23): in from the north bow south, at the berth from 30 s to 52 s, then south.
+            // The barge at the South Landing (23): down the river bow south, pulls in, waits, pushes off, leaves south.
             Assert.True(ShipPaths.TryGet(16, 23, out var motion));
-            Assert.Equal(2, motion.Legs.Length);
+            Assert.Equal(new[] { ShipPathKind.Arrival, ShipPathKind.Shift, ShipPathKind.Shift, ShipPathKind.Departure },
+                System.Linq.Enumerable.Select(motion.Legs, l => l.Kind));
             Assert.True(motion.TryPoseAt(2, out var coming, out _));
-            Assert.True(coming.Z > -450f, $"{coming}");
-            Assert.True(motion.TryPoseAt(40, out var landed, out float heading));
-            Assert.True(Vector3.Distance(SouthLanding, landed) < 0.01f);
+            Assert.True(coming.Z > -330f, $"{coming}");
+            float landed = motion.Legs[1].End;
+            Assert.True(motion.TryPoseAt(landed + 5, out var atBerth, out float heading));
+            Assert.True(Vector3.Distance(SouthLanding, atBerth) < 0.01f);
             Assert.Equal(64, Wire(heading));
-            Assert.True(motion.TryPoseAt(60, out var leaving, out _));
-            Assert.True(leaving.Z < SouthLanding.Z, $"{leaving}");
+            Assert.InRange(motion.Legs[2].Start - landed, 19.9f, 20.1f);
+            Assert.True(motion.TryPoseAt(motion.Legs[3].Start + 20, out var leaving, out _));
+            Assert.True(leaving.Z < SouthLanding.Z - 20f, $"{leaving}");
             Assert.False(motion.TryPoseAt(motion.End + 1, out _, out _));
+        }
+
+        [Fact]
+        public void AtABerth_TheShipMovesSideways_BowHeldAtTheDockHeading()
+        {
+            // Purgonorgo: pushes off 10 yalms north, bow west the whole time, before it gets under way; pulls in the same way.
+            Assert.True(ShipPaths.TryGet(17, 21, out var leaving));
+            var off = leaving.Legs[0];
+            Assert.Equal(ShipPathKind.Shift, off.Kind);
+            for (double t = 0; t <= off.Seconds; t += 0.5)
+            {
+                Assert.True(leaving.TryPoseAt(t, out var position, out float heading));
+                Assert.Equal(128, Wire(heading));
+                Assert.InRange(position.X, -391.4f, -391.3f);
+                Assert.InRange(position.Z, -364.21f, -354.19f);
+            }
+            Assert.True(leaving.TryPoseAt(off.Seconds * 0.25, out var early, out _));
+            Assert.True(leaving.TryPoseAt(off.Seconds * 0.5, out var middle, out _));
+            Assert.True(middle.Z - early.Z > early.Z - -364.2f, "eases out of rest");
+            Assert.Equal(off.End, leaving.Legs[1].Start);
+
+            Assert.True(ShipPaths.TryGet(17, 20, out var arriving));
+            var pull = arriving.Legs[^1];
+            Assert.Equal(ShipPathKind.Shift, pull.Kind);
+            Assert.Equal(arriving.Legs[0].End, pull.Start);
+            Assert.True(arriving.TryPoseAt(arriving.End + 100, out var docked, out float dockedHeading));
+            Assert.True(Vector2.Distance(new(docked.X, docked.Z), new(-391.373f, -364.2f)) < 0.01f);
+            Assert.Equal(128, Wire(dockedHeading));
+        }
+
+        [Fact]
+        public void AnOutOfServicePass_PlaysAgainADayAfterItsStamp()
+        {
+            // LandSandBoat stamps these once, at server start; a day (or many) later the pass still plays.
+            Assert.True(ShipPaths.TryGet(16, 22, out var motion));
+            Assert.Equal(3456f, motion.RepeatSeconds);
+            Assert.True(motion.TryPoseAt(30, out var first, out _));
+            Assert.True(motion.TryPoseAt((3456.0 * 5) + 30, out var later, out _));
+            Assert.Equal(first, later);
+            Assert.False(motion.TryPoseAt((3456.0 * 5) + motion.End + 1, out _, out _));
+            // Runs the server re-stamps every pass do not repeat.
+            Assert.True(ShipPaths.TryGet(16, 19, out var boarding));
+            Assert.Equal(0f, boarding.RepeatSeconds);
+            Assert.False(boarding.TryPoseAt(3456.0 + 1, out _, out _));
         }
 
         [Fact]
