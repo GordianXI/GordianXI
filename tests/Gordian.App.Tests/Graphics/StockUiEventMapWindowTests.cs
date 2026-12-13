@@ -27,7 +27,7 @@ namespace Gordian.App.Tests.Graphics
             var focus = state.Focus(1)!;
             var map = ZoneMapFiles.LoadWithOrigin(screen.Resources, focus.Zone, 0);
             Assert.NotNull(map);
-            var window = new StockUiEventMapWindow();
+            var window = new StockUiEventMapWindow { OpeningPan = false };
             var shot = screen.Render(r => window.Draw(r, screen.Library, screen.Font, screen.LogFont, focus, 0, map!.Value.Texture, map.Value.Origin,
                 "San d'Oria", 1, screen.Width, screen.Height), $"gpu_event_map_home_point_{number}.png");
             // The pale-blue crystal within a few px of retail's.
@@ -131,7 +131,7 @@ namespace Gordian.App.Tests.Graphics
             // A marker near Southern San d'Oria's west edge: past the map's left edge the screen is black.
             var focus = EventMapState.Closed.Open(230, 0).Mark(new EventMapMarker(0, -270, -10, "Ailevia")).Focus(null)!;
             var map = ZoneMapFiles.LoadWithOrigin(screen.Resources, 230, 0)!.Value;
-            var window = new StockUiEventMapWindow();
+            var window = new StockUiEventMapWindow { OpeningPan = false };
             var shot = screen.Render(r => window.Draw(r, screen.Library, screen.Font, screen.LogFont, focus, 0, map.Texture, map.Origin,
                 "Southern San d'Oria", 1, screen.Width, screen.Height), "gpu_event_map_intro.png");
             var left = screen.Pixel(shot, 8, (int)screen.Height / 2);
@@ -141,7 +141,7 @@ namespace Gordian.App.Tests.Graphics
         [Fact]
         public void ANewPointOnTheSameMap_JumpsMostOfTheWayThenSlides_ANewMapSnaps()
         {
-            var window = new StockUiEventMapWindow();
+            var window = new StockUiEventMapWindow { OpeningPan = false };
             long now = Stopwatch.GetTimestamp();
             window.Advance((231, 0), new Vector2(100, 100), now);
             Assert.Equal(new Vector2(100, 100), window.Center);
@@ -153,6 +153,44 @@ namespace Gordian.App.Tests.Graphics
             Assert.Equal(new Vector2(200, 100), window.Center);
             window.Advance((230, 0), new Vector2(10, 10), later);
             Assert.Equal(new Vector2(10, 10), window.Center);
+        }
+
+        /// <summary>
+        /// #698, retail <c>Home_Point_Map.mp4</c> (openings at 10.27 s and 24.60 s): the map opens at full strength with its
+        /// top-left corner at the anchor and pans to the point, a tenth of the remaining way each 1/30 s, landing on it after
+        /// about 1.15 s whatever the distance.
+        /// </summary>
+        [Fact]
+        public void AMapOpening_PansInFromItsCorner_ATenthOfTheWayEachRetailFrame()
+        {
+            var window = new StockUiEventMapWindow();
+            long now = Stopwatch.GetTimestamp();
+            var from = new Vector2(40, 0);
+            var point = new Vector2(240, 300);
+            window.Advance((230, 0), point, now, from);
+            Assert.Equal(from, window.Center);
+            long At(double seconds) => now + (long)(Stopwatch.Frequency * seconds);
+            window.Advance((230, 0), point, At(10 * StockUiEventMapWindow.OpenStepSeconds), from);
+            float left = MathF.Pow(1 - StockUiEventMapWindow.OpenStepShare, 10); // 0.35 of the way still to go
+            Assert.Equal(point.X + (from.X - point.X) * left, window.Center.X, 1);
+            Assert.Equal(point.Y + (from.Y - point.Y) * left, window.Center.Y, 1);
+            window.Advance((230, 0), point, At(1.2), from);
+            Assert.Equal(point, window.Center);
+            // Another map while it is up snaps; after Reset (the map went away) the next one pans in again.
+            window.Advance((231, 0), new Vector2(5, 5), At(1.3), from);
+            Assert.Equal(new Vector2(5, 5), window.Center);
+            window.Reset();
+            window.Advance((231, 0), new Vector2(5, 5), At(2), from);
+            Assert.Equal(from, window.Center);
+        }
+
+        [Fact]
+        public void Hold_LetsTheTopEdgeInAsFarAsTheAnchor()
+        {
+            // The opening's first frames: the map's top-left corner at the anchor's height (38-39 % of 1432 px), not held at 24.5 %.
+            float top = 1432 * StockUiEventMapWindow.AnchorY;
+            Assert.Equal(top, StockUiEventMapWindow.Hold(top, 2560, 1432, StockUiEventMapWindow.AnchorY), 1);
+            Assert.Equal(1432 * StockUiEventMapWindow.EdgeShare, StockUiEventMapWindow.Hold(top, 2560, 1432), 1);
         }
     }
 }
