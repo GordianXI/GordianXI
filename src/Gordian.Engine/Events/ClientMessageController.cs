@@ -191,7 +191,9 @@ namespace Gordian.Engine.Events
 
         private void OnEmote(EmoteEcho emote)
         {
-            if (emote.ShowsText && _chat is { } chat)
+            // Emotes ON hides other people's emote lines (not yours); the motion still plays.
+            if (emote.ShowsText && _chat is { } chat
+                && (emote.CasterId == chat.LocalPlayerId() || !chat.HidesOthers(ChatLogChannel.Emote)))
             {
                 foreach (var line in FormatEmoteRich(emote))
                 {

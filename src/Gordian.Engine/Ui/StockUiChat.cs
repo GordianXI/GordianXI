@@ -471,17 +471,26 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public Func<ChatMessage, IReadOnlyList<string>?>? FormattedMessageResolver { get; set; }
 
+        /// <summary>
+        /// Whether the character's Chat Filters hide another player's line on <paramref name="channel"/> (the row is ON;
+        /// <see cref="StockUiConfigPages.HidesOthers"/>). Your own lines are never hidden.
+        /// </summary>
+        public bool HidesOthers(ChatLogChannel channel) =>
+            Settings() is { } settings && StockUiConfigPages.HidesOthers(channel, settings.MessageFilter1, settings.MessageFilter2);
+
         /// <summary>True for the kinds retail heads with <see cref="SystemMessageBanner"/>.</summary>
         public static bool HasSystemBanner(ChatMessageType type) => type is ChatMessageType.System1 or ChatMessageType.System2;
 
         /// <summary>
-        /// Logs an incoming chat line unless the client-only chat filters drop its channel. System kinds 6 and 7 get
+        /// Logs an incoming chat line unless the Chat Filters hide its channel (<see cref="HidesOthers"/>). System kinds 6 and 7 get
         /// the retail banner line first; a DAT message reference (<c>Attr</c> 0x08) is formatted from its table, and
         /// dropped (never shown as its raw value list) when the table is not available.
         /// </summary>
         public void OnChatMessage(ChatMessage msg)
         {
             var channel = ChannelOf(msg.Type);
+            if (!string.Equals(msg.Sender, CharacterName(), StringComparison.OrdinalIgnoreCase) && HidesOthers(channel))
+                return;
             if (channel == ChatLogChannel.Tell && !string.IsNullOrEmpty(msg.Sender))
                 Input.TellTarget = _lastReceivedTell = msg.Sender;
 

@@ -146,8 +146,11 @@ namespace Gordian.Engine.Ui
         /// <summary>The message kind is filtered (hidden): a bit of the server's filter words.</summary>
         On,
         /// <summary>
-        /// Retail's green "Hold" ball (<c>framesus</c> #83). What it does is not known: with Say on Hold the character's own
-        /// say still printed (#24). GordianXI stores it and filters nothing for it.
+        /// Retail's green "Hold" ball (<c>framesus</c> #83): "Will hold the message, so as to not scroll by" (retail's
+        /// description, from the maintainer, 2026-12-12). Its effect is not captured yet: with Say on Hold, your own say
+        /// printed, was pushed out by later lines and shrank away with the log like any other line (local LSB, 2026-12-12,
+        /// <c>24-chat-filters-say-on-hold.txt</c>); other players' held lines were not tested. GordianXI stores it and
+        /// changes nothing for it.
         /// </summary>
         Hold,
     }
@@ -531,12 +534,35 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Set when the Tell row's music note is off. Retail shows the note by default (<c>framesus</c> #136 OFF + note,
-        /// #137 Hold + note); the note is taken to be the tell sound (PROVISIONAL: the capture does not play one).
+        /// #137 Hold + note); the note is the tell chime (retail's description, from the maintainer, 2026-12-12).
         /// </summary>
         public const uint ClientChatTellSoundOff = 1u << 16;
 
-        /// <summary>Whether an incoming tell plays its sound under <paramref name="clientMask"/>.</summary>
+        /// <summary>
+        /// Whether an incoming tell plays its chime under <paramref name="clientMask"/>: retail's music note ("Will give a
+        /// chime when receiving a message, for example with /tell", the maintainer's description, 2026-12-12). Only the
+        /// Tell row has a note (the 2026-12-09 captures of all 55 rows), so the tell is the only channel that chimes.
+        /// </summary>
         public static bool PlaysTellSound(uint clientMask) => (clientMask & ClientChatTellSoundOff) == 0;
+
+        /// <summary>
+        /// Whether the server filter words hide another player's line on <paramref name="channel"/>: the row is ON
+        /// ("On - Filter is on, as in filter is active", the maintainer's description of retail, 2026-12-12). LandSandBoat
+        /// applies only "Others' synthesis and fishing results" itself (<c>CCharEntity::pushPacket</c>) and sends every
+        /// chat line, so the client hides the rest, as retail's does. Your own lines always show: retail printed Gemini's
+        /// own say with Say ON (local LSB, 2026-12-12, <c>24-say-on-own-say-still-printed.png</c>). The battle, spam,
+        /// lot and System Lv. rows are not applied yet (#1195).
+        /// </summary>
+        public static bool HidesOthers(ChatLogChannel channel, uint filter1, uint filter2) => channel switch
+        {
+            ChatLogChannel.Say => (filter1 & (uint)ChatFilter1.Say) != 0,
+            ChatLogChannel.Shout => (filter1 & (uint)ChatFilter1.Shout) != 0,
+            ChatLogChannel.Emote => (filter1 & (uint)ChatFilter1.Emotes) != 0,
+            ChatLogChannel.Yell => (filter2 & (uint)ChatFilter2.Yell) != 0,
+            ChatLogChannel.AssistJ => (filter2 & (uint)ChatFilter2.AssistJ) != 0,
+            ChatLogChannel.AssistE => (filter2 & (uint)ChatFilter2.AssistE) != 0,
+            _ => false,
+        };
 
         /// <summary>
         /// The state after Confirm on <paramref name="entry"/>, as the new server words and client mask. Retail's cycles
