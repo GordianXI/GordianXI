@@ -68,6 +68,19 @@ namespace Gordian.Engine.Tests.Animation
             Assert.Equal(AnimationCategory.Run, AnimationStateClassifier.Classify(entity, isEngaged: false));
         }
 
+        /// <summary>
+        /// #1104: the local player walking under a speed buff plays the run once its walk (a third of the run) passes half
+        /// the base speed, as retail does (walking at <c>!speed</c> 74 played the walk, at 80 the run cycle).
+        /// </summary>
+        [Theory]
+        [InlineData(25, AnimationCategory.Walk)] // !speed 74-75: walk 24.7-25
+        [InlineData(27, AnimationCategory.Run)]  // !speed 80: walk 26.7
+        public void Classify_LocalPlayerWalkingUnderASpeedBuff_SwitchesToTheRunPastHalfTheBase(byte walkSpeed, AnimationCategory expected)
+        {
+            var entity = CreateEntity(speed: walkSpeed, speedBase: 50);
+            Assert.Equal(expected, AnimationStateClassifier.Classify(entity, isEngaged: false, isLocalPlayer: true));
+        }
+
         [Fact]
         public void Classify_UnsetSpeedBase_FallsBackToDefaultRunBaseline()
         {

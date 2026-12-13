@@ -435,6 +435,9 @@ namespace Gordian.Engine.Sessions
             ActionService.Menus.Macros = Macros.Library;
             ActionService.PetSnapshot = () => Pet.Current;
             Macros.Runner.SubmitLine = line => Chat.SubmitAsync(line, Chat.Input.Mode);
+            // A line with auto-translate phrases goes through the chat's rich submit, as the same line typed (#388).
+            Macros.Runner.SubmitRichLine = line => Chat.SubmitAsync(line, Chat.Input.Mode);
+            ActionService.Menus.AutoTranslate = () => Chat.Input.Catalog;
             Macros.Runner.IsSubTargeting = () => ActionService.SubTargeting != null;
             Locomotion.Macros = Macros;
             Chat.ExpandTokens = ActionService.ExpandChatTokens;

@@ -4,6 +4,8 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using Gordian.Engine.Input;
 using Gordian.Engine.Macros;
+using Gordian.Core.Network;
+using Gordian.Core.Resources;
 using Gordian.Core.Resources.Ui;
 
 namespace Gordian.Engine.Ui
@@ -257,11 +259,14 @@ namespace Gordian.Engine.Ui
     public sealed partial class StockUiMenuController
     {
         private Macro? _macroClipboard;
-        private string? _lineClipboard;
+        private ChatText? _lineClipboard;
         private (string Title, Macro[][] Sets)? _bookClipboard;
 
         /// <summary>The character's macros (#339); the macro windows edit them. Null: the Macros entry posts a notice.</summary>
         public MacroLibrary? Macros { get; set; }
+
+        /// <summary>The auto-translate dictionary the macro editor's lines complete from (#388; the chat input line's).</summary>
+        public Func<AutoTranslateCatalog>? AutoTranslate { get; set; }
 
         /// <summary>The one text field the stock windows type into (the macro windows, Change Name); the viewport feeds it the keyboard while it is open.</summary>
         public StockUiTextField MacroField { get; } = new();
@@ -612,12 +617,14 @@ namespace Gordian.Engine.Ui
             var slot = editor.MacroSlot;
             var macro = library.Get(slot);
             bool title = button == StockUiMacroMenus.EditorTitle;
-            string text = title ? macro.Title : macro.Lines[button - StockUiMacroMenus.EditorFirstLine];
+            int line = button - StockUiMacroMenus.EditorFirstLine;
             lock (_sync) editor.MacroFieldButton = button;
-            MacroField.Open(text, title ? MacroLibrary.MaxTitleLength : MacroLibrary.MaxLineLength, (typed, step) =>
+            if (title) MacroField.Open(macro.Title, MacroLibrary.MaxTitleLength, (typed, step) => Committed(new ChatText(typed), step), enterStep: 1);
+            else MacroField.OpenRich(macro.RichLines[line], MacroLibrary.MaxLineLength, MacroLibrary.PhraseLength, AutoTranslate?.Invoke(), Committed, enterStep: 1);
+            void Committed(ChatText typed, int step)
             {
                 var current = library.Get(slot);
-                library.Set(slot, title ? current.WithTitle(typed) : current.WithLine(button - StockUiMacroMenus.EditorFirstLine, typed));
+                library.Set(slot, title ? current.WithTitle(typed.Text) : current.WithLine(line, typed));
                 int target = button + step;
                 bool move = step != 0 && target >= StockUiMacroMenus.EditorTitle && target < StockUiMacroMenus.EditorFirstLine + MacroLibrary.LinesPerMacro;
                 lock (_sync)
@@ -628,7 +635,7 @@ namespace Gordian.Engine.Ui
                 Changed?.Invoke();
                 // Up / Down move to the next field and keep typing there (the maintainer's retail check, 2026-10-13).
                 if (move && !editor.Cancelled) BeginMacroFieldEdit(editor, library, target);
-            }, enterStep: 1);
+            }
             MacroField.OpenChanged += ClearOnClose;
             void ClearOnClose(bool open)
             {
@@ -648,7 +655,7 @@ namespace Gordian.Engine.Ui
             switch (id)
             {
                 case StockUiMacroMenus.OptionCopy:
-                    _lineClipboard = macro.Lines[line];
+                    _lineClipboard = macro.RichLines[line];
                     break;
                 case StockUiMacroMenus.OptionPaste:
                     if (_lineClipboard == null)

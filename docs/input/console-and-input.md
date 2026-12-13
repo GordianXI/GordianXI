@@ -72,25 +72,38 @@ A complete leading slash-command phrase is consumed as syntax **only** when its
 identity resolves in the installed catalog to the exact displayed local English
 label, and the entire verb ends at whitespace or end-of-line. On explicit submission
 it uses the ordinary command dispatcher and its existing policy; Tab never executes
-it. No Unicode/braces stripping, guessed aliases, a phrase as a `!` command's verb, partial verbs
-or arbitrary recipient/action-argument conversion is performed. A command phrase
+it. No Unicode/braces stripping, guessed aliases, a phrase as a `!` command's verb, partial verbs,
+recipient conversion or argument conversion beyond the action names below is performed. A command phrase
 inside `/party`, `/tell`, `/say`, `/echo` or ordinary text remains a binary body token.
 Use `/say ` explicitly to send a leading command phrase as conversation. Unknown or
 mismatched identities do not gain execution authority.
 
 Placeholder expansion transforms only plain rich-body segments, not phrase labels,
-and cannot reparse an expanded rich body as a command. Other commands with remaining
-rich arguments are refused explicitly, rather than silently flattened or executed
-with altered syntax. This does **not** implement `/ma` or `/ja` phrase arguments.
+and cannot reparse an expanded rich body as a command. A command that names a spell,
+ability, weapon skill, item or mount (`/ma`, `/ja`, `/ws`, `/pet`, `/item`, `/equip`,
+`/mount`, `/recast`; `StockUiChat.NamesAnAction`) takes a phrase in its arguments as
+that name, as retail's macros write `/ma {Stone} <t>` ([#388](https://github.com/GordianXI/GordianXI/issues/388),
+the maintainer's retail capture 2026-12-09). **Decided** (the maintainer, #388 test round 2, 2026-12-12:
+retail allows auto-translate phrases in macros and commands): this holds in macros and typed chat alike,
+and it supersedes #670's refusal of every command with phrases in its arguments: `StockUiChat.NamePhrases` puts in the
+dictionary's name for the phrase's code, quoted when it has a space, and the line goes
+through the ordinary command path. It is refused when the label is not the dictionary's
+name for the code, or the name holds command syntax (quotes, angle brackets, a leading
+`/` or `!`), so a phrase cannot change a command's verb or target. Other commands with
+remaining rich arguments are refused explicitly, rather than silently flattened or
+executed with altered syntax.
 The official guide documents selected phrases and macro
-usage, but does not specify every command-position rule; this narrow routing policy
-is a Gordian choice, not a claim of complete retail parity.
+usage, but does not specify every command-position rule; apart from the action names
+above (retail's, decided in #388), this routing policy is a Gordian choice, not a claim
+of complete retail parity.
 
 ### Scope and verification
 
 This implements the installed English fixed dictionary, not all of #388: dynamic
-item/key-item catalogs, macro editing/import, rich `/ma` and `/ja` arguments,
-non-English UI/IME and mouse/controller completion remain unsupported. The ASCII
+item/key-item catalogs, non-English UI/IME and mouse/controller completion remain
+unsupported. Macros hold phrases as chat does (editing, storage, `/importretail`,
+running: [macros.md](../ui/macros.md)); the chat input line and the macro editor share
+the editing and completion (`StockUiPhraseLine`). The ASCII
 editor/font limit remains. The catalog is a resource snapshot attached when a
 viewport session is added, not a live dictionary reload feature.
 
@@ -290,6 +303,10 @@ Outside menus, `TargetPartyUp` / `TargetPartyDown` start at self when no party o
 
 - Any movement input (movement keys, turn keys, the left stick past its deadzone, auto-run) while the server reports the Healing status (S2C 0x037 status 33, LandSandBoat `xi.animation.HEALING`) sends /heal off (C2S 0x0E8, `RestMode.Off`) once, and while it reports Sit (47, `xi.animation.SIT`) sends /sit off (C2S 0x0EA) once (`PlayerLocomotionController.UpdateHealCancel`); it can be sent again only after the status has changed. LandSandBoat does not end a sit on movement itself (`c2s/0x015_pos.cpp` leaves the animation alone), so without the /sit off other players would keep seeing the character sit. The maintainer's request (round 3; /sit in #343 round 1).
 - **Rooted until the stand-up ends (#343 round 1, the maintainer's retail check).** While the status is seated, and after it leaves until the drawn character has stood up (`EntityAnimationState.IsStandingUp`, the `rx2` / `si2` clip, 0.93 s / 2.0 s; [entities](../world/entities-and-animation.md)), the player neither moves nor turns (`SeatedMovementHold`, checked beside the event movement lock), so the position reported to the server does not change. Held input then moves the character. The hold ends after at most 3 s past the status change (`SeatedMovementHold.MaxStandUpSeconds`) in case the character is not drawn (culled, no model) and never plays the clip.
+
+### Camera follows the run ([#1085](https://github.com/GordianXI/GordianXI/issues/1085))
+
+The movement keys and the stick are camera-relative, and while the character runs the third-person camera swings in behind it for every direction but straight back (`PlayerLocomotionController.CameraFollowRates`). The input's angle holds the gap, so a held run curves into a circle: forward plus left swings 30.6 degrees/s (a circle in about 11.75 s), left alone 49 degrees/s (about 7.3 s, about 5.85 yalms in radius) and back-left 89.5 degrees/s. The swing eases in rather than starting at full rate (a 0.4 s time constant, `CameraFollowEaseSeconds`): retail's back-left run swung 25 of 256 in its first second where a full-rate start swung 65 ([#1123](https://github.com/GordianXI/GordianXI/pull/1123) review, 2026-12-12). Straight back (within 22.5 degrees, `CameraFollowMaxStickDegrees`, estimated) turns the character to face the camera and runs at it, with the camera staying put. Rooted by bind the character only turns and the camera stays. Retail on LSB, 2026-12-11, West Ronfaure in the open field at (-120, -60, 225), headings after 2, 4 and 6 s holds from the same start: held left was 8.8, 11.6 and 6.8 yalms from the start; straight back left the camera's yaw where it was. Values in [calibrations](../reference/calibrations.md).
 
 ### Auto-run
 

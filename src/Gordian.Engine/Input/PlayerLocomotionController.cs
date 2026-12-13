@@ -122,11 +122,44 @@ namespace Gordian.Engine.Input
 
         /// <summary>
         /// Fraction per second of the remaining gap by which the orbital camera swings in behind a character running with
-        /// forward input. Because the input direction is camera-relative, this curves diagonal input (e.g. W+A) into an
-        /// arc that closes into a full circle when held, as in the legacy client. Calibrated against retail, where a held W+A
-        /// run completes a circle in about 11.75 seconds: W+A holds a 45-degree offset, so 45 * rate = 360 / 11.75 degrees/sec.
+        /// camera-relative input in any direction but straight back, by the gap in degrees. Because the input direction is
+        /// camera-relative, the gap holds at the input's angle and the swing curves the run into a circle when held, as in
+        /// the legacy client. Measured in retail as the steady swing of a held run: forward plus left (gap 45) closes a circle
+        /// in about 11.75 s, 30.6 degrees/s; left alone (gap 90) swings 49 degrees/s; back-left (gap 135) 89.5 degrees/s
+        /// (#1085: retail on LSB, 2026-12-11, West Ronfaure, headings after 2, 4 and 6 s holds). Between them the rate is
+        /// interpolated; a smaller gap uses the 45-degree rate and a larger one the 135-degree rate.
         /// </summary>
-        private const float CameraFollowRate = 0.68f;
+        private static readonly (float GapDegrees, float Rate)[] CameraFollowRates =
+        {
+            (45f, 30.6f / 45f),
+            (90f, 49f / 90f),
+            (135f, 89.5f / 135f),
+        };
+
+        /// <summary>
+        /// The camera swings in behind a camera-relative run only while the stick (or the movement keys) points less than
+        /// this many degrees off straight ahead (#1085). Retail swung behind back-left (135) and held still for straight
+        /// back (180); this line halfway between is estimated (keys give only 135 and 180; a pad pulled almost straight back
+        /// is unchecked), so a pad's slight drift off straight back doesn't spin the view at the 135-degree rate.
+        /// </summary>
+        private const float CameraFollowMaxStickDegrees = 157.5f;
+
+        /// <summary>The <see cref="CameraFollowRates"/> rate for a gap of <paramref name="gapDegrees"/> (either side).</summary>
+        private static float CameraFollowRate(float gapDegrees)
+        {
+            float gap = MathF.Abs(gapDegrees);
+            var rates = CameraFollowRates;
+            if (gap <= rates[0].GapDegrees) return rates[0].Rate;
+            for (int i = 1; i < rates.Length; i++)
+            {
+                if (gap <= rates[i].GapDegrees)
+                {
+                    float t = (gap - rates[i - 1].GapDegrees) / (rates[i].GapDegrees - rates[i - 1].GapDegrees);
+                    return rates[i - 1].Rate + (t * (rates[i].Rate - rates[i - 1].Rate));
+                }
+            }
+            return rates[^1].Rate;
+        }
 
         private bool _cameraYawInputThisFrame;
 
@@ -1210,6 +1243,7 @@ namespace Gordian.Engine.Input
 
             float dt = (float)elapsed.TotalSeconds;
             _tickSeconds = dt;
+            _locomotionTick++;
 
             // Server placements (warps, draw-ins, charm) win over local movement: apply them before moving.
             if (_localPlayer.TryTakePositionCorrection(out var correctedPosition, out byte correctedDirection))
@@ -1476,7 +1510,9 @@ namespace Gordian.Engine.Input
                 float stickAngleDeg = MathF.Atan2(leftStick.X, leftStick.Y) * (180.0f / MathF.PI);
                 TurnTowards(localEnt, NormalizeDegrees(CameraYaw + stickAngleDeg), dt);
                 localEnt.LocomotionDirection = LocomotionDirection.Forward;
-                if (leftStick.Y > 0.1f) FollowHeadingWithCamera(localEnt, dt);
+                // The camera swings in behind the run for every direction but (nearly) straight back (#1085). Rooted by
+                // bind the player only turns, and a camera chasing it would spin the view on the spot.
+                if (!_inputRooted && MathF.Abs(stickAngleDeg) < CameraFollowMaxStickDegrees) FollowHeadingWithCamera(localEnt, dt);
 
                 bool walking = leftStick.Length() < padSettings.WalkTiltThreshold || _inputState.IsWalking;
                 float speedYalmsPerSec = MoveSpeedYalms(localEnt, LocomotionDirection.Forward, walking);
@@ -1991,8 +2027,29 @@ namespace Gordian.Engine.Input
 
             float headingDeg = LocalHeadingDegrees(localEnt);
             float diff = WrapDegrees(headingDeg - CameraYaw);
-            CameraYaw = NormalizeDegrees(CameraYaw + (diff * MathF.Min(1.0f, dt * CameraFollowRate)));
+
+            // The swing eases in: a follow that didn't run last tick starts from rest (#1123 review).
+            if (_cameraFollowTick != _locomotionTick - 1) _cameraFollowSpeed = 0f;
+            _cameraFollowTick = _locomotionTick;
+            float wanted = diff * CameraFollowRate(diff);
+            _cameraFollowSpeed += (wanted - _cameraFollowSpeed) * MathF.Min(1.0f, dt / CameraFollowEaseSeconds);
+
+            // Never past the heading, and never away from it.
+            float step = Math.Clamp(_cameraFollowSpeed * dt, MathF.Min(0f, diff), MathF.Max(0f, diff));
+            if (step == 0f) _cameraFollowSpeed = 0f;
+            CameraYaw = NormalizeDegrees(CameraYaw + step);
         }
+
+        /// <summary>
+        /// Time constant, in seconds, with which the camera's swing behind a run eases up to its <see cref="CameraFollowRates"/>
+        /// speed (#1123 review): retail on LSB, 2026-12-12, West Ronfaure (-120, -60, 225), back-left held 0.5, 1, 1.5, 2 and
+        /// 3 s from the same start swung the heading 7, 25, 65, 92 and 150 of 256, where an immediate swing gave 34, 65, 97,
+        /// 128 and 191; 0.4 fits those and held left (58, 127, 197 of 256 at 2, 4 and 6 s) within 6 of 256.
+        /// </summary>
+        private const float CameraFollowEaseSeconds = 0.4f;
+
+        private float _cameraFollowSpeed;
+        private long _cameraFollowTick = -2, _locomotionTick;
 
         private static float WrapDegrees(float deg)
         {
