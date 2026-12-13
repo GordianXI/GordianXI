@@ -105,7 +105,11 @@ namespace Gordian.Engine.Ui
         ChatLanguageFilter,
         AutoDisconnectMinutes,
 
-        /// <summary>Bit mask of the Chat Filters rows the server has no bit for (Tell, Party, Linkshell, Linkshell 2, Unity).</summary>
+        /// <summary>
+        /// The Chat Filters' client-only states: each row's Hold and the Tell row's music note
+        /// (<c>StockUiConfigPages.ClientChatHold*</c>, <c>ClientChatTellSoundOff</c>). Retail never filters the rows the
+        /// server has no bit for (#24), so nothing here hides a line.
+        /// </summary>
         ClientChatFilters,
 
         /// <summary>The server's 2-bit system message filter level (0-3): the Chat Filters list's three "System Lv." rows stack on it.</summary>

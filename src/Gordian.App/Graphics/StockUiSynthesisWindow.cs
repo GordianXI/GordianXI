@@ -35,14 +35,16 @@ namespace Gordian.App.Graphics
                 titles.Draw(renderer, StockUiSynthesis.ElementWord(element), placement.X + WordX * s, placement.Y + WordY * s, s, font);
             }
 
-            // Each slot's item, with the count of a stack over its bottom right.
+            // Each slot's item, with the count of a stack over its bottom right: "1" too for an item that stacks (retail on local
+            // LSB, 2026-12-12, #1156).
             float ts = s * StockUiPartyWindow.TextScale;
             var slots = menu.SynthesisSlots;
             StockUiItemGrid.Draw(renderer, menu.ItemLookup, definition, placement,
                 id => id >= 1 && id <= StockUiSynthesis.SlotCount && slots[id - 1] is { } slot ? slot.ItemId : (ushort)0,
                 (button, item, bx, by) =>
                 {
-                    if (item == 0 || slots[button.ButtonId - 1] is not { Count: > 1 } slot) return;
+                    if (item == 0 || slots[button.ButtonId - 1] is not { } slot) return;
+                    if (slot.Count <= 1 && (menu.ItemLookup?.Invoke(item)?.StackSize ?? 1) <= 1) return;
                     string count = slot.Count.ToString(CultureInfo.InvariantCulture);
                     renderer.DrawText(font, count, bx + CountRight * s - font.MeasureWidth(count) * ts, by + CountBottom * s - font.LineHeight * ts, ts);
                 });
@@ -51,7 +53,9 @@ namespace Gordian.App.Graphics
             if (!listOpen && library.TryGetMenu(menu.IsSynthesisHistory ? StockUiSynthesis.HistoryListMenu : StockUiItems.ListMenu, out var list))
             {
                 var at = StockUiWindowPlacement.Beside(placement, frame, StockUiSynthesis.ListX, list.Frame.Y);
-                StockUiItemWindow.DrawCompanion(renderer, library, font, logFont, menu, list, at, menu.CompanionRows);
+                // The material list as it was left (retail keeps its scroll, #1156).
+                StockUiItemWindow.DrawCompanion(renderer, library, font, logFont, menu, list, at, menu.CompanionRows,
+                    menu.IsSynthesisHistory ? 0 : menu.SynthesisMaterialList?.FirstRow ?? 0);
             }
             if (menu.ItemHelpBar is { } bar) StockUiItemWindow.DrawHelpBar(renderer, library, font, logFont, menu, bar, placement, screen);
             if (listOpen) return;

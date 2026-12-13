@@ -1,6 +1,7 @@
 // src/Gordian.Engine/Ui/StockUiTextField.cs
 using System;
-using System.Text;
+using Gordian.Core.Network;
+using Gordian.Core.Resources;
 using Gordian.Engine.Input;
 
 namespace Gordian.Engine.Ui
@@ -14,15 +15,16 @@ namespace Gordian.Engine.Ui
     /// Up / Down keep the text and ask to move to the field above / below (<see cref="VerticalMoves"/>); a field that passes the
     /// game's keys on (<see cref="PassesGameKeys"/>, the Auction House's Price Set) leaves the arrows to the game input and lets
     /// "/" open the chat line. Printable ASCII only, cut at
-    /// <see cref="MaxLength"/>. Accessed from the UI thread (keys, text) and the render thread (drawing), so state changes
-    /// take a lock.
+    /// <see cref="MaxLength"/>. A macro line (<see cref="OpenRich"/>, #388) also holds auto-translate phrases, chosen with Tab
+    /// as in the chat input line (<see cref="StockUiPhraseLine"/>). Accessed from the UI thread (keys, text) and the render
+    /// thread (drawing), so state changes take a lock.
     /// </summary>
     public sealed class StockUiTextField
     {
         private readonly object _sync = new();
-        private readonly StringBuilder _text = new();
-        private int _caret;
-        private Action<string, int>? _commit;
+        private readonly StockUiPhraseLine _line = new();
+        private Action<ChatText, int>? _commit;
+        private bool _rich;
 
         /// <summary>True while the field is being edited.</summary>
         public bool IsOpen { get; private set; }
@@ -63,12 +65,30 @@ namespace Gordian.Engine.Ui
 
         public string Text
         {
-            get { lock (_sync) return _text.ToString(); }
+            get { lock (_sync) return _line.Text; }
         }
 
         public int Caret
         {
-            get { lock (_sync) return _caret; }
+            get { lock (_sync) return _line.Caret; }
+        }
+
+        /// <summary>The text with its auto-translate phrases (none unless opened with <see cref="OpenRich"/>).</summary>
+        public ChatText RichText
+        {
+            get { lock (_sync) return _line.ToChatText(); }
+        }
+
+        /// <summary>True when the field takes auto-translate phrases (a macro line, <see cref="OpenRich"/>).</summary>
+        public bool IsRich
+        {
+            get { lock (_sync) return _rich; }
+        }
+
+        /// <summary>A consistent snapshot for drawing: the text, phrases, caret and the completion menu.</summary>
+        public StockUiChatInput.LineView View
+        {
+            get { lock (_sync) return _line.View; }
         }
 
         /// <summary>Raised when the field opens or closes.</summary>
@@ -83,6 +103,27 @@ namespace Gordian.Engine.Ui
             bool passGameKeys = false, int enterStep = 0)
         {
             ArgumentNullException.ThrowIfNull(commit);
+            OpenCore(new ChatText(string.Empty), text ?? string.Empty, maxLength, 0, AutoTranslateCatalog.Empty, false,
+                (line, step) => commit(line.Text, step), escapeKeepsText, verticalMoves, passGameKeys, enterStep);
+        }
+
+        /// <summary>
+        /// Starts editing a line that holds auto-translate phrases (a macro line, #388), with the caret at its end: Tab completes
+        /// from <paramref name="catalog"/> as the chat input line does, and a phrase counts <paramref name="phraseLength"/>
+        /// towards <paramref name="maxLength"/>. <paramref name="commit"/> gets the kept line and a step (as <see cref="Open"/>).
+        /// </summary>
+        public void OpenRich(ChatText line, int maxLength, int phraseLength, AutoTranslateCatalog? catalog, Action<ChatText, int> commit,
+            bool escapeKeepsText = true, bool verticalMoves = true, int enterStep = 0)
+        {
+            ArgumentNullException.ThrowIfNull(line);
+            ArgumentNullException.ThrowIfNull(commit);
+            OpenCore(line, null, maxLength, phraseLength, catalog ?? AutoTranslateCatalog.Empty, true, commit, escapeKeepsText, verticalMoves,
+                false, enterStep);
+        }
+
+        private void OpenCore(ChatText line, string? plain, int maxLength, int phraseLength, AutoTranslateCatalog catalog, bool rich,
+            Action<ChatText, int> commit, bool escapeKeepsText, bool verticalMoves, bool passGameKeys, int enterStep)
+        {
             lock (_sync)
             {
                 EnterStep = enterStep;
@@ -90,13 +131,12 @@ namespace Gordian.Engine.Ui
                 VerticalMoves = verticalMoves;
                 PassesGameKeys = passGameKeys;
                 MaxLength = Math.Max(1, maxLength);
-                _text.Clear();
-                foreach (char c in text ?? string.Empty)
-                {
-                    if (_text.Length >= MaxLength) break;
-                    if (c is >= ' ' and < (char)0x7F) _text.Append(c);
-                }
-                _caret = _text.Length;
+                _rich = rich;
+                _line.MaxLength = MaxLength;
+                _line.PhraseLength = phraseLength;
+                _line.Catalog = catalog;
+                _line.Reset(line);
+                if (plain != null) foreach (char c in plain) _line.Insert(c);
                 _commit = commit;
                 IsOpen = true;
             }
@@ -122,21 +162,35 @@ namespace Gordian.Engine.Ui
             OpenChanged?.Invoke(false);
         }
 
-        /// <summary>Enter, or the gamepad's confirm: keeps the edit with the field's <see cref="EnterStep"/>.</summary>
-        public void Confirm() => Commit(EnterStep);
+        /// <summary>
+        /// Enter, or the gamepad's confirm: keeps the edit with the field's <see cref="EnterStep"/>; while a macro line's
+        /// auto-translate menu is open it picks the highlighted row instead, as Enter does (#388).
+        /// </summary>
+        public void Confirm()
+        {
+            lock (_sync)
+            {
+                if (IsOpen && _rich && _line.IsCompleting)
+                {
+                    _line.HandleCompletionKey(GordianKey.Enter, InputModifiers.None);
+                    return;
+                }
+            }
+            Commit(EnterStep);
+        }
 
         /// <summary>Keeps the edit, passing <paramref name="step"/> on.</summary>
         public void Commit(int step = 0)
         {
-            Action<string, int>? commit;
-            string text;
+            Action<ChatText, int>? commit;
+            ChatText text;
             lock (_sync)
             {
                 if (!IsOpen) return;
                 IsOpen = false;
                 commit = _commit;
                 _commit = null;
-                text = _text.ToString();
+                text = _line.ToChatText();
             }
             OpenChanged?.Invoke(false);
             commit?.Invoke(text, step);
@@ -149,11 +203,7 @@ namespace Gordian.Engine.Ui
             lock (_sync)
             {
                 if (!IsOpen) return;
-                foreach (char c in text)
-                {
-                    if (c < 0x20 || c > 0x7E || _text.Length >= MaxLength) continue;
-                    _text.Insert(_caret++, c);
-                }
+                _line.InsertText(text);
             }
         }
 
@@ -169,29 +219,16 @@ namespace Gordian.Engine.Ui
             {
                 if (!IsOpen) return false;
                 if (PassesGameKeys && key is GordianKey.Up or GordianKey.Down or GordianKey.Left or GordianKey.Right) return false;
+                // A macro line's auto-translate menu takes Tab, and its own keys while open (#388).
+                if (_rich && _line.HandleCompletionKey(key, modifiers)) return true;
                 switch (key)
                 {
                     case GordianKey.Enter or GordianKey.NumPadEnter: commitStep = EnterStep; break;
                     case GordianKey.Up when VerticalMoves: commitStep = -1; break;
                     case GordianKey.Down when VerticalMoves: commitStep = 1; break;
                     case GordianKey.Escape: escape = true; break;
-                    case GordianKey.Backspace:
-                        if (_caret > 0) _text.Remove(--_caret, 1);
-                        break;
-                    case GordianKey.Delete:
-                        if (_caret < _text.Length) _text.Remove(_caret, 1);
-                        break;
-                    case GordianKey.Left:
-                        if (_caret > 0) _caret--;
-                        break;
-                    case GordianKey.Right:
-                        if (_caret < _text.Length) _caret++;
-                        break;
-                    case GordianKey.Home:
-                        _caret = 0;
-                        break;
-                    case GordianKey.End:
-                        _caret = _text.Length;
+                    default:
+                        _line.HandleEditKey(key);
                         break;
                 }
             }

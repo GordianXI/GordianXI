@@ -228,7 +228,10 @@ namespace Gordian.Core.Network.Packets
         /// <summary>Sends C2S 0x119: asks for the unlocked job emotes and chairs (S2C 0x11A).</summary>
         public Task SendEmoteListRequestAsync() => Send(0x119, PlayerCommandPacketBuilder.BuildEmoteListRequest(NextSequence()));
 
-        /// <summary>Sends C2S 0x059: the synthesis effect finished (0) or was abandoned (1). Nothing sends it until synthesis plays animations (#112).</summary>
+        /// <summary>
+        /// Sends C2S 0x059: the synthesis effect finished (0) or was abandoned (1). <c>SynthesisAnimationController</c> sends 0 when
+        /// the character's own synthesis effect has ended, as retail does (#1158).
+        /// </summary>
         public Task SendEffectEndAsync(uint effectPara = 0) => Send(0x059, PlayerCommandPacketBuilder.BuildEffectEnd(effectPara, NextSequence()));
 
         /// <summary>

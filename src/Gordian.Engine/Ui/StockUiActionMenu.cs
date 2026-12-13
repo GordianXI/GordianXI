@@ -55,7 +55,7 @@ namespace Gordian.Engine.Ui
     /// (<see cref="System.Diagnostics.Stopwatch"/> ticks, 0 when ready), why it is greyed (null when usable), whether a
     /// running recast greys it (job abilities, retail D2 note 2026-10-12), its help line, and for a pet command that opens
     /// a list, that list's command type, and for a spell its magic type (the spell kind, 1-8; 0 when not given), which the
-    /// spell order groups by (<see cref="StockUiSpellOrder"/>).
+    /// spell order groups by (<see cref="StockUiActionOrder"/>).
     /// </summary>
     public readonly record struct StockUiActionRow(StockUiActionType Type, ushort Id, string Name, ActionTargetFlags TargetFlags,
         int Icon, int MpCost, long RecastEndsAt, string? GreyedReason, int SmallIcon = -1, bool GreyedInRecast = false,
@@ -143,6 +143,31 @@ namespace Gordian.Engine.Ui
         /// <summary>The main-menu spell lists' Options window (+ / Y): "+ : Sort", Auto, Manual; Blue Magic's adds a greyed "Set Spells".</summary>
         public const string OptionsMenu = "mgcsort", BlueOptionsMenu = "mgcsortw";
         public const int OptionsAutoButton = 1, OptionsManualButton = 2;
+
+        /// <summary>
+        /// The Options window of Job Abil., Weapon Skl. and Mount (+ / Y, #1071): "+ : Sort" and Manual alone (button 1, title
+        /// 64 "Manual Sort", help 508 "Manually rearrange abilities."), in place of the Abilities window. Mount's Manual reads
+        /// help 997 "Rearrange your mounts." instead (<see cref="MountOptionsHelp"/>); the window is the same, pixel for pixel.
+        /// Job Traits and Pet Command have none. Retail on local LSB, 2026-12-12, MNK/WAR.
+        /// </summary>
+        public const string AbilityOptionsMenu = "abisortw";
+        public const int AbilityOptionsManualButton = 1, MountOptionsHelp = 997;
+
+        /// <summary>
+        /// The help bar's line in a list's Manual sort (menu help, ROM/165/75), before the first pick and after it: a spell list's
+        /// 8 "Select a spell or song to move." / 9 "Select a spell or song to switch places with.", Job Abil.'s and Weapon Skl.'s
+        /// 10 / 11 "Select an ability to ...", Mount's 998 "Select a mount to move." / 999 "Select a mount to switch with the
+        /// first." The title stays the list's ("Magic List", "Abilities"). Retail on local LSB, 2026-12-12 (#1071).
+        /// </summary>
+        public static int ManualSortHelp(StockUiActionList list, bool picked) => list switch
+        {
+            StockUiActionList.Spells => picked ? 9 : 8,
+            StockUiActionList.Mounts => picked ? 999 : 998,
+            _ => picked ? 11 : 10,
+        };
+
+        /// <summary>Whether <paramref name="list"/> has an Options window with Manual sort (Job Traits, Pet Command and the pet lists have none).</summary>
+        public static bool HasOptions(StockUiActionList list) => StockUiActionOrder.Files.ContainsKey(list);
 
         /// <summary>The small window over the target window that shows the MP cost, the recast or your TP (112 x 42).</summary>
         public const string InfoMenu = "subwindo";

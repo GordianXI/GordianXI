@@ -1,6 +1,7 @@
 // src/Gordian.Engine/Ui/StockUiMogHouse.cs
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using System.Threading.Tasks;
 using Gordian.Core.Network.Packets;
@@ -396,6 +397,30 @@ namespace Gordian.Engine.Ui
             ClampHeld();
         }
 
+        /// <summary>
+        /// Takes up a piece that is not placed yet, where retail starts it (local LSB, 2026-12-12, Bastok room, #1152): a wall
+        /// piece in the first free slot; a floor piece with its footprint's middle on the corner of the piece under the cursor
+        /// (that piece's cell nearest (0, 0)), or on the room's middle with no floor piece under the cursor, rounded down to a
+        /// cell. Retail started an Oak Table (3 x 4) at (8, 10) with nothing placed, on the rug where it cannot go, and a
+        /// Falsiam Vase (2 x 2) at (2, 10) with the cursor on a table at (3, 11) (both read back from the placements LSB stored).
+        /// </summary>
+        internal void HoldNew(FurniturePlacement piece)
+        {
+            var info = InfoFor(piece.ItemId);
+            if (info.IsWall)
+            {
+                int slot = 0;
+                while (Pieces.Any(p => IsShown(p) && InfoFor(p.ItemId).IsWall && p.X == slot)) slot++;
+                Hold(piece, slot, 0, 0);
+                return;
+            }
+            var (w, d) = MogHouseFurniture.Footprint(info, 0);
+            var (x, z) = Selected is { } near && !InfoFor(near.ItemId).IsWall
+                ? (near.X, near.Z)
+                : (MogHouseFurniture.GridWidth / 2, MogHouseFurniture.Rows(SecondFloor) / 2);
+            Hold(piece, x - (w + 1) / 2, z - (d + 1) / 2, 0);
+        }
+
         /// <summary>The held piece a cell over, its footprint staying on the grid; a wall piece to the next slot.</summary>
         internal void MoveHeld(int dx, int dz)
         {
@@ -495,14 +520,17 @@ namespace Gordian.Engine.Ui
 
     /// <summary>
     /// The Layout's camera (#93): looks down on the room from above a focus point on the floor, north at the top. It eases in from
-    /// the player's camera and back out, and only pans when the piece under the cursor leaves a box around the focus, as the video
-    /// shows (a piece 3.8 yalms off the middle does not move it). 85 px per yalm at 1600 x 900 is 9.2 yalms up at the client's 60
-    /// degree field of view; the grid's lines lean 3.3 degrees, so the eye sits a little north of the point it looks at.
-    /// All values fitted to that video, <b>provisional</b>. Positions are display space.
+    /// the player's camera and back out, and keeps the piece in hand, else the piece under the cursor, else the room's middle in
+    /// the middle of the screen: each move eases the view after it, so the piece stays put on screen and the room slides under
+    /// it, with no clamp at the walls (retail, local LSB, 2026-12-12, #1152: a cell's step, 62 px at 1920 x 1080, kept 0.705 of
+    /// what was left each 30 fps frame, 10.5 per second; the cursor moved from a vase to a table 1.8 yalms north and the view
+    /// centred on the table, where the 4 x 2 yalm box fitted before would not have moved). 85 px per yalm at 1600 x 900 is 9.2
+    /// yalms up at the client's 60 degree field of view; the grid's lines lean 3.3 degrees, so the eye sits a little north of
+    /// the point it looks at (both fitted to the video <c>20261104-0517-47</c>, <b>provisional</b>). Positions are display space.
     /// </summary>
     public sealed class MogHouseLayoutCamera
     {
-        public const float Height = 9.16f, EyeNorth = 0.53f, BoxX = 4.0f, BoxZ = 2.0f, BlendSeconds = 0.6f, PanRate = 6.0f;
+        public const float Height = 9.16f, EyeNorth = 0.53f, BlendSeconds = 0.6f, PanRate = 10.5f;
 
         /// <summary>
         /// The Mannequin window's view: from the room side, this far away and this high, at the mannequin's chest. The distance puts
@@ -514,14 +542,14 @@ namespace Gordian.Engine.Ui
         private Vector3? _mannequin;
         private float _mannequinBlend;
 
-        private Vector3 _focus, _goal;
+        private Vector3 _focus;
         private float _blend;
         private bool _hasFocus;
 
         /// <summary>Whether the view is any part layout (the player's model is hidden, the camera is overridden).</summary>
         public bool InUse => _blend > 0f;
 
-        /// <summary>Advances the view toward the piece under the cursor or in hand.</summary>
+        /// <summary>Advances the view toward the piece in hand or under the cursor.</summary>
         public void Update(MogHouseLayoutState layout, float seconds, Vector3? mannequin = null)
         {
             float step = seconds / BlendSeconds;
@@ -534,18 +562,13 @@ namespace Gordian.Engine.Ui
                 return;
             }
             Vector3? piece = layout.HeldTransform()?.Translation ?? (layout.Selected is { } selected ? layout.CenterOf(selected) : null);
+            var goal = piece is { } p ? new Vector3(p.X, 0f, p.Z) : Vector3.Zero;
             if (!_hasFocus)
             {
                 _hasFocus = true;
-                _goal = new Vector3(piece?.X ?? 0f, 0f, piece?.Z ?? 0f);
-                _focus = _goal;
+                _focus = goal;
             }
-            if (piece is { } p)
-            {
-                _goal.X = Math.Clamp(_goal.X, p.X - BoxX, p.X + BoxX);
-                _goal.Z = Math.Clamp(_goal.Z, p.Z - BoxZ, p.Z + BoxZ);
-            }
-            _focus += (_goal - _focus) * (1f - MathF.Exp(-PanRate * seconds));
+            _focus += (goal - _focus) * (1f - MathF.Exp(-PanRate * seconds));
         }
 
         /// <summary>The view this frame, blended from the player's camera (<paramref name="eye"/>, <paramref name="target"/>).</summary>

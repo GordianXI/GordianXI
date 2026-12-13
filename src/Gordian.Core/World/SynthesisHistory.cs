@@ -80,9 +80,10 @@ namespace Gordian.Core.World
         }
 
         /// <summary>
-        /// Records a synthesis that ran (a success, or a break with <paramref name="resultItemId"/> 0: S2C 0x06F names only Mangled
-        /// Mess then): the recipe moves to the top, keeping its favourite mark and, when this one is 0, the result an earlier
-        /// success named; the oldest non-favourite drops off past <see cref="MaxEntries"/>. Ignored without ingredients.
+        /// Records a synthesis that ran with the item S2C 0x06F named (a break names Mangled Mess, and retail then lists the
+        /// recipe by it: local LSB, 2026-12-12, #1156): the recipe moves to the top, keeping its favourite mark and, when
+        /// <paramref name="resultItemId"/> is 0, the result named before; the oldest non-favourite drops off past
+        /// <see cref="MaxEntries"/>. Ignored without ingredients.
         /// </summary>
         public void Record(SynthesisRequest request, ushort resultItemId)
         {

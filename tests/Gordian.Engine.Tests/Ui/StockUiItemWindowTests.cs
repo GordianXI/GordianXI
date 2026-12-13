@@ -1380,6 +1380,32 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Same(safe, h.Menus.Top);
         }
 
+        /// <summary>
+        /// #1150: with no item under the cursor (an empty Mog Safe) the help bar shows the title and count alone, as retail does;
+        /// on the inventory's items beside it the move line comes back.
+        /// </summary>
+        [Fact]
+        public void ViewHouse_EmptyMogSafe_ShowsNoHelpLine()
+        {
+            var h = new Harness();
+            h.Inventory.SetContainerSizes(ContainerId.MogSafe, 80, 80);
+            h.Menus.InMogHouse = () => true;
+            Assert.True(h.Menus.Open(StockUiMenuEntries.MainMenuPage2));
+            h.Menus.Top!.SelectedButtonId = 4; // View House
+            h.Menus.Activate();
+            h.Menus.Top!.SelectedButtonId = 1; // Mog Safe
+            h.Menus.Activate();
+            var safe = h.Menus.Top!;
+            Assert.Equal(ContainerId.MogSafe, safe.ItemContainer);
+            Assert.Null(safe.SelectedItemRow);
+            Assert.Equal(new StockUiItemHelpBar(StockUiItems.ContainerName(ContainerId.MogSafe), 0, 80, -1), safe.ItemHelpBar);
+
+            h.Menus.Move(InputAction.MenuRight);
+            Assert.True(safe.StorageInventorySide);
+            Assert.NotNull(safe.SelectedItemRow);
+            Assert.Equal(StockUiViewHouse.HelpMoveTo(ContainerId.MogSafe), safe.ItemHelpBar!.Value.HelpTextId);
+        }
+
         /// <summary>The tests that set the process-wide augment sources: run on their own (<see cref="Gordian.Engine.Tests.Ui.AugmentSourcesCollection"/>).</summary>
         [Collection(Gordian.Engine.Tests.Ui.AugmentSourcesCollection.Name)]
         public class AugmentPages

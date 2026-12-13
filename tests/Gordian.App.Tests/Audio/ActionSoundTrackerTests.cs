@@ -846,5 +846,34 @@ namespace Gordian.App.Tests.Audio
             tracker.PlayDetached(_ => null, into);
             Assert.Equal(new[] { new ActionSoundEvent(16163, new Vector3(3, 0, 4)) }, into);
         }
+
+        /// <summary>#1160: a sound command's own range rides its event, so the synthesis sounds fall off over their 10 yalms.</summary>
+        [Fact]
+        public void SoundCommandRange_RidesTheEvent()
+        {
+            var tracker = new ActionSoundTracker(_ => 0, clock: () => 0);
+            tracker.StartDetachedAt(new Vector3(3, 0, 4), new[] { new RoutineSoundCue(0, new[] { 11060 }, 0x0A, Range: 10f) }, 0, listener: default);
+            var into = new List<ActionSoundEvent>();
+            tracker.PlayDetached(_ => null, into);
+            Assert.Equal(new[] { new ActionSoundEvent(11060, new Vector3(3, 0, 4), Range: 10f) }, into);
+        }
+
+        /// <summary>
+        /// #1160: under 30 yalms a sound command's range sets its curve, full level to 0.22 of it and silent at 0.94 of it
+        /// (retail, synthesis, range 10: 2.2 and 9.4); no range, or 30 and more, keeps #875's curve, which is 0.94 of 30.
+        /// </summary>
+        [Theory]
+        [InlineData(10f, 2.2f, 9.4f)]
+        [InlineData(20f, 4.4f, 18.8f)]
+        public void ShortRange_SetsTheCurve(float range, float near, float far)
+        {
+            var (n, f) = GameAudioService.ActionSoundRangeFor(range);
+            Assert.Equal(near, n, 0.001f);
+            Assert.Equal(far, f, 0.001f);
+            Assert.Equal(GameAudioService.ActionSoundRange, GameAudioService.ActionSoundRangeFor(0f));
+            Assert.Equal(GameAudioService.ActionSoundRange, GameAudioService.ActionSoundRangeFor(30f));
+            Assert.Equal(GameAudioService.ActionSoundRange, GameAudioService.ActionSoundRangeFor(60f));
+            Assert.Equal(GameAudioService.ShortRangeFarFactor * GameAudioService.ShortRangeLimit, GameAudioService.ActionSoundRange.Far, 0.001f);
+        }
     }
 }

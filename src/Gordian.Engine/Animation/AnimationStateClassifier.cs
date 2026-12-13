@@ -89,9 +89,11 @@ namespace Gordian.Engine.Animation
             if (isMoving)
             {
                 // Unified speed-based walk/run threshold for all entities (PCs, NPCs, Monsters): at or below half the
-                // base speed is a walk (the player's own walk, a third of the run, PlayerLocomotionController.WalkFraction,
-                // is under it while the run stays below 1.5 times the base speed), falling back to the typical retail base run value (50 => 5.0 yalms/sec) when SpeedBase is unset
-                // (e.g. NPCs/monsters that don't transmit it).
+                // base speed is a walk, falling back to the typical retail base run value (50 => 5.0 yalms/sec) when
+                // SpeedBase is unset (e.g. NPCs/monsters that don't transmit it). The player's own walk, a third of the run
+                // (PlayerLocomotionController.WalkFraction), is under it only while the run stays below 1.5 times the base
+                // speed; above that retail plays the run cycle at walking pace too (#1104: walking at !speed 74 played the
+                // walk, at 76 and 80 the run).
                 int effectiveBase = entity.SpeedBase > 0 ? entity.SpeedBase : 50;
                 int walkThreshold = Math.Max(1, effectiveBase / 2);
                 // The local player moves mounted at twice the server's speed (#87): a mounted walk is not a run.
@@ -134,8 +136,10 @@ namespace Gordian.Engine.Animation
             }
 
             // Resting (/heal, status 33) or sitting (/sit, status 47) while standing still (#343). Movement comes first: the
-            // player's own /heal-off goes out when they move, and the status follows a moment later.
-            if (RestPosture.CategoryFor(entity.AnimationState) is { } seated)
+            // player's own /heal-off goes out when they move, and the status follows a moment later. A crafter stands through
+            // the start and end of its synthesis status (#1158).
+            if (RestPosture.CategoryFor(entity.AnimationState) is { } seated
+                && !(entity.AnimationState == RestPosture.StatusSynthesis && entity.StandsThroughSynthesis))
             {
                 return seated;
             }

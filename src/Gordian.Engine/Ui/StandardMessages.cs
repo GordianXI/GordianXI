@@ -78,31 +78,22 @@ namespace Gordian.Engine.Ui
         public static System.Func<ushort, SystemMessageParameters, TableMessage?>? Table { get; set; }
 
         /// <summary>
-        /// A system table line in the colour its message opens with (<c>1F c</c>), as retail draws them (local LSB,
-        /// 2026-12-11, glyph cores): 121 retail's pale yellow client lines ("Target out of range." #1001, "You sell ... to
-        /// the shop." #1016, "Dice roll! ..."), 123 the error pink ("Your tell was not received. ..." #FF86B6, #1065),
-        /// 208 lavender ("Bevel examines you." #F3DAFF, #1070), every other code white until retail shows its colour.
+        /// A system table line in the colour its message opens with (<c>1F c</c>, <see cref="StockUiTextColors"/>, the one
+        /// table of those colours): a code with a Font Colors row takes the player's row (121 Basic system messages:
+        /// "Target out of range." #1001, "You sell ... to the shop." #1016, "Dice roll! ..."; 208 Emotes: "Bevel examines you."
+        /// #1070), any other its fixed colour (123 the error pink: "Your tell was not received. ..." #1065), no code white.
+        /// <b>Differs from #1094</b>, which drew 121 in the <c>/echo</c> yellow and 208 in a fixed lavender: both follow their
+        /// rows in retail (#814, 2026-12-12), and at the default colours they look the same as before.
         /// </summary>
-        public static ChatLogLine TableLine(byte? colourCode, ChatLogText text, System.DateTime timestamp) =>
-            new(ChannelFor(colourCode), text, timestamp) { Tint = colourCode == LavenderCode ? Lavender : null };
-
-        /// <summary>The log channel of a system table line opening with <paramref name="colourCode"/> (see <see cref="TableLine"/>).</summary>
-        public static ChatLogChannel ChannelFor(byte? colourCode) => colourCode switch
+        public static ChatLogLine TableLine(byte? colourCode, ChatLogText text, System.DateTime timestamp)
         {
-            PaleYellowCode => ChatLogChannel.Echo,
-            ErrorPinkCode => ChatLogChannel.Error,
-            _ => ChatLogChannel.System,
-        };
+            if (colourCode is not { } code) return new ChatLogLine(ChatLogChannel.System, text, timestamp);
+            var row = StockUiTextColors.FontColorForCode(code);
+            return new ChatLogLine(ChatLogChannel.System, text, timestamp, row) { Tint = row == null ? StockUiTextColors.ForCode(code) : null };
+        }
 
-        /// <summary>The system table's opening colour codes whose retail colour is known (see <see cref="TableLine"/>).</summary>
-        public const byte PaleYellowCode = 121, ErrorPinkCode = 123, LavenderCode = 208;
-
-        /// <summary>
-        /// Code 208's lavender, half scale. The log adds its text to the backdrop (#849): retail's "Caliper examines you." glyph
-        /// cores are (240, 207, 255) over a log backdrop of (47, 46, 85), so (193, 161, 255) of its own (local LSB, 2026-12-12;
-        /// the first sample, "Bevel examines you." at (243, 218, 255), has no backdrop recorded).
-        /// </summary>
-        public static readonly Gordian.Core.Resources.Ui.UiColor Lavender = new(0x60, 0x50, 0x80, 0x80);
+        /// <summary>The system table's opening codes the trade lines and #1094's tests name: Basic system, the error pink, Emotes.</summary>
+        public const byte BasicSystemCode = 0x79, ErrorPinkCode = 0x7B, EmotesCode = 0xD0;
 
         /// <summary>Reads the first two numbers of a "Para0 n Para1 m" parameter string.</summary>
         public static bool TryGetNumbers(string parameters, out uint first, out uint second)

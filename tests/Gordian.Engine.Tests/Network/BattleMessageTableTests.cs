@@ -367,6 +367,9 @@ namespace Gordian.Engine.Tests.Network
             Assert.Equal("The Wild Rabbit hits Gemini for 3 points of damage.", Retail(1, Rabbit, Knot, 0, 3));
             Assert.Equal("Gemini defeats the Wild Rabbit.", Retail(6, Knot, Rabbit, 0, 0));
             Assert.Equal("Gemini obtains 120 gil.", Retail(565, Knot, Knot, 120, 0));
+            // A job ability still recasting: retail's "Time left: (0:03:25)" for 205 s (#1119).
+            Assert.Equal("Time left: (0:03:25)", Retail(202, Knot, Knot, 205, 0));
+            Assert.Equal("Time left until next use: (0:03:25)", Retail(200, Knot, Knot, 205, 0));
 
             // S2C 0x028 reads the same table: a critical hit is two lines, a monster's spell and its effect too.
             var crit = CombatLogFormatter.FormatActionLines(

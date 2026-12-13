@@ -374,6 +374,7 @@ namespace Gordian.App.Graphics
                     DrawVitals(renderer, library, session, width, height);
                     // Last: the help bar for an open menu whose window drew none of its own (#313).
                     DrawMenuHelpBar(renderer, library, session, width, height);
+                    DrawLingeringHelpBar(renderer, library, session, width, height);
                 }
                 if (!cutscene && Drag.Unlocked) DrawResizePlaceholders(renderer, library, session, width, height);
                 // The server's FreezeFlag (S2C 0x037) removes the compass while it holds the player (XiPackets, #511).
@@ -510,9 +511,13 @@ namespace Gordian.App.Graphics
             if (actions.Menus.Suspended || actions.Menus.OpenMenus.LastOrDefault(m => m.IsActionList) is not { } list) return;
             // Set Spells over the Magic list draws its own help bar; only one is ever drawn (round 1, N11, image-19).
             if (actions.Menus.OpenMenus.Any(m => m.IsBlueMagicWindow)) return;
+            // The Options window's bar is its own button's title and help, as any menu's ("Manual Sort" / "Manually rearrange
+            // abilities.", and the spell lists' "Auto-sort"; retail 2026-12-12, #1071).
+            if (actions.Menus.OpenMenus.LastOrDefault() is { IsActionOptions: true }) return;
             string title = list.ActionList == StockUiActionList.Spells ? "Magic List" : "Abilities";
-            // Manual sort shows the item lists' "Select item to move." (#476).
-            string? help = list.IsManualSort ? actions.Menus.MenuHelpText?.Invoke(StockUiItems.HelpSelectItemToMove) : list.SelectedActionRow?.Help;
+            // Manual sort: the list's own "Select ... to move.", then "... to switch places with." after the first pick (#1071).
+            string? help = list.IsManualSort ? actions.Menus.MenuHelpText?.Invoke(StockUiActionMenu.ManualSortHelp(list.ActionList, list.ManualSortFrom != null))
+                : list.SelectedActionRow?.Help;
             StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, title, help, Layout.EffectiveScale, width, height);
         }
 
@@ -528,7 +533,7 @@ namespace Gordian.App.Graphics
             // frame's help (Level Sync's "Please select the player ...") shows.
             string? title = top.HelpTitle ?? (top.Parent is { ListKind: StockUiListKind.People } list ? list.HelpTitle : null) ?? StockUiParty.TitleOf(top.Name) ?? StockUiSearch.TitleOf(top.Name);
             if (title == null) return;
-            int helpId = top.SelectedButton is { } button && top.HelpTextIdOf(button) >= 0 ? top.HelpTextIdOf(button) : top.Menu.Frame.HelpTextId;
+            int helpId = StockUiMenuHelpBar.HelpIdOf(top);
             string? help = helpId >= 0 ? menus.MenuHelpText?.Invoke(helpId) : null;
             StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, title, help, Layout.EffectiveScale, width, height);
         }
@@ -545,7 +550,53 @@ namespace Gordian.App.Graphics
                 || menus.OpenMenus.LastOrDefault() is not { } top) return;
             var (title, help) = StockUiMenuHelpBar.Of(top, menus.MenuTitleText, menus.MenuHelpText);
             if (title == null && help == null) return;
+            // The main menu opened from nothing fades its help bar in over its opening (#698; the Items list's bar, opened from
+            // nothing, was there from the first frame).
+            float before = renderer.Opacity;
+            if (menus.OpenMenus is { Count: > 0 } stack && stack[0].PageRing.Count > 0)
+                renderer.Opacity = before * _windowEffects.HelpBarOpacity(Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency);
             StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, title, help, Layout.EffectiveScale, width, height);
+            renderer.Opacity = before;
+        }
+
+        /// <summary>When a help bar was last drawn (seconds, the <see cref="Stopwatch"/> clock), or NaN before any.</summary>
+        private double _helpBarLastDrawn = double.NaN;
+
+        /// <summary>The character whose help bar <see cref="_helpBarLastDrawn"/> times: another one on screen starts with none.</summary>
+        private CharacterSession? _helpBarSession;
+
+        /// <summary>
+        /// The help bar drawn empty for <see cref="StockUiHelpBar.LingerSeconds"/> after the last one went away (#1127): retail
+        /// keeps the title and help boxes up, empty, after a menu or the macro palette goes, then takes them down at once.
+        /// </summary>
+        private void DrawLingeringHelpBar(StockUiRenderer renderer, UiResourceLibrary library, CharacterSession session, uint width, uint height)
+        {
+            var menus = session.ActionService.Menus;
+            // Not while the menus are put away (the chat line over them): their own bar goes with them (DrawMenuHelpBar).
+            bool hidden = menus.Suspended || session.Chat.HidesMenus;
+            double now = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
+            if (!HelpBarLingers(session, renderer.HelpBarsDrawn, hidden, now) || _font is not { } font) return;
+            StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, string.Empty, null, Layout.EffectiveScale, width, height);
+        }
+
+        /// <summary>
+        /// Times the empty help bar for <paramref name="session"/> at <paramref name="now"/> (seconds) after a frame's other bars
+        /// (<paramref name="helpBarsDrawn"/>): any bar restarts the hold, another character on screen starts with none, and while
+        /// the menus are put away (<paramref name="menusHidden"/>) none lingers. Returns whether to draw it this frame.
+        /// </summary>
+        internal bool HelpBarLingers(CharacterSession session, int helpBarsDrawn, bool menusHidden, double now)
+        {
+            if (!ReferenceEquals(session, _helpBarSession))
+            {
+                _helpBarSession = session;
+                _helpBarLastDrawn = double.NaN;
+            }
+            if (helpBarsDrawn > 0)
+            {
+                _helpBarLastDrawn = now;
+                return false;
+            }
+            return !menusHidden && StockUiHelpBar.Lingers(now - _helpBarLastDrawn);
         }
 
         /// <summary>The Map window's zone map and help bar under the open <c>map0</c> list (#23); maps decode once and stay cached.</summary>
@@ -937,12 +988,19 @@ namespace Gordian.App.Graphics
         {
             var open = menus.OpenMenus;
             _menuPlacements.Clear();
+            // The opening and closing effects (#698); the menus hold Confirm and the arrows over the first 0.3 s of an opening.
+            double now = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
+            bool menusShown = !menus.Suspended && !session.Chat.HidesMenus;
+            _windowEffects.Update(open, now, session.ActionService.UiSettings.IsOn(StockUiSettingKey.WindowEffect), menusShown);
             // While the sub-target cursor picks the target of an action chosen in the menus they step aside (#240); an exclusive
             // view (the full-screen log) hides them too, and with no placements published the mouse cannot reach them (#339 round 5).
-            if (open.Count == 0 || menus.Suspended || session.Chat.HidesMenus)
+            if (open.Count == 0 || !menusShown)
             {
                 menus.SetScreenPlacements(_menuPlacements);
+                _windowEffects.EndFrame(now);
+                PublishInputHold(menus, open, now);
                 if (open.Count > 0) return;
+                DrawClosingWindows(renderer, now);
                 if (Drag.Unlocked && library.TryGetMenu("menuwind", out var closedMenu))
                 {
                     DrawPlaceholder(renderer, StockUiWindowIds.MainMenu, closedMenu, ResolveWindow(StockUiWindowIds.MainMenu, closedMenu.Frame, width, height, out _));
@@ -976,6 +1034,7 @@ namespace Gordian.App.Graphics
             if (root.Hidden)
             {
                 menus.SetScreenPlacements(_menuPlacements);
+                PublishInputHold(menus, open, now);
                 return;
             }
             var authoredRoot = StockUiLayout.Place(rootFrame.Anchor, rootFrame.X, rootFrame.Y, rootFrame.Width, rootFrame.Height, root.Scale, width, height);
@@ -994,8 +1053,10 @@ namespace Gordian.App.Graphics
                 var menu = open[i];
                 bool covered = false;
                 for (int j = i + 1; j < open.Count && !covered; j++) covered = open[j].OverlapsAuthored(menu);
-                // A main-menu spell list puts its Options window where the Magic categories were (retail image-16).
-                for (int j = i + 1; j < open.Count && !covered; j++) covered = open[j].ShowsActionOptions && menu.Name.Equals(StockUiActionMenu.MagicCategoryMenu, StringComparison.OrdinalIgnoreCase);
+                // A main-menu spell list puts its Options window where the Magic categories were (retail image-16), and Job Abil.,
+                // Weapon Skl. and Mount theirs where the Abilities window was; Pet Command's lists leave it empty (retail 2026-12-12, #1071).
+                for (int j = i + 1; j < open.Count && !covered; j++) covered = open[j].HidesActionCategories && (menu.Name.Equals(StockUiActionMenu.MagicCategoryMenu, StringComparison.OrdinalIgnoreCase)
+                    || menu.Name.Equals(StockUiActionMenu.AbilityMenu, StringComparison.OrdinalIgnoreCase));
                 // A View House storage puts its Options window where the storage list was (#23, round 1 image-8).
                 for (int j = i + 1; j < open.Count && !covered; j++) covered = open[j].ItemListKind == StockUiItemListKind.Storage && menu.Name.Equals(StockUiViewHouse.MenuName, StringComparison.OrdinalIgnoreCase);
                 if (covered) continue;
@@ -1024,10 +1085,11 @@ namespace Gordian.App.Graphics
                         float lowest = Math.Max(0, height - frame.Height * root.Scale);
                         y = Math.Min(lowest, shopWindow || underHelp ? y + push : Math.Max(y, authored.Y + push));
                     }
-                    if (menu.ItemDropRow != null && menu.PickerRow == null)
+                    if (menu.ItemDropRow != null && menu.PickerRow == null && menu.SynthesisPickRow == null)
                     {
                         // A Drop / Recycling Bin count box sits at the bottom left, its description beside it (retail capture 2026-10-11).
-                        // A picker's count box keeps its authored place under the trade windows, in Current Gil's (retail 2026-12-07, #868).
+                        // A picker's count box keeps its authored place under the trade windows, in Current Gil's (retail 2026-12-07, #868),
+                        // and a synthesis material's under the grid (retail on local LSB, 2026-12-12, #1156).
                         y = Math.Max(0, StockUiWindowPlacement.BottomOf(new StockUiScreen(width, height, _window1Top), root.Scale) - frame.Height * root.Scale);
                     }
                     else if (menu.Name.Equals(StockUiMenuEntries.ChatModeMenu, StringComparison.OrdinalIgnoreCase) && !rootMoved && _window1Top is { } chatLogTop)
@@ -1089,6 +1151,15 @@ namespace Gordian.App.Graphics
                 }
                 // A View House list with the cursor on the inventory draws at the inventory's place, the storage beside it (#23).
                 if (menu.StorageInventorySide) placement = placement with { X = placement.X + (StockUiViewHouse.InventoryX - menu.Menu.Frame.X) * placement.Scale };
+                _windowEffects.Placed(menu, placement);
+                var effect = _windowEffects.Opening(menu, now);
+                if (!effect.ShowsContents)
+                {
+                    // Opening: the panels in the window's place; its contents and companion windows come on the last frame.
+                    StockUiWindowEffectView.Draw(renderer, menu, placement, effect);
+                    _menuPlacements.Add(new StockUiMenuPlacement(menu, placement.X, placement.Y, placement.Scale));
+                    continue;
+                }
                 int drawnBefore = renderer.DrawnWindows.Count;
                 StockUiMenuWindow.Draw(renderer, library, _font, menu, placement, timestamp, logFont: _logFont,
                     screen: new StockUiScreen(width, height, _window1Top),
@@ -1114,10 +1185,12 @@ namespace Gordian.App.Graphics
                     var f = itemOptions.Frame;
                     StockUiItemWindow.DrawOptions(renderer, library, AtOwnPlace(f, placement.Scale));
                 }
-                if (menu.ItemListKind == StockUiItemListKind.SynthesisHistory && i == open.Count - 1 && library.TryGetMenu(StockUiSynthesis.OptionsMenu, out var synthesisOptions))
+                if ((menu.ItemListKind == StockUiItemListKind.SynthesisHistory || menu.IsSynthesisHistory) && i == open.Count - 1
+                    && library.TryGetMenu(StockUiSynthesis.OptionsMenu, out var synthesisOptions))
                 {
                     // "+ : Synthesis Options" (Favorite / Unfavorite) stands at the top right while the History list takes input
-                    // (capture Synthesis_History.png); + / Y puts the cursor on it.
+                    // (capture Synthesis_History.png), and while its grid does (retail on local LSB, 2026-12-12, #1156); + / Y
+                    // puts the cursor on it from the list.
                     var f = synthesisOptions.Frame;
                     renderer.DrawMenu(synthesisOptions, AtOwnPlace(f, placement.Scale), includeButtons: true, opaqueBody: true);
                 }
@@ -1130,14 +1203,17 @@ namespace Gordian.App.Graphics
                     StockUiMacroWindow.DrawOptions(renderer, library, macroOptions, AtOwnPlace(f, placement.Scale));
                 }
                 if (menu.ShowsActionOptions && !open.Any(m => m.IsActionOptions)
-                    && library.TryGetMenu(menus.OptionsMenuFor(menu.ActionCategory), out var options))
+                    && library.TryGetMenu(menus.OptionsMenuFor(menu.ActionList, menu.ActionCategory), out var options))
                 {
                     var f = options.Frame;
                     renderer.DrawMenu(options, AtOwnPlace(f, placement.Scale), opaqueBody: true);
                 }
                 _menuPlacements.Add(new StockUiMenuPlacement(menu, placement.X, placement.Y, placement.Scale));
             }
-            if (_font is { } infoFont && open.LastOrDefault(m => m.IsActionList) is { } actionList)
+            _windowEffects.EndFrame(now);
+            PublishInputHold(menus, open, now);
+            DrawClosingWindows(renderer, now);
+            if (_font is { } infoFont && open.LastOrDefault(m => m.IsActionList) is { } actionList && _windowEffects.Opening(actionList, now).ShowsContents)
             {
                 var petNow = session.Pet.Current;
                 StockUiMenuWindow.DrawActionInfo(renderer, library, infoFont, actionList, _actionInfoAnchor, root.Scale, timestamp,
@@ -1146,19 +1222,43 @@ namespace Gordian.App.Graphics
             menus.SetScreenPlacements(_menuPlacements);
         }
 
+        /// <summary>The open menus' opening and closing effects (#698).</summary>
+        private readonly StockUiWindowEffects _windowEffects = new();
+
+        /// <summary>Tells the menus whether the top window is still in its opening's input hold (#698).</summary>
+        private void PublishInputHold(StockUiMenuController menus, IReadOnlyList<StockUiOpenMenu> open, double now)
+        {
+            var top = open.Count > 0 ? open[^1] : null;
+            double until = top != null ? _windowEffects.InputHeldUntil(top) : double.NegativeInfinity;
+            menus.SetInputHold(top != null && until > now ? new StockUiInputHold(top, until) : null);
+        }
+
+        /// <summary>The windows that closed collapsing where they were last drawn (#698).</summary>
+        private void DrawClosingWindows(StockUiRenderer renderer, double now)
+        {
+            foreach (var closing in _windowEffects.Closing)
+            {
+                StockUiWindowEffectView.Draw(renderer, closing.Menu, closing.Placement, closing.At(now));
+            }
+        }
+
         /// <summary>
         /// The windows an event shows beside its dialog: the item window, describing the open query's option under the cursor
         /// when it names an item, else the item the script opened (opcode 0x93), above the query or else on Window 1's top edge
         /// at its left (#1033; retail has the one item window: the Sparks exchange's list, and its "Are you sure" line 2 px above
-        /// the log), and the event timer (opcode 0xB4, #1035).
+        /// the log), and the event timer (opcode 0xB4, #1035). The synthesis result's item info (#1156) stands in the item
+        /// window's place on the log.
         /// </summary>
         private void DrawEventWindows(StockUiRenderer renderer, UiResourceLibrary library, CharacterSession session, StockUiMenuController menus,
             uint width, uint height)
         {
             if (_font is not { } font) return;
             var query = _menuPlacements.LastOrDefault(p => p.Menu is { IsQuery: true });
-            var described = query.Menu is { ShownDescriptionPage: not null } ? query.Menu : menus.EventItemWindow;
-            if (described?.ShownDescriptionPage is { } page)
+            var described = query.Menu is { ShownDescriptionPage: not null } ? query.Menu : menus.EventItemWindow ?? menus.SynthesisResultWindow;
+            // Beside a query still opening, the item window comes with the query's contents (#698).
+            bool queryOpening = query.Menu != null
+                && !_windowEffects.Opening(query.Menu, Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency).ShowsContents;
+            if (!queryOpening && described?.ShownDescriptionPage is { } page)
             {
                 float s = query.Menu != null ? query.Scale : Layout.EffectiveScale;
                 float h = StockUiItemInfoWindow.HeightOf(library, page, StockUiItemInfoWindow.ScaleOf(renderer, s));
@@ -1360,7 +1460,7 @@ namespace Gordian.App.Graphics
             // Reactive sizing picks each window's line count (and so its frame) from the lines arriving; it shows the
             // maximum while the player reads the window (selected, scrolled back, typing, or placing the UI).
             double now = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
-            UpdateLogSizing(_logSizing, chat, Settings, Drag.Unlocked, multi, now, DialogFloors(session, chat, _logFont, _logTextWidth),
+            UpdateLogSizing(_logSizing, chat, Settings, Drag.Unlocked, QuestionOpen(session), multi, now, DialogFloors(session, chat, _logFont, _logTextWidth),
                 NewestRows(chat, _logFont, _logTextWidth, Settings.GetValue(StockUiSettingKey.LogTimestamp)));
             // The drawn height follows the line count smoothly: the frame is the next whole line count up, drawn
             // shorter, its rows held against the bottom edge (StockUiChatWindow.DrawLog's riseRows).
@@ -1595,15 +1695,24 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// Advances a log's reactive sizing (Window 2's only while the log is split); it shows the maximum while the player
-        /// reads the window (selected, scrolled back, typing, or placing the UI).
+        /// Whether an event question (the query window, opcode 0x24) is open: Window 1, which it stands on, stays at its full size
+        /// meanwhile (#1125). Retail on local LSB (2026-12-12, Northern San d'Oria) kept the whole log up under the Seekers of
+        /// Adoulin prompt for minutes on the black screen, so the prompt stood over the compass and hid it; GordianXI's reactive
+        /// log had shut, leaving the prompt alone at the bottom with the compass and clock beside it. PROVISIONAL: an NPC's
+        /// question in play is assumed to keep the log up the same way (not seen in retail past the log's own idle time).
         /// </summary>
-        private static void UpdateLogSizing(StockUiLogSizing[] sizing, StockUiChat chat, StockUiSettings settings, bool unlocked, int multi, double now, (int Window1, int Window2) dialogFloor,
+        private static bool QuestionOpen(CharacterSession session) => session.ActionService.Menus.OpenMenus.Any(m => m.IsQuery);
+
+        /// <summary>
+        /// Advances a log's reactive sizing (Window 2's only while the log is split); it shows the maximum while the player
+        /// reads the window (selected, scrolled back, typing, or placing the UI), and Window 1's under an event question.
+        /// </summary>
+        private static void UpdateLogSizing(StockUiLogSizing[] sizing, StockUiChat chat, StockUiSettings settings, bool unlocked, bool question, int multi, double now, (int Window1, int Window2) dialogFloor,
             Func<int, int, int>? newestRows)
         {
             // Window 2 is a copy of Window 1 with its own settings: one routine, configured per window (#369: an NPC line
             // waiting for Confirm keeps either window up, whichever the dialog channel is routed to).
-            UpdateWindowSizing(sizing[0], 1, chat, settings, unlocked || chat.Input.IsOpen, now, dialogFloor.Window1, newestRows,
+            UpdateWindowSizing(sizing[0], 1, chat, settings, unlocked || question || chat.Input.IsOpen, now, dialogFloor.Window1, newestRows,
                 StockUiSettingKey.Window1ReactiveSizing, StockUiSettingKey.Window1MinLines, StockUiSettingKey.Window1MaxLines, StockUiSettingKey.Window1ResizeTime);
             if (multi != 0)
             {
@@ -1675,7 +1784,7 @@ namespace Gordian.App.Graphics
             var settings = session.ActionService.UiSettings;
             int multi = settings.GetValue(StockUiSettingKey.LogMultiWindow);
             session.Chat.SetMultiWindow(multi != 0);
-            UpdateLogSizing(LogSizingFor(session), session.Chat, settings, session.ActionService.UiDrag.Unlocked, multi,
+            UpdateLogSizing(LogSizingFor(session), session.Chat, settings, session.ActionService.UiDrag.Unlocked, QuestionOpen(session), multi,
                 Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency, DialogFloors(session, session.Chat, _logFont, _logTextWidth),
                 NewestRows(session.Chat, _logFont, _logTextWidth, settings.GetValue(StockUiSettingKey.LogTimestamp)));
         }

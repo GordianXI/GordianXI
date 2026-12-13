@@ -13,7 +13,9 @@ namespace Gordian.Engine.Ui
     /// selected button's: the main menu (<c>menuwind</c>, no frame title) names the window the entry opens ("Config" on page
     /// 2's Config). A window with neither takes its parent's, the same way.</item>
     /// <item>The help line is the selected button's <c>HelpTextId</c> (ROM/165/75), else the frame's: every capture shows the
-    /// entry's help, and frame help ("Select an item.") only where the entries carry none.</item>
+    /// entry's help, and frame help ("Select an item.") only where the entries carry none. A window can name its own over the
+    /// frame's (<c>StockUiOpenMenu.HelpLineId</c>: the search results' "Add condition to search.", #1147; the Linkshell
+    /// window's "Select a Linkshell, Pearlsack, or Linkpearl." while it lists items, #1148).</item>
     /// <item>A yes / no prompt names only what its own window carries (the Raise window's "Revival"): the stock prompt
     /// shows an empty bar (#1023).</item>
     /// </list>
@@ -46,13 +48,21 @@ namespace Gordian.Engine.Ui
                 if (title == null && menu.Menu.Frame.TitleTextId >= 0) title = titleText?.Invoke(menu.Menu.Frame.TitleTextId);
                 if (title == null && menu.SelectedButton is { } button && menu.TitleTextIdOf(button) is >= 0 and var titleId) title = titleText?.Invoke(titleId);
             }
-            // A button's help can be replaced (the main menu's Mog House, Close Mog; StockUiOpenMenu.HelpOverrides, #509).
-            int helpId = top.SelectedButton is { } selected && top.HelpTextIdOf(selected) is >= 0 and var selectedHelp ? selectedHelp : top.Menu.Frame.HelpTextId;
+            int helpId = HelpIdOf(top);
             string? help = helpId >= 0 ? helpText?.Invoke(helpId) : null;
             // The bar stays up, empty, over a prompt that names nothing (#1023).
             if (title == null && help == null && top.IsPrompt) title = string.Empty;
             return (title, help);
         }
+
+        /// <summary>
+        /// The help line's id over <paramref name="top"/> (ROM/165/75): the selected button's (which can be replaced: the main
+        /// menu's Mog House, Close Mog; <c>StockUiOpenMenu.HelpOverrides</c>, #509), else the window's own
+        /// (<c>StockUiOpenMenu.HelpLineId</c>), else the frame's; -1 for none.
+        /// </summary>
+        public static int HelpIdOf(StockUiOpenMenu top) =>
+            top.SelectedButton is { } selected && top.HelpTextIdOf(selected) is >= 0 and var selectedHelp ? selectedHelp
+                : top.HelpLineId >= 0 ? top.HelpLineId : top.Menu.Frame.HelpTextId;
 
         /// <summary>The help line over the Equipment Sets list for set <paramref name="number"/> (1-200).</summary>
         public static string EquipSetHelp(int number) => $"Equipment Set (#{number})";

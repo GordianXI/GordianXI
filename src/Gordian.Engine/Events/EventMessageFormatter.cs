@@ -193,13 +193,17 @@ namespace Gordian.Engine.Events
         /// <summary>
         /// The lines before the choice list, and the choices (empty without a 0x0B code), each with its styled runs
         /// (<see cref="FormatRichQuery"/>) and the item it names: the id of its first item tag (kinds 0x23-0x2A), 0 for a choice
-        /// that names none (#1033: the Sparks exchange's rows, which the item info window describes).
+        /// that names none (#1033: the Sparks exchange's rows, which the item info window describes). A key item's name is put
+        /// in quote marks, which take its colour: retail's elite training list (West Ronfaure Field Manual, zone message 11485,
+        /// 2026-12-09, #814) draws "Elite Training: Introduction"(100) so, its key item tags (<c>01 05 33</c>) lavender between
+        /// quote glyphs, where the log writes the same tag ("Obtained key item: ...") without quotes. The glyphs are drawn as
+        /// <c>"</c> (PROVISIONAL, as for the client's 87 B2 / 87 B3 quotes).
         /// </summary>
         public static (List<ChatLogText> Comments, List<(ChatLogText Text, ushort ItemId)> Choices) FormatQueryOptions(EventMessage message,
             IEventMessageContext context)
         {
             var items = new List<ushort>();
-            var (comments, choices) = FormatRichQuery(message, context, items);
+            var (comments, choices) = FormatRichQuery(message, context, items, quoteKeyItems: true);
             var options = new List<(ChatLogText, ushort)>(choices.Count);
             for (int i = 0; i < choices.Count; i++) options.Add((choices[i], items[i]));
             return (comments, options);
@@ -213,7 +217,7 @@ namespace Gordian.Engine.Events
         /// highlight until <c>1E 01</c>. <paramref name="choiceItems"/>, when given, gets each choice's item id.
         /// </summary>
         private static (List<ChatLogText> Comments, List<ChatLogText> Choices) FormatRichQuery(EventMessage message, IEventMessageContext context,
-            List<ushort>? choiceItems)
+            List<ushort>? choiceItems, bool quoteKeyItems = false)
         {
             var comments = new List<ChatLogText>();
             var choices = new List<ChatLogText>();
@@ -249,7 +253,8 @@ namespace Gordian.Engine.Events
                     : colourCode is { } c ? (ChatLogRunCategory.Code, c)
                     : (category, (byte)0);
                 if (runCategory == ChatLogRunCategory.None) return;
-                var run = new ChatLogRun(start, text.Length, Color: StockUiTextColors.Resolve(runCategory, code), Category: runCategory, Code: code);
+                var run = new ChatLogRun(start, text.Length, Color: StockUiTextColors.Resolve(runCategory, code), Category: runCategory, Code: code,
+                    FontColor: runCategory == ChatLogRunCategory.Code ? StockUiTextColors.FontColorForCode(code) : null);
                 if (runs.Count > 0 && runs[^1] is var last && last.End == start && last with { Length = run.Length, Start = run.Start } == run)
                 {
                     runs[^1] = last with { Length = last.Length + run.Length };
@@ -265,6 +270,7 @@ namespace Gordian.Engine.Events
             {
                 if (caseMode == 1 && text.Length > 0) text = char.ToUpperInvariant(text[0]) + text.Substring(1);
                 caseMode = 0;
+                if (quoteKeyItems && category == ChatLogRunCategory.KeyItem && text.Length > 0) text = $"\"{text}\"";
                 Append(text, category);
             }
 
@@ -425,10 +431,12 @@ namespace Gordian.Engine.Events
         /// basic-message table (file 7027) adds 0x9B, the number in tenths ("skill rises {7F 9B 01} points", retail
         /// "rises 0.1 points"), and 0xB4, an amount of gil with thousands separators ("obtains {7F B4 00}.", retail "obtains
         /// 300 gil."; the Auction House's bid line, system message 177 / 188, retail "You buy the 12 fire crystals for 1,080
-        /// gil.", local LSB 2026-12-08, #947).
+        /// gil.", local LSB 2026-12-08, #947), and 0x14, seconds as a time, hours unpadded ("Time left: ({14 00})", retail
+        /// "Time left: (0:03:25)" for 205 s, local LSB 2026-12-11, #1119).
         /// </summary>
         public static string FormatNumber(byte code, int value) => code switch
         {
+            0x14 => FormatTime(value),
             0x94 => value.ToString("D2", CultureInfo.InvariantCulture),
             0x99 => value.ToString("D4", CultureInfo.InvariantCulture),
             0x95 => value.ToString("X", CultureInfo.InvariantCulture),
@@ -438,6 +446,12 @@ namespace Gordian.Engine.Events
             0xB4 => value.ToString("N0", CultureInfo.InvariantCulture) + " gil",
             _ => value.ToString(CultureInfo.InvariantCulture),
         };
+
+        private static string FormatTime(int seconds)
+        {
+            var time = TimeSpan.FromSeconds(Math.Max(0, seconds));
+            return string.Create(CultureInfo.InvariantCulture, $"{(int)time.TotalHours}:{time.Minutes:D2}:{time.Seconds:D2}");
+        }
 
         /// <summary>
         /// One field of a date held as seconds since the Vana'diel epoch, 2001-12-31 15:00 UTC (LandSandBoat sends the

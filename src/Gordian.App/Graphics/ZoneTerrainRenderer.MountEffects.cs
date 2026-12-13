@@ -37,7 +37,7 @@ namespace Gordian.App.Graphics
                 foreach (var entity in entities)
                 {
                     if (!entity.IsSpawned || !_entityRenderer.Draws(entity) || _mountEffectTracker.Step(entity) is not { } routine) continue;
-                    if (resourceManager.GetMountEffects(entity.Mount) is not { } effects || !effects.Routines.ContainsKey(routine)) continue;
+                    if (resourceManager.GetMountEffects(entity.DrawnMount) is not { } effects || !effects.Routines.ContainsKey(routine)) continue;
                     uint key = MountModels.ActorKey(entity.ServerId);
                     if (!_mountEffects.TryGetValue(key, out var instance) || !ReferenceEquals(instance.Effects, effects))
                     {

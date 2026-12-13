@@ -51,6 +51,7 @@ namespace Gordian.Core.Tests.Animation
                     Assert.Equal((0, "frst"), starts[0]);
                     Assert.Equal((630, ending), starts[1]);
                     Assert.Equal("stcr", starts[2].Reference);
+                    Assert.Equal(main.TotalFrames, ActionMotionLibrary.SynthesisTicks(asset));
                     Assert.True(asset.Effects.TryGetRoutine("strt", out var strt));
                     Assert.Contains(strt.Commands, c => c.Kind == SceneCommandKind.SpawnGenerator && c.Reference == "cri0");
                 }
@@ -81,6 +82,29 @@ namespace Gordian.Core.Tests.Animation
             var sounds = asset.Motion.GetSoundsOnModel(model, ActionAsset.MainRoutine);
             Assert.Contains(sounds, c => c.Tick >= 630);
             Assert.Contains(sounds, c => c.Tick < 630);
+        }
+
+        /// <summary>
+        /// Every synthesis sound is a sound command with a range of 10 yalms (#1160), which retail hears only within about
+        /// 9.4: on Ice (file 4933) the crystal's 11060 at tick 28, the loop's 11061 five times, the success ending's 11062.
+        /// </summary>
+        [Fact]
+        public void SynthesisSounds_CarryTheirTenYalmRange()
+        {
+            var rm = Retail();
+            if (rm == null) return;
+            var model = EntityModelLoader.AssembleCharacter(CharacterRace.TaruMale, 1, new ushort[9], rm.LoadDatBytes, rm.LoadDatBytesByFileId)!;
+            var library = new ActionMotionLibrary(rm.LoadDatBytesByFileId);
+            for (int effect = 0x10; effect <= 0x17; effect++)
+            {
+                var sounds = library.ResolveSynthesis(effect, 0)!.GetSoundsOnModel(model);
+                Assert.NotEmpty(sounds);
+                Assert.All(sounds, c => Assert.Equal(10f, c.Range, 0.01f));
+            }
+
+            var ice = library.ResolveSynthesis(0x15, 0)!.GetSoundsOnModel(model);
+            Assert.Equal(new[] { (28, 11060), (180, 11061), (270, 11061), (360, 11061), (450, 11061), (540, 11061), (638, 11062) },
+                ice.Select(c => (c.Tick, c.Choices[0])).ToArray());
         }
     }
 }

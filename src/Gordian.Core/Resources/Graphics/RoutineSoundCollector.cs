@@ -78,9 +78,24 @@ namespace Gordian.Core.Resources.Graphics
                 string name = ReadName(command.Slice(8, 4));
                 if (name.Length > 0)
                 {
-                    into.Add(new RoutineSoundCommand(op, start, name, 0, group, TargetStepTicks: targetStep));
+                    into.Add(new RoutineSoundCommand(op, start, name, 0, group, TargetStepTicks: targetStep,
+                        Range: IsSoundOp(op) ? ReadRange(command) : 0f));
                 }
             }
+        }
+
+        /// <summary>
+        /// A sound command's range in yalms: the <c>f32</c> at +0x14 (0x0A / 0x0B / 0x4A / 0x53 / 0x60, 32-byte commands), or 0
+        /// when the command is shorter or the value is not a plain distance. Read from the retail data (#1160): 60 on most
+        /// spells' and abilities' commands (Cure, file 2801, <c>0303</c>), 30 or 0 on many others, 10 on the synthesis effects'
+        /// (files 4928-4935). <b>Beyond xi-tools</b>, which names the field nowhere; the retail falloff it sets is measured in
+        /// docs/design/audio.md (Level, pan and distance).
+        /// </summary>
+        internal static float ReadRange(ReadOnlySpan<byte> command)
+        {
+            if (command.Length < 0x18) return 0f;
+            float range = System.Buffers.Binary.BinaryPrimitives.ReadSingleLittleEndian(command.Slice(0x14));
+            return float.IsFinite(range) && range is > 0f and < 10000f ? range : 0f;
         }
 
         /// <summary>
@@ -172,7 +187,7 @@ namespace Gordian.Core.Resources.Graphics
             void Walk(RawMotionRoutine routine, int baseTick, int depth, int targetStep)
             {
                 int shift = 0;
-                var groups = new SortedDictionary<int, (int Tick, byte Op, List<int> Choices, int Step)>();
+                var groups = new SortedDictionary<int, (int Tick, byte Op, List<int> Choices, int Step, float Range)>();
                 foreach (RoutineSoundCommand command in routine.SoundCommands)
                 {
                     int at = baseTick + command.StartTick + shift;
@@ -181,7 +196,7 @@ namespace Gordian.Core.Resources.Graphics
                     {
                         if (!groups.TryGetValue(command.ChoiceGroup, out var group))
                         {
-                            group = (at, (byte)0, new List<int>(), step);
+                            group = (at, (byte)0, new List<int>(), step, 0f);
                         }
 
                         // A member that is not a resolved sound (0x50, a link, an unknown pointer) is a silent pick.
@@ -189,6 +204,7 @@ namespace Gordian.Core.Resources.Graphics
                         if (group.Op == 0 && IsSoundOp(command.Op))
                         {
                             group.Op = command.Op;
+                            group.Range = command.Range;
                         }
 
                         groups[command.ChoiceGroup] = group;
@@ -199,7 +215,7 @@ namespace Gordian.Core.Resources.Graphics
                     {
                         if (command.SoundId > 0)
                         {
-                            cues.Add(new RoutineSoundCue(at, new[] { command.SoundId }, command.Op, TargetStepTicks: step));
+                            cues.Add(new RoutineSoundCue(at, new[] { command.SoundId }, command.Op, TargetStepTicks: step, Range: command.Range));
                         }
                     }
                     else if (command.Op == OpLinkTarget)
@@ -236,7 +252,7 @@ namespace Gordian.Core.Resources.Graphics
                 {
                     if (group.Choices.Exists(id => id > 0))
                     {
-                        cues.Add(new RoutineSoundCue(group.Tick, group.Choices.ToArray(), group.Op, TargetStepTicks: group.Step));
+                        cues.Add(new RoutineSoundCue(group.Tick, group.Choices.ToArray(), group.Op, TargetStepTicks: group.Step, Range: group.Range));
                     }
                 }
             }
@@ -322,7 +338,7 @@ namespace Gordian.Core.Resources.Graphics
                                 FadeTicks: killed.Life));
                             break;
                         case SceneCommandKind.Sound when commands && resource.TryGetSound(command.Reference, out int sound):
-                            cues.Add(new RoutineSoundCue(at, new[] { sound }, command.Opcode, Held: held, TargetStepTicks: step));
+                            cues.Add(new RoutineSoundCue(at, new[] { sound }, command.Opcode, Held: held, TargetStepTicks: step, Range: command.Range));
                             break;
                         case SceneCommandKind.StartRoutine or SceneCommandKind.LoopRoutine when depth < MaxLinkDepth
                             && command.Reference != routine.Name && resource.TryGetRoutine(command.Reference, out var child):

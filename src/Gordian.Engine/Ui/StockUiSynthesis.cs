@@ -28,12 +28,13 @@ namespace Gordian.Engine.Ui
     /// <item>Crystal Synthesis lists the inventory's crystals in <c>inventor</c> ("Items 3/30", "Select an item.").</item>
     /// <item><c>tskill1</c> (16,48, 182 x 94, title 114 "Synthesis", help 492 "Select the items you wish to synthesize.",
     /// cursor <c>anc_equi</c>): the 4 x 2 grid (buttons 1-8, 32 x 32 at (7,22) + 34 n) with OK (9, help 493 "Synthesize this
-    /// combination of items.") and Cancel (10, help 379). The client draws the crystal's icon and its element word ("Heat",
-    /// "Carve", "Split") in the frame's top band, each slot's item icon with the count over its bottom right, and the
+    /// combination of items.") and Cancel (10, help 379). The client draws the crystal's icon and its element word
+    /// (<see cref="ElementWord"/>) in the frame's top band, each slot's item icon with the count over its bottom right, and the
     /// inventory list beside it at x 198 (<c>inventor</c>, help 7 "Select materials for synthesis." while it has the cursor).
-    /// Confirm on a slot gives the list the cursor; a stack asks "No. of Items" (<c>itemctrl</c>, help 268); the item goes in
-    /// and the cursor moves to the next slot. The crystal in use and worn items are greyed in the list, items placed in the
-    /// grid red. OK sends C2S 0x096 and the windows close back to the menu they came from.</item>
+    /// Confirm on a slot gives the list the cursor; a stack asks "No. of Items" (<c>itemctrl</c> under the grid, help 268); the
+    /// item goes in and the cursor stays on its slot (retail on local LSB, 2026-12-12, #1156). The crystal in use and worn
+    /// items are greyed in the list, items placed in the grid red. OK sends C2S 0x096 and the windows close back to the menu
+    /// they came from; Cancel goes back to the crystal list, and the cancel key only moves the cursor to Cancel (#1156).</item>
     /// <item>History: the grid with <c>cmbhlst</c> (the same list frame, title 170) beside it listing the recipes done
     /// (<see cref="SynthesisHistory"/>), the selected recipe shown in the grid and its result described under the grid;
     /// "+ : Synthesis Options" (<c>cmbhwin</c>, top right, title 171 "Favorites": Favorite, help 817, and Unfavorite, help
@@ -41,9 +42,9 @@ namespace Gordian.Engine.Ui
     /// </list>
     /// Packet: C2S 0x096 COMBINE_ASK (<see cref="CraftingPacketBuilders.BuildCombineAsk"/>, XiPackets world/client/0x0096,
     /// LandSandBoat c2s/0x096_combine_ask): the crystal, then up to eight ingredient items, one entry per item.
-    /// PROVISIONAL (not in the captures): the element words of Ice, Earth, Water, Light and Dark (<see cref="ElementWord"/>),
-    /// what Confirm on a filled slot does (here it empties the slot), the History list's order and what Confirm on a recipe
-    /// does (here the cursor goes to the grid's OK), where the cursor starts in the material list (here its first row).
+    /// PROVISIONAL (not in the captures): what Confirm on a filled slot does (here it empties the slot), the History list's
+    /// order, where the cursor starts in a grid's first material list (here its first row; later ones open where the last was
+    /// left, as retail's do, #1156).
     /// </summary>
     public static class StockUiSynthesis
     {
@@ -74,6 +75,12 @@ namespace Gordian.Engine.Ui
         /// <summary>Titles (ROM/165/76 #114 / #170): the grid's and the History list's help bar.</summary>
         public const string Title = "Synthesis";
 
+        /// <summary>
+        /// How long the result's item info stays up after the character's own successful synthesis: retail's stayed 3-5 s
+        /// (local LSB, 2026-12-12, #1156).
+        /// </summary>
+        public static readonly TimeSpan ResultInfoDuration = TimeSpan.FromSeconds(4);
+
         /// <summary>The lock message retail prints when a synthesis is already running (pink; capture 2026-10-07).</summary>
         public const string LockedMessage = "You cannot use that command during synthesis.";
 
@@ -94,24 +101,22 @@ namespace Gordian.Engine.Ui
         public static ushort BaseCrystal(int element) => (ushort)(4096 + element);
 
         /// <summary>
-        /// The word the grid shows after the crystal's icon: Fire "Heat" (the History capture and the video), Wind "Carve" and
-        /// Lightning "Split" (the video, 2026-10-16). PROVISIONAL: the other five are not captured and show the element's name.
+        /// The word the grid shows after the crystal's icon: Fire "Heat", Ice "Congeal", Wind "Carve", Earth "Bond", Lightning
+        /// "Split", Water "Dissolve", Light "Restore", Dark "Decay" (Heat, Carve and Split from the video, 2026-10-16; all eight
+        /// from the retail client on local LSB, 2026-12-12, #1156).
         /// </summary>
         public static string ElementWord(int element) => element switch
         {
             0 => "Heat",
-            1 => "Ice",
+            1 => "Congeal",
             2 => "Carve",
-            3 => "Earth",
+            3 => "Bond",
             4 => "Split",
-            5 => "Water",
-            6 => "Light",
-            7 => "Dark",
+            5 => "Dissolve",
+            6 => "Restore",
+            7 => "Decay",
             _ => string.Empty,
         };
-
-        /// <summary>Whether a crystal's element word is from a capture (the rest are <see cref="ElementWord"/>'s stand-ins).</summary>
-        public static bool IsElementWordCaptured(int element) => element is 0 or 2 or 4;
 
         /// <summary>The inventory's crystals for the Crystal Synthesis list, in the client's order.</summary>
         public static List<StockUiItemRow> CrystalRows(List<StockUiItemRow> inventoryRows)

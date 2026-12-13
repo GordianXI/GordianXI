@@ -30,15 +30,6 @@ namespace Gordian.Engine.Actions
         /// <summary>The character's map grid square ("F-8"), or null off a calibrated map (the <c>&lt;pos&gt;</c> placeholder, #387); set by the HUD.</summary>
         public Func<string?>? MapSquare { get; set; }
 
-        private (ushort Crystal, ushort[] Ingredients)? _lastSynthesis;
-
-        private void RememberSynthesis(ushort crystal, (ushort ItemId, byte Slot)[] ingredients)
-        {
-            var ids = new ushort[ingredients.Length];
-            for (int i = 0; i < ids.Length; i++) ids[i] = ingredients[i].ItemId;
-            _lastSynthesis = (crystal, ids);
-        }
-
         private async Task<PlayerActionResult> ExecuteMacroCommandAsync(ChatCommandResult cmd)
         {
             switch (cmd.Kind)
@@ -167,14 +158,22 @@ namespace Gordian.Engine.Actions
         }
 
         /// <summary>
-        /// <c>/lastsynth</c>: the last synthesis again with the same items (BG-Wiki), found anew in the inventory: the crystal
-        /// and each ingredient from the first slots that hold enough.
+        /// Retail's refusal of <c>/lastsynth</c> while the synthesis grid is open; the main menu, the Synthesis menu, Crystal
+        /// Synthesis's list and the Items window let it through (retail on local LSB, 2026-12-12, #1157).
+        /// </summary>
+        public const string CloseWindowFirstMessage = "You must close the currently open window to use that command.";
+
+        /// <summary>
+        /// <c>/lastsynth</c>: the last synthesis sent (<see cref="CraftingState.LastRequest"/>, from <c>/synth</c>, the Synthesis
+        /// window or its History, #1157) again with the same items (BG-Wiki), found anew in the inventory: the crystal and each
+        /// ingredient from the first slots that hold enough. With the synthesis grid open retail refuses it and sends nothing (#1157).
         /// </summary>
         public async Task<PlayerActionResult> LastSynthAsync()
         {
             const ChatCommandResultKind kind = ChatCommandResultKind.LastSynth;
             if (CraftingModule?.State.IsSynthesizing == true) return PlayerActionResult.Warn("You cannot use that command during synthesis.", kind);
-            if (_lastSynthesis is not { } last) return PlayerActionResult.Warn("You have not synthesized anything yet.", kind);
+            if (Menus.OpenMenus.Any(m => m.IsSynthesisGrid)) return PlayerActionResult.Warn(CloseWindowFirstMessage, kind);
+            if (CraftingModule?.State.LastRequest is not { } last) return PlayerActionResult.Warn("You have not synthesized anything yet.", kind);
             var inventory = InventoryModule?.State;
             if (inventory == null || CraftingModule == null) return PlayerActionResult.Fail("Synthesis is unavailable.", kind);
 
@@ -193,9 +192,9 @@ namespace Gordian.Engine.Actions
                 return pick.Slot;
             }
 
-            if (Find(last.Crystal) is not { } crystalSlot) return PlayerActionResult.Warn("You do not have the crystal for your last synthesis.", kind);
+            if (Find(last.CrystalItemId) is not { } crystalSlot) return PlayerActionResult.Warn("You do not have the crystal for your last synthesis.", kind);
             var slots = new List<string> { crystalSlot.ToString(CultureInfo.InvariantCulture) };
-            foreach (ushort ingredient in last.Ingredients)
+            foreach (ushort ingredient in last.IngredientItemIds)
             {
                 if (Find(ingredient) is not { } slot) return PlayerActionResult.Warn("You do not have the materials for your last synthesis.", kind);
                 slots.Add(slot.ToString(CultureInfo.InvariantCulture));

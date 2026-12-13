@@ -56,7 +56,6 @@ namespace Gordian.App.Audio
         private int _ambientSound;
         private int _ambientHandle;
         private int _ambientToken;
-        private uint _cueTarget;
         private readonly FootstepTracker _footsteps = new();
         private readonly System.Collections.Generic.List<FootstepEvent> _steps = new();
         private Vector3 _listenerPosition;
@@ -645,10 +644,40 @@ namespace Gordian.App.Audio
         /// silence at 28.2 yalms (distance from the camera to the actor's feet). Fitted with <see cref="ActionSoundGain"/>
         /// to the retail client under Wine on local LSB (West Sarutabaruta, 2026-12-08: a caster straight ahead of a
         /// first-person listener at 1.5-25 yalms, chant 5032 and release 5017 matched per ear against their files): within
-        /// 0.6 dB from 2.5 to 25 yalms; nothing at 30. Before, full volume within 5 yalms and silent at 30. The routines'
-        /// own range fields read 0.
+        /// 0.6 dB from 2.5 to 25 yalms; nothing at 30. Before, full volume within 5 yalms and silent at 30. Those sounds'
+        /// generators carry no range (0); a sound command with a shorter one of its own falls off sooner
+        /// (<see cref="ActionSoundRangeFor"/>, #1160).
         /// </summary>
         public static readonly (float Near, float Far) ActionSoundRange = (0f, 28.2f);
+
+        /// <summary>
+        /// A sound command whose own range (<see cref="RoutineSoundCue.Range"/>) is under this many yalms falls off over that
+        /// range (<see cref="ActionSoundRangeFor"/>); a range of 0 or of this and more takes <see cref="ActionSoundRange"/>,
+        /// which is <see cref="ShortRangeFarFactor"/> of it.
+        /// </summary>
+        public const float ShortRangeLimit = 30f;
+
+        /// <summary>The share of a short range (<see cref="ShortRangeLimit"/>) a sound keeps its full level to (#1160).</summary>
+        public const float ShortRangeNearFactor = 0.22f;
+
+        /// <summary>The share of a short range (<see cref="ShortRangeLimit"/>) at which a sound is silent (#1160).</summary>
+        public const float ShortRangeFarFactor = 0.94f;
+
+        /// <summary>
+        /// The near / far range of an action sound with sound-command range <paramref name="range"/> (#1160): under
+        /// <see cref="ShortRangeLimit"/>, full level (<see cref="ActionSoundGain"/>) to 0.22 of it and silent at 0.94 of it;
+        /// otherwise <see cref="ActionSoundRange"/>. Measured on the synthesis effects' sound commands (range 10: Ice, file
+        /// 4933, sounds 11060-11062) on the retail client under Wine on local LSB (Bastok Markets, 2026-12-12): another
+        /// crafter straight ahead of a first-person listener at 2.6 / 4.6 / 6.6 / 8.5 yalms (eye to feet) played them at
+        /// -3.8 / -6.6 / -11.2 / -21.6 dB per ear against the file, silent from 11; the own crafter at 1.0 yalms -3.0; a
+        /// third-person camera posed at 2.0 / 6.0 yalms -3.2 / -9.8. The fit is a straight line in level, 0.897 of the file
+        /// at the listener to silence at 9.41, held at <see cref="ActionSoundGain"/> inside 2.2 (within 0.3 dB). A range of
+        /// 30 falls silent at 28.2 by the #875 fit, the same 0.94 of it; the near share is measured at 10 only (PROVISIONAL
+        /// for the 15 and 20 some files carry). On <see cref="ActionSoundRange"/> GordianXI played the synthesis 8-12 dB above
+        /// retail at a third-person camera's distance.
+        /// </summary>
+        public static (float Near, float Far) ActionSoundRangeFor(float range) =>
+            range is > 0f and < ShortRangeLimit ? (ShortRangeNearFactor * range, ShortRangeFarFactor * range) : ActionSoundRange;
 
         /// <summary>
         /// The volume of every combat and action sound (#875): 0.685 (-3.3 dB) of the file's own level straight ahead at
@@ -802,7 +831,8 @@ namespace Gordian.App.Audio
             foreach (ActionSoundEvent sound in _actionEvents)
             {
                 if (!sound.Stop) GordianLog.Debug(LogCategories.Audio, $"Action sound {sound.SoundId} plays (actor {sound.Actor:X8}, held by {sound.HeldBy:X8}).");
-                var emitter = new AudioEmitter(sound.Position, ActionSoundRange.Near, ActionSoundRange.Far);
+                var (near, far) = ActionSoundRangeFor(sound.Range);
+                var emitter = new AudioEmitter(sound.Position, near, far);
                 if (sound.Stop && sound.HeldBy != 0)
                 {
                     StopHeldSounds((sound.HeldBy, sound.Generator));
@@ -898,10 +928,8 @@ namespace Gordian.App.Audio
                 return;
             }
 
-            _cueTarget = session.ActionService.CurrentTarget?.ServerId ?? 0;
             session.ActionService.Menus.SoundCue += PlayCue;
             session.ActionService.DebugAudioCommand = HandleDebugCommand;
-            session.ActionService.TargetChanged += OnTargetChanged;
             session.LevelChangeEffects.EffectStarted += OnEffectStarted;
             session.SchedulerPlayback.TrustDepartureStarted += OnTrustDepartureStarted;
         }
@@ -915,7 +943,6 @@ namespace Gordian.App.Audio
 
             session.ActionService.Menus.SoundCue -= PlayCue;
             session.ActionService.DebugAudioCommand = null;
-            session.ActionService.TargetChanged -= OnTargetChanged;
             session.LevelChangeEffects.EffectStarted -= OnEffectStarted;
             session.SchedulerPlayback.TrustDepartureStarted -= OnTrustDepartureStarted;
             _departed.Clear();
@@ -1080,41 +1107,41 @@ namespace Gordian.App.Audio
             }
         }
 
-        /// <summary>Plays the target sound (<see cref="TargetCue"/>) when the target changed.</summary>
-        private void OnTargetChanged(WorldEntity? target)
-        {
-            uint previous = _cueTarget;
-            _cueTarget = target?.ServerId ?? 0;
-            if (TargetCue(previous, _cueTarget) is { } cue)
-            {
-                PlayCue(cue);
-            }
-        }
-
-        /// <summary>
-        /// The sound for a target change from <paramref name="previous"/> to <paramref name="next"/> (server ids, 0 for none):
-        /// a new target plays "Target Switch", the first one too, as retail plays se10 for the first Tab and each Tab after
-        /// it (#705, 2026-12-06). Clearing the target or keeping the same one plays nothing. "Target Selection" (se9) is
-        /// Confirm on an NPC to talk, raised by the input.
-        /// </summary>
-        internal static StockUiSoundCue? TargetCue(uint previous, uint next) =>
-            next == 0 || next == previous ? null : StockUiSoundCue.TargetSwitch;
-
         /// <summary>
         /// An incoming tell plays the tell sound (<see cref="StockUiSoundCue.TellArrival"/>) on the Notification bus: the heard character's always, another
-        /// character's only when the sound controls let it through (#265).
+        /// character's only when the sound controls let it through (#265), and none while the receiver's Chat Filters Tell row has
+        /// no music note (#24).
         /// </summary>
         private void OnChatMessage(CharacterSession receiver, Gordian.Core.Network.Packets.ChatMessage message)
         {
-            if (message.Type != Gordian.Core.Network.Packets.ChatMessageType.Tell
-                || string.Equals(message.Sender, receiver.CharacterName, StringComparison.OrdinalIgnoreCase))
+            if (message.Type != Gordian.Core.Network.Packets.ChatMessageType.Tell)
             {
+                return;
+            }
+
+            if (string.Equals(message.Sender, receiver.CharacterName, StringComparison.OrdinalIgnoreCase))
+            {
+                // A tell to yourself: no chime (whether retail chimes here is not checked).
+                GordianLog.Debug(LogCategories.Audio, $"[{receiver.CharacterName}] Tell from yourself: no chime.");
+                return;
+            }
+
+            // The Chat Filters' Tell row without its music note silences the chime (#24: retail's note "will give a chime
+            // when receiving a message, for example with /tell").
+            if (!StockUiConfigPages.PlaysTellSound((uint)receiver.ActionService.UiSettings.GetValue(StockUiSettingKey.ClientChatFilters)))
+            {
+                GordianLog.Debug(LogCategories.Audio, $"[{receiver.CharacterName}] Tell from {message.Sender}: no chime (the Chat Filters' Tell row has no music note).");
                 return;
             }
 
             if (SoundControls.PlaysTellCue(SoundControls.Current, ReferenceEquals(receiver, Session)))
             {
+                GordianLog.Debug(LogCategories.Audio, $"[{receiver.CharacterName}] Tell from {message.Sender}: chime (sound {(int)StockUiSoundCue.TellArrival}).");
                 PlayEffect((int)StockUiSoundCue.TellArrival, AudioCategory.Notification);
+            }
+            else
+            {
+                GordianLog.Debug(LogCategories.Audio, $"[{receiver.CharacterName}] Tell from {message.Sender}: no chime (not the character heard, and Notifications from all characters is off).");
             }
         }
 

@@ -19,11 +19,17 @@ namespace Gordian.App.Graphics
     /// pin at (853, 571) for both Northern San d'Oria entries); the map is held only so its edge comes no further in than
     /// <see cref="EdgeShare"/> of the screen (Southern San d'Oria #2's pin at (989, 571) with the map's right edge at
     /// x = 1930), so the screen is black past it; on a new point the map jumps most of the way and settles with a short
-    /// slide (<see cref="JumpShare"/>, <see cref="SlideSeconds"/>); a home point shows as the pale-blue <c>maphp</c> crystal
+    /// slide (<see cref="JumpShare"/>, <see cref="SlideSeconds"/>). It opens with a pan, not a fade (#698, measured on
+    /// <c>Home_Point_Map.mp4</c>, two openings at 10.27 s and 24.60 s): at full strength from its first frame, the map's
+    /// top-left corner first stands at the anchor (as held: 23-23.5 % of the width, 38-39 % of the height), then the map
+    /// moves about a tenth of the remaining way each 1/30 s and stops on the point after about 35 such steps, 1.13-1.17 s
+    /// for 1350 and 1800 px of travel alike (<see cref="OpenStepShare"/>, <see cref="OpenSteps"/>); a home point shows as the pale-blue <c>maphp</c> crystal
     /// upright and centred on the point, labelled "Home Point" to its right; the help bar's title box is empty and its help box holds
     /// the zone's name.
     /// <para>
-    /// PROVISIONAL: the edge rule on the other three edges (only the right one was seen held), the slide's shares and
+    /// The top edge comes in as far as the anchor (<see cref="AnchorY"/>): the opening's first frames show it at 38-39 % of
+    /// the height, past the other edges' quarter.
+    /// PROVISIONAL: the edge rule on the left and bottom edges (only the right one was seen held), the slide's shares and
     /// length, that the label is upright (retail's is italic), the pin for an event's own markers (the menu DAT's
     /// <c>marker</c> ball, the first cell) and the intro tutorial's look (not captured; drawn as the home point map). A map
     /// without a calibrated scale (<see cref="ZoneMapProjection.ScaleOf"/>) shows centred, without markers.
@@ -42,6 +48,18 @@ namespace Gordian.App.Graphics
 
         /// <summary>On a new point the map jumps this share of the way at once, then slides the rest in <see cref="SlideSeconds"/>.</summary>
         public const float JumpShare = 0.85f, SlideSeconds = 0.3f;
+
+        /// <summary>
+        /// The opening pan (#698): from the map's top-left corner at the anchor toward the point, this share of the remaining way
+        /// each <see cref="OpenStepSeconds"/>, then onto the point after <see cref="OpenSteps"/> steps.
+        /// </summary>
+        public const float OpenStepShare = 0.1f, OpenStepSeconds = 1f / 30;
+
+        /// <summary>The opening pan's steps before it lands on the point (1.13-1.17 s measured).</summary>
+        public const int OpenSteps = 35;
+
+        /// <summary>Whether a map opens with its pan (retail); off draws the settled view at once (stills in tests).</summary>
+        public bool OpeningPan { get; set; } = true;
 
         /// <summary>The pins' size and the label's left edge right of the pin's centre, layout px; the label is centred on the pin.</summary>
         private const float PinSize = 16, LabelX = 8, LabelScale = 0.75f;
@@ -69,6 +87,7 @@ namespace Gordian.App.Graphics
         private (int Zone, int Map)? _shown;
         private Vector2 _from, _to, _current;
         private long _slideStart;
+        private bool _opening;
 
         /// <summary>The map point (texture px) at the screen's centre in the last frame drawn.</summary>
         public Vector2 Center => _current;
@@ -84,11 +103,14 @@ namespace Gordian.App.Graphics
                 var (u, v) = ZoneMapProjection.ToMap(o, s, fx, fz);
                 target = new Vector2(u, v);
             }
-            Advance((focus.Zone, mapNumber), target, Stopwatch.GetTimestamp());
-
             float cover = Math.Max(width / (float)texture.Width, height / (float)texture.Height) * Zoom;
+            // The opening pan starts with the map's top-left corner at the anchor, as held on screen.
+            var openFrom = new Vector2((width * AnchorX - Hold(width * AnchorX, texture.Width * cover, width)) / cover,
+                (height * AnchorY - Hold(height * AnchorY, texture.Height * cover, height, AnchorY)) / cover);
+            Advance((focus.Zone, mapNumber), target, Stopwatch.GetTimestamp(), OpeningPan ? openFrom : null);
+
             float left = Hold(width * AnchorX - _current.X * cover, texture.Width * cover, width);
-            float top = Hold(height * AnchorY - _current.Y * cover, texture.Height * cover, height);
+            float top = Hold(height * AnchorY - _current.Y * cover, texture.Height * cover, height, AnchorY);
             renderer.DrawScreenTint(width, height, Vector3.Zero);
             renderer.DrawTexture("zonemap:" + texture.Source, texture, left, top, texture.Width * cover, texture.Height * cover, MapColor);
 
@@ -103,22 +125,42 @@ namespace Gordian.App.Graphics
             StockUiHelpBar.DrawOnScreen(renderer, library, font, logFont, string.Empty, zoneName, uiScale, width, height);
         }
 
-        /// <summary>The map's near edge on one axis, held so neither edge comes in more than <see cref="EdgeShare"/> of the screen.</summary>
-        internal static float Hold(float edge, float size, float screen) =>
-            Math.Clamp(edge, Math.Min(screen * (1 - EdgeShare) - size, screen * EdgeShare), screen * EdgeShare);
+        /// <summary>
+        /// The map's near edge on one axis, held so the far edge comes in no more than <see cref="EdgeShare"/> of the screen and
+        /// the near edge no more than <paramref name="nearShare"/> (<see cref="EdgeShare"/> unless given).
+        /// </summary>
+        internal static float Hold(float edge, float size, float screen, float nearShare = EdgeShare) =>
+            Math.Clamp(edge, Math.Min(screen * (1 - EdgeShare) - size, screen * nearShare), screen * nearShare);
 
-        /// <summary>Moves the view toward <paramref name="target"/>: a new map snaps, a new point on the same map jumps and slides.</summary>
-        internal void Advance((int Zone, int Map) map, Vector2 target, long now)
+        /// <summary>
+        /// Moves the view toward <paramref name="target"/>: a map opening (after <see cref="Reset"/>) pans in from
+        /// <paramref name="openFrom"/> when given, another map snaps, a new point on the same map jumps and slides.
+        /// </summary>
+        internal void Advance((int Zone, int Map) map, Vector2 target, long now, Vector2? openFrom = null)
         {
             if (_shown != map)
             {
+                _opening = _shown == null && openFrom != null;
                 _shown = map;
-                _from = _to = _current = target;
+                _from = _opening ? openFrom!.Value : target;
+                _to = _current = target;
+                if (_opening) _current = _from;
                 _slideStart = now;
                 return;
             }
+            if (_opening && target == _to)
+            {
+                double steps = Stopwatch.GetElapsedTime(_slideStart, now).TotalSeconds / OpenStepSeconds;
+                if (steps >= OpenSteps) _opening = false;
+                else
+                {
+                    _current = target + (_from - target) * MathF.Pow(1 - OpenStepShare, (float)steps);
+                    return;
+                }
+            }
             if (target != _to)
             {
+                _opening = false;
                 _from = target + (_current - target) * (1 - JumpShare);
                 _to = target;
                 _slideStart = now;
@@ -128,7 +170,7 @@ namespace Gordian.App.Graphics
             _current = Vector2.Lerp(_from, _to, eased);
         }
 
-        /// <summary>Forgets the shown map, so the next one opens on its point without a slide.</summary>
+        /// <summary>Forgets the shown map, so the next one opens with its pan (#698).</summary>
         public void Reset() => _shown = null;
 
         /// <summary>A pin centred on (<paramref name="x"/>, <paramref name="y"/>) and its label (if any) to the right.</summary>

@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Gordian.Core.Diagnostics;
+using Gordian.Core.Network.Search;
 using Gordian.Core.Resources.Ui;
 
 namespace Gordian.Engine.Ui
@@ -27,6 +28,12 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public string? HelpTitle { get; init; }
 
+        /// <summary>
+        /// The help line's id (ROM/165/75) over this window when the selected button gives none, ahead of the DAT frame's (the
+        /// search results' "Add condition to search.", #1147; the Linkshell window's with items, #1148); -1 for none.
+        /// </summary>
+        public int HelpLineId { get; internal set; } = -1;
+
         /// <summary>The person under the cursor of a people list; null elsewhere or past the end.</summary>
         public StockUiPerson? SelectedPerson
         {
@@ -40,9 +47,12 @@ namespace Gordian.Engine.Ui
 
     public sealed partial class StockUiMenuController
     {
-        /// <summary>Opens a people list once its players arrive (from the search server), or posts why there are none.</summary>
+        /// <summary>
+        /// Opens a people list once its players arrive (from the search server), or posts why there are none. A search of
+        /// <paramref name="query"/> opens even with nobody in it and logs its count line.
+        /// </summary>
         private async Task OpenPeopleAsync(StockUiPeoplePurpose purpose, Task<StockUiPeopleResult> fetch, StockUiOpenMenu? parent,
-            string menuName = StockUiPeople.ResultsMenu)
+            string menuName = StockUiPeople.ResultsMenu, SearchQuery? query = null)
         {
             StockUiPeopleResult result;
             try
@@ -64,8 +74,10 @@ namespace Gordian.Engine.Ui
             {
                 // The menus may have closed while the search server answered.
                 if (parent != null && Array.IndexOf(_open, parent) < 0) return;
-                OpenPeopleList(purpose, result.People, parent, menuName, total: result.Total);
+                OpenPeopleList(purpose, result.People, parent, menuName, opensEmpty: query != null, total: result.Total);
             }
+            if (query == null) return;
+            foreach (string line in StockUiPeople.SearchResultLines(query, result).Split('\n')) ReplyPosted?.Invoke(line);
         }
 
         /// <summary>
@@ -102,6 +114,7 @@ namespace Gordian.Engine.Ui
                 PeoplePurpose = purpose,
                 PeopleOffset = offset,
                 HelpTitle = StockUiPeople.TitleOf(purpose),
+                HelpLineId = purpose == StockUiPeoplePurpose.SearchResults ? StockUiSearch.ResultsHelp : -1,
                 // The linkshell lists draw item icons (the members' ranks, the Linkshell window's items, link6's large icon);
                 // without the lookup they drew only the empty slot frames (#490 round 5, image-78).
                 ItemLookup = ItemLookup,

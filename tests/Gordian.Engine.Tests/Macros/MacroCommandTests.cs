@@ -9,6 +9,7 @@ using Gordian.Core.Config;
 using Gordian.Engine.Macros;
 using Gordian.Core.Network;
 using Gordian.Core.Network.Packets;
+using Gordian.Core.Resources.Ui;
 using Gordian.Engine.Ui;
 using Gordian.Core.World;
 using Xunit;
@@ -26,11 +27,6 @@ namespace Gordian.Engine.Tests.Macros
         public MacroCommandTests()
         {
             var profile = new SessionProfile();
-            Task Capture(ReadOnlyMemory<byte> mem, bool urgent)
-            {
-                lock (_sent) _sent.Add(mem.ToArray());
-                return Task.CompletedTask;
-            }
             _service = new PlayerActionService(profile, _world, _player,
                 new CombatPacketModule(new CombatState(), _player, Capture), new ChatPacketModule(Capture),
                 new PartyPacketModule(new PartyState(), Capture), new EntityPacketModule(_world, _player, Capture),
@@ -39,6 +35,12 @@ namespace Gordian.Engine.Tests.Macros
             _world.UpsertEntity(new WorldEntity(0x01000020, 32, EntityType.Npc) { Name = "Far Npc", Position = new Vector3(20, 0, 0) });
             _world.UpsertEntity(new WorldEntity(0x01000021, 33, EntityType.Npc) { Name = "Near Npc", Position = new Vector3(3, 0, 0) });
             _world.UpsertEntity(new WorldEntity(0x01000022, 34, EntityType.Monster) { Name = "Wild Rabbit", Position = new Vector3(6, 0, 0), Hpp = 100 });
+        }
+
+        private Task Capture(ReadOnlyMemory<byte> mem, bool urgent)
+        {
+            lock (_sent) _sent.Add(mem.ToArray());
+            return Task.CompletedTask;
         }
 
         [Theory]
@@ -115,6 +117,47 @@ namespace Gordian.Engine.Tests.Macros
         {
             var result = await _service.ExecuteCommandAsync("/lastsynth");
             Assert.False(result.Success);
+        }
+
+        /// <summary>
+        /// #1157: <c>/lastsynth</c> repeats the last synthesis sent however it went out (here the Synthesis window's way, straight
+        /// through the crafting module), with a menu open too; with the synthesis grid open it refuses in retail's words and
+        /// sends nothing.
+        /// </summary>
+        [Fact]
+        public async Task LastSynth_RepeatsASynthesisFromTheWindow_AndRefusesWithTheGridOpen()
+        {
+            const ushort FireCrystal = 4096, Ingredient = 640;
+            var inventory = new InventoryState();
+            inventory.SetContainerSizes(ContainerId.Inventory, 30, 30);
+            inventory.SetItem(ContainerId.Inventory, 1, FireCrystal, 5, ItemLockFlag.Normal);
+            inventory.SetItem(ContainerId.Inventory, 2, Ingredient, 4, ItemLockFlag.Normal);
+            var crafting = new CraftingState();
+            var module = new CraftingPacketModule(crafting, Capture);
+            _service.InventoryModule = new InventoryPacketModule(inventory, _player, Capture);
+            _service.CraftingModule = module;
+            Assert.True(await module.SynthesizeAsync(FireCrystal, 1, new[] { (Ingredient, (byte)2) }));
+            crafting.EndSynthesis();
+
+            _service.Menus.Library = UiResourceLibrary.FromDefinitions(new[]
+            {
+                new UiMenuDefinition { Name = "menu", Frame = new UiMenuFrame { Width = 100, Height = 40 }, Buttons = new List<UiMenuButton>() },
+                new UiMenuDefinition { Name = StockUiSynthesis.GridMenu, Frame = new UiMenuFrame { Width = 182, Height = 94 }, Buttons = new List<UiMenuButton>() },
+            });
+            Assert.True(_service.Menus.Open("menu"));
+            var result = await _service.ExecuteCommandAsync("/lastsynth");
+            Assert.True(result.Success);
+            var packet = _sent[^1];
+            Assert.Equal(0x096, packet[0] | ((packet[1] & 0x01) << 8));
+            Assert.Equal(new[] { Ingredient }, crafting.LastRequest!.IngredientItemIds);
+            crafting.EndSynthesis();
+
+            Assert.NotNull(_service.Menus.OpenSynthesisGrid(null, new StockUiItemRow(FireCrystal, "Fire Crystal", 5, ContainerId.Inventory, 1, 12)));
+            int before = _sent.Count;
+            var refused = await _service.ExecuteCommandAsync("/lastsynth");
+            Assert.False(refused.Success);
+            Assert.Equal(PlayerActionService.CloseWindowFirstMessage, refused.Message);
+            Assert.Equal(before, _sent.Count);
         }
 
         [Fact]

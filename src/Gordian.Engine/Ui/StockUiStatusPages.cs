@@ -54,11 +54,12 @@ namespace Gordian.Engine.Ui
     /// name and ROM/384/121 line).</item>
     /// <item>Unity: <c>ut_menu</c> (Unity Info, Ranking Info, Unity Lists; title 173 "Unity") with <c>ut_point</c> ("Unity
     /// Points", with the maximum) on top of the party window, where the target window stands (round 1 image-10).</item>
-    /// <item>Currencies and Currencies 2: no DAT window. GordianXI lists them in <c>meritcat</c>'s window (<c>frames</c> #120,
-    /// 366 x 190 at 16,48, 11 rows of 356 x 16), the name from ROM/165/77 and the amount at the right, in retail's order
-    /// (round 1), the row's help line (ROM/165/75 722-798) in the help bar. PROVISIONAL: the window.</item>
+    /// <item>Currencies and Currencies 2: no DAT menu opens them; retail lists them in the Key Items window <c>evitem</c>
+    /// (366 x 248 at 16,48, eight rows 29 px apart; retail client on local LandSandBoat, 2026-12-12, #1149): per row a small
+    /// bullet and the name (ROM/165/77) in the log font, the amount at the right, in retail's order (round 1), the row's help
+    /// line (ROM/165/75 722-798) in the help bar.</item>
     /// <item>Play Time: no window; the total time played is written to the log in the echo colour (help 476 "Display total
-    /// time spent in Vana'diel."). PROVISIONAL: the line's wording.</item>
+    /// time spent in Vana'diel."), in retail's words (<see cref="PlayTimeText"/>).</item>
     /// <item>Job Points is greyed without the job breaker, Master Levels until it is unlocked (account-wide, <see cref="MasterLevelsUnlocked"/>), Alter Ego Points without the cipher bracelet.</item>
     /// </list>
     /// </summary>
@@ -77,12 +78,16 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public const string InfoBox = "bluehelp";
 
-        /// <summary>The window the Currencies pages borrow: <c>meritcat</c>'s frame and 11 rows.</summary>
-        public const string CurrencyWindowMenu = "meritcat";
+        /// <summary>
+        /// The window the Currencies pages use: the Key Items window <c>evitem</c>, its frame and eight rows (x 40, y 13 + 29 n),
+        /// as the retail client shows them (local LandSandBoat, 2026-12-12, #1149).
+        /// </summary>
+        public const string CurrencyWindowMenu = StockUiKeyItems.WindowMenu;
 
         /// <summary>
         /// How far the lists' rows are moved in from the DAT's (which start at the window's left edge, x 0), so the text clears
-        /// the list clip and the cursor stands beside the window (GordianXI's choice; retail not captured).
+        /// the list clip and the cursor stands beside the window (GordianXI's choice; retail not captured). The Currencies rows
+        /// keep <c>evitem</c>'s own place (x 40), as retail draws them.
         /// </summary>
         public const int ListRowInset = 8;
 
@@ -209,7 +214,10 @@ namespace Gordian.Engine.Ui
             return rows.ToArray();
         }
 
-        /// <summary>The rows a Currencies page lists, with the amount at the right ("1,234").</summary>
+        /// <summary>
+        /// The rows a Currencies page lists, with the amount at the right, without commas ("1234567": retail client on local
+        /// LandSandBoat, 2026-12-12, #1149).
+        /// </summary>
         public static IReadOnlyList<StockUiListRow> CurrencyListRows(bool second, StockUiStatusPoints? points, Func<int, string?>? names)
         {
             var table = second ? Currencies2 : Currencies1;
@@ -217,7 +225,7 @@ namespace Gordian.Engine.Ui
             foreach (var row in table)
             {
                 int amount = points == null ? 0 : second ? points.Currency2((Currency2Kind)row.Kind) : points.Currency1((Currency1Kind)row.Kind);
-                rows.Add(new StockUiListRow(rows.Count + 1, names?.Invoke(row.NameId) ?? string.Empty, false, Value: StockUiStatus.Number(amount)));
+                rows.Add(new StockUiListRow(rows.Count + 1, names?.Invoke(row.NameId) ?? string.Empty, false, Value: amount.ToString(CultureInfo.InvariantCulture)));
             }
             return rows;
         }
@@ -352,8 +360,9 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// The Play Time line: "Total play time: 12 days, 3 hours, 4 minutes and 5 seconds." (PROVISIONAL wording), or a notice
-        /// when the server has not sent it yet.
+        /// The Play Time line in retail's words: "Total time played is: 1 day, 1 hour, 1 minute and 28 seconds.", the days left
+        /// out when there are none ("Total time played is: 0 hours, 25 minutes and 44 seconds."; retail client on local
+        /// LandSandBoat, 2026-12-12, #1149), or a notice when the server has not sent it yet.
         /// </summary>
         public static string PlayTimeText(long? seconds)
         {
@@ -361,7 +370,8 @@ namespace Gordian.Engine.Ui
             var inv = CultureInfo.InvariantCulture;
             long days = total / 86400, hours = total / 3600 % 24, minutes = total / 60 % 60, secs = total % 60;
             static string Unit(long n, string unit, IFormatProvider f) => n.ToString(f) + " " + unit + (n == 1 ? string.Empty : "s");
-            return $"Total play time: {Unit(days, "day", inv)}, {Unit(hours, "hour", inv)}, {Unit(minutes, "minute", inv)} and {Unit(secs, "second", inv)}.";
+            string dayPart = days > 0 ? Unit(days, "day", inv) + ", " : string.Empty;
+            return $"Total time played is: {dayPart}{Unit(hours, "hour", inv)}, {Unit(minutes, "minute", inv)} and {Unit(secs, "second", inv)}.";
         }
 
         /// <summary>Whether a job has mastery unlocked (S2C 0x01B <c>job_mastery_flags</c>).</summary>

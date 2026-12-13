@@ -464,14 +464,24 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Layout on a menu, then a Mog Safe: the item list ("Mog Safe 21/80") of the safe's furnishings not placed yet (video at
-        /// 0:31). The pick goes in hand, next to the piece under the cursor.
+        /// 0:31). The pick goes in hand where retail starts it (<see cref="MogHouseLayoutState.HoldNew"/>). The list stands alone:
+        /// the Mog Safe / Mog Safe 2 picker and the menu under it close as it opens, so Cancel goes back to the grid (retail on local
+        /// LSB, 2026-12-12, #1150).
         /// </summary>
         private void OpenSafeList(StockUiOpenMenu from, ContainerId safe, string title)
         {
-            var layout = MogHouseLayout;
             RefreshFurniture();
             var picker = new StockUiItemPicker(_ => SafeRows(safe), _ => 1, (row, _) => HoldFromSafe(row), title, Count: safe);
-            OpenItemPicker(from, SafeListX, picker);
+            if (OpenItemPicker(from, SafeListX, picker) is not { } list) return;
+            lock (_sync)
+            {
+                foreach (var menu in _open)
+                {
+                    if (!ReferenceEquals(menu, list)) Remember(menu);
+                }
+                _open = new[] { list };
+            }
+            Changed?.Invoke();
         }
 
         /// <summary>
@@ -506,14 +516,7 @@ namespace Gordian.Engine.Ui
                 Changed?.Invoke();
                 return;
             }
-            if (layout.InfoFor(piece.ItemId).IsWall)
-            {
-                int slot = 0;
-                while (layout.Pieces.Any(p => layout.IsShown(p) && layout.InfoFor(p.ItemId).IsWall && p.X == slot)) slot++;
-                layout.Hold(piece, slot, 0, 0);
-            }
-            else if (layout.Selected is { } near && !layout.InfoFor(near.ItemId).IsWall) layout.Hold(piece, near.X, near.Z, 0);
-            else layout.Hold(piece, 2, MogHouseFurniture.Rows(layout.SecondFloor) / 2, 0);
+            layout.HoldNew(piece);
             Changed?.Invoke();
         }
 

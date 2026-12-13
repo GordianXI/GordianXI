@@ -27,6 +27,8 @@ namespace Gordian.Engine.Animation
     /// player's mount drawn while it leaves.
     /// <list type="bullet">
     /// <item><b>Mount-up</b> plays nothing: the rider appears seated on the mount at once.</item>
+    /// <item><b>An event's mount</b> (<see cref="WorldEntity.EventMount"/>, #1034) comes and goes at once both ways: an
+    /// event that ends with the actor seated plays no dismount, as the server's own mount may follow it a round trip later.</item>
     /// <item><b>Dig</b> (S2C 0x02F, <see cref="PlayDig"/>): the rider plays its pack's <c>chor</c> and the chocobo its own
     /// <c>chor</c>, both <c>chh</c> for 168 ticks (<c>ROM/90/14</c> <c>hm_c/chor</c>, <c>ROM/169/11</c> <c>cyl_/chor</c>); the
     /// chocobo's starts the generators <c>chov</c> / <c>cho0</c> / <c>cho1</c> and sound 8077 at ticks 64, 78, 102 and 110.
@@ -110,6 +112,8 @@ namespace Gordian.Engine.Animation
         private sealed class State
         {
             public MountAppearance Last;
+            /// <summary>Whether <see cref="Last"/> was an event's mount (<see cref="WorldEntity.EventMount"/>).</summary>
+            public bool LastFromEvent;
             public MountAppearance Departing;
             public long DepartStart;
             public bool RiderLeft;
@@ -130,10 +134,11 @@ namespace Gordian.Engine.Animation
         internal static MountFrame Observe(WorldEntity entity, bool moving, long now, bool isLocalPlayer = false)
         {
             ArgumentNullException.ThrowIfNull(entity);
-            var current = entity.Mount;
+            var eventMount = entity.EventMount;
+            var current = eventMount ?? entity.Mount;
             if (!States.TryGetValue(entity, out var state))
             {
-                States.AddOrUpdate(entity, new State { Last = current });
+                States.AddOrUpdate(entity, new State { Last = current, LastFromEvent = eventMount.HasValue });
                 return current.IsMounted ? new MountFrame(current, true) : MountFrame.None;
             }
 
@@ -141,10 +146,13 @@ namespace Gordian.Engine.Animation
             {
                 if (current.IsMounted != state.Last.IsMounted)
                 {
-                    if (current.IsMounted) state.Departing = MountAppearance.None;
+                    // An event's mount comes and goes at once (#1034): its end is no dismount, and the server's own mount
+                    // may follow a round trip later (the chocobo rental).
+                    if (current.IsMounted || state.LastFromEvent) state.Departing = MountAppearance.None;
                     else StartDismount(entity, state.Last, state, now, isLocalPlayer && !Requested(entity.ServerId, now));
                 }
                 state.Last = current;
+                state.LastFromEvent = eventMount.HasValue;
 
                 if (current.IsMounted) return new MountFrame(current, true);
                 if (!state.Departing.IsMounted) return MountFrame.None;

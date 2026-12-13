@@ -276,9 +276,9 @@ namespace Gordian.Engine.Tests.Ui
 
             Assert.Same(grid, h.Menus.Top);
             Assert.Equal(new StockUiSynthesisSlot(Seashell, 3, 5), grid.SynthesisSlots[0]);
-            Assert.Equal(2, grid.SelectedButtonId);
+            // The cursor stays on the slot just filled (retail, #1156).
+            Assert.Equal(1, grid.SelectedButtonId);
             Assert.Equal(StockUiRowPlacedIn.SynthesisGrid, grid.CompanionRows.Single(r => r.ItemId == Seashell && r.Slot == 5).PlacedIn);
-            grid.SelectedButtonId = 1;
             Assert.Equal(Seashell, grid.DescribedItem);
         }
 
@@ -426,17 +426,115 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(new ushort[] { ZincOxide, ShellPowder }, list.ItemRows.Select(r => r.ItemId));
             Assert.Equal(ZincOxide, list.SelectedItemRow!.Value.ItemId);
 
-            // Confirm puts the cursor on OK; Cancel there brings the list back; OK synthesizes.
+            // OK is not drawn selected while the list has the cursor (#1156); Confirm puts the cursor on it.
+            Assert.True(grid.HidesItemSelection && grid.HidesItemCursor);
             h.Menus.Activate();
             Assert.Same(grid, h.Menus.Top);
             Assert.Equal(StockUiSynthesis.OkButton, grid.SelectedButtonId);
+            Assert.False(grid.HidesItemSelection || grid.HidesItemCursor);
             Assert.Equal(ZincOxide, grid.DescribedItem);
+            // The cancel key moves the cursor to Cancel (#1156); Confirm there brings the list back; OK synthesizes.
             h.Menus.CloseTop();
+            Assert.Same(grid, h.Menus.Top);
+            Assert.Equal(StockUiSynthesis.CancelButton, grid.SelectedButtonId);
+            h.Menus.Activate();
             Assert.Equal(StockUiItemListKind.SynthesisHistory, h.Menus.Top!.ItemListKind);
+            Assert.True(grid.HidesItemSelection);
             h.Menus.Activate();
             h.Menus.Activate();
             Assert.Equal((FireCrystal, (byte)1), (h.Synths.Single().Crystal, h.Synths.Single().Slot));
             Assert.Equal(3, h.Synths.Single().Items.Length);
+        }
+
+        /// <summary>#1156: the cancel key on the grid only moves the cursor to Cancel; Confirm on Cancel goes back to the crystal list.</summary>
+        [Fact]
+        public void Grid_CancelKeyMovesToCancel_AndConfirmOnCancelGoesBackToTheCrystals()
+        {
+            var h = new Harness();
+            var grid = h.OpenGrid(WindCrystal);
+            h.Place(grid, 1, Seashell, 2);
+            h.Menus.CloseTop();
+            Assert.Same(grid, h.Menus.Top);
+            Assert.Equal(StockUiSynthesis.CancelButton, grid.SelectedButtonId);
+            h.Menus.CloseTop();
+            Assert.Same(grid, h.Menus.Top);
+            Assert.Equal(new StockUiSynthesisSlot(Seashell, 2, 5), grid.SynthesisSlots[0]);
+            h.Menus.Activate();
+            Assert.Equal(StockUiItemListKind.Crystals, h.Menus.Top!.ItemListKind);
+            Assert.Empty(h.Synths);
+        }
+
+        /// <summary>
+        /// #1156: under "No. of Items" neither the material list nor the prompt shows a pointer, and the next material list
+        /// opens on the row picked last.
+        /// </summary>
+        [Fact]
+        public void MaterialList_HidesItsPointerUnderTheCount_AndReopensOnTheLastRow()
+        {
+            var h = new Harness();
+            var grid = h.OpenGrid(WindCrystal);
+            grid.SelectedButtonId = 1;
+            h.Menus.Activate();
+            var list = h.Menus.Top!;
+            Assert.False(list.HidesItemCursor);
+            Harness.Select(list, Seashell);
+            h.Menus.Activate();
+            var prompt = h.Menus.Top!;
+            Assert.True(prompt.IsQuantity);
+            Assert.True(list.HidesItemCursor);
+            Assert.True(prompt.HidesItemCursor);
+            h.Menus.Activate();
+
+            grid.SelectedButtonId = 2;
+            h.Menus.Activate();
+            var again = h.Menus.Top!;
+            Assert.NotSame(list, again);
+            Assert.Equal(Seashell, again.SelectedItemRow!.Value.ItemId);
+            Assert.Equal(list.FirstRow, again.FirstRow);
+        }
+
+        /// <summary>#1156: the material list's cancel key still closes only the list.</summary>
+        [Fact]
+        public void MaterialList_CancelKeyReturnsToTheGrid()
+        {
+            var h = new Harness();
+            var grid = h.OpenGrid(WindCrystal);
+            grid.SelectedButtonId = 3;
+            h.Menus.Activate();
+            Assert.Equal(StockUiItemListKind.SynthesisMaterials, h.Menus.Top!.ItemListKind);
+            h.Menus.CloseTop();
+            Assert.Same(grid, h.Menus.Top);
+            Assert.Equal(3, grid.SelectedButtonId);
+        }
+
+        /// <summary>
+        /// #1156: an own synthesis's end goes into the History with the item 0x06F names (a break's Mangled Mess replacing the
+        /// earlier result), and only a success opens the result's item info, on the item made.
+        /// </summary>
+        [Fact]
+        public void SynthesisCompleted_RecordsTheLatestResult_AndASuccessShowsItsItem()
+        {
+            const ushort MangledMess = 29695;
+            var h = new Harness();
+            h.Menus.Library = UiResourceLibrary.FromDefinitions(new[] { List(StockUiShop.InfoMenu, 16, 240, UiAnchor.TopLeft, 1) });
+            var request = new SynthesisRequest(FireCrystal, new[] { ZincOre, ZincOre, ZincOre });
+            SynthesisOutcome Outcome(SynthesisAnswer answer, ushort item) =>
+                new(answer, (byte)answer, 0, 1, item, FireCrystal, new ushort[8], new ushort[8], Array.Empty<SynthesisSkillUp>());
+
+            h.Menus.OnSynthesisCompleted(Outcome(SynthesisAnswer.Success, ZincOxide), request);
+            Assert.Equal(ZincOxide, h.History.Entries.Single().ResultItemId);
+            Assert.Equal(ZincOxide, h.Menus.SynthesisResultWindow!.DescribedItem);
+            Assert.False(h.Menus.IsOpen);
+
+            var breakOnly = new Harness();
+            breakOnly.Menus.Library = h.Menus.Library;
+            breakOnly.Menus.OnSynthesisCompleted(Outcome(SynthesisAnswer.Failed, MangledMess), request);
+            Assert.Null(breakOnly.Menus.SynthesisResultWindow);
+            h.Menus.OnSynthesisCompleted(Outcome(SynthesisAnswer.Failed, MangledMess), request);
+            Assert.Equal(MangledMess, h.History.Entries.Single().ResultItemId);
+
+            h.Menus.OnSynthesisCompleted(Outcome(SynthesisAnswer.Cancel, 0), request);
+            Assert.Equal(MangledMess, h.History.Entries.Single().ResultItemId);
         }
 
         [Fact]
@@ -496,6 +594,15 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(-1, StockUiSynthesis.ElementOf(4104)); // a cluster
             Assert.True(StockUiItems.IsCrystal(6506));
             Assert.Equal("Heat", StockUiSynthesis.ElementWord(0));
+        }
+
+        /// <summary>#1156: retail's eight element words, Fire to Dark.</summary>
+        [Fact]
+        public void ElementWords_AreRetails()
+        {
+            Assert.Equal(new[] { "Heat", "Congeal", "Carve", "Bond", "Split", "Dissolve", "Restore", "Decay" },
+                Enumerable.Range(0, 8).Select(StockUiSynthesis.ElementWord));
+            Assert.Equal(string.Empty, StockUiSynthesis.ElementWord(-1));
         }
 
         [Fact]

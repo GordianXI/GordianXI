@@ -251,6 +251,9 @@ namespace Gordian.Engine.Ui
         /// <summary>The character's main job level (Search by Level starts there).</summary>
         byte MainLevel { get; }
 
+        /// <summary>Whether the character has been to <paramref name="zone"/> (S2C 0x008): Search by Area lists only those.</summary>
+        bool HasVisitedZone(int zone);
+
         /// <summary>The character's name (a linkshell member list's own row has only Tell).</summary>
         string CharacterName { get; }
 
@@ -284,6 +287,28 @@ namespace Gordian.Engine.Ui
 
         /// <summary>The first row of a search's list (round 1 image-26 and image-44).</summary>
         public const string ResultsHeader = "Search Results";
+
+        /// <summary>
+        /// The log line of a search, by the count and <c>all</c> (retail client on local LSB, 2026-11-06 and 2026-11-07,
+        /// Sea_Found_Lines.png): "Search result: 0 people found in this area." / "... in all known areas.", "Search result: Only
+        /// one person found in this area." / "... in the entire world." (<c>/sea all</c> finding one, name or not), "Search
+        /// result: 2 people found in this area." / "... in all known areas.". A search of another named zone says "this area" too.
+        /// The count is the server's total, which can be more than it listed (#643; retail, 2026-11-23: "785 people found" over
+        /// a shorter list). The Search menu's searches print the same line (#1147, retail on local LSB 2026-12-12).
+        /// </summary>
+        public static string SearchResultLine(SearchQuery query, int found) => found == 1
+            ? $"Search result: Only one person found in {(query.AllAreas ? "the entire world" : "this area")}."
+            : $"Search result: {found} people found in {(query.AllAreas ? "all known areas" : "this area")}.";
+
+        /// <summary>The line retail prints after <see cref="SearchResultLine"/> when the server listed fewer than it found (#643, 2026-11-23).</summary>
+        public const string SearchTruncatedNote = "(※ Note: The list of people found has been truncated.)";
+
+        /// <summary>A search's lines for the log: <see cref="SearchResultLine"/>, then <see cref="SearchTruncatedNote"/> when it applies.</summary>
+        public static string SearchResultLines(SearchQuery query, StockUiPeopleResult result)
+        {
+            string line = SearchResultLine(query, result.Total);
+            return result.IsTruncated ? line + "\n" + SearchTruncatedNote : line;
+        }
         public const int TellButton = 1, MessageButton = 2, InviteButton = 3, RequestButton = 4, CancelRequestButton = 5;
 
         /// <summary>The help bar's title over a people list.</summary>

@@ -159,10 +159,12 @@ namespace Gordian.Engine.Ui
     /// <summary>
     /// A styled part of a log line's text: <paramref name="Start"/> and <paramref name="Length"/> index
     /// <see cref="ChatLogLine.Text"/>. <paramref name="Color"/> (half scale) is drawn instead of the line's colour; null keeps
-    /// the line's. Runs are sorted and do not overlap; text outside every run is drawn in the line's colour.
+    /// the line's. <paramref name="FontColor"/>, when set, is the Font Colors row the run takes instead (a <c>1F c</c> code
+    /// of a chat mode with a row, #814): drawn as the player has set that row, <paramref name="Color"/> being its retail
+    /// default. Runs are sorted and do not overlap; text outside every run is drawn in the line's colour.
     /// </summary>
     public readonly record struct ChatLogRun(int Start, int Length, ChatLogRunKind Kind = ChatLogRunKind.Text, UiColor? Color = null,
-        ChatLogRunCategory Category = ChatLogRunCategory.None, byte Code = 0)
+        ChatLogRunCategory Category = ChatLogRunCategory.None, byte Code = 0, StockUiFontColorId? FontColor = null)
     {
         public int End => Start + Length;
     }

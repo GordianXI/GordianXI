@@ -28,6 +28,11 @@ namespace Gordian.Engine.Tests.Ui
             public byte MainLevel { get; set; } = 99;
             public string CharacterName { get; set; } = "Cybin";
 
+            /// <summary>The zones visited; null for every zone (S2C 0x008 not seen yet).</summary>
+            public HashSet<int>? VisitedZones { get; set; }
+
+            public bool HasVisitedZone(int zone) => VisitedZones?.Contains(zone) != false;
+
             public IReadOnlyList<StockUiPerson> PartyMembers(bool includeSelf) =>
                 includeSelf ? new[] { new StockUiPerson("Cybin", 0x100) }.Concat(Members).ToList() : Members;
 

@@ -1,5 +1,4 @@
 // src/Gordian.Engine/Sessions/CharacterSession.Synthesis.cs
-using Gordian.Core.Network.Packets;
 using Gordian.Core.World;
 
 namespace Gordian.Engine.Sessions
@@ -9,8 +8,9 @@ namespace Gordian.Engine.Sessions
         /// <summary>
         /// The Synthesis windows and the guild shop window (#330): the grid sends C2S 0x096 through the crafting module and is
         /// refused while a synthesis runs (<see cref="CraftingState.IsSynthesizing"/>); a synthesis that ran (S2C 0x06F: a success or a break) is
-        /// recorded in the character's History (<see cref="SynthesisHistoryStore"/>). An open guild (S2C 0x086) opens the guild
-        /// shop window, whose lists and purchases go out as C2S 0x0AA-0x0AD; a zone change closes it.
+        /// recorded in the character's History (<see cref="SynthesisHistoryStore"/>), and a success opens the result's item info
+        /// for a few seconds (#1156). An open guild (S2C 0x086) opens the guild shop window, whose lists and purchases go out as
+        /// C2S 0x0AA-0x0AD; a zone change closes it.
         /// </summary>
         private void AttachSynthesisAndGuildShop()
         {
@@ -19,13 +19,7 @@ namespace Gordian.Engine.Sessions
             menus.SynthesisHistory = () => history;
             menus.IsSynthesizing = () => Crafting.IsSynthesizing;
             menus.SynthesisRequested = (crystal, slot, ingredients) => CraftingModule.SynthesizeAsync(crystal, slot, ingredients);
-            Crafting.SynthesisCompleted += outcome =>
-            {
-                // Successes and breaks (crystal, or crystal and materials, lost) go into the History; cancels did not synthesize.
-                bool ran = outcome.IsSuccess || outcome.Result is SynthesisAnswer.Failed or SynthesisAnswer.Interrupted
-                    or SynthesisAnswer.InterruptedCritical;
-                if (ran && Crafting.LastRequest is { } request) history.Record(request, outcome.IsSuccess ? outcome.ItemId : (ushort)0);
-            };
+            Crafting.SynthesisCompleted += outcome => menus.OnSynthesisCompleted(outcome, Crafting.LastRequest);
 
             menus.GuildRequestBuyList = () => InventoryModule.RequestGuildBuyListAsync();
             menus.GuildRequestSellList = () => InventoryModule.RequestGuildSellListAsync();

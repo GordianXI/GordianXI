@@ -427,6 +427,7 @@ namespace Gordian.Engine.Actions
             _world.WorldCleared += OnWorldCleared;
             _combatModule.State.EngagementChanged += OnEngagementChanged;
             _combatModule.State.AssistTargetReceived += OnAssistTargetReceived;
+            _combatModule.State.ActionExecuted += OnActionExecuted;
         }
 
         /// <summary>
@@ -457,6 +458,29 @@ namespace Gordian.Engine.Actions
                 CommandModule = parser.CommandModule,
                 LoginDataModule = parser.LoginDataModule,
             };
+        }
+
+        /// <summary>
+        /// The character's own action arrived (S2C 0x028, network thread) while it holds no target: its target becomes the
+        /// character's, with "Target Selection" (se9), as retail does (#886). A zone-in clears the target, so in retail it shows
+        /// as se9 at the first ability after each zone-in. Retail on local LSB, 2026-12-12, Divider (DRK/SAM) in West
+        /// Sarutabaruta, sounds found by cross-correlation: with no target, a job ability finish, a spell's casting start and an
+        /// item's use start on yourself each target you and play se9 0.042-0.046 s after the packet, zone-in or not; with a
+        /// target held the target stays and nothing plays; an ability refused on recast (no 0x028) does neither. No S2C 0x058
+        /// came with them. GordianXI plays it 0.091 s after the packet, its Souleater sound as much later than retail's (the
+        /// sound output's own delay). Only those kinds take the target, with the Dancer and Rune Fencer job ability finishes
+        /// (untested); melee rounds, weapon skills and the rest were not checked. Taking a target other than yourself this way
+        /// is untested: an action on another entity is picked with the sub-target cursor, whose Confirm already took it
+        /// (<see cref="ConfirmSubTargetAsync"/>).
+        /// </summary>
+        private void OnActionExecuted(CombatActionRecord record)
+        {
+            if (record.ActorId != _localPlayer.ServerId || CurrentTarget != null || record.Targets.Count == 0) return;
+            if (record.Category is not (ActionCategory.AbilityFinish or ActionCategory.Dancer or ActionCategory.RuneFencer
+                or ActionCategory.MagicStart or ActionCategory.ItemStart)) return;
+            if (!_world.TryGetByServerId(record.Targets[0].TargetId, out var target) || target == null) return;
+            GordianLog.Debug(LogCategories.Action, $"Own action {record.Category} takes its target 0x{target.ServerId:X8}.");
+            SetTarget(target, StockUiSoundCue.TargetSelect);
         }
 
         /// <summary>
@@ -715,9 +739,14 @@ namespace Gordian.Engine.Actions
         #region Targeting Subsystem
 
         /// <summary>
-        /// Selects an entity as the active target.
+        /// Selects an entity as the active target. A new target plays "Target Switch" (se10), the first one too, as retail plays
+        /// se10 for the first Tab and each Tab after it (#705, 2026-12-06); clearing the target or keeping the same one plays
+        /// nothing.
         /// </summary>
-        public void SetTarget(WorldEntity? target)
+        public void SetTarget(WorldEntity? target) => SetTarget(target, StockUiSoundCue.TargetSwitch);
+
+        /// <summary>Selects an entity as the active target; a new one plays <paramref name="cue"/>.</summary>
+        private void SetTarget(WorldEntity? target, StockUiSoundCue cue)
         {
             if (CurrentTarget != target)
             {
@@ -739,6 +768,7 @@ namespace Gordian.Engine.Actions
                 else
                 {
                     TargetSelectedTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
+                    Menus.RaiseSoundCue(cue);
                 }
                 TargetChanged?.Invoke(CurrentTarget);
             }
@@ -2606,7 +2636,7 @@ namespace Gordian.Engine.Actions
         /// <c>/sea</c>, not case-sensitive (the maintainer's grammar, #495 round 1): searches players on the search server in
         /// the current zone, a named zone, or every zone with <c>all</c>. Filters combine (<see cref="ParseSearchQuery"/>):
         /// <c>/sea all inv brd 24-35</c>. With the stock menus wired (<see cref="StockUiMenuController.Social"/>) the results
-        /// open in the Search menu's results window and the log gets <see cref="SearchResultLine"/> or an error; without them
+        /// open in the Search menu's results window and the log gets <see cref="StockUiPeople.SearchResultLines"/> or an error; without them
         /// the message lists the first names. The full result is in <c>SearchService.State.LastSearch</c>.
         /// </summary>
         public async Task<PlayerActionResult> PlayerSearchAsync(string arguments)
@@ -2625,8 +2655,7 @@ namespace Gordian.Engine.Actions
                     var people = nobody ? new StockUiPeopleResult(Array.Empty<StockUiPerson>()) : await social.SearchAsync(query).ConfigureAwait(false);
                     if (people.Error is { Length: > 0 } error) return PlayerActionResult.Warn(error, Kind);
                     Menus.OpenSearchResults(people);
-                    string line = SearchResultLine(query, people.Total);
-                    return PlayerActionResult.Info(people.IsTruncated ? line + "\n" + SearchTruncatedNote : line, Kind);
+                    return PlayerActionResult.Info(StockUiPeople.SearchResultLines(query, people), Kind);
                 }
                 catch (Exception ex)
                 {
@@ -2634,14 +2663,14 @@ namespace Gordian.Engine.Actions
                     return PlayerActionResult.Fail($"/sea failed: {ex.Message}", Kind);
                 }
             }
-            if (nobody) return PlayerActionResult.Info(SearchResultLine(query, 0), Kind);
+            if (nobody) return PlayerActionResult.Info(StockUiPeople.SearchResultLine(query, 0), Kind);
             try
             {
                 var result = await service.SearchAsync(query).ConfigureAwait(false);
                 if (result.Players.Count == 0)
                 {
                     return result.Complete
-                        ? PlayerActionResult.Info(SearchResultLine(query, 0), Kind)
+                        ? PlayerActionResult.Info(StockUiPeople.SearchResultLine(query, 0), Kind)
                         : PlayerActionResult.Warn("The search server did not answer.", Kind);
                 }
 
@@ -2657,21 +2686,6 @@ namespace Gordian.Engine.Actions
                 return PlayerActionResult.Fail($"/sea failed: {ex.Message}", Kind);
             }
         }
-
-        /// <summary>
-        /// The log line of a search, by the count and <c>all</c> (retail client on local LSB, 2026-11-06 and 2026-11-07,
-        /// Sea_Found_Lines.png): "Search result: 0 people found in this area." / "... in all known areas.", "Search result: Only
-        /// one person found in this area." / "... in the entire world." (<c>/sea all</c> finding one, name or not), "Search
-        /// result: 2 people found in this area." / "... in all known areas.". A search of another named zone says "this area" too.
-        /// The count is the server's total, which can be more than it listed (#643; retail, 2026-11-23: "785 people found" over
-        /// a shorter list).
-        /// </summary>
-        private static string SearchResultLine(SearchQuery query, int found) => found == 1
-            ? $"Search result: Only one person found in {(query.AllAreas ? "the entire world" : "this area")}."
-            : $"Search result: {found} people found in {(query.AllAreas ? "all known areas" : "this area")}.";
-
-        /// <summary>The line retail prints after <see cref="SearchResultLine"/> when the server listed fewer than it found (#643, 2026-11-23).</summary>
-        private const string SearchTruncatedNote = "(※ Note: The list of people found has been truncated.)";
 
         /// <summary>
         /// <c>/sea &lt;t&gt;</c> (#495 round 2): a placeholder is the player's name, as <c>/sea Cybin</c>. It leaves the arguments,
@@ -2998,7 +3012,6 @@ namespace Gordian.Engine.Actions
             try
             {
                 await module.SynthesizeAsync(crystal.ItemId, slots[0], ingredients).ConfigureAwait(false);
-                RememberSynthesis(crystal.ItemId, ingredients);
                 // Retail prints nothing for the request; the animation and the result lines follow.
                 return PlayerActionResult.Ok(string.Empty, kind);
             }

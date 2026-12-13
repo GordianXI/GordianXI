@@ -17,7 +17,8 @@ namespace Gordian.Engine.Ui
     /// (a filter that is ON, drawn with the "ON" ball instead of "OFF").
     /// </summary>
     /// <param name="Value">Client text drawn at the row's right (the gamepad key-assignment list's buttons); null for none.</param>
-    public readonly record struct StockUiListRow(int ButtonId, string Text, bool Marked, UiColor? Color = null, string? Value = null, UiColor? ValueColor = null, string? Note = null, bool Header = false);
+    public readonly record struct StockUiListRow(int ButtonId, string Text, bool Marked, UiColor? Color = null, string? Value = null, UiColor? ValueColor = null, string? Note = null, bool Header = false,
+        StockUiChatFilterState FilterState = StockUiChatFilterState.Off, bool FilterNote = false);
 
     /// <summary>
     /// The client-drawn list pages: rows over the DAT's invisible row buttons. The Chat Filters, Log and Effects lists draw
@@ -139,6 +140,14 @@ namespace Gordian.Engine.Ui
         public UiMenuDefinition Menu { get; }
         public string Name => Menu.Name;
         public StockUiOpenMenu? Parent { get; }
+
+        /// <summary>
+        /// A window its parent already shows beside itself that + / Y pushes to take the cursor: the Items, storage, spell list
+        /// and History options, Spoils Options, a macro's Button Edit and Line Edit. It is on screen before it is pushed and
+        /// after it goes back, so it plays no opening or closing effect (#698, round 2 of the 2026-12-09 test).
+        /// </summary>
+        public bool IsShownCompanion => IsItemOptions || IsActionOptions || IsTreasureDone || IsSynthesisOptions
+            || MacroView is StockUiMacroView.LineOptions or StockUiMacroView.ButtonOptions;
 
         /// <summary>
         /// A composed target command menu's rows (<see cref="StockUiCommandMenu"/>), indexed by ButtonId - 1; empty
@@ -284,8 +293,8 @@ namespace Gordian.Engine.Ui
         public bool IsQuery => QueryCompleted != null;
 
         /// <summary>
-        /// The item an event's item window shows (<see cref="StockUiMenuController.EventItemWindow"/>, opcode 0x93, #1033); 0 on
-        /// every other window.
+        /// The item an event's item window shows (<see cref="StockUiMenuController.EventItemWindow"/>, opcode 0x93, #1033), or
+        /// the synthesis result's (<see cref="StockUiMenuController.SynthesisResultWindow"/>, #1156); 0 on every other window.
         /// </summary>
         public ushort EventItem { get; init; }
 
@@ -476,6 +485,55 @@ namespace Gordian.Engine.Ui
         private StockUiSettings _settings = new();
 
         private readonly TimeSpan?[] _repeat = new TimeSpan?[4];
+        private volatile StockUiInputHold? _inputHold;
+        private readonly List<(StockUiOpenMenu Menu, InputAction Action)> _heldInput = new();
+
+        /// <summary>
+        /// The top window's input hold while it opens (#698), set by the HUD each frame from the window effect; null when the top
+        /// window is not opening or the effect is off. Confirm and the arrows pressed on that window wait until the hold ends and
+        /// then act in the order pressed, as retail's do (<see cref="StockUiWindowEffect.InputHoldFrames"/>).
+        /// </summary>
+        public void SetInputHold(StockUiInputHold? hold) => _inputHold = hold;
+
+        /// <summary>The clock the input hold is read against, in Stopwatch seconds (tests set it).</summary>
+        internal Func<double> HoldClock { get; set; } = () => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
+
+        /// <summary>Whether Confirm and the arrows on the top window wait (it is opening: <see cref="SetInputHold"/>).</summary>
+        private bool OpeningHoldsInput() => _inputHold is { } hold && ReferenceEquals(hold.Top, Top) && HoldClock() < hold.HeldUntil;
+
+        /// <summary>Queues the Confirm and arrow presses made on the opening top window.</summary>
+        private void HoldInput(InputState input, ReadOnlySpan<InputAction> directions)
+        {
+            if (Top is not { } top) return;
+            if (input.WasActionTriggered(InputAction.Confirm)) _heldInput.Add((top, InputAction.Confirm));
+            for (int i = 0; i < directions.Length; i++)
+            {
+                if (!input.WasActionTriggered(directions[i])) continue;
+                _heldInput.Add((top, directions[i]));
+                // A direction still held when the hold ends repeats after the usual delay, not at once.
+                _repeat[i] = RepeatDelay;
+            }
+        }
+
+        /// <summary>
+        /// Acts on the presses held during an opening, in order, once it has reached the hold's end (retail plays se2 then).
+        /// Presses made on a window that is no longer the top (closed, or replaced by what an earlier press opened) are dropped.
+        /// </summary>
+        private void ReplayHeldInput()
+        {
+            while (_heldInput.Count > 0 && !OpeningHoldsInput())
+            {
+                var (menu, action) = _heldInput[0];
+                _heldInput.RemoveAt(0);
+                if (!ReferenceEquals(menu, Top))
+                {
+                    _heldInput.Clear();
+                    return;
+                }
+                if (action == InputAction.Confirm) ConfirmWithCue();
+                else MoveWithCue(action);
+            }
+        }
 
         public StockUiMenuController()
         {
@@ -550,6 +608,9 @@ namespace Gordian.Engine.Ui
         /// longer to use that spell." (#1068).
         /// </summary>
         public event Action<string>? SystemPosted;
+
+        /// <summary>A line in the log's plain system text, as the server's answers to <c>/sea</c> print (the Search menu's result count, #1147).</summary>
+        public event Action<string>? ReplyPosted;
 
         /// <summary>A notice drawn in a colour of its own (a search comment in its type's colour, #490).</summary>
         public event Action<string, UiColor>? TintedNoticePosted;
@@ -816,14 +877,16 @@ namespace Gordian.Engine.Ui
         /// <summary>Closes the top menu (a prompt closes as "No").</summary>
         public void CloseTop()
         {
-            if (TryCancelTrade()) return; // on a trade window the key only moves the cursor to Cancel (#756)
+            // On a trade window or the synthesis grid the key only moves the cursor to Cancel (#756, #1156).
+            if (TryMoveToCancel(m => m.IsTradeWindow, StockUiTrade.CancelButton)
+                || TryMoveToCancel(m => m.IsSynthesisGrid, StockUiSynthesis.CancelButton)) return;
             StockUiOpenMenu? closed;
             lock (_sync)
             {
                 if (_open.Length == 0) return;
                 closed = _open[^1];
                 if (closed.Pinned || closed.RefusesCancel) return;
-                if (CancelItemMode(closed) || CancelSynthesisHistoryGrid(closed))
+                if (CancelItemMode(closed))
                 {
                     closed = null;
                 }
@@ -858,6 +921,20 @@ namespace Gordian.Engine.Ui
                 && ReferenceEquals(Top, auctionList)) lock (_sync) ScrollChosenRowToTop(auctionList);
             if (closed.IsShopMenu) EndShopSession();
             Changed?.Invoke();
+        }
+
+        /// <summary>
+        /// The cancel key on a window that keeps it open: the cursor moves to the window's Cancel button and a second press does
+        /// nothing; Confirm on the button cancels. The trade window (retail on local LSB, 2026-12-03, #756: a second Escape left
+        /// it open and sent nothing) and the synthesis grid (2026-12-12, #1156). False when the top window is not one.
+        /// </summary>
+        private bool TryMoveToCancel(Func<StockUiOpenMenu, bool> isWindow, int cancelButton)
+        {
+            if (Top is not { } top || !isWindow(top)) return false;
+            if (top.SelectedButtonId == cancelButton) return true;
+            lock (_sync) top.SelectedButtonId = cancelButton;
+            Changed?.Invoke();
+            return true;
         }
 
         /// <summary>Closes every menu (prompts close as "No") except a <see cref="StockUiOpenMenu.Pinned"/> root.</summary>
@@ -1361,12 +1438,14 @@ namespace Gordian.Engine.Ui
             {
                 var entries = StockUiConfigPages.ChatFilters;
                 uint filter1 = _settings.MessageFilter1, filter2 = _settings.MessageFilter2;
-                uint clientFilters = (uint)_settings.GetValue(StockUiSettingKey.ClientChatFilters);
+                uint clientMask = (uint)_settings.GetValue(StockUiSettingKey.ClientChatFilters);
                 int systemLevel = _settings.GetValue(StockUiSettingKey.SystemMessageFilterLevel);
                 var rows = new List<StockUiListRow>(entries.Count);
                 for (int i = 0; i < entries.Count; i++)
                 {
-                    rows.Add(new StockUiListRow(i + 1, entries[i].Label, entries[i].IsFiltered(filter1, filter2, clientFilters, systemLevel)));
+                    var state = entries[i].StateOf(filter1, filter2, clientMask, systemLevel);
+                    rows.Add(new StockUiListRow(i + 1, entries[i].Label, state == StockUiChatFilterState.On,
+                        FilterState: state, FilterNote: entries[i].ShowsNote(clientMask)));
                 }
                 menu.Rows = rows;
                 menu.SetMarks(null);
@@ -1503,8 +1582,18 @@ namespace Gordian.Engine.Ui
             if (!wasOpen)
             {
                 Array.Clear(_repeat);
+                _heldInput.Clear();
                 return false;
             }
+
+            ReadOnlySpan<InputAction> directions = stackalloc InputAction[]
+            {
+                InputAction.MenuUp, InputAction.MenuDown, InputAction.MenuLeft, InputAction.MenuRight,
+            };
+            // Confirm and the arrows pressed while the top window opens wait for the hold's end, then act (#698).
+            bool held = OpeningHoldsInput();
+            if (held) HoldInput(input, directions);
+            else ReplayHeldInput();
 
             if (input.WasActionTriggered(InputAction.CycleLogWindow) && (ToggleTreasureDone() || ToggleItemOptions() || ToggleActionOptions() || ToggleMacroOptions() || ToggleSynthesisOptions()))
             {
@@ -1514,19 +1603,17 @@ namespace Gordian.Engine.Ui
             }
             if (input.WasActionTriggered(InputAction.Cancel))
             {
+                _heldInput.Clear();
                 CancelWithCue();
                 return true;
             }
+            if (held) return true;
             if (input.WasActionTriggered(InputAction.Confirm))
             {
                 ConfirmWithCue();
                 return true;
             }
 
-            ReadOnlySpan<InputAction> directions = stackalloc InputAction[]
-            {
-                InputAction.MenuUp, InputAction.MenuDown, InputAction.MenuLeft, InputAction.MenuRight,
-            };
             for (int i = 0; i < directions.Length; i++)
             {
                 var action = directions[i];
@@ -2052,8 +2139,10 @@ namespace Gordian.Engine.Ui
             if (!TryGetEntry(top, button.ButtonId, out var entry)) return;
             if (top.IsGreyed(button.ButtonId))
             {
-                // Lower at 0 upgrades and the Mog House's greyed rows: the retail client does nothing and says nothing.
-                if (!top.Name.Equals(StockUiProgression.MeritEditMenu, StringComparison.OrdinalIgnoreCase) && !IsSilentMogHouseRow(top, button.ButtonId))
+                // Lower at 0 upgrades, the Mog House's greyed rows and the Search menu's (#1147): the retail client does nothing
+                // and says nothing.
+                if (!top.Name.Equals(StockUiProgression.MeritEditMenu, StringComparison.OrdinalIgnoreCase) && !IsSilentMogHouseRow(top, button.ButtonId)
+                    && !top.Name.Equals(StockUiSearch.SearchMenu, StringComparison.OrdinalIgnoreCase))
                 {
                     NoticePosted?.Invoke(DescribeGreyed(top, button.ButtonId, entry));
                 }
@@ -2084,14 +2173,7 @@ namespace Gordian.Engine.Ui
             var entries = StockUiConfigPages.ChatFilters;
             if (index < 0 || index >= entries.Count) return;
             var entry = entries[index];
-            if (entry.IsServerBit)
-            {
-                uint filter1 = _settings.MessageFilter1, filter2 = _settings.MessageFilter2;
-                if (entry.Word == 1) filter1 ^= entry.Bit;
-                else filter2 ^= entry.Bit;
-                _settings.SetChatFilters(filter1, filter2);
-            }
-            else if (entry.IsSystemLevel)
+            if (entry.IsSystemLevel)
             {
                 // The levels stack: turning Lv. N on raises the level to N, turning it off drops it to N - 1.
                 int level = _settings.GetValue(StockUiSettingKey.SystemMessageFilterLevel), n = (int)entry.Bit;
@@ -2099,7 +2181,11 @@ namespace Gordian.Engine.Ui
             }
             else
             {
-                _settings.SetValue(StockUiSettingKey.ClientChatFilters, (int)((uint)_settings.GetValue(StockUiSettingKey.ClientChatFilters) ^ entry.Bit));
+                uint filter1 = _settings.MessageFilter1, filter2 = _settings.MessageFilter2;
+                uint clientMask = (uint)_settings.GetValue(StockUiSettingKey.ClientChatFilters);
+                var (next1, next2, nextMask) = StockUiConfigPages.NextState(entry, filter1, filter2, clientMask);
+                if (nextMask != clientMask) _settings.SetValue(StockUiSettingKey.ClientChatFilters, (int)nextMask);
+                if (next1 != filter1 || next2 != filter2) _settings.SetChatFilters(next1, next2);
             }
             lock (_sync) Refresh(list);
             Changed?.Invoke();
@@ -2778,6 +2864,9 @@ namespace Gordian.Engine.Ui
         {
             var top = Top;
             if (top is { IsShopList: true }) return top.SelectedShopRow is { } row && IsRefused(top, row);
+            // A greyed Search entry (Friend, Linkshell, Ballista): retail buzzes (se4; #1147, local LSB 2026-12-12).
+            if (top != null && top.Name.Equals(StockUiSearch.SearchMenu, StringComparison.OrdinalIgnoreCase))
+                return top.SelectedButton is { } entry && top.IsGreyed(entry.ButtonId);
             return top is { IsActionList: true, IsManualSort: false } && top.SelectedActionRow is { } action
                 && ActionRefusal(action, Stopwatch.GetTimestamp()) != null;
         }

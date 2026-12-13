@@ -124,11 +124,45 @@ namespace Gordian.Engine.Ui
     }
 
     /// <summary>
-    /// One entry of the Chat Filters list: which filter word (1 or 2 = the server's words sent in C2S 0x0DB; 0 = the
-    /// client-only mask for channels the server has no bit for) and which bit it toggles. A set bit means the filter
-    /// is ON (the message kind is hidden).
+    /// The states a Chat Filters row cycles through on Confirm (retail on local LSB, 2026-12-09, #24:
+    /// <c>24-chat-filters-*.png</c> in Retail Captures).
     /// </summary>
-    public readonly record struct StockUiChatFilterEntry(string Label, int Word, uint Bit)
+    public enum StockUiChatFilterCycle : byte
+    {
+        /// <summary>OFF, ON (Yell and every battle and system row).</summary>
+        OnOff,
+        /// <summary>OFF, ON, Hold (Say, Shout, Emotes, Assist J; Assist E taken to be the same).</summary>
+        OnHoldOff,
+        /// <summary>OFF, Hold: no ON (Party, Linkshell, Linkshell 2, Unity, which the server has no filter bit for).</summary>
+        HoldOff,
+        /// <summary>OFF and Hold, each with or without the music note: OFF + note, Hold + note, OFF, Hold (Tell).</summary>
+        HoldAndNote,
+    }
+
+    /// <summary>What a Chat Filters row's ball shows.</summary>
+    public enum StockUiChatFilterState : byte
+    {
+        Off,
+        /// <summary>The message kind is filtered (hidden): a bit of the server's filter words.</summary>
+        On,
+        /// <summary>
+        /// Retail's green "Hold" ball (<c>framesus</c> #83): "Will hold the message, so as to not scroll by" (retail's
+        /// description, from the maintainer, 2026-12-12). Its effect is not captured yet: with Say on Hold, your own say
+        /// printed, was pushed out by later lines and shrank away with the log like any other line (local LSB, 2026-12-12,
+        /// <c>24-chat-filters-say-on-hold.txt</c>); other players' held lines were not tested. GordianXI stores it and
+        /// changes nothing for it.
+        /// </summary>
+        Hold,
+    }
+
+    /// <summary>
+    /// One entry of the Chat Filters list: which filter word (1 or 2 = the server's words sent in C2S 0x0DB; 0 = none, for
+    /// the channels the server has no bit for) and which bit it toggles, the states Confirm cycles it through, and its bit
+    /// in the client-only mask (<see cref="StockUiSettingKey.ClientChatFilters"/>) that holds its Hold state. A set server
+    /// bit means the filter is ON (the message kind is hidden).
+    /// </summary>
+    public readonly record struct StockUiChatFilterEntry(string Label, int Word, uint Bit,
+        StockUiChatFilterCycle Cycle = StockUiChatFilterCycle.OnOff, uint HoldBit = 0)
     {
         /// <summary>A bit of one of the server's two filter words.</summary>
         public bool IsServerBit => Word is 1 or 2;
@@ -136,13 +170,23 @@ namespace Gordian.Engine.Ui
         /// <summary>A "System Lv. N" row: <see cref="Bit"/> is the level (1-3) of the server's 2-bit SysMesFilterLevel.</summary>
         public bool IsSystemLevel => Word == StockUiConfigPages.SystemLevelWord;
 
-        public bool IsFiltered(uint filter1, uint filter2, uint clientFilters, int systemLevel) => Word switch
+        public bool IsFiltered(uint filter1, uint filter2, int systemLevel) => Word switch
         {
             1 => (filter1 & Bit) != 0,
             2 => (filter2 & Bit) != 0,
             StockUiConfigPages.SystemLevelWord => systemLevel >= Bit,
-            _ => (clientFilters & Bit) != 0,
+            _ => false,
         };
+
+        /// <summary>The row's state: ON when filtered, else Hold when its hold bit is set, else OFF.</summary>
+        public StockUiChatFilterState StateOf(uint filter1, uint filter2, uint clientMask, int systemLevel) =>
+            IsFiltered(filter1, filter2, systemLevel) ? StockUiChatFilterState.On
+            : HoldBit != 0 && (clientMask & HoldBit) != 0 ? StockUiChatFilterState.Hold
+            : StockUiChatFilterState.Off;
+
+        /// <summary>Whether the row shows the music note (Tell's, while the tell sound is on).</summary>
+        public bool ShowsNote(uint clientMask) =>
+            Cycle == StockUiChatFilterCycle.HoldAndNote && (clientMask & StockUiConfigPages.ClientChatTellSoundOff) == 0;
     }
 
     /// <summary>
@@ -405,22 +449,23 @@ namespace Gordian.Engine.Ui
         /// The Chat Filters list in retail's order and wording, read from captures of all four screens (2026-09-26):
         /// one continuous list of 55 entries that scrolls 14 visible rows at a time. The row text is client-drawn
         /// (the DAT rows are invisible hit regions). Tell, Party, Linkshell, Linkshell 2 and Unity have no server
-        /// bit (LandSandBoat's filter words carry none), so they are client-only filters (word 0); the three
+        /// bit (LandSandBoat's filter words carry none) and retail never filters them: they cycle OFF / Hold (Tell with
+        /// its music note too); Say, Shout, Emotes and Assist J / E add Hold after ON (#24, 2026-12-09); the three
         /// "System Lv." rows stack on the flag word's 2-bit SysMesFilterLevel (word 3, bit = level). Server bits
         /// referenced from LandSandBoat (<c>filters1_t</c> / <c>filters2_t</c>, <c>src/common/mmo.h</c>).
         /// </summary>
         public static IReadOnlyList<StockUiChatFilterEntry> ChatFilters { get; } = new[]
         {
-            new StockUiChatFilterEntry("Say", 1, (uint)ChatFilter1.Say),
-            new StockUiChatFilterEntry("Tell", 0, ClientChatFilterTell),
-            new StockUiChatFilterEntry("Party", 0, ClientChatFilterParty),
-            new StockUiChatFilterEntry("Linkshell", 0, ClientChatFilterLinkshell),
-            new StockUiChatFilterEntry("Linkshell 2", 0, ClientChatFilterLinkshell2),
-            new StockUiChatFilterEntry("Assist J", 2, (uint)ChatFilter2.AssistJ),
-            new StockUiChatFilterEntry("Assist E", 2, (uint)ChatFilter2.AssistE),
-            new StockUiChatFilterEntry("Unity", 0, ClientChatFilterUnity),
-            new StockUiChatFilterEntry("Emotes", 1, (uint)ChatFilter1.Emotes),
-            new StockUiChatFilterEntry("Shout", 1, (uint)ChatFilter1.Shout),
+            new StockUiChatFilterEntry("Say", 1, (uint)ChatFilter1.Say, StockUiChatFilterCycle.OnHoldOff, ClientChatHoldSay),
+            new StockUiChatFilterEntry("Tell", 0, 0, StockUiChatFilterCycle.HoldAndNote, ClientChatHoldTell),
+            new StockUiChatFilterEntry("Party", 0, 0, StockUiChatFilterCycle.HoldOff, ClientChatHoldParty),
+            new StockUiChatFilterEntry("Linkshell", 0, 0, StockUiChatFilterCycle.HoldOff, ClientChatHoldLinkshell),
+            new StockUiChatFilterEntry("Linkshell 2", 0, 0, StockUiChatFilterCycle.HoldOff, ClientChatHoldLinkshell2),
+            new StockUiChatFilterEntry("Assist J", 2, (uint)ChatFilter2.AssistJ, StockUiChatFilterCycle.OnHoldOff, ClientChatHoldAssistJ),
+            new StockUiChatFilterEntry("Assist E", 2, (uint)ChatFilter2.AssistE, StockUiChatFilterCycle.OnHoldOff, ClientChatHoldAssistE),
+            new StockUiChatFilterEntry("Unity", 0, 0, StockUiChatFilterCycle.HoldOff, ClientChatHoldUnity),
+            new StockUiChatFilterEntry("Emotes", 1, (uint)ChatFilter1.Emotes, StockUiChatFilterCycle.OnHoldOff, ClientChatHoldEmotes),
+            new StockUiChatFilterEntry("Shout", 1, (uint)ChatFilter1.Shout, StockUiChatFilterCycle.OnHoldOff, ClientChatHoldShout),
             new StockUiChatFilterEntry("Yell", 2, (uint)ChatFilter2.Yell),
             new StockUiChatFilterEntry("Special actions started on/by you", 1, (uint)ChatFilter1.SpecialActionsStartedByYou),
             new StockUiChatFilterEntry("Special action effects on/by you", 1, (uint)ChatFilter1.SpecialActionEffectsByYou),
@@ -471,12 +516,88 @@ namespace Gordian.Engine.Ui
         /// <summary>The <see cref="StockUiChatFilterEntry.Word"/> of the "System Lv." rows.</summary>
         public const int SystemLevelWord = 3;
 
-        /// <summary>Bits of the client-only chat filter mask (<see cref="StockUiSettingKey.ClientChatFilters"/>).</summary>
-        public const uint ClientChatFilterTell = 1u << 0;
-        public const uint ClientChatFilterParty = 1u << 1;
-        public const uint ClientChatFilterLinkshell = 1u << 2;
-        public const uint ClientChatFilterLinkshell2 = 1u << 3;
-        public const uint ClientChatFilterUnity = 1u << 4;
+        /// <summary>
+        /// Bits of the client-only chat filter mask (<see cref="StockUiSettingKey.ClientChatFilters"/>): each row's Hold
+        /// state, and the Tell row's music note. Bits 0-4 are the ones the five server-less rows used when GordianXI took
+        /// them for ON / OFF filters, so a saved mask now reads as Hold.
+        /// </summary>
+        public const uint ClientChatHoldTell = 1u << 0;
+        public const uint ClientChatHoldParty = 1u << 1;
+        public const uint ClientChatHoldLinkshell = 1u << 2;
+        public const uint ClientChatHoldLinkshell2 = 1u << 3;
+        public const uint ClientChatHoldUnity = 1u << 4;
+        public const uint ClientChatHoldSay = 1u << 5;
+        public const uint ClientChatHoldAssistJ = 1u << 6;
+        public const uint ClientChatHoldAssistE = 1u << 7;
+        public const uint ClientChatHoldEmotes = 1u << 8;
+        public const uint ClientChatHoldShout = 1u << 9;
+
+        /// <summary>
+        /// Set when the Tell row's music note is off. Retail shows the note by default (<c>framesus</c> #136 OFF + note,
+        /// #137 Hold + note); the note is the tell chime (retail's description, from the maintainer, 2026-12-12).
+        /// </summary>
+        public const uint ClientChatTellSoundOff = 1u << 16;
+
+        /// <summary>
+        /// Whether an incoming tell plays its chime under <paramref name="clientMask"/>: retail's music note ("Will give a
+        /// chime when receiving a message, for example with /tell", the maintainer's description, 2026-12-12). Only the
+        /// Tell row has a note (the 2026-12-09 captures of all 55 rows), so the tell is the only channel that chimes.
+        /// </summary>
+        public static bool PlaysTellSound(uint clientMask) => (clientMask & ClientChatTellSoundOff) == 0;
+
+        /// <summary>
+        /// Whether the server filter words hide another player's line on <paramref name="channel"/>: the row is ON
+        /// ("On - Filter is on, as in filter is active", the maintainer's description of retail, 2026-12-12). LandSandBoat
+        /// applies only "Others' synthesis and fishing results" itself (<c>CCharEntity::pushPacket</c>) and sends every
+        /// chat line, so the client hides the rest, as retail's does. Your own lines always show: retail printed Gemini's
+        /// own say with Say ON (local LSB, 2026-12-12, <c>24-say-on-own-say-still-printed.png</c>). The battle, spam,
+        /// lot and System Lv. rows are not applied yet (#1195).
+        /// </summary>
+        public static bool HidesOthers(ChatLogChannel channel, uint filter1, uint filter2) => channel switch
+        {
+            ChatLogChannel.Say => (filter1 & (uint)ChatFilter1.Say) != 0,
+            ChatLogChannel.Shout => (filter1 & (uint)ChatFilter1.Shout) != 0,
+            ChatLogChannel.Emote => (filter1 & (uint)ChatFilter1.Emotes) != 0,
+            ChatLogChannel.Yell => (filter2 & (uint)ChatFilter2.Yell) != 0,
+            ChatLogChannel.AssistJ => (filter2 & (uint)ChatFilter2.AssistJ) != 0,
+            ChatLogChannel.AssistE => (filter2 & (uint)ChatFilter2.AssistE) != 0,
+            _ => false,
+        };
+
+        /// <summary>
+        /// The state after Confirm on <paramref name="entry"/>, as the new server words and client mask. Retail's cycles
+        /// (2026-12-09): OFF, ON (and Hold) for rows with a server bit; OFF, Hold for the others; Tell OFF + note, Hold +
+        /// note, OFF, Hold.
+        /// </summary>
+        public static (uint Filter1, uint Filter2, uint ClientMask) NextState(StockUiChatFilterEntry entry, uint filter1, uint filter2, uint clientMask)
+        {
+            var state = entry.StateOf(filter1, filter2, clientMask, 0);
+            void SetServer(bool on)
+            {
+                if (entry.Word == 1) filter1 = on ? filter1 | entry.Bit : filter1 & ~entry.Bit;
+                else if (entry.Word == 2) filter2 = on ? filter2 | entry.Bit : filter2 & ~entry.Bit;
+            }
+            switch (entry.Cycle)
+            {
+                case StockUiChatFilterCycle.OnHoldOff:
+                    if (state == StockUiChatFilterState.Off) SetServer(true);
+                    else if (state == StockUiChatFilterState.On) { SetServer(false); clientMask |= entry.HoldBit; }
+                    else clientMask &= ~entry.HoldBit;
+                    break;
+                case StockUiChatFilterCycle.HoldOff:
+                    clientMask ^= entry.HoldBit;
+                    break;
+                case StockUiChatFilterCycle.HoldAndNote:
+                    // Hold flips every press; the note flips after each Hold, so the four states come round in order.
+                    if (state == StockUiChatFilterState.Hold) clientMask ^= ClientChatTellSoundOff;
+                    clientMask ^= entry.HoldBit;
+                    break;
+                default:
+                    SetServer(state != StockUiChatFilterState.On);
+                    break;
+            }
+            return (filter1, filter2, clientMask);
+        }
 
     }
 }

@@ -4,6 +4,8 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 using Gordian.Core.Resources.Models;
+using Gordian.Core.Resources.Tables;
+using Gordian.Core.World;
 
 namespace Gordian.Engine.Ui
 {
@@ -272,11 +274,28 @@ namespace Gordian.Engine.Ui
         /// The footer: enchanted equipment's charges and delays (<see cref="StockUiItems.UseFooter"/>, full and not worn, so the
         /// countdown shows the use delay after equipping; the
         /// item info window draws the live one, <c>StockUiOpenMenu.DescribedUseFooter</c>), "&lt;Item Level:119&gt;" for an
-        /// item with an item level, else empty.
+        /// item with an item level, a furnishing's storage line (<see cref="FurnitureFooter"/>), else empty.
         /// </summary>
         public static string Footer(ItemRecord record) =>
             StockUiItems.IsUsableEquipment(record) ? StockUiItems.UseFooter(record, record.MaxCharges, null, default, worn: false)
-            : record.ItemLevel > 0 ? string.Create(CultureInfo.InvariantCulture, $"<Item Level:{record.ItemLevel}>") : string.Empty;
+            : record.ItemLevel > 0 ? string.Create(CultureInfo.InvariantCulture, $"<Item Level:{record.ItemLevel}>")
+            : FurnitureFooter(record);
+
+        /// <summary>
+        /// A furnishing's footer (#1150): its element's icon and the Storage slots it gives while placed, "&lt;[earth] STG:1&gt;"
+        /// for the Oak table, as retail draws it right-aligned on the last line of the item box (local LSB, 2026-12-12, Bastok
+        /// Mog House, the moogle's Storage and Layout's Mog Safe list). Furnishings, flowerpots and mannequins (item types 10,
+        /// 12, 14) keep the element in the field equipment uses for its level (<see cref="ItemRecord.FurnitureElement"/>: the
+        /// Oak table 3, the Oak bed 2, the Falsiam vase 4, the Simple bed 5, each LandSandBoat's <c>item_furnishing.element</c>
+        /// less one, so in <see cref="ElementGlyphs"/> order) and the slots in the one equipment uses for its slots
+        /// (<see cref="ItemRecord.FurnitureStorage"/>). Empty for any other item, or one with no element in range.
+        /// </summary>
+        public static string FurnitureFooter(ItemRecord record)
+        {
+            if (record.ItemType is not (MogHouseFurniture.FurnishingItemType or MogHouseFurniture.FlowerpotItemType or MogHouseFurniture.MannequinItemType)
+                || record.FurnitureElement >= ElementGlyphs.Names.Length) return string.Empty;
+            return string.Create(CultureInfo.InvariantCulture, $"<{ElementGlyphs.IconChar(record.FurnitureElement)} STG:{record.FurnitureStorage}>");
+        }
 
         /// <summary>
         /// The description's pages (at least one), every line wrapped to <see cref="TextWidth"/> by <paramref name="measure"/>

@@ -91,6 +91,7 @@ namespace Gordian.App.Tests.Graphics
         /// <summary>
         /// View House (#23, round 1 image-7): a storage's list at the left with the inventory beside it at x 198; Right moves the
         /// cursor to the inventory, which then draws at the right (as the HUD places it) with the storage beside it at the left.
+        /// The item box sits right under both lists from the storage's left edge, whichever side has the cursor (#1150).
         /// </summary>
         [Fact]
         public void RendersViewHouseStorageBesideTheInventory()
@@ -124,6 +125,9 @@ namespace Gordian.App.Tests.Graphics
             // The wardrobe's sword on the left list's first row, the inventory's cap on the right list's.
             Assert.True(screen.HasLightPixel(shot, px + 24, px + 120, py + 6 + 8), "no item on the storage's first row");
             Assert.True(screen.HasLightPixel(shot, px + 182 + 24, px + 182 + 120, py + 6 + 8), "no item on the inventory's first row");
+            // The item box right under the two lists, its left edge on the storage's (#1150): the sword's name on its first line.
+            int boxY = py + (int)(StockUiItemWindow.DescriptionTop - frame.Y);
+            Assert.True(screen.HasLightPixel(shot, px + 51, px + 200, boxY + 4 + 8), "no item description under the lists");
 
             menus.Move(Gordian.Engine.Input.InputAction.MenuRight);
             Assert.True(list.StorageInventorySide);
@@ -131,6 +135,47 @@ namespace Gordian.App.Tests.Graphics
             shot = screen.Render(r => StockUiMenuWindow.Draw(r, screen.Library, screen.Font, list, right, 0, logFont: screen.LogFont, screen: layout), "gpu_viewhouse_inventory.png");
             Assert.True(screen.HasLightPixel(shot, px + 24, px + 120, py + 6 + 8), "no item on the storage's first row (inventory side)");
             Assert.True(screen.HasLightPixel(shot, px + 182 + 24, px + 182 + 120, py + 6 + 8), "no item on the inventory's first row (inventory side)");
+            Assert.True(screen.HasLightPixel(shot, px + 51, px + 200, boxY + 4 + 8), "no item description under the lists (inventory side)");
+        }
+
+        /// <summary>
+        /// A storage only viewed (the Mog Safe outside the Mog House: its list alone) keeps the Items list's place for the item
+        /// box, at the bottom left on the log, not under the list (the maintainer's retail capture, PR #1167 review).
+        /// </summary>
+        [Fact]
+        public void RendersAViewOnlyStoragesItemBoxAtTheBottomLeft()
+        {
+            using var screen = StockUiOffscreen.TryCreate();
+            if (screen == null) return;
+            var inventory = new InventoryState();
+            inventory.SetContainerSizes(ContainerId.Inventory, 80, 80);
+            inventory.SetContainerSizes(ContainerId.MogSafe, 80, 80);
+            inventory.SetItem(ContainerId.MogSafe, 1, 16535, 1, ItemLockFlag.Normal);    // Bronze Sword
+            var menus = new StockUiMenuController
+            {
+                Library = screen.Library,
+                Inventory = inventory,
+                ItemLookup = id => screen.Resources.TryGetItem(id, out var record) ? record : null,
+                InMogHouse = () => false,
+            };
+            Assert.True(menus.Open(StockUiMenuEntries.MainMenuPage2));
+            menus.Top!.SelectedButtonId = 4; // View House
+            menus.Activate();
+            menus.Top!.SelectedButtonId = 1; // Mog Safe
+            menus.Activate();
+            var list = menus.Top!;
+            Assert.Equal(StockUiItemListKind.Storage, list.ItemListKind);
+            Assert.Null(list.StoragePartner);
+            var frame = list.Menu.Frame;
+            var placement = StockUiLayout.Place(frame.Anchor, frame.X, frame.Y, frame.Width, frame.Height, 1, screen.Width, screen.Height);
+            int px = (int)placement.X, py = (int)placement.Y;
+            var layout = new StockUiScreen(screen.Width, screen.Height, null);
+            byte[] shot = screen.Render(r => StockUiMenuWindow.Draw(r, screen.Library, screen.Font, list, placement, 0, logFont: screen.LogFont, screen: layout), "gpu_viewhouse_view_only.png");
+            int boxY = py + (int)(StockUiItemWindow.DescriptionTop - frame.Y);
+            Assert.False(screen.HasLightPixel(shot, px + 51, px + 200, boxY + 4 + 8), "the item box is under the list");
+            float h = StockUiItemInfoWindow.HeightOf(screen.Library, list.ShownDescriptionPage, 1);
+            int bottomTop = (int)StockUiWindowPlacement.TopOnLog(layout, 1, h, 0);
+            Assert.True(screen.HasLightPixel(shot, px + 51, px + 200, bottomTop + 4 + 8), "no item box at the bottom left");
         }
     }
 }

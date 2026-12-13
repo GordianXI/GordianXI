@@ -84,6 +84,36 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
+        /// A Currencies row as the retail client draws it (local LandSandBoat, 2026-12-12, #1149): the 8 x 8 ball <c>frames</c> #35
+        /// (the <c>gauge</c> texture's green and brown ball at 0,8, matched by its pixels) at (4, 5) in the row, the name in the log font from 17 px in, white, pink under the cursor; the
+        /// amount in italics at 7/8 (<c>fontshp</c>, as the level box's), its right edge 16 px in from the window's, grey, a darker pink under the cursor.
+        /// </summary>
+        public static void DrawCurrencyRow(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont, StockUiListRow row,
+            bool selected, StockUiPlacement placement, UiMenuFrame frame, float rowX, float rowY, float rowHeight)
+        {
+            float s = placement.Scale;
+            if (library.TryGetGroup(CurrencyBulletGroup, out var bullets) && CurrencyBulletImage < bullets.Images.Count)
+                renderer.DrawImage(bullets.Images[CurrencyBulletImage], rowX + CurrencyBulletX * s, rowY + CurrencyBulletY * s, s);
+            UiColor? tint = selected ? StockUiProgression.SelectedPink : null;
+            float nameX = rowX + CurrencyNameX * s;
+            if (logFont != null) logFont.Draw(renderer, row.Text, nameX, rowY + CurrencyNameY * s, s, tint ?? CurrencyNameWhite);
+            else renderer.DrawText(font, row.Text, nameX, rowY + (rowHeight - font.LineHeight) * 0.5f * s, s, tint);
+            if (row.Value is not { Length: > 0 } value) return;
+            float vs = s * StockUiPartyWindow.TextScale;
+            float right = placement.X + (frame.Width - CurrencyValueRightPad) * s;
+            renderer.DrawText(font, value, right - font.MeasureWidth(value) * vs, rowY + (rowHeight * s - font.LineHeight * vs) * 0.5f, vs,
+                selected ? CurrencyValuePink : CurrencyValueGrey);
+        }
+
+        private const string CurrencyBulletGroup = "frames";
+        private const int CurrencyBulletImage = 35;
+        private const float CurrencyBulletX = 4, CurrencyBulletY = 5, CurrencyNameX = 17, CurrencyNameY = 0, CurrencyValueRightPad = 16;
+        private static readonly UiColor CurrencyNameWhite = new(0x80, 0x80, 0x80, 0x80);
+
+        /// <summary>The amount's grey (retail 194, 194, 202) and, under the cursor, its darker pink (retail 193, 76, 106).</summary>
+        private static readonly UiColor CurrencyValueGrey = new(0x61, 0x61, 0x65, 0x80), CurrencyValuePink = new(0x61, 0x26, 0x35, 0x80);
+
+        /// <summary>
         /// The help bar's title over a Status list: its window's title (ROM/165/76); "Unity" (title 173) over Unity's windows, whose
         /// headings ("Unity Information") do not fit the title box.
         /// </summary>
@@ -91,7 +121,7 @@ namespace Gordian.App.Graphics
         {
             StockUiProgressionList.UnityInfo or StockUiProgressionList.UnityRanking or StockUiProgressionList.UnityRankingList or StockUiProgressionList.UnityLeaders => "Unity",
             _ when list.IsRoeList => StockUiRecordsOfEminence.HelpTitle,
-            _ => list.StatusWindow is StockUiStatusPage.Currencies or StockUiStatusPage.Currencies2
+            _ => list.IsCurrencyList
                 ? StockUiStatusPages.CurrenciesTitle
                 : StockUiStatusPages.CategoriesTitle,
         };

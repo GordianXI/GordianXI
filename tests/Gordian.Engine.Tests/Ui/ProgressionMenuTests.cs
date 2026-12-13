@@ -396,6 +396,32 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
+        public void Currencies_ListInTheKeyItemsWindow_EightRowsAtItsPlace()
+        {
+            // Retail lists the currencies in evitem, its rows where the DAT puts them (#1149).
+            var h = new Harness();
+            Assert.True(h.Menus.Open(StockUiStatus.CommandMenu));
+            h.Menus.Top!.SelectedButtonId = StockUiStatus.CurrenciesButton;
+            h.Menus.Activate();
+            var list = h.Menus.Top!;
+            Assert.True(list.IsCurrencyList);
+            Assert.Equal(StockUiKeyItems.WindowMenu, list.Name);
+            Assert.Equal(8, list.VisibleRows);
+            Assert.Equal((40, 13, 42, 256), (list.Menu.FindButton(1)!.X, list.Menu.FindButton(1)!.Y, list.Menu.FindButton(2)!.Y, list.Menu.FindButton(1)!.Width));
+            // Down past the eighth row scrolls the list.
+            for (int i = 0; i < 8; i++) h.Menus.Move(InputAction.MenuDown);
+            Assert.Equal(1, list.FirstRow);
+            Assert.Equal(8, list.EntryIndex(list.SelectedButtonId));
+
+            // Job Points keeps its rows 8 px in from the DAT's.
+            h.Menus.CloseTop();
+            h.Menus.Top!.SelectedButtonId = StockUiStatus.JobPointsButton;
+            h.Menus.Activate();
+            Assert.False(h.Menus.Top!.IsCurrencyList);
+            Assert.Equal(StockUiStatusPages.ListRowInset, h.Menus.Top!.Menu.FindButton(1)!.X);
+        }
+
+        [Fact]
         public void JobPoints_AJobListsItsCategories_SpendingAsksThenSends()
         {
             var h = new Harness();
@@ -752,7 +778,23 @@ namespace Gordian.Engine.Tests.Ui
             Window(StockUiStatusPages.AlterEgoMenu, 16, 48, 3, rowWidth: 356),
             Window(StockUiStatusPages.AlterEgoItemMenu, 16, 48, 7, rowWidth: 356),
             Window(StockUiMenuEntries.YesNoMenu, 384, 96, 2, 112, 42),
+            KeyItemsWindow(),
         });
+
+        /// <summary>A stand-in for <c>evitem</c>: eight rows of 256 x 18 at x 40, y 13 + 29 n (the retail DAT's).</summary>
+        private static UiMenuDefinition KeyItemsWindow()
+        {
+            var window = Window(StockUiKeyItems.WindowMenu, 16, 48, 8, 366, 248, rowWidth: 256);
+            return new UiMenuDefinition
+            {
+                Name = window.Name, Frame = window.Frame,
+                Buttons = window.Buttons.Select(b => new UiMenuButton
+                {
+                    ButtonId = b.ButtonId, X = 40, Y = (short)(13 + 29 * (b.ButtonId - 1)), Width = 256, Height = 18,
+                    NavUp = b.NavUp, NavDown = b.NavDown, NavLeft = b.NavLeft, NavRight = b.NavRight,
+                }).ToList(),
+            };
+        }
 
         private sealed class Harness
         {

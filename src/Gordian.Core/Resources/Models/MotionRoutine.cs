@@ -282,8 +282,9 @@ namespace Gordian.Core.Resources.Models
     /// shared <c>ROM/0/0</c> holds (#805: the race base's flute <c>sefl</c>, 21001).
     /// </param>
     /// <param name="TargetStepTicks">As <see cref="MotionRoutineCommand"/>'s: the per-target step inside a block, else 0 (#773).</param>
+    /// <param name="Range">For a sound command, its range in yalms (the <c>f32</c> at +0x14), else 0 (<see cref="RoutineSoundCue.Range"/>).</param>
     public readonly record struct RoutineSoundCommand(byte Op, int StartTick, string Name, int SoundId, int ChoiceGroup, int RangedKind = 0,
-        string Pointer = "", int TargetStepTicks = 0);
+        string Pointer = "", int TargetStepTicks = 0, float Range = 0f);
 
     /// <summary>
     /// A sound a motion routine plays (#41), flattened through the actor's own links: at <see cref="Tick"/>, one of
@@ -300,10 +301,13 @@ namespace Gordian.Core.Resources.Models
     /// are drawn there); with the target sound commands (<see cref="AtTarget"/>) it plays where that pass's target stands
     /// (#875: retail plays Fire IV's <c>gs00</c> sound 3035 at its target, the chant and release at the caster).
     /// <see cref="FadeTicks"/>: for a sound generator's spawn or kill, the generator's particle life in frames, over which
-    /// its sound dies away once killed (#876), else 0.
+    /// its sound dies away once killed (#876), else 0. <see cref="Range"/>: a sound command's range in yalms (the <c>f32</c> at
+    /// +0x14 of ops 0x0A / 0x0B / 0x4A / 0x53 / 0x60), else 0: 60 on most spells' (Cure's <c>0303</c>), 10 on the synthesis
+    /// effects' (#1160), which retail hears only within about 9.4 yalms.
     /// </summary>
     public sealed record RoutineSoundCue(int Tick, IReadOnlyList<int> Choices, byte Op, string TargetRoutine = "", bool Held = false,
-        string Generator = "", string SharedPointer = "", int TargetStepTicks = 0, bool TargetSide = false, int Pass = 0, int FadeTicks = 0)
+        string Generator = "", string SharedPointer = "", int TargetStepTicks = 0, bool TargetSide = false, int Pass = 0, int FadeTicks = 0,
+        float Range = 0f)
     {
         /// <summary>
         /// Whether the sound plays at the action's target: a target-side sound generator, or sound command 0x0B (at the

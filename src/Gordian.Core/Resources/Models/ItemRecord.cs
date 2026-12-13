@@ -69,6 +69,12 @@ namespace Gordian.Core.Resources.Models
         /// <summary>A furnishing's Storage slots while placed on the first floor: the field equipment uses for its slots (retail item DAT +0x12; Jeunoan Armoire 30, as LandSandBoat's table).</summary>
         public int FurnitureStorage => EquipSlotsMask;
 
+        /// <summary>
+        /// A furnishing's element (0 Fire ... 7 Dark, the order of <c>ElementGlyphs</c>): the field equipment uses for its level
+        /// (retail item DAT +0x10; the Oak table 3, Earth, where LandSandBoat's <c>item_furnishing.element</c> is 4; #1150).
+        /// </summary>
+        public int FurnitureElement => Level;
+
         public bool CanEquipSlot(int slotIndex) => (EquipSlotsMask & (1 << slotIndex)) != 0;
         public bool CanEquipJob(int jobIndex) => (JobsMask & (1 << jobIndex)) != 0;
         public bool CanEquipRace(int raceIndex) => (RacesMask & (1 << raceIndex)) != 0;

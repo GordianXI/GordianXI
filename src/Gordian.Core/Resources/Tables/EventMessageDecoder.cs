@@ -319,6 +319,12 @@ namespace Gordian.Core.Resources.Tables
                         segments.Add(new EventMessageSegment(EventMessageSegmentKind.Number, Argument: ArgumentAt(raw, i + 1), Code: 0x12));
                         i += 2;
                         break;
+                    case 0x14:
+                        // Number parameter n as a time (xi-tools TIME): the basic-message table's recast lines (file 7027
+                        // messages 200 / 202: "Time left: ({14 00})", the seconds left; retail "Time left: (0:03:25)").
+                        segments.Add(new EventMessageSegment(EventMessageSegmentKind.Number, Argument: ArgumentAt(raw, i + 1), Code: 0x14));
+                        i += 2;
+                        break;
                     case 0x05:
                     case 0x10:
                     case 0x11:

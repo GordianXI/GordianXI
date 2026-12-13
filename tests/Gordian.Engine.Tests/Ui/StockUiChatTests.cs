@@ -386,15 +386,59 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
-        public void Chat_AppliesTheClientChatFilters()
+        public void Chat_ShowsPartyAndTells_WhateverTheirFilterRows()
         {
-            var chat = new StockUiChat { ClientChatFilters = () => StockUiConfigPages.ClientChatFilterParty };
-            chat.OnChatMessage(new ChatMessage(ChatMessageType.Party, "Cybin", "hidden", 0, false, 0, 0, DateTime.UtcNow, false));
+            // Retail's Party and Tell rows cycle OFF / Hold, never ON (#24): nothing on the client hides them.
+            var chat = new StockUiChat();
+            chat.OnChatMessage(new ChatMessage(ChatMessageType.Party, "Cybin", "party", 0, false, 0, 0, DateTime.UtcNow, false));
             chat.OnChatMessage(new ChatMessage(ChatMessageType.Tell, "Cybin", "shown", 0, false, 0, 0, DateTime.UtcNow, false));
-            Assert.Equal(new[] { "Cybin>> shown" }, Texts(chat.Log, 1));
+            Assert.Equal(2, Texts(chat.Log, 1).Count());
+            Assert.Equal("Cybin>> shown", Texts(chat.Log, 1).Last());
             // A tell makes its sender the Tell mode's recipient.
             Assert.Equal("Cybin", chat.Input.TellTarget);
         }
+
+        [Fact]
+        public void Chat_HidesOthersLinesOnAnOnRow_ButNotYourOwn()
+        {
+            // ON means the filter is active: other people's lines on that channel are hidden; your own still print
+            // (retail, Say ON, local LSB 2026-12-12). Rows that are OFF show everything.
+            var settings = new StockUiSettings();
+            settings.ApplyServer(false, false, 0,
+                (uint)(ChatFilter1.Say | ChatFilter1.Shout | ChatFilter1.Emotes), (uint)(ChatFilter2.Yell | ChatFilter2.AssistE));
+            var chat = new StockUiChat { CharacterName = () => "Gordian", Settings = () => settings };
+            ChatMessage From(ChatMessageType type, string sender, string text) =>
+                new(type, sender, text, 0, false, 0, 0, DateTime.UtcNow, false);
+
+            chat.OnChatMessage(From(ChatMessageType.Say, "Cybin", "hidden say"));
+            chat.OnChatMessage(From(ChatMessageType.Shout, "Cybin", "hidden shout"));
+            chat.OnChatMessage(From(ChatMessageType.Yell, "Cybin", "hidden yell"));
+            chat.OnChatMessage(From(ChatMessageType.Emotion, "Cybin", "hidden emote"));
+            chat.OnChatMessage(From(ChatMessageType.NaAssist, "Cybin", "hidden assist"));
+            chat.OnChatMessage(From(ChatMessageType.JpAssist, "Cybin", "assist j"));
+            chat.OnChatMessage(From(ChatMessageType.Say, "gordian", "own say"));
+            chat.OnChatMessage(From(ChatMessageType.Party, "Cybin", "party"));
+
+            var texts = Texts(chat.Log, 1).ToList();
+            Assert.DoesNotContain(texts, t => t.Contains("hidden"));
+            Assert.Contains(texts, t => t.Contains("assist j"));
+            Assert.Contains(texts, t => t.Contains("own say"));
+            Assert.Contains(texts, t => t.Contains("party"));
+        }
+
+        [Theory]
+        [InlineData(ChatLogChannel.Say, (uint)ChatFilter1.Say, 0u, true)]
+        [InlineData(ChatLogChannel.Shout, (uint)ChatFilter1.Shout, 0u, true)]
+        [InlineData(ChatLogChannel.Emote, (uint)ChatFilter1.Emotes, 0u, true)]
+        [InlineData(ChatLogChannel.Yell, 0u, (uint)ChatFilter2.Yell, true)]
+        [InlineData(ChatLogChannel.AssistJ, 0u, (uint)ChatFilter2.AssistJ, true)]
+        [InlineData(ChatLogChannel.AssistE, 0u, (uint)ChatFilter2.AssistE, true)]
+        [InlineData(ChatLogChannel.Say, 0u, 0u, false)]
+        [InlineData(ChatLogChannel.Tell, 0xFFFFFFFFu, 0xFFFFFFFFu, false)]
+        [InlineData(ChatLogChannel.Party, 0xFFFFFFFFu, 0xFFFFFFFFu, false)]
+        [InlineData(ChatLogChannel.Linkshell, 0xFFFFFFFFu, 0xFFFFFFFFu, false)]
+        public void HidesOthers_FollowsTheRowsServerBit(ChatLogChannel channel, uint filter1, uint filter2, bool hidden) =>
+            Assert.Equal(hidden, StockUiConfigPages.HidesOthers(channel, filter1, filter2));
 
         [Fact]
         public async Task Chat_SendsThroughTheDispatcherAndEchoes()

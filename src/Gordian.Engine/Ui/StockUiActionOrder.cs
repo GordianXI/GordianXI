@@ -1,4 +1,4 @@
-// src/Gordian.Engine/Ui/StockUiSpellOrder.cs
+// src/Gordian.Engine/Ui/StockUiActionOrder.cs
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -10,33 +10,43 @@ using Gordian.Core.Diagnostics;
 
 namespace Gordian.Engine.Ui
 {
-    /// <summary>A spell in <see cref="StockUiSpellOrder"/>: its id and its magic type (the spell kind, 1-8).</summary>
-    public readonly record struct StockUiSpellOrderEntry(ushort Id, int Kind)
+    /// <summary>
+    /// An action in <see cref="StockUiActionOrder"/>: its id and its group, a spell's magic type (the spell kind, 1-8), or
+    /// <see cref="StockUiActionOrder.SingleKind"/> in a list with no groups (job abilities, weapon skills, mounts).
+    /// </summary>
+    public readonly record struct StockUiActionOrderEntry(ushort Id, int Kind)
     {
-        /// <summary>Where Auto puts the spell: grouped by magic type, then by spell id.</summary>
-        public static int CompareAuto(StockUiSpellOrderEntry a, StockUiSpellOrderEntry b) =>
+        /// <summary>Where Auto puts the action: grouped by magic type, then by id.</summary>
+        public static int CompareAuto(StockUiActionOrderEntry a, StockUiActionOrderEntry b) =>
             a.Kind != b.Kind ? a.Kind.CompareTo(b.Kind) : a.Id.CompareTo(b.Id);
     }
 
     /// <summary>
-    /// The character's one spell order (#897): every spell list, the main menu's and the command menu's alike, is a view of
-    /// it, filtered to the list's magic type (or unfiltered, the command menu's list of all magic).
+    /// A character's Manual order of one kind of action list. The spell order (#897) is one for every spell list, the main
+    /// menu's and the command menu's alike: each is a view of it, filtered to the list's magic type (or unfiltered, the
+    /// command menu's list of all magic). Job Abil., Weapon Skl. and Mount keep one each (#1071), whose entries are all
+    /// <see cref="SingleKind"/>: a job's list, or the command menu's list of what you can use now, is a view of it too.
     /// <list type="bullet">
     /// <item><b>Auto</b> (no order kept): grouped by magic type, then by spell id, even where ids interleave across types.</item>
     /// <item><b>Manual</b> in a list (<see cref="Reorder"/>) writes the list's new order into the places its spells held in the
     /// whole order, so a type's list moves only that type's spells, and the list of all magic can interleave types.</item>
     /// <item><b>Auto</b> in a type's list (<see cref="ResetKind"/>) puts only that type back; in the list of all magic, everything.</item>
-    /// <item>A spell the order does not hold yet (newly learned, or never shown since the order was made) takes its Auto place:
-    /// right after the spell of its type with the next lower id, else right before the one with the next higher id, else after
-    /// the last spell of a lower type.</item>
+    /// <item>Job Abil., Weapon Skl. and Mount have no Auto (their Options window, <c>abisortw</c>, holds only Manual), so
+    /// their orders are never reset.</item>
+    /// <item>An action the order does not hold yet (newly learned, or never shown since the order was made) takes its Auto place:
+    /// right after the action of its type with the next lower id, else right before the one with the next higher id, else after
+    /// the last action of a lower type.</item>
     /// </list>
-    /// Retail keeps its sort orders in the character's <c>USER</c> folder (likely <c>mix.dat</c>, not decoded: #24), so the
-    /// order is kept in GordianXI's own per-character file (<see cref="ConfigFile"/>); nothing is sent to the server.
+    /// Retail keeps its sort orders in the character's <c>USER</c> folder (likely <c>mix.dat</c>, not decoded: #24), so each
+    /// order is kept in GordianXI's own per-character file (<see cref="Files"/>); nothing is sent to the server.
     /// </summary>
-    public sealed class StockUiSpellOrder
+    public sealed class StockUiActionOrder
     {
+        /// <summary>The group of every entry in a list with no groups (job abilities, weapon skills, mounts).</summary>
+        public const int SingleKind = 1;
+
         private readonly object _sync = new();
-        private List<StockUiSpellOrderEntry> _sequence = new();
+        private List<StockUiActionOrderEntry> _sequence = new();
 
         /// <summary>Raised after a Manual move or an Auto reset changed the order (the store saves it).</summary>
         public event Action? Changed;
@@ -48,24 +58,24 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>The kept order (empty in Auto).</summary>
-        public IReadOnlyList<StockUiSpellOrderEntry> Sequence
+        public IReadOnlyList<StockUiActionOrderEntry> Sequence
         {
             get { lock (_sync) return _sequence.ToArray(); }
         }
 
         /// <summary>Returns <paramref name="rows"/> in the order: the kept one with the rows it lacks in their Auto places.</summary>
-        public List<T> Arrange<T>(IReadOnlyList<T> rows, Func<T, StockUiSpellOrderEntry> entry)
+        public List<T> Arrange<T>(IReadOnlyList<T> rows, Func<T, StockUiActionOrderEntry> entry)
         {
-            var entries = new List<StockUiSpellOrderEntry>(rows.Count);
+            var entries = new List<StockUiActionOrderEntry>(rows.Count);
             foreach (var row in rows) entries.Add(entry(row));
-            List<StockUiSpellOrderEntry> merged;
+            List<StockUiActionOrderEntry> merged;
             lock (_sync)
             {
                 if (_sequence.Count == 0)
                 {
                     // Auto: no insertion walk (the lists refresh with every change of MP or recast).
                     merged = entries.ToList();
-                    merged.Sort(StockUiSpellOrderEntry.CompareAuto);
+                    merged.Sort(StockUiActionOrderEntry.CompareAuto);
                 }
                 else
                 {
@@ -84,10 +94,10 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// Manual: a list now shows <paramref name="shown"/> in this order. Its spells take the places they held in the whole
-        /// order, in the new order; every other spell keeps its place.
+        /// Manual: a list now shows <paramref name="shown"/> in this order. Its actions take the places they held in the whole
+        /// order, in the new order; every other action keeps its place.
         /// </summary>
-        public void Reorder(IReadOnlyList<StockUiSpellOrderEntry> shown)
+        public void Reorder(IReadOnlyList<StockUiActionOrderEntry> shown)
         {
             lock (_sync)
             {
@@ -108,23 +118,23 @@ namespace Gordian.Engine.Ui
         {
             lock (_sync)
             {
-                if (kind == 0) _sequence = new List<StockUiSpellOrderEntry>();
+                if (kind == 0) _sequence = new List<StockUiActionOrderEntry>();
                 else _sequence = _sequence.Where(e => e.Kind != kind).ToList();
             }
             Changed?.Invoke();
         }
 
         /// <summary>The kept order with <paramref name="entries"/> it lacks inserted at their Auto places (a new list).</summary>
-        internal static List<StockUiSpellOrderEntry> Merge(IReadOnlyList<StockUiSpellOrderEntry> sequence, IReadOnlyList<StockUiSpellOrderEntry> entries)
+        internal static List<StockUiActionOrderEntry> Merge(IReadOnlyList<StockUiActionOrderEntry> sequence, IReadOnlyList<StockUiActionOrderEntry> entries)
         {
-            var merged = new List<StockUiSpellOrderEntry>(sequence.Count + entries.Count);
+            var merged = new List<StockUiActionOrderEntry>(sequence.Count + entries.Count);
             var held = new HashSet<ushort>();
             foreach (var e in sequence)
             {
                 if (held.Add(e.Id)) merged.Add(e);
             }
             var missing = entries.Where(e => !held.Contains(e.Id)).Distinct().ToList();
-            missing.Sort(StockUiSpellOrderEntry.CompareAuto);
+            missing.Sort(StockUiActionOrderEntry.CompareAuto);
             foreach (var e in missing)
             {
                 if (!held.Add(e.Id)) continue;
@@ -133,7 +143,7 @@ namespace Gordian.Engine.Ui
             return merged;
         }
 
-        private static int AutoPlace(List<StockUiSpellOrderEntry> merged, StockUiSpellOrderEntry entry)
+        private static int AutoPlace(List<StockUiActionOrderEntry> merged, StockUiActionOrderEntry entry)
         {
             int below = -1, above = -1, lastLowerKind = -1;
             for (int i = 0; i < merged.Count; i++)
@@ -158,12 +168,24 @@ namespace Gordian.Engine.Ui
 
         private sealed class Document
         {
-            /// <summary>The kept order, as [spell id, magic type] pairs; empty or missing in Auto.</summary>
+            /// <summary>
+            /// The kept order, as [id, group] pairs; empty or missing in Auto. Named for the spell order, the first kept
+            /// (#897), so its files still load.
+            /// </summary>
             public List<int[]>? Spells { get; set; }
         }
 
-        /// <summary>The file in the character's <see cref="CharacterConfigStorage"/> folder (no older build kept one).</summary>
-        public static readonly CharacterConfigFile ConfigFile = new("spell_order.json", "spell_order");
+        /// <summary>
+        /// The lists with a Manual order, each with its file in the character's <see cref="CharacterConfigStorage"/> folder (no
+        /// older build kept one): the lists whose Options window has Manual (<see cref="StockUiActionMenu.HasOptions"/>).
+        /// </summary>
+        public static readonly IReadOnlyDictionary<StockUiActionList, CharacterConfigFile> Files = new Dictionary<StockUiActionList, CharacterConfigFile>
+        {
+            [StockUiActionList.Spells] = new("spell_order.json", "spell_order"),
+            [StockUiActionList.JobAbilities] = new("job_ability_order.json", "job_ability_order"),
+            [StockUiActionList.WeaponSkills] = new("weapon_skill_order.json", "weapon_skill_order"),
+            [StockUiActionList.Mounts] = new("mount_order.json", "mount_order"),
+        };
 
         private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = false };
 
@@ -176,26 +198,26 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>Loads the order, or Auto when the file is missing or unreadable (an unreadable file is kept as <c>.bad</c>).</summary>
-        public static StockUiSpellOrder LoadOrDefault(string path)
+        public static StockUiActionOrder LoadOrDefault(string path)
         {
-            var order = new StockUiSpellOrder();
+            var order = new StockUiActionOrder();
             if (!File.Exists(path)) return order;
             try
             {
                 var document = JsonSerializer.Deserialize<Document>(File.ReadAllText(path), JsonOptions);
-                var entries = new List<StockUiSpellOrderEntry>();
+                var entries = new List<StockUiActionOrderEntry>();
                 foreach (var pair in document?.Spells ?? new List<int[]>())
                 {
-                    if (pair is [var id, var kind] && id is >= 0 and <= ushort.MaxValue && kind > 0) entries.Add(new StockUiSpellOrderEntry((ushort)id, kind));
+                    if (pair is [var id, var kind] && id is >= 0 and <= ushort.MaxValue && kind > 0) entries.Add(new StockUiActionOrderEntry((ushort)id, kind));
                 }
-                order._sequence = Merge(entries, Array.Empty<StockUiSpellOrderEntry>()); // drops repeats
+                order._sequence = Merge(entries, Array.Empty<StockUiActionOrderEntry>()); // drops repeats
             }
             catch (Exception ex)
             {
                 string aside = path + ".bad";
                 try { File.Copy(path, aside, overwrite: true); }
                 catch (Exception copyEx) { GordianLog.Debug(LogCategories.Ui, $"Could not keep '{path}' as '{aside}': {copyEx.Message}"); }
-                GordianLog.Warn(LogCategories.Ui, $"Failed to load the spell order '{path}': {ex.Message}. Using Auto.");
+                GordianLog.Warn(LogCategories.Ui, $"Failed to load the sort order '{path}': {ex.Message}. Using Auto.");
             }
             return order;
         }
@@ -203,18 +225,18 @@ namespace Gordian.Engine.Ui
         #endregion
     }
 
-    /// <summary>One shared <see cref="StockUiSpellOrder"/> per character, loaded on first use and saved whenever it changes.</summary>
-    public static class StockUiSpellOrderStore
+    /// <summary>One shared <see cref="StockUiActionOrder"/> per character and file, loaded on first use and saved whenever it changes.</summary>
+    public static class StockUiActionOrderStore
     {
-        private static readonly ConcurrentDictionary<string, StockUiSpellOrder> Orders = new(StringComparer.OrdinalIgnoreCase);
+        private static readonly ConcurrentDictionary<string, StockUiActionOrder> Orders = new(StringComparer.OrdinalIgnoreCase);
 
-        /// <summary>The spell order of the character <paramref name="key"/> names.</summary>
-        public static StockUiSpellOrder GetForCharacter(CharacterFolderKey key)
+        /// <summary>The order kept in <paramref name="file"/> (one of <see cref="StockUiActionOrder.Files"/>) of the character <paramref name="key"/> names.</summary>
+        public static StockUiActionOrder GetForCharacter(CharacterFolderKey key, CharacterConfigFile file)
         {
-            return Orders.GetOrAdd(CharacterConfigStorage.GetDirectory(key), _ =>
+            return Orders.GetOrAdd(Path.Combine(CharacterConfigStorage.GetDirectory(key), file.FileName), _ =>
             {
-                string path = CharacterConfigStorage.Resolve(StockUiSpellOrder.ConfigFile, key);
-                var order = StockUiSpellOrder.LoadOrDefault(path);
+                string path = CharacterConfigStorage.Resolve(file, key);
+                var order = StockUiActionOrder.LoadOrDefault(path);
                 object saveSync = new();
                 order.Changed += () =>
                 {
@@ -224,7 +246,7 @@ namespace Gordian.Engine.Ui
                     }
                     catch (Exception ex)
                     {
-                        GordianLog.Warn(LogCategories.Ui, $"Could not save the spell order '{path}': {ex.Message}");
+                        GordianLog.Warn(LogCategories.Ui, $"Could not save the sort order '{path}': {ex.Message}");
                     }
                 };
                 return order;

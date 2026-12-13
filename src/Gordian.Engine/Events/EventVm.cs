@@ -357,6 +357,49 @@ namespace Gordian.Engine.Events
         }
 
         /// <summary>
+        /// 0x7E <c>CodeCHOCOBO</c>: seats the actor at +2 on a mount for the event or takes it off (XiEvents OpCodes/0x007E,
+        /// #1034). Sub 1 seats it on a chocobo (retail <c>StatusEvent</c> 5), sub 7 on the mount whose client id is the work
+        /// value at +6 (<c>StatusEvent</c> 85, <c>MountId</c> = id + 1); subs 0, 5 and 8 clear the event's status, which
+        /// gives the actor back the server's mount, or none. Sub 2 waits until the mount is attached; GordianXI loads it when
+        /// it is drawn, so it passes. Subs 3 and 6 seat it on a chocobo of a colour and parts from work values whose order
+        /// is not known and are stepped over; sub 4 does nothing in retail either. With the actor in the zone, every sub
+        /// yields a frame; an actor that is not is passed over.
+        /// </summary>
+        private void ExecChocobo()
+        {
+            int length = EventOpcodeTable.GetLength(_code, _pc);
+            if (length <= 0)
+            {
+                // Retail gives an unknown sub no length and would run it forever; end it now.
+                _host.OnSkippedOpcode(0x7E, _pc);
+                EndRequest();
+                return;
+            }
+            byte sub = Code8(1);
+            uint actor = TaskActor(Code32(2));
+            if (actor != uint.MaxValue)
+            {
+                switch (sub)
+                {
+                    case 0 or 5 or 8:
+                        _host.SetEntityMount(actor, null);
+                        break;
+                    case 1:
+                        _host.SetEntityMount(actor, new MountAppearance(MountKind.Chocobo, 0));
+                        break;
+                    case 7:
+                        _host.SetEntityMount(actor, MountAppearance.FromWire(MountAppearance.StatusMount, (byte)(GetWork(6) + 1)));
+                        break;
+                    case 3 or 6:
+                        _host.OnSkippedOpcode(0x7E, _pc);
+                        break;
+                }
+                _retFlag = true;
+            }
+            _pc += length;
+        }
+
+        /// <summary>
         /// 0xB6: changes the look of the event's own entity for the event (XiEvents OpCodes/0x00B6, #704). Sub 0x01 sets
         /// its race, 0x00 and 0x02-0x0A one look field (0x00 and 0x02 both the hair, then head to ranged), 0x0B the race
         /// and the fields hair to sub from nine work values, 0x0F its model size (the value / 100), 0x0D / 0x0E a chocobo's
@@ -1623,6 +1666,9 @@ namespace Gordian.Engine.Events
                     return;
                 case 0xB6:
                     ExecLook();
+                    return;
+                case 0x7E:
+                    ExecChocobo();
                     return;
                 case 0x4C:
                 case 0x4D:

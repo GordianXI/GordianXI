@@ -33,7 +33,7 @@ namespace Gordian.Engine.Tests.Ui
             var rows = StockUiStatusPages.CurrencyListRows(false, points, id => "name " + id);
             int sparks = StockUiStatusPages.Currencies1.ToList().FindIndex(r => r.Kind == (int)Currency1Kind.SparksOfEminence);
             Assert.Equal("name 178", rows[sparks].Text);
-            Assert.Equal("99,999", rows[sparks].Value);
+            Assert.Equal("99999", rows[sparks].Value); // no commas, as retail (#1149)
             Assert.Equal(sparks + 1, rows[sparks].ButtonId);
             Assert.Equal(722, StockUiStatusPages.CurrencyHelpIds(false)[0]);
             Assert.Equal(777, StockUiStatusPages.CurrencyHelpIds(true)[0]);
@@ -164,10 +164,13 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
-        public void PlayTime_DaysHoursMinutesSeconds()
+        public void PlayTime_ReadsAsRetail_DaysOnlyWhenThereAreSome()
         {
-            Assert.Equal("Total play time: 0 days, 0 hours, 0 minutes and 0 seconds.", StockUiStatusPages.PlayTimeText(0));
-            Assert.Equal("Total play time: 12 days, 1 hour, 2 minutes and 3 seconds.", StockUiStatusPages.PlayTimeText(12 * 86400 + 3600 + 123));
+            // Retail client on local LandSandBoat, 2026-12-12 (#1149).
+            Assert.Equal("Total time played is: 0 hours, 25 minutes and 44 seconds.", StockUiStatusPages.PlayTimeText(25 * 60 + 44));
+            Assert.Equal("Total time played is: 1 day, 1 hour, 1 minute and 28 seconds.", StockUiStatusPages.PlayTimeText(86400 + 3600 + 88));
+            Assert.Equal("Total time played is: 0 hours, 0 minutes and 0 seconds.", StockUiStatusPages.PlayTimeText(0));
+            Assert.Equal("Total time played is: 12 days, 1 hour, 2 minutes and 3 seconds.", StockUiStatusPages.PlayTimeText(12 * 86400 + 3600 + 123));
             Assert.Equal("Play time is not known yet.", StockUiStatusPages.PlayTimeText(null));
         }
 

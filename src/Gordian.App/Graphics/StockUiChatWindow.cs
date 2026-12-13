@@ -286,10 +286,14 @@ namespace Gordian.App.Graphics
                     }
                     continue;
                 }
-                x = logFont.Draw(renderer, span, x, y, s, piece.Run?.Color ?? lineColor, blend: UiBlendMode.Add);
+                x = logFont.Draw(renderer, span, x, y, s, piece.Run is { } run ? RunColor(run, settings) ?? lineColor : lineColor, blend: UiBlendMode.Add);
             }
             return x;
         }
+
+        /// <summary>A run's colour: its Font Colors row as the player has set it (a <c>1F c</c> code, #814), else its own, else null.</summary>
+        public static UiColor? RunColor(ChatLogRun run, StockUiSettings? settings) =>
+            run.FontColor is { } id && settings != null ? settings.GetFontColor(id).ToUiColor() : run.Color;
 
         /// <summary>The full-screen log's window (16,48, 366 x 384 authored, no title; its button 1 at (3,3) 64 x 16 is the selected tab's place).</summary>
         public const string FullLogMenu = "fulllog";
@@ -578,15 +582,18 @@ namespace Gordian.App.Graphics
         /// <summary>
         /// Draws the auto-translate menu (<see cref="CompletionMenu"/>) with its text <paramref name="anchorX"/> (screen px,
         /// where the completed word starts) and its bottom just above <paramref name="lineTop"/>, kept left of <paramref name="rightLimit"/>.
+        /// With <paramref name="lineBottom"/> (the macro editor, #388), a menu with no room above the line goes just below it
+        /// instead (PROVISIONAL: retail's macro editor menu is not captured).
         /// </summary>
         public static void DrawCompletion(StockUiRenderer renderer, UiResourceLibrary library, StockUiLogFont logFont,
-            StockUiChatInput.CompletionView view, float anchorX, float lineTop, float rightLimit, float s)
+            StockUiChatInput.CompletionView view, float anchorX, float lineTop, float rightLimit, float s, float? lineBottom = null)
         {
             if (!library.TryGetMenu(CompletionMenu, out var menu)) return;
             var layout = LayoutCompletion(view, logFont.GetAdvance);
             float height = menu.Frame.Height;
             float x = Math.Max(0, Math.Min(anchorX - CompletionTextLeft * s, rightLimit - layout.Width * s));
-            float y = Math.Max(0, lineTop - (height + CompletionLineGap) * s);
+            float y = lineTop - (height + CompletionLineGap) * s;
+            y = y < 0 && lineBottom is float below ? below + CompletionLineGap * s : Math.Max(0, y);
             renderer.DrawMenu(menu, new StockUiPlacement(x, y, s, false), includeButtons: false, frameWidth: layout.Width,
                 frameHeight: height, opaqueBody: true);
 

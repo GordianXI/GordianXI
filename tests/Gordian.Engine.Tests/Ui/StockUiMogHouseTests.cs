@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 using System.Threading.Tasks;
 using Gordian.Core.Network.Packets;
 using Gordian.Core.Resources.Models;
@@ -313,6 +314,8 @@ namespace Gordian.Engine.Tests.Ui
             h.Choose(3); // Layout
             Assert.Equal(StockUiMogHouse.SafeMenu, h.Menus.Top!.Name);
             h.Choose(1); // Mog Safe
+            // The safe's list stands alone: the Mog Safe picker and the piece's menu closed as it opened (retail, #1150).
+            Assert.True(Assert.Single(h.Menus.OpenMenus).IsItemList);
             h.Pick(OakBed);
             Assert.Empty(h.Menus.OpenMenus);
             Assert.Equal(OakBed, layout.Held?.ItemId);
@@ -677,9 +680,98 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(new ushort[] { SimpleBed, HumeMannequin, OakBed }, rows.Select(r => r.ItemId).OrderBy(i => i == SimpleBed ? 0 : i == HumeMannequin ? 1 : 2));
             Assert.True(rows.Single(r => r.ItemId == SimpleBed).Equipped);
             Assert.False(rows.Single(r => r.ItemId == OakBed).Equipped);
+            // Cancel goes back to the grid, the Layout still on (retail, #1150).
+            h.Menus.CloseTop();
+            Assert.Empty(h.Menus.OpenMenus);
+            Assert.True(layout.Active);
+            h.Menus.ConfirmLayoutCell();
+            h.Choose(3);
+            h.Choose(1);
             h.Pick(SimpleBed);
             Assert.Equal(SimpleBed, layout.Held?.ItemId);
             Assert.Equal((2, 16), (layout.HeldX, layout.HeldZ));
+        }
+
+        [Fact]
+        public void SafeList_ANewPieceStartsWithItsMiddleOnTheCursorPiecesCorner()
+        {
+            var h = new Harness();
+            h.Moogle(5);
+            var layout = h.Menus.MogHouseLayout;
+            Assert.Equal(SimpleBed, layout.Selected?.ItemId); // at (2, 16)
+            h.Menus.ConfirmLayoutCell();
+            h.Choose(3);
+            h.Choose(1);
+            h.Pick(OakBed); // 4 x 6: its middle on (2, 16)
+            Assert.Equal((0, 13), (layout.HeldX, layout.HeldZ));
+        }
+
+        /// <summary>Retail's starts (local LSB, 2026-12-12, #1152): an Oak Table in an empty room, then a Falsiam Vase beside it.</summary>
+        [Fact]
+        public void HoldNew_StartsAtTheRoomsMiddle_OrAtTheCursorPiecesCorner_RoundedDown()
+        {
+            const ushort falsiamVase = 126;
+            var layout = new MogHouseLayoutState { Active = true };
+            layout.InfoOf = id => id == falsiamVase ? new FurnitureInfo(FurnitureFlags.Floor, 2, 2, 50) : Furniture.TryGetValue(id, out var info) ? info : null;
+            var table = new FurniturePlacement(ContainerId.MogSafe, 1, OakTable, false, false, 0, 0, 0, 0);
+            var vase = new FurniturePlacement(ContainerId.MogSafe, 2, falsiamVase, false, false, 0, 0, 0, 0);
+            layout.SetPieces(new List<FurniturePlacement> { table, vase });
+
+            layout.HoldNew(table);
+            Assert.Equal((8, 10), (layout.HeldX, layout.HeldZ)); // on the rug: refused until moved
+            Assert.False(layout.CanPlaceHeld());
+
+            layout.SetPieces(new List<FurniturePlacement> { table with { Installed = true, X = 3, Z = 11 }, vase });
+            layout.Held = null;
+            layout.SelectFirst();
+            layout.HoldNew(vase);
+            Assert.Equal((2, 10), (layout.HeldX, layout.HeldZ));
+
+            // On the second floor the middle is row 13; a piece too close to an edge stays on the grid.
+            layout.SetPieces(new List<FurniturePlacement> { table, vase });
+            layout.SecondFloor = true;
+            layout.SelectFirst();
+            layout.HoldNew(table);
+            Assert.Equal((8, 11), (layout.HeldX, layout.HeldZ));
+            layout.SetPieces(new List<FurniturePlacement> { table with { Installed = true, SecondFloor = true }, vase });
+            layout.SelectFirst();
+            layout.HoldNew(vase);
+            Assert.Equal((0, 0), (layout.HeldX, layout.HeldZ));
+        }
+
+        /// <summary>Retail keeps the piece in hand in the middle of the screen, easing each step at 10.5 per second (#1152).</summary>
+        [Fact]
+        public void Camera_FollowsThePieceInHand_ElseTheCursor_ElseTheRoomsMiddle()
+        {
+            var h = new Harness();
+            var layout = h.Menus.MogHouseLayout;
+            var camera = new MogHouseLayoutCamera();
+            h.Moogle(5);
+            camera.Update(layout, 1f);
+            var bed = layout.CenterOf(layout.Selected!.Value)!.Value;
+            Assert.Equal(new Vector2(bed.X, bed.Z), Focus(), new Vector2Comparer());
+
+            h.Menus.ConfirmLayoutCell();
+            h.Choose(1); // Rearrange
+            h.Menus.MoveLayoutCursor(1, 0);
+            var held = layout.HeldTransform()!.Value.Translation;
+            camera.Update(layout, 1f / 30f);
+            float left = Math.Abs(held.X - Focus().X) / MogHouseFurniture.CellSize;
+            Assert.InRange(left, 0.69f, 0.72f); // a 30 fps frame leaves 0.705 of the step
+            camera.Update(layout, 2f);
+            Assert.Equal(new Vector2(held.X, held.Z), Focus(), new Vector2Comparer());
+
+            Vector2 Focus()
+            {
+                var (_, target, _) = camera.View(Vector3.Zero, Vector3.Zero);
+                return new Vector2(target.X, target.Z);
+            }
+        }
+
+        private sealed class Vector2Comparer : IEqualityComparer<Vector2>
+        {
+            public bool Equals(Vector2 a, Vector2 b) => Vector2.Distance(a, b) < 1e-3f;
+            public int GetHashCode(Vector2 v) => 0;
         }
 
         [Fact]

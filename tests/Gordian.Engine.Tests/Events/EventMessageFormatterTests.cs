@@ -311,5 +311,26 @@ namespace Gordian.Engine.Tests.Events
         [InlineData(300, "300 gil")]
         public void FormatNumber_GilCode_SeparatesThousands(int value, string text) =>
             Assert.Equal(text, EventMessageFormatter.FormatNumber(0xB4, value));
+
+        /// <summary>
+        /// The time code 0x14 (xi-tools TIME): seconds as H:MM:SS with the hours unpadded, as retail's recast line "Time left:
+        /// (0:03:25)" for 205 s (local LSB 2026-12-11, #1119).
+        /// </summary>
+        [Theory]
+        [InlineData(205, "0:03:25")]
+        [InlineData(0, "0:00:00")]
+        [InlineData(4271, "1:11:11")]
+        [InlineData(-5, "0:00:00")]
+        public void FormatNumber_TimeCode_PrintsHoursMinutesSeconds(int seconds, string text) =>
+            Assert.Equal(text, EventMessageFormatter.FormatNumber(0x14, seconds));
+
+        [Fact]
+        public void FormatLines_TimeCodeFillsTheRecastLine()
+        {
+            // The retail message 202's layout: full-width parentheses (Shift-JIS 81 69 / 81 6A, the opening one read as " (").
+            var raw = Ascii("Time left:").Concat(new byte[] { 0x81, 0x69, 0x14, 0x00, 0x81, 0x6A }).ToArray();
+            var lines = EventMessageFormatter.FormatLines(EventMessageDecoder.Decode(raw), new SimpleMessageContext(new[] { 205 }, "", ""));
+            Assert.Equal(new[] { "Time left: (0:03:25)" }, lines);
+        }
     }
 }

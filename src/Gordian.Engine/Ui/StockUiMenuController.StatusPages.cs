@@ -45,6 +45,9 @@ namespace Gordian.Engine.Ui
         /// <summary>A Currencies, Job Points or Alter Ego Points list (<see cref="StockUiListKind.StatusValues"/>).</summary>
         public bool IsStatusValueList => ListKind == StockUiListKind.StatusValues;
 
+        /// <summary>A Currencies or Currencies 2 list (<c>evitem</c>'s window, #1149).</summary>
+        public bool IsCurrencyList => IsStatusValueList && StatusWindow is StockUiStatusPage.Currencies or StockUiStatusPage.Currencies2;
+
         /// <summary>Where a Status list's values end, from the window's left edge; null for the lists' default (the right edge).</summary>
         public float? StatusValueRight { get; internal set; }
     }
@@ -115,7 +118,7 @@ namespace Gordian.Engine.Ui
                     bool second = page == StockUiStatusPage.Currencies2;
                     CurrenciesRequested?.Invoke(second);
                     return OpenStatusList(page, StockUiStatusPages.CurrencyWindowMenu, from, StatusListRows(page, -1, points),
-                        StockUiStatusPages.CurrencyHelpIds(second), 0);
+                        StockUiStatusPages.CurrencyHelpIds(second), 0, rowInset: 0);
                 case StockUiStatusPage.JobPoints:
                     JobPointsRequested?.Invoke();
                     return OpenStatusList(page, StockUiStatusPages.JobPointMenu, from, StatusListRows(page, -1, points),
@@ -156,11 +159,12 @@ namespace Gordian.Engine.Ui
         /// A Status list in a DAT window: the window's frame and its row buttons (the rows numbered from 1; the Job Points
         /// window's page arrows, buttons 11 and 12, are left out), the last row linked to itself so Down there scrolls.
         /// The cursor starts on row <paramref name="cursor"/>. A one-entry <paramref name="help"/> is every row's help line.
+        /// The rows stand <paramref name="rowInset"/> px in from the DAT's.
         /// Call under the lock.
         /// </summary>
         private StockUiOpenMenu? OpenStatusList(StockUiStatusPage page, string menuName, StockUiOpenMenu from, IReadOnlyList<StockUiListRow> rows,
             IReadOnlyList<int> help, int cursor, int group = -1, StockUiProgressionList progression = StockUiProgressionList.None, int key = -1,
-            IReadOnlyList<int>? keys = null, UiMenuDefinition? listWindow = null)
+            IReadOnlyList<int>? keys = null, UiMenuDefinition? listWindow = null, int rowInset = StockUiStatusPages.ListRowInset)
         {
             var library = _library;
             UiMenuDefinition? window = listWindow;
@@ -180,8 +184,8 @@ namespace Gordian.Engine.Ui
                 int id = i + 1;
                 buttons.Add(new UiMenuButton
                 {
-                    X = (short)(b.X + StockUiStatusPages.ListRowInset), Y = b.Y, CursorOffsetX = b.CursorOffsetX, CursorOffsetY = b.CursorOffsetY,
-                    Width = (short)(b.Width - StockUiStatusPages.ListRowInset), Height = b.Height,
+                    X = (short)(b.X + rowInset), Y = b.Y, CursorOffsetX = b.CursorOffsetX, CursorOffsetY = b.CursorOffsetY,
+                    Width = (short)(b.Width - rowInset), Height = b.Height,
                     SelectRectOffsetX = b.SelectRectOffsetX, SelectRectOffsetY = b.SelectRectOffsetY, ButtonId = b.ButtonId, Shapes = b.Shapes,
                     NavUp = (sbyte)(id == 1 ? 1 : id - 1),
                     NavDown = (sbyte)(id == visible ? id : id + 1),

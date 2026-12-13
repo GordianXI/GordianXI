@@ -20,10 +20,11 @@ namespace Gordian.App.Audio
     /// actor whose action plays it, with its <paramref name="Generator"/>, so the kill can find it. <paramref name="Stop"/>:
     /// no sound, but the end of that held sound (<paramref name="HeldBy"/>) or the kill of that generator
     /// (<paramref name="Actor"/>). <paramref name="FadeTicks"/>: a generator's particle life in frames, over which its sound
-    /// dies away once killed (#876; 0 unknown).
+    /// dies away once killed (#876; 0 unknown). <paramref name="Range"/>: the sound command's own range in yalms
+    /// (<see cref="RoutineSoundCue.Range"/>, #1160), which picks its distance curve (<c>GameAudioService.ActionSoundRangeFor</c>); 0 none.
     /// </summary>
     public readonly record struct ActionSoundEvent(int SoundId, Vector3 Position, uint HeldBy = 0, bool Stop = false, string Generator = "",
-        uint Actor = 0, int FadeTicks = 0);
+        uint Actor = 0, int FadeTicks = 0, float Range = 0f);
 
     /// <summary>What <see cref="ActionSoundTracker"/> needs of an actor each frame.</summary>
     /// <param name="Id">Server id.</param>
@@ -240,7 +241,7 @@ namespace Gordian.App.Audio
         /// </summary>
         public static ActorSoundState? SnapshotMount(WorldEntity entity)
         {
-            if (!entity.Mount.IsMounted) return null;
+            if (!entity.DrawnMount.IsMounted) return null;
             EntityAnimationState a = entity.MountAnimation;
             MotionRoutine? active = a.ActiveRoutine;
             string? routine = active is not null && a.Model is { } model && model.MotionRoutines.TryGetValue(active.Name, out var own)
@@ -696,7 +697,7 @@ namespace Gordian.App.Audio
             }
             else
             {
-                into.Add(new ActionSoundEvent(id, position));
+                into.Add(new ActionSoundEvent(id, position, Range: cue.Range));
             }
         }
 

@@ -1,4 +1,5 @@
 // tests/Gordian.Engine.Tests/Events/EventMessageFormatterRunTests.cs
+using System;
 using System.Linq;
 using System.Text;
 using Gordian.Core.Resources.Tables;
@@ -29,8 +30,10 @@ namespace Gordian.Engine.Tests.Events
             Assert.Equal("Target out of range.", line.Text);
             var run = Assert.Single(line.Runs);
             Assert.Equal((0, 20, ChatLogRunCategory.Code, (byte)0x79), (run.Start, run.Length, run.Category, run.Code));
-            // Retail draws "attains level" (1F 79) like the code-less experience lines: the line's own colour (#633 round 1).
-            Assert.Null(run.Color);
+            // 1F 79 is chat mode 121's colour, the Basic system messages row (retail, #814, 2026-12-09), which the
+            // experience lines take too: "attains level" draws like "gains 500 experience points." (#633 round 1).
+            Assert.Equal(StockUiFontColorId.BasicSystem, run.FontColor);
+            Assert.Equal(StockUiFontColors.Get(StockUiFontColorId.BasicSystem).Default.ToUiColor(), run.Color);
         }
 
         [Fact]
@@ -54,6 +57,72 @@ namespace Gordian.Engine.Tests.Events
             Assert.Equal("Your EF Badge vanishes!", line.Text);
             var run = Assert.Single(line.Runs);
             Assert.Equal((5, 8, ChatLogRunCategory.Highlight, (byte)0x05), (run.Start, run.Length, run.Category, run.Code));
+        }
+
+        [Fact]
+        public void Highlights_TakeTheirPaletteColour_WhateverTheLine()
+        {
+            // Retail on local LSB (#814, 2026-12-09): 1E n is an absolute palette, 1E 01 ends it.
+            var line = Single(Bytes(new byte[] { 0x1F, 0x79 }, "A ", new byte[] { 0x1E, 0x03 }, "word", new byte[] { 0x1E, 0x01 }, " b"));
+            var word = Assert.Single(line.Runs, r => r.Category == ChatLogRunCategory.Highlight);
+            Assert.Equal("word", line.Text.Substring(word.Start, word.Length));
+            Assert.Equal(StockUiTextColors.ForHighlight(3), word.Color);
+            Assert.Null(word.FontColor);
+            Assert.Equal(new Gordian.Core.Resources.Ui.UiColor(0x80, 0x80, 0x80, 0x80), StockUiTextColors.ForHighlight(7));
+            Assert.Null(StockUiTextColors.ForHighlight(1));
+        }
+
+        [Fact]
+        public void ColourCodes_AreTheChatModesColours()
+        {
+            // Modes with a Font Colors row take the row (its default here; the player's colour where drawn).
+            Assert.Equal(StockUiFontColorId.Party, StockUiTextColors.FontColorForCode(0x05));
+            Assert.Equal(StockUiFontColors.Get(StockUiFontColorId.Party).Default.ToUiColor(), StockUiTextColors.ForCode(0x05));
+            // The census codes without a row: 0x8D bright yellow ("Changing your job will result in the cancellation of your
+            // current training regime.", West Ronfaure 10451), 0x7B red-pink, 0xA1 grey; 0x92 white; 253 is not a colour.
+            Assert.Null(StockUiTextColors.FontColorForCode(0x8D));
+            var yellow = StockUiTextColors.ForCode(0x8D)!.Value;
+            Assert.True(yellow.R == 0x80 && yellow.G == 0x80 && yellow.B < 0x20, yellow.ToString());
+            var red = StockUiTextColors.ForCode(0x7B)!.Value;
+            Assert.True(red.R == 0x80 && red.G < 0x40, red.ToString());
+            var grey = StockUiTextColors.ForCode(0xA1)!.Value;
+            Assert.True(grey.R < 0x48 && Math.Abs(grey.R - grey.G) < 4 && Math.Abs(grey.R - grey.B) < 6, grey.ToString());
+            Assert.Equal(new Gordian.Core.Resources.Ui.UiColor(0x80, 0x80, 0x80, 0x80), StockUiTextColors.ForCode(0x13));
+            // Codes AkadenTK's census and the Font Colors capture tie to rows (2026-12-12): 0x92 NPC conversations, 0xD0
+            // Emotes, 0x7A Standard battle, 0x83 / 0x8A Basic system, 0x0A Shout.
+            Assert.Equal(StockUiFontColorId.Npc, StockUiTextColors.FontColorForCode(0x92));
+            Assert.Equal(StockUiFontColorId.Emote, StockUiTextColors.FontColorForCode(0xD0));
+            Assert.Equal(StockUiFontColorId.StandardBattle, StockUiTextColors.FontColorForCode(0x7A));
+            Assert.Equal(StockUiFontColorId.BasicSystem, StockUiTextColors.FontColorForCode(0x83));
+            Assert.Equal(StockUiFontColorId.BasicSystem, StockUiTextColors.FontColorForCode(0x8A));
+            Assert.Equal(StockUiFontColorId.Shout, StockUiTextColors.FontColorForCode(0x0A));
+            Assert.Null(StockUiTextColors.ForCode(0xFD));
+            Assert.Null(StockUiTextColors.ForCode(0));
+
+            var line = Single(Bytes(new byte[] { 0x1F, 0x8D }, "Changing your job will result in the cancellation of your current training regime.",
+                new byte[] { 0x7F, 0x31, 0x00, 0x07 }));
+            Assert.Equal(yellow, Assert.Single(line.Runs).Color);
+        }
+
+        [Fact]
+        public void QueryChoices_QuoteKeyItems_InTheirColour()
+        {
+            // West Ronfaure 11485's shape: "Which one?" 07 0B "Nothing for now." 07 7F 80 01 <key item 01 05 33> "(100)."
+            var raw = Bytes("Which one?", new byte[] { 0x07, 0x0B }, "Nothing for now.", new byte[] { 0x07, 0x7F, 0x80, 0x01, 0x01, 0x05, 0x33, 0x82, 0x80, 0x80, 0x80 },
+                "(100).", new byte[] { 0x7F, 0x31, 0x00, 0x07 });
+            var context = new SimpleMessageContext(new[] { 2541 }, "Gemini", string.Empty,
+                (kind, id) => (kind, id) == ((byte)'3', 2541) ? "elite Training: Introduction" : null);
+            var message = EventMessageDecoder.Decode(raw);
+
+            var (_, options) = EventMessageFormatter.FormatQueryOptions(message, context);
+            var choice = options[1].Text;
+            Assert.Equal("\"Elite Training: Introduction\"(100).", choice.Text);
+            var keyItem = Assert.Single(choice.Runs);
+            Assert.Equal((0, 30, ChatLogRunCategory.KeyItem), (keyItem.Start, keyItem.Length, keyItem.Category));
+            Assert.Equal(StockUiTextColors.ForCategory(ChatLogRunCategory.KeyItem), keyItem.Color);
+
+            // The log keeps the name without quotes ("Obtained key item: Blue acidity tester.").
+            Assert.Equal("Elite Training: Introduction(100).", EventMessageFormatter.FormatLines(message, context)[2]);
         }
 
         [Fact]

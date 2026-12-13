@@ -108,6 +108,9 @@ namespace Gordian.Engine.Ui
         /// <summary>The colour code a system message of that table opens with, which sets its line's colour; null when not loaded.</summary>
         public Func<int, byte?>? SystemMessageColourCode { get; set; }
 
+        /// <summary>A system table line for the log with the colour code its row opens with (<see cref="StandardMessages.TableLine"/>).</summary>
+        public event Action<byte, string>? TableLinePosted;
+
         /// <summary>Whether an entity (server id) is in the world around us; null when not wired (then it is taken as present).</summary>
         public Func<uint, bool>? TradeEntityPresent { get; set; }
 
@@ -138,15 +141,19 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Posts a trade system message in the colour of the code its table row opens with
-        /// (<see cref="StandardMessages.ChannelFor"/>), or <see cref="StockUiTrade.ChannelOf"/> with no table: "Target out of
-        /// range." pale yellow as retail draws it (#1001), the refusals pink, the others (the request, "Trade complete.") as
-        /// notices.
+        /// (<see cref="TableLinePosted"/>, drawn by <see cref="StandardMessages.TableLine"/>), or <see cref="StockUiTrade.ChannelOf"/>
+        /// with no table or no code: "Target out of range." pale yellow as retail draws it (#1001), the refusals pink, the
+        /// others (the request, "Trade complete.") as notices.
         /// </summary>
         private void PostTradeLine(int message, string name = "")
         {
             string text = TradeText(message, name);
-            var channel = SystemMessageColourCode?.Invoke(message) is { } code ? StandardMessages.ChannelFor(code) : StockUiTrade.ChannelOf(message);
-            switch (channel)
+            if (SystemMessageColourCode?.Invoke(message) is { } code && TableLinePosted != null)
+            {
+                TableLinePosted(code, text);
+                return;
+            }
+            switch (StockUiTrade.ChannelOf(message))
             {
                 case ChatLogChannel.Echo: EchoPosted?.Invoke(text); break;
                 case ChatLogChannel.Error: ErrorPosted?.Invoke(text); break;
@@ -573,20 +580,6 @@ namespace Gordian.Engine.Ui
             if (!CloseTradeWindow(window) || window.IsNpcTrade) return;
             GordianLog.Info(LogCategories.Trade, $"Cancelling the trade with {window.TradePartner.Name} (C2S 0x033 Cancel).");
             await SendTradeAsync(() => TradeRespond?.Invoke(TradeClientKind.Cancel, 0)).ConfigureAwait(false);
-        }
-
-        /// <summary>
-        /// The Cancel key on a trade window only moves the cursor to its Cancel button, and does nothing more once it is
-        /// there; Confirm on the button cancels (retail on local LSB, 2026-12-03, #756: a second Escape left the window open
-        /// and sent nothing). False when the top is not a trade window.
-        /// </summary>
-        private bool TryCancelTrade()
-        {
-            if (Top is not { IsTradeWindow: true } window) return false;
-            if (window.SelectedButtonId == StockUiTrade.CancelButton) return true;
-            lock (_sync) window.SelectedButtonId = StockUiTrade.CancelButton;
-            Changed?.Invoke();
-            return true;
         }
 
         /// <summary>Sends a trade packet; false (with a notice posted) when the session has no sender or the send failed.</summary>

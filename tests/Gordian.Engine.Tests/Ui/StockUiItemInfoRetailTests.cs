@@ -1,8 +1,12 @@
 // tests/Gordian.Engine.Tests/Ui/StockUiItemInfoRetailTests.cs
 using System.Linq;
 using Gordian.Core.Network.Packets;
+using Gordian.Core.Resources;
 using Gordian.Core.Resources.Models;
+using Gordian.Core.Resources.Tables;
+using Gordian.Core.World;
 using Gordian.Engine.Ui;
+using Gordian.Tests.Shared;
 using Xunit;
 
 namespace Gordian.Engine.Tests.Ui
@@ -98,6 +102,47 @@ namespace Gordian.Engine.Tests.Ui
             var page = StockUiItemDescription.Pages(helm)[0];
             Assert.Equal("<Item Level:119>", page.Footer);
             Assert.Equal(StockUiFooterTone.Plain, page.FooterTone);
+        }
+
+        /// <summary>
+        /// #1150: a furnishing's last line is its element's icon and its Storage slots, "&lt;[earth] STG:1&gt;" on the Oak table
+        /// (retail on local LSB, 2026-12-12); other items get no such line.
+        /// </summary>
+        [Fact]
+        public void Furnishing_EndsWithItsElementAndStorage()
+        {
+            var table = new ItemRecord
+            {
+                ItemId = 24, Name = "Oak Table", LogName = "oak table", Description = "Furnishing:\nA sturdy table made of white oak.",
+                ItemType = MogHouseFurniture.FurnishingItemType, Level = 3, EquipSlotsMask = 1,
+            };
+            var page = Assert.Single(StockUiItemDescription.Pages(table));
+            Assert.Equal($"<{ElementGlyphs.IconChar(3)} STG:1>", page.Footer);
+            Assert.Equal(new[] { "Oak table", "Furnishing:", "A sturdy table made of white oak." }, page.Lines);
+            Assert.Equal(4, page.LineCount);
+
+            Assert.Equal(string.Empty, StockUiItemDescription.FurnitureFooter(new ItemRecord { ItemId = 4096, Name = "Fire Crystal", ItemType = 1, Level = 3, EquipSlotsMask = 1 }));
+            table.Level = 8; // no element in range
+            Assert.Equal(string.Empty, StockUiItemDescription.FurnitureFooter(table));
+        }
+
+        /// <summary>
+        /// The retail item DAT keeps a furnishing's element where equipment keeps its level, in element order: LandSandBoat's
+        /// <c>item_furnishing</c> gives the Oak table element 4 (Earth), the Falsiam vase 5 (Lightning), the Simple bed 6
+        /// (Water) and the mannequins 7 (Light), one more than the DAT, and the storage 1, 6, 1 and 28.
+        /// </summary>
+        [Theory]
+        [InlineData(24u, 3, 1)]   // Oak table: Earth
+        [InlineData(126u, 4, 6)]  // Falsiam vase: Lightning
+        [InlineData(2u, 5, 1)]    // Simple bed: Water
+        [InlineData(217u, 3, 1)]  // Brass flowerpot: Earth
+        [InlineData(256u, 6, 28)] // Hume male mannequin: Light
+        public void RetailFurnishings_ReadTheirElementAndStorage(uint itemId, int element, int storage)
+        {
+            string gameDirectory = RetailData.SkipIfMissing();
+            var resources = new ResourceManager(gameDirectory);
+            Assert.True(resources.TryGetItem(itemId, out var item));
+            Assert.Equal($"<{ElementGlyphs.IconChar(element)} STG:{storage}>", StockUiItemDescription.FurnitureFooter(item!));
         }
     }
 }

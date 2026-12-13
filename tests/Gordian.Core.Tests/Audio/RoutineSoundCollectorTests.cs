@@ -63,6 +63,27 @@ namespace Gordian.Core.Tests.Audio
         }
 
         /// <summary>
+        /// A sound command's range is the f32 at +0x14 (#1160: the synthesis effects' 0x0A carry 10, most spells' 60): the
+        /// cue keeps it, alone or as a random choice; a short command, or one whose field is not a distance, has none.
+        /// </summary>
+        [Fact]
+        public void SoundCommandRange_IsReadFromItsCommand()
+        {
+            static byte[] Ranged(byte op, string reference, float range)
+            {
+                var c = Cmd(op, 8, reference: reference);
+                BinaryPrimitives.WriteSingleLittleEndian(c.AsSpan(0x14), range);
+                return c;
+            }
+
+            var main = Resolve(Routine("main", Ranged(0x0A, "1060", 10f), Cmd(0x3D, 2), Ranged(0x0B, "1061", 60f), Cmd(0x50, 2), Cmd(0x3E, 2),
+                Cmd(0x0A, 3, reference: "1062"), Ranged(0x0A, "1063", float.NaN)), ("1060", 11060), ("1061", 11061), ("1062", 11062), ("1063", 11063));
+            var cues = RoutineSoundCollector.Collect(new Dictionary<string, RawMotionRoutine> { ["main"] = main }, "main");
+            Assert.Equal(new[] { (11060, 10f), (11061, 60f), (11062, 0f), (11063, 0f) },
+                cues.Select(c => (c.Choices[0], c.Range)).OrderBy(c => c.Item1).ToArray());
+        }
+
+        /// <summary>
         /// Resolving a routine's sounds keeps the rest of it (#710 round 5): the casket's glow <c>ef00</c> plays its chime
         /// and starts generators, and the copy with the chime resolved had lost the generators, so the glow never showed.
         /// </summary>

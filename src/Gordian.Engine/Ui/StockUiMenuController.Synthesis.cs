@@ -1,6 +1,8 @@
 // src/Gordian.Engine/Ui/StockUiMenuController.Synthesis.cs
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Threading;
 using System.Threading.Tasks;
 using Gordian.Core.Diagnostics;
 using Gordian.Core.Network.Packets;
@@ -32,6 +34,12 @@ namespace Gordian.Engine.Ui
         /// <summary>The grid slot (0-7) a material list or its count prompt fills.</summary>
         public int SynthesisTargetSlot { get; init; } = -1;
 
+        /// <summary>
+        /// The grid's last material list: retail opens the list again on the row last under its cursor, scrolled as it was,
+        /// and draws it so beside the grid (local LSB, 2026-12-12, #1156).
+        /// </summary>
+        public StockUiOpenMenu? SynthesisMaterialList { get; internal set; }
+
         /// <summary>The material row a synthesis count prompt is for; null for other prompts.</summary>
         public StockUiItemRow? SynthesisPickRow { get; init; }
     }
@@ -46,6 +54,43 @@ namespace Gordian.Engine.Ui
 
         /// <summary>The character's synthesis history (the History window); null when the session has none.</summary>
         public Func<SynthesisHistory?>? SynthesisHistory { get; set; }
+
+        private volatile StockUiOpenMenu? _synthesisResultWindow;
+        private long _synthesisResultUntil;
+
+        /// <summary>
+        /// The result's item info after the character's own successful synthesis (S2C 0x06F): the <c>iteminfo</c> window
+        /// describing the item made (the HQ item for an HQ), up for <see cref="StockUiSynthesis.ResultInfoDuration"/> and drawn
+        /// where an event's item window is (retail on local LSB, 2026-12-12, #1156); null when none is up.
+        /// </summary>
+        public StockUiOpenMenu? SynthesisResultWindow =>
+            _synthesisResultWindow is { } window && Stopwatch.GetTimestamp() < Interlocked.Read(ref _synthesisResultUntil) ? window : null;
+
+        /// <summary>
+        /// The character's own synthesis ended (S2C 0x06F) for <paramref name="request"/>, the last C2S 0x096 sent. Successes and
+        /// breaks (the crystal, or the crystal and materials, lost) go into the History with the item 0x06F names, a break's
+        /// Mangled Mess too: retail lists the recipe by its latest result; a success opens the result's item info (retail on
+        /// local LSB, 2026-12-12, #1156). Cancels did not synthesize.
+        /// </summary>
+        public void OnSynthesisCompleted(SynthesisOutcome outcome, SynthesisRequest? request)
+        {
+            ArgumentNullException.ThrowIfNull(outcome);
+            bool ran = outcome.IsSuccess || outcome.Result is SynthesisAnswer.Failed or SynthesisAnswer.Interrupted or SynthesisAnswer.InterruptedCritical;
+            if (ran && request != null) SynthesisHistory?.Invoke()?.Record(request, outcome.ItemId);
+            if (outcome.IsSuccess) ShowSynthesisResult(outcome.ItemId);
+        }
+
+        /// <summary>Opens the result's item info on <paramref name="itemId"/> for <see cref="StockUiSynthesis.ResultInfoDuration"/>.</summary>
+        private void ShowSynthesisResult(ushort itemId)
+        {
+            var library = _library;
+            if (itemId == 0 || library == null || !library.TryGetMenu(StockUiShop.InfoMenu, out var info)) return;
+            _synthesisResultWindow = new StockUiOpenMenu(info, null, Array.Empty<string>(), null) { EventItem = itemId, ItemLookup = ItemLookup };
+            Interlocked.Exchange(ref _synthesisResultUntil,
+                Stopwatch.GetTimestamp() + (long)(StockUiSynthesis.ResultInfoDuration.TotalSeconds * Stopwatch.Frequency));
+            GordianLog.Debug(LogCategories.Craft, $"Synthesis result {itemId}: item info shown.");
+            Changed?.Invoke();
+        }
 
         private bool RefuseWhileSynthesizing()
         {
@@ -210,7 +255,10 @@ namespace Gordian.Engine.Ui
             return false;
         }
 
-        /// <summary>Confirm on the grid: a slot opens the material list (a filled one empties, PROVISIONAL), OK synthesizes, Cancel closes.</summary>
+        /// <summary>
+        /// Confirm on the grid: a slot opens the material list (a filled one empties, PROVISIONAL), OK synthesizes, Cancel goes
+        /// back to the crystal list or the History list (retail on local LSB, 2026-12-12, #1156).
+        /// </summary>
         private void ActivateSynthesisGrid(StockUiOpenMenu grid, UiMenuButton button)
         {
             int id = button.ButtonId;
@@ -221,7 +269,10 @@ namespace Gordian.Engine.Ui
             }
             if (id == StockUiSynthesis.CancelButton)
             {
-                CloseMenu(grid);
+                bool reopened;
+                lock (_sync) reopened = ReopenHistoryList(grid);
+                if (!reopened) CloseMenu(grid);
+                Changed?.Invoke();
                 return;
             }
             if (id < 1 || id > StockUiSynthesis.SlotCount || grid.IsSynthesisHistory) return;
@@ -250,10 +301,22 @@ namespace Gordian.Engine.Ui
             lock (_sync)
             {
                 FillItemRows(list);
-                list.SelectedButtonId = 1;
+                if (grid.SynthesisMaterialList is { } last) ResumeMaterialList(list, last);
+                else list.SelectedButtonId = 1;
+                grid.SynthesisMaterialList = list;
                 PushOpen(list);
             }
             Changed?.Invoke();
+        }
+
+        /// <summary>A material list opens where the last one was left: the same first row and the cursor on the same entry, within its rows.</summary>
+        private static void ResumeMaterialList(StockUiOpenMenu list, StockUiOpenMenu last)
+        {
+            int count = list.Rows.Count;
+            int entry = Math.Clamp(last.EntryIndex(last.SelectedButtonId), 0, Math.Max(0, count - 1));
+            list.FirstRow = Math.Clamp(last.FirstRow, Math.Max(0, entry - list.VisibleRows + 1), Math.Min(entry, Math.Max(0, count - list.VisibleRows)));
+            list.ScrollFrom = list.FirstRow;
+            list.SelectedButtonId = entry - list.FirstRow + 1;
         }
 
         /// <summary>
@@ -321,7 +384,7 @@ namespace Gordian.Engine.Ui
             PlaceMaterial(grid, prompt.SynthesisTargetSlot, row, prompt.Quantity);
         }
 
-        /// <summary>Puts <paramref name="count"/> of a material in a slot; the list (and count prompt) close and the cursor moves to the next slot.</summary>
+        /// <summary>Puts <paramref name="count"/> of a material in a slot; the list (and count prompt) close and the cursor stays on the slot.</summary>
         private void PlaceMaterial(StockUiOpenMenu grid, int slot, StockUiItemRow row, uint count)
         {
             if (slot < 0 || slot >= StockUiSynthesis.SlotCount || count == 0) return;
@@ -336,8 +399,8 @@ namespace Gordian.Engine.Ui
             lock (_sync)
             {
                 grid.SynthesisSlots[slot] = new StockUiSynthesisSlot(row.ItemId, count, row.Slot);
-                // The video (2026-10-16): after the seashells went into the first slot the cursor stood on the second.
-                grid.SelectedButtonId = slot + 2 <= StockUiSynthesis.SlotCount ? slot + 2 : StockUiSynthesis.OkButton;
+                // Retail keeps the cursor on the slot just filled (local LSB, 2026-12-12, #1156).
+                grid.SelectedButtonId = slot + 1;
                 RefreshSynthesisRows(grid);
             }
             GordianLog.Debug(LogCategories.Craft, $"Synthesis slot {slot + 1}: {count} x {row.Name} (item {row.ItemId}, inventory slot {row.Slot}).");
@@ -401,9 +464,9 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Cancel on the History grid (called under the lock): the History list comes back over it on the recipe it showed,
-        /// rather than the grid closing. False when the top window is not the History grid.
+        /// rather than the grid closing. False when the grid is not History's.
         /// </summary>
-        private bool CancelSynthesisHistoryGrid(StockUiOpenMenu top)
+        private bool ReopenHistoryList(StockUiOpenMenu top)
         {
             if (!top.IsSynthesisGrid || !top.IsSynthesisHistory) return false;
             var library = _library;
@@ -429,7 +492,7 @@ namespace Gordian.Engine.Ui
             return true;
         }
 
-        /// <summary>Confirm on a History recipe: the cursor goes to the grid's OK (PROVISIONAL: retail's step not captured).</summary>
+        /// <summary>Confirm on a History recipe: the cursor goes to the grid's OK (retail on local LSB, 2026-12-12, #1156).</summary>
         private void ChooseHistoryRecipe(StockUiOpenMenu list)
         {
             if (list.Parent is not { IsSynthesisGrid: true } grid) return;

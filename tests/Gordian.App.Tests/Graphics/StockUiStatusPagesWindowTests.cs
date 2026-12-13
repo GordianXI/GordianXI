@@ -14,7 +14,7 @@ using Xunit;
 namespace Gordian.App.Tests.Graphics
 {
     /// <summary>
-    /// The Status window's own windows (#487) rendered from the retail <c>masterle</c>, <c>meritcat</c>, <c>merit1</c> /
+    /// The Status window's own windows (#487) rendered from the retail <c>masterle</c>, <c>meritcat</c>, <c>evitem</c>, <c>merit1</c> /
     /// <c>merit2</c> / <c>levmerit</c>, <c>jbpcat</c> / <c>levmeri2</c> / <c>merithel</c>, <c>fp_cat</c> / <c>fp_cat2</c> /
     /// <c>fp_info</c> / <c>fp_help</c> and <c>ut_menu</c> / <c>ut_point</c> resources on D3D11. GORDIAN_UI_DUMP writes the frames.
     /// </summary>
@@ -128,22 +128,27 @@ namespace Gordian.App.Tests.Graphics
             var list = menus.Top!;
             Assert.True(list.IsStatusValueList);
             Assert.Equal(StockUiStatusPage.Currencies, list.StatusWindow);
+            Assert.True(list.IsCurrencyList);
+            // Retail's window (#1149): the Key Items window evitem, eight rows 29 px apart from (40, 13).
+            Assert.Equal(StockUiKeyItems.WindowMenu, list.Name);
+            Assert.Equal(8, list.VisibleRows);
+            Assert.Equal((40, 13, 42), (list.Menu.FindButton(1)!.X, list.Menu.FindButton(1)!.Y, list.Menu.FindButton(2)!.Y));
             Assert.Equal("Conquest Points (San d'Oria)", list.Rows[0].Text);
-            Assert.Equal("54,321", list.Rows[0].Value);
+            Assert.Equal("54321", list.Rows[0].Value);
             Assert.Equal(722, list.SelectedStatusRowHelp);
             shot = RenderOpen(screen, menus, "gpu_status_currencies.png");
-            // The second row (the first is the selected one, in orange): its name and, at the right, its amount.
-            Assert.True(screen.HasLightPixel(shot, 16 + 12, 16 + 150, 48 + 23 + 8, threshold: 150), "no currency name");
-            Assert.True(screen.HasLightPixel(shot, 16 + 330, 16 + 350, 48 + 23 + 8, threshold: 150), "no currency amount");
-            // Down past the eleventh row scrolls the list.
-            for (int i = 0; i < 11; i++) menus.Move(InputAction.MenuDown);
+            // The second row (the first is the selected one, in pink): its name in white 17 px into the row and, at the right, its amount.
+            Assert.True(screen.HasLightPixel(shot, 16 + 40 + 17, 16 + 200, 48 + 42 + 8, threshold: 150), "no currency name");
+            Assert.True(screen.HasLightPixel(shot, 16 + 330, 16 + 350, 48 + 42 + 8, threshold: 120), "no currency amount");
+            // Down past the eighth row scrolls the list.
+            for (int i = 0; i < 8; i++) menus.Move(InputAction.MenuDown);
             Assert.Equal(1, list.FirstRow);
-            Assert.Equal(11, list.EntryIndex(list.SelectedButtonId));
+            Assert.Equal(8, list.EntryIndex(list.SelectedButtonId));
 
             OpenStatusEntry(menus, StockUiStatus.Currencies2Button);
             Assert.Contains("0x115", requested);
             Assert.Equal("Bayld", menus.Top!.Rows[0].Text);
-            Assert.Equal("1,000", menus.Top!.Rows[0].Value);
+            Assert.Equal("1000", menus.Top!.Rows[0].Value);
             Assert.Equal("Apollyon Units", menus.Top!.Rows[^1].Text);
 
             // Merit Points: merit1 with the Limit Points / Merit Points box in the level box's place; Mode Switch sends the mode.
@@ -283,7 +288,7 @@ namespace Gordian.App.Tests.Graphics
 
             // Play Time: one line in the echo colour.
             OpenStatusEntry(menus, StockUiStatus.PlayTimeButton);
-            Assert.Contains("Total play time: 3 days, 1 hour, 1 minute and 1 second.", echoes);
+            Assert.Contains("Total time played is: 3 days, 1 hour, 1 minute and 1 second.", echoes);
             Assert.True(menus.Top!.IsStatusList);
         }
 

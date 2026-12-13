@@ -117,7 +117,8 @@ namespace Gordian.Engine.Tests.Input
             controller.InputBlocked = false; // revealed: facing 63 with the camera behind it, then the key acts again
             controller.Update(TimeSpan.FromMilliseconds(16));
             Assert.False(controller.ArrivalHeld);
-            Assert.Equal(63 * 360.0f / 256.0f, controller.CameraYaw, 2);
+            // Behind it, give or take the one frame of swing the held key starts at once (#1085).
+            Assert.Equal(63 * 360.0f / 256.0f, controller.CameraYaw, 1.5f);
             for (int i = 0; i < 10; i++) controller.Update(TimeSpan.FromMilliseconds(16));
             Assert.NotEqual(Vector3.Zero, localEnt.Position);
         }
@@ -321,12 +322,13 @@ namespace Gordian.Engine.Tests.Input
             Assert.Equal(64, localEnt.Direction);
             Assert.Equal(Vector3.Zero, localEnt.Position);
             Assert.Equal(0, localEnt.Speed);
+            Assert.Equal(0f, controller.CameraYaw); // turning on the spot doesn't drag the view round (#1085)
 
             controller.SpeedOverride = null;
             player.UpdateFromCharStatus(new S2C_0x037_CharStatus(CharStatus(60)));
             Assert.Equal(PlayerMovementHold.None, player.MovementHold);
             controller.Update(TimeSpan.FromSeconds(1.0));
-            Assert.InRange(localEnt.Position.Z, -6.01f, -5.99f);
+            Assert.Equal(6f, new Vector2(localEnt.Position.X, localEnt.Position.Z).Length(), 0.01f);
         }
 
         /// <summary>
@@ -622,6 +624,76 @@ namespace Gordian.Engine.Tests.Input
             float endDistance = new Vector2(localEnt.Position.X, localEnt.Position.Z).Length();
             Assert.True(endDistance < 2.0f, $"Ended {endDistance:F1} yalms from the start");
             Assert.InRange(maxDistance, 16f, 22f);
+        }
+
+        /// <summary>
+        /// #1085: held left alone, the camera swings in behind the run as it does for W+A, at 49 degrees a second, so the
+        /// character runs a circle about 5.85 yalms in radius (retail on LSB, 2026-12-11: 8.8, 11.6 and 6.8 yalms from the
+        /// start after 2, 4 and 6 s).
+        /// </summary>
+        [Fact]
+        public void Update_WhenHoldingLeftAlone_RunsATightCircle()
+        {
+            var (controller, input, _, _, localEnt) = CreateTestHarness();
+            localEnt.Direction = 0;
+            localEnt.Position = Vector3.Zero;
+            controller.CameraYaw = 0.0f;
+
+            input.SetKeyDown(GordianKey.A);
+            var distanceAt = new float[7];
+            for (int frame = 1; frame <= 6 * 60; frame++)
+            {
+                controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
+                if (frame % 60 == 0) distanceAt[frame / 60] = new Vector2(localEnt.Position.X, localEnt.Position.Z).Length();
+                if (frame == 4 * 60) Assert.InRange(controller.CameraYaw, 360f - 190f, 360f - 168f); // retail: 179 degrees by 4 s
+            }
+
+            Assert.InRange(distanceAt[2], 7.6f, 9.6f);
+            Assert.InRange(distanceAt[4], 10.6f, 12.4f);
+            Assert.InRange(distanceAt[6], 5.8f, 8.0f);
+        }
+
+        /// <summary>
+        /// #1085: straight back turns the character to face the camera and runs at it; the camera stays where it is, as in
+        /// retail. Back-left still swings it round (retail: 89-90 degrees per second).
+        /// </summary>
+        [Fact]
+        public void Update_WhenHoldingBack_KeepsTheCamera_ButBackLeftSwingsIt()
+        {
+            var (controller, input, _, _, localEnt) = CreateTestHarness();
+            localEnt.Direction = 0;
+            controller.CameraYaw = 0.0f;
+
+            input.SetKeyDown(GordianKey.S);
+            for (int frame = 0; frame < 60; frame++) controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
+            Assert.Equal(0f, controller.CameraYaw, 1);
+
+            input.SetKeyDown(GordianKey.A);
+            for (int frame = 0; frame < 60; frame++) controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
+            float swung = 360f - controller.CameraYaw;
+            Assert.InRange(swung, 30f, 120f);
+        }
+
+        /// <summary>
+        /// #1123 review: the swing eases in, so back-left held from a standing start swings the heading as retail's did
+        /// (retail on LSB, 2026-12-12: 25, 92 and 150 of 256 past the first back-left facing after 1, 2 and 3 s).
+        /// </summary>
+        [Theory]
+        [InlineData(1, 25)]
+        [InlineData(2, 92)]
+        [InlineData(3, 150)]
+        public void Update_WhenHoldingBackLeft_SwingEasesInLikeRetail(int seconds, int retailSwing)
+        {
+            var (controller, input, _, _, localEnt) = CreateTestHarness();
+            localEnt.Direction = 0;
+            controller.CameraYaw = 0.0f;
+
+            input.SetKeyDown(GordianKey.S);
+            input.SetKeyDown(GordianKey.A);
+            for (int frame = 0; frame < seconds * 60; frame++) controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
+
+            int swing = ((160 - localEnt.Direction) % 256 + 256) % 256; // back-left first faces 160 of 256
+            Assert.InRange(swing, retailSwing - 12, retailSwing + 12);
         }
 
         [Fact]

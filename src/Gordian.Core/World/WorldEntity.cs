@@ -944,7 +944,35 @@ namespace Gordian.Core.World
         public byte Speed { get; set; }
         public byte SpeedBase { get; set; }
         public ushort LastMovTime { get; set; }
-        public byte AnimationState { get; set; }
+        /// <summary>
+        /// The server status (S2C 0x00D / 0x00E, the player's 0x037). A status other than synthesis (44) ends
+        /// <see cref="StandsThroughSynthesis"/>.
+        /// </summary>
+        public byte AnimationState
+        {
+            get => _animationState;
+            set
+            {
+                if (value != RestPosture.StatusSynthesis) _standsThroughSynthesis = false;
+                _animationState = value;
+            }
+        }
+
+        private byte _animationState;
+
+        /// <summary>
+        /// The crafter stands although its server status is still synthesis (44, <see cref="RestPosture.StatusSynthesis"/>):
+        /// before it sits, and once its synthesis effect has ended, which retail plays on its own clock (#1158: the crafter
+        /// rolls back and stands as the effect ends, about 2 s before the server's status update that ends the synthesis).
+        /// Set by <c>SynthesisAnimationController</c> from any thread; cleared when the status leaves 44.
+        /// </summary>
+        public bool StandsThroughSynthesis
+        {
+            get => _standsThroughSynthesis;
+            set => _standsThroughSynthesis = value;
+        }
+
+        private volatile bool _standsThroughSynthesis;
 
         /// <summary>
         /// The sub-animation (MonStat). A change tells <see cref="Animation"/> when it arrived
@@ -1038,6 +1066,19 @@ namespace Gordian.Core.World
 
         /// <summary>What the player rides (#87; S2C 0x00D, or 0x037 for the local player); <see cref="MountAppearance.None"/> on foot.</summary>
         public MountAppearance Mount { get; set; }
+
+        /// <summary>
+        /// What a running event seats the entity on (opcode 0x7E, which writes retail's <c>StatusEvent</c> 5 / 85 and
+        /// <c>MountId</c>, #1034), or null when no event changed it. Cleared when the event ends, so the server's
+        /// <see cref="Mount"/> comes back.
+        /// </summary>
+        public MountAppearance? EventMount { get; set; }
+
+        /// <summary>
+        /// The mount the entity is drawn on: the running event's (<see cref="EventMount"/>) while one seats it, else the
+        /// server's <see cref="Mount"/>. Speed and the mounted commands still follow <see cref="Mount"/>.
+        /// </summary>
+        public MountAppearance DrawnMount => EventMount ?? Mount;
 
         /// <summary>
         /// The geomancer's Indi- aura on the player (#813; S2C 0x00D General updates, or 0x037 for the local player), which the

@@ -102,18 +102,25 @@ namespace Gordian.Engine.Ui
         /// <summary>
         /// The main menu's Items list, its options and Use / Drop draw no cursor while a window over them takes input: no
         /// pointer, and on the list no slot box or highlight bar either (retail on local LSB, 2026-12-11, #1090). The
-        /// Equipment window's list under its storage choice shows none either (#1091, same day).
+        /// Equipment window's list under its storage choice shows none either (#1091, same day), nor do the synthesis material
+        /// list under its "No. of Items", that count prompt, and the History grid while the History list has the cursor
+        /// (retail on local LSB, 2026-12-12, #1156).
         /// </summary>
         public bool HidesItemCursor =>
-            (ItemListKind == StockUiItemListKind.Items || (IsItemOptions || ItemAction != null) && Parent is { ItemListKind: StockUiItemListKind.Items }
-                || ItemListKind == StockUiItemListKind.Equipment && EquipSetNumber == 0)
-            && ItemOwner is { } owner && !ReferenceEquals(owner.Top, this);
+            ((ItemListKind == StockUiItemListKind.Items || (IsItemOptions || ItemAction != null) && Parent is { ItemListKind: StockUiItemListKind.Items }
+                    || ItemListKind == StockUiItemListKind.Equipment && EquipSetNumber == 0)
+                && ItemOwner is { } owner && !ReferenceEquals(owner.Top, this))
+            || (ItemListKind == StockUiItemListKind.SynthesisMaterials && ShowsQuantity) || SynthesisPickRow != null || ShowsHistoryList;
+
+        /// <summary>A History grid with the History list beside it taking the cursor.</summary>
+        private bool ShowsHistoryList => IsSynthesisHistory && ItemOwner?.HasChild(this, m => m.ItemListKind == StockUiItemListKind.SynthesisHistory) == true;
 
         /// <summary>
         /// The options under Auto's question show no chosen option either: Auto goes back to its plain look (retail on local
-        /// LSB, 2026-12-11, #1090). Use / Drop under Drop's question keeps Drop's orange.
+        /// LSB, 2026-12-11, #1090). Use / Drop under Drop's question keeps Drop's orange. The History grid's OK is not drawn
+        /// selected while the History list beside it has the cursor (retail on local LSB, 2026-12-12, #1156).
         /// </summary>
-        public bool HidesItemSelection => IsItemOptions && ItemOwner?.HasChild(this, m => m.IsSortConfirm) == true;
+        public bool HidesItemSelection => (IsItemOptions && ItemOwner?.HasChild(this, m => m.IsSortConfirm) == true) || ShowsHistoryList;
 
         /// <summary>The help bar this window draws: only the item list or grid nearest the top of the stack draws one.</summary>
         public StockUiItemHelpBar? ItemHelpBar => ItemOwner?.ItemHelpBarFor(this);
@@ -799,20 +806,36 @@ namespace Gordian.Engine.Ui
             else if (menu.IsItemOptions && menu.Parent is { ItemListKind: StockUiItemListKind.Items }) _lastItemOptionsButton = menu.SelectedButtonId;
         }
 
-        /// <summary>Cancel in Manual sort leaves the mode (the list stays open); true when it did.</summary>
         /// <summary>
-        /// Cancel in Manual sort (called under the lock): leaves the mode and returns the cursor to the options with Manual
-        /// under it; a second Cancel then closes the options and returns to the list (the maintainer's round 1, 2026-10-12).
+        /// Cancel in Manual sort (called under the lock), true when it applied: leaves the mode and returns the cursor to the
+        /// options with Manual under it; a second Cancel then closes the options and returns to the list (the maintainer's
+        /// round 1, 2026-10-12). In an action list a Cancel after the first pick only drops the pick, and the mode stays
+        /// (retail's Trust list on local LSB, 2026-12-12, #1071: "Select a spell or song to move." again).
         /// </summary>
         private bool CancelItemMode(StockUiOpenMenu top)
         {
             if (!top.IsManualSort) return false;
+            if (top.IsActionList && top.ManualSortFrom != null)
+            {
+                top.ManualSortFrom = null;
+                return true;
+            }
             top.IsManualSort = false;
             top.ManualSortFrom = null;
             var library = _library;
-            if (library != null && library.TryGetMenu(top.IsActionList ? OptionsMenuFor(top.ActionCategory) : OptionsMenuOf(top), out var definition))
+            if (library == null) return true;
+            if (top.IsActionList)
             {
-                var options = new StockUiOpenMenu(definition, top, Array.Empty<string>(), null) { IsItemOptions = !top.IsActionList, IsActionOptions = top.IsActionList, ItemOwner = this };
+                if (library.TryGetMenu(OptionsMenuFor(top.ActionList, top.ActionCategory), out var actionOptions))
+                {
+                    var options = NewActionOptions(actionOptions, top);
+                    options.SelectedButtonId = ManualButtonOf(options);
+                    PushOpen(options);
+                }
+            }
+            else if (library.TryGetMenu(OptionsMenuOf(top), out var definition))
+            {
+                var options = new StockUiOpenMenu(definition, top, Array.Empty<string>(), null) { IsItemOptions = true, ItemOwner = this };
                 options.SelectedButtonId = StockUiItems.ManualSortButton;
                 PushOpen(options);
             }
@@ -950,9 +973,11 @@ namespace Gordian.Engine.Ui
                 else if (menu.ItemListKind == StockUiItemListKind.SynthesisHistory) help = StockUiSynthesis.HelpSynthesize;
                 else if (menu.IsManualSort) help = StockUiItems.HelpSelectItemToMove;
                 // View House (#23): "Move an item to your inventory." / "... to your Mog Wardrobe." where it can be, else the
-                // storage's own line ("View content of Mog Safe ...").
+                // storage's own line ("View content of Mog Safe ..."). With no item under the cursor (an empty Mog Safe or
+                // inventory) retail shows the title and count alone (local LSB, 2026-12-12, #1150).
                 else if (menu.ItemListKind == StockUiItemListKind.Storage)
                     help = !CanMoveFromStorage(menu.StorageContainer) ? menu.Parent?.SelectedButton?.HelpTextId ?? -1
+                        : menu.SelectedItemRow == null ? -1
                         : menu.StorageInventorySide ? StockUiViewHouse.HelpMoveTo(menu.StorageContainer) : StockUiViewHouse.HelpMoveToInventory;
                 else if (menu.SelectedButton is { HelpTextId: >= 0 } button) help = button.HelpTextId;
                 else if (menu.Menu.Frame.HelpTextId >= 0) help = menu.Menu.Frame.HelpTextId;

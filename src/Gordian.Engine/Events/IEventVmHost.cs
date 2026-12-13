@@ -151,6 +151,14 @@ namespace Gordian.Engine.Events
         }
 
         /// <summary>
+        /// 0x7E: seats an entity on a mount for the event (<see cref="WorldEntity.EventMount"/>), or puts it back on the
+        /// server's mount, or on foot, with null (XiEvents OpCodes/0x007E, #1034). A missing entity is passed over, as in retail.
+        /// </summary>
+        void SetEntityMount(uint serverId, MountAppearance? mount)
+        {
+        }
+
+        /// <summary>
         /// 0xB6 (the event's own entity): changes the look it is drawn with while the event runs, its race, face and gear
         /// (<see cref="EventAppearanceChange"/>; XiEvents OpCodes/0x00B6, #704).
         /// </summary>

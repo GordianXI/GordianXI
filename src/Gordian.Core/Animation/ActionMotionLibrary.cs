@@ -403,6 +403,18 @@ namespace Gordian.Core.Animation
         private readonly ConcurrentDictionary<(int Effect, string Ending), ActionAsset?> _synthesisCache = new();
 
         /// <summary>
+        /// How many ticks a synthesis presentation (<see cref="ResolveSynthesis"/>) runs: its built <c>main</c>, 630 ticks of
+        /// <c>frst</c> plus the ending (Ice: 761 success, 708 break, 796 high quality), after which <c>stcr</c> stops it all and
+        /// retail's crafter stands (#1158). 0 for any other asset.
+        /// </summary>
+        public static int SynthesisTicks(ActionAsset asset)
+        {
+            ArgumentNullException.ThrowIfNull(asset);
+            return asset.Kind == ActionAssetKind.Synthesis && asset.Effects is { } effects
+                && effects.TryGetRoutine(ActionAsset.MainRoutine, out var main) ? main.TotalFrames : 0;
+        }
+
+        /// <summary>
         /// The synthesis presentation for S2C 0x030 (#315): the element's file with a <c>main</c> that runs <c>frst</c>, the
         /// ending for <paramref name="type"/> when <c>frst</c> ends, then <c>stcr</c>, on the body (the crystal held up through
         /// it all) and as effect timelines. Null outside 0x10-0x17 or when the file cannot be read.

@@ -363,6 +363,11 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(ChatLogChannel.Party, trust.Channel);
             Assert.Equal(StockUiFontColorId.Party, trust.FontColor);
             Assert.Equal(ChatLogType.Party, trust.Type);
+            // The recast time after "Unable to use job ability." (message 202) is server text violet in retail (#1119).
+            var timeLeft = StockUiCombatLog.LineFor("Time left: (0:03:25)", 202, me, me, me, DateTime.Now);
+            Assert.Equal(ChatLogChannel.ServerMessage, timeLeft.Channel);
+            Assert.Equal(StockUiFontColors.ForChannel(ChatLogChannel.ServerMessage), timeLeft.FontColor);
+            Assert.Equal(ChatLogChannel.Combat, StockUiCombatLog.LineFor("Unable to use job ability.", 87, me, me, me, DateTime.Now).Channel);
 
             // A reaction (spikes) is about the actor it hits.
             var record = new CombatActionRecord

@@ -62,7 +62,7 @@ namespace Gordian.Core.World
 
         private SynthesisRequest? _lastRequest;
 
-        /// <summary>The last synthesis the character sent (C2S 0x096): what the History window records when it succeeds.</summary>
+        /// <summary>The last synthesis the character sent (C2S 0x096): what the History window records when it ends, and what <c>/lastsynth</c> repeats (#1157).</summary>
         public SynthesisRequest? LastRequest { get { lock (_gate) return _lastRequest; } }
 
         /// <summary>C2S 0x096 is going out with this crystal and these ingredients: the synthesis lock starts.</summary>
