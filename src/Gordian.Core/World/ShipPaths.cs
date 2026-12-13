@@ -94,6 +94,9 @@ namespace Gordian.Core.World
         public static float SecondsAt(float speed, float accelerationSeconds, Vector3[] points) =>
             (new ShipPath(ShipPathKind.Departure, 1f, 0f, points).Length / speed) + (accelerationSeconds * 0.5f);
 
+        /// <summary>The point of the way <paramref name="distance"/> yalms along it from its first point.</summary>
+        public Vector3 PointAt(float distance) => Sample(ParameterAt(distance));
+
         /// <summary>A point of the smooth curve through <see cref="Points"/> (0 = first point, 1 = last).</summary>
         private Vector3 Sample(float u)
         {
@@ -147,9 +150,7 @@ namespace Gordian.Core.World
     /// ship is not drawn (it is still out of sight); between legs it lies at the dock where the last one left it; after an arrival it
     /// stays there; after a departure it is gone (out of sight, until the server sends its next animation).
     /// </summary>
-    /// <param name="RepeatSeconds">When above zero, the motion plays again every so many seconds after its stamp (a stamp
-    /// the server never renews; see <see cref="ShipPaths"/>).</param>
-    public sealed record ShipMotion(uint Ship, byte Animation, ShipPath[] Legs, float RepeatSeconds = 0f)
+    public sealed record ShipMotion(uint Ship, byte Animation, ShipPath[] Legs)
     {
         /// <summary>The second, after the animation started, at which the last leg ends.</summary>
         public float End => Legs[^1].End;
@@ -162,7 +163,6 @@ namespace Gordian.Core.World
         {
             position = default;
             heading = 0f;
-            if (RepeatSeconds > 0f && seconds >= RepeatSeconds) seconds %= RepeatSeconds;
             for (int i = Legs.Length - 1; i >= 0; i--)
             {
                 var leg = Legs[i];
@@ -209,8 +209,9 @@ namespace Gordian.Core.World
             // Arriving, it comes in from the east, a little south, passes south of the rocks at the bay's mouth (x 660-770,
             // z 656-724), and slows to rest bow west (the retail client on local LandSandBoat seen from the pier,
             // 587-bibiki-manaclipper-arrival-from-pier.mp4: far out east, a little south, 8 s in; still about 160 yalms out at
-            // 24 s; at rest at the berth by 40 s: about 12 yalms a second until the last 6 s).
-            Add(17, 18, Leg(ShipPathKind.Arrival, 40f, 6f, 128, 10f,
+            // 24 s; at rest at the berth by 40 s: about 12 yalms a second until the last 6 s). LandSandBoat opens the gangway
+            // 40 s in on the Purgonorgo run and 41 s in on the tour, so it lies at rest a second before that.
+            Add(17, 18, Leg(ShipPathKind.Arrival, 39f, 6f, 128, 10f,
                 (940f, 626f), (840f, 628f), (740f, 630f), (680f, 631f), (640f, 640f), (600f, 660f), (560f, 678f), (520f, 687f), (491.728f, 687.394f)));
 
             // Every way below was checked against the dock zone's own meshes with the vessel's real model, swept along it every
@@ -235,11 +236,11 @@ namespace Gordian.Core.World
             // Arriving, it comes in from the west across the north basin, down the channel's east side (west of the rock at
             // (-329, -178)), along the lagoon's east side and round west to line up north of the berth, then pulls in (the
             // maintainer's yellow route; the arrival cutscene's camera cp20 follows it from (-362, -338)). It comes into sight
-            // 8 s after the stamp and lies at the berth at 51 s, when LandSandBoat opens the gangway.
+            // 6 s after the stamp and lies at the berth at 49 s, two seconds before LandSandBoat opens the gangway (51 s).
             Add(17, 20, Chain(
                 Leg(ShipPathKind.Arrival, 37f, 8f, 128, 10f,
                     (-590f, -92f), (-530f, -94f), (-480f, -98f), (-440f, -112f), (-405f, -140f), (-382f, -175f), (-370f, -210f),
-                    (-364f, -250f), (-362f, -290f), (-366f, -322f), (-376f, -345f), (-391.373f, -354.2f)) with { Start = 8f },
+                    (-364f, -250f), (-362f, -290f), (-366f, -322f), (-376f, -345f), (-391.373f, -354.2f)) with { Start = 6f },
                 Shift(6f, 128, purgonorgoOff, purgonorgo)));
 
             // The barge (16) at Carpenters' Landing's South Landing (246.377, 0, -529.793), the pier and gangway to the west.
@@ -254,33 +255,37 @@ namespace Gordian.Core.World
                 (322.6f, -338f), (314.7f, -322.7f), (289.2f, -316.2f), (252.3f, -315f), (210f, -318f));
             Add(16, 19, new ShipPath(ShipPathKind.Departure, ShipPath.SecondsAt(BargeSpeed, 20f, southOut), 20f, southOut, 192, 50f));
             // Arriving for boarding (18) it comes up bow north from the channel south-east of the pool, where it turned round,
-            // lines up east of the berth and pulls in (LandSandBoat opens the gangway 31 s in).
+            // lines up east of the berth and pulls in. LandSandBoat opens the gangway 31 s in, so it lies at the berth at 30 s
+            // and comes into sight part-way up that channel, where the out-of-service pass (23) went out of sight.
             Add(16, 18, Chain(
-                InboundLeg(192, 15f, (402f, -790f), (397f, -748f), (378.2f, -714.5f), (352f, -686.3f), (324.2f, -657.2f),
+                InboundLeg(26f, 192, 15f, (402f, -790f), (397f, -748f), (378.2f, -714.5f), (352f, -686.3f), (324.2f, -657.2f),
                     (300.8f, -623.7f), (282.6f, -589.6f), (268.3f, -558.4f), (256.377f, -529.793f)),
-                Shift(5f, 192, southOff, south)));
+                Shift(4f, 192, southOff, south)));
             // Out of service (23): it comes into sight from behind the plateau in the channel north of the bend, comes down the
             // river bow south and pulls in to land its passengers (the arrival cutscene's camera cj50 watches it slide south
             // into the berth), then pushes off and leaves south through the pool (LandSandBoat's staging point (275, -560) at
             // 56 s) into the channel south-east of it, out of sight, to turn round (the maintainer's retail check, 2026-12-12).
+            // It lies at the berth from 30 s to 50 s and is gone at 80 s, before the next run (18, 86 s after it) comes back
+            // into sight at the same point of the channel.
             Add(16, 23, Chain(
-                InboundLeg(64, 15f, (262f, -315f), (298.2f, -315f), (317.9f, -319.8f), (323f, -328.9f), (323.6f, -346.6f),
-                    (326.3f, -368.3f), (325.3f, -380.8f), (319.5f, -400.1f), (290.6f, -407.7f), (281.4f, -429.8f), (275.8f, -457.9f),
+                InboundLeg(26f, 64, 15f, (262f, -315f), (298.2f, -315f), (317.9f, -319.8f), (323f, -328.9f), (323.6f, -346.6f),
+                    (326.3f, -368.3f), (325.3f, -380.8f), (319.5f, -401.5f), (292f, -411f), (281.4f, -429.8f), (275.8f, -457.9f),
                     (271.5f, -484f), (269.2f, -505.9f), (262.6f, -520.9f), (256.377f, -529.793f)),
-                Shift(5f, 64, southOff, south),
-                Shift(5f, 64, south, southOff) with { Start = 20f },
-                OutboundLeg(64, 15f, (256.377f, -529.793f), (265.6f, -556f), (280f, -586.3f), (300f, -620.7f), (322.8f, -656f),
+                Shift(4f, 64, southOff, south),
+                Shift(4f, 64, south, southOff) with { Start = 20f },
+                OutboundLeg(26f, 64, 15f, (256.377f, -529.793f), (265.6f, -556f), (280f, -586.3f), (300f, -620.7f), (322.8f, -656f),
                     (352f, -683.5f), (377.4f, -711.2f), (394.8f, -745.2f), (402f, -790f))));
 
             // Central Landing (-125.042, 0, 72.786), heading 160 (bow north-west), the gangway to the south-west. Arriving from
             // the South Landing (20) it comes up the eastern channel and in through the gap at z 0-18, north-west across the
             // lagoon (the arrival cutscene's camera cj20 follows it from (-74, 40)), lines up north-east of the berth and pulls in.
+            // LandSandBoat opens the gangway 31 s in, so it lies at the berth at 30 s, coming into sight near the gap.
             var central = new Vector3(-125.042f, 0f, 72.786f);
             var centralOff = new Vector3(-117.971f, 0f, 79.857f);
             Add(16, 20, Chain(
-                InboundLeg(160, 10f, (45f, -80f), (40f, -42f), (32f, -11.5f), (18.1f, 10.4f), (-1.8f, 27.8f), (-30f, 39.3f),
+                InboundLeg(26f, 160, 10f, (45f, -80f), (40f, -42f), (32f, -11.5f), (18.1f, 10.4f), (-1.8f, 27.8f), (-30f, 39.3f),
                     (-60f, 46.5f), (-84.9f, 54.5f), (-103f, 66f), (-117.971f, 79.857f)),
-                Shift(6f, 160, centralOff, central)));
+                Shift(4f, 160, centralOff, central)));
             // Leaving (21), it pushes off, heads north into the lagoon (the departure cutscene's camera cj31 ends looking at
             // (-112, 124); Phanauet_Channel_Retail_c000_Central_to_South.mp4, 24-60 s), turns round in it and goes out through
             // the same gap and south down the eastern channel, out of sight behind the point.
@@ -296,23 +301,25 @@ namespace Gordian.Core.World
             // lines up and pulls in bow north-west to land its passengers (bg-wiki's arrival at 16:00; the arrival cutscene's
             // camera cj40 follows it west from (-251, 509)), then pushes off and goes off north-east up the lake to its far end,
             // out of sight, to turn round (LandSandBoat's staging point (-260, 550) at 53 s; the maintainer's retail check,
-            // 2026-12-12).
+            // 2026-12-12). It lies at the berth from 30 s to 48 s and is gone at 87 s, before the next run (24, 90 s after it)
+            // comes back into sight at the same point of the lake.
             var north = new Vector3(-291.355f, 0f, 516.868f);
             var northOff = new Vector3(-284.284f, 0f, 523.939f);
             Add(16, 22, Chain(
-                InboundLeg(160, 15f, (-100f, 350f), (-121.2f, 382f), (-131.8f, 430.2f), (-153.2f, 469.7f), (-184.6f, 496.4f),
+                InboundLeg(26f, 160, 15f, (-100f, 350f), (-121.2f, 382f), (-131.8f, 430.2f), (-153.2f, 469.7f), (-184.6f, 496.4f),
                     (-218f, 511f), (-247.3f, 516.9f), (-268.5f, 520f), (-284.284f, 523.939f)),
-                Shift(5f, 160, northOff, north),
-                Shift(5f, 160, north, northOff) with { Start = 25f },
-                OutboundLeg(160, 25f, (-284.284f, 523.939f), (-268f, 553.1f), (-247.7f, 594.7f), (-223.7f, 649.3f), (-200.5f, 710f),
+                Shift(4f, 160, northOff, north),
+                Shift(4f, 160, north, northOff) with { Start = 18f },
+                OutboundLeg(35f, 160, 25f, (-284.284f, 523.939f), (-268f, 553.1f), (-247.7f, 594.7f), (-223.7f, 649.3f), (-200.5f, 710f),
                     (-185.5f, 770.5f), (-184.6f, 825.9f), (-195.8f, 868.2f), (-210f, 900f))));
             // For boarding (24) it comes back down the lake, swings round west of the berth to line up bow south-east and pulls
-            // in (LandSandBoat docks it 40 s in; bg-wiki's boarding at 16:45).
+            // in. LandSandBoat opens the gangway 40 s in (bg-wiki's boarding at 16:45), so it lies at the berth at 39 s, coming
+            // into sight part-way down the lake.
             Add(16, 24, Chain(
-                InboundLeg(32, 10f, (-210f, 900f), (-195.8f, 868.2f), (-184.1f, 825.1f), (-185.3f, 769.5f), (-201.6f, 709.6f),
+                InboundLeg(35f, 32, 10f, (-210f, 900f), (-195.8f, 868.2f), (-184.1f, 825.1f), (-185.3f, 769.5f), (-201.6f, 709.6f),
                     (-229.1f, 652.9f), (-260.2f, 607.8f), (-289.8f, 578.2f), (-311.9f, 561.5f), (-317.9f, 550.1f), (-305.4f, 539.4f),
                     (-284.284f, 523.939f)),
-                Shift(5f, 32, northOff, north)));
+                Shift(4f, 32, northOff, north)));
             // Leaving (25), it pushes off, runs east between the point and the island (the departure cutscene's cameras: cj70
             // looks at (-273, 506) at the start, cj71 ends at (-185, 508)) and down the river south, out of sight.
             var northOut = Points((-284.284f, 523.939f), (-263.5f, 519.7f), (-239f, 516.8f), (-211.4f, 509.9f), (-181.9f, 496.9f),
@@ -321,11 +328,39 @@ namespace Gordian.Core.World
                 Shift(5f, 32, north, northOff),
                 new ShipPath(ShipPathKind.Departure, ShipPath.SecondsAt(BargeSpeed, 20f, northOut), 20f, northOut, 32, 15f)));
 
-            // LandSandBoat gives each out-of-service pass a single phase, so it stamps the animation once, when the server
-            // starts, and never again (transports/ship_handler.cpp only re-enters a phase when the phase changes): every later
-            // pass would look days old. The barge's day repeats, so those two motions fold the time by one Vana'diel day.
-            Repeating(16, 22);
-            Repeating(16, 23);
+        }
+
+        /// <summary>
+        /// The barge's out-of-service passes (#587): its animation and the second of the Vana'diel day (Earth seconds after
+        /// midnight, of <see cref="VanaDaySeconds"/>) the pass starts: the South Landing at 8:47 and 23:27, the North Landing
+        /// at 15:52. LandSandBoat never sends these animations after the server starts: each out-of-service run has a single
+        /// phase, which <c>ShipHandler::tick</c> enters once, and every run of the zone moves the same barge entity, so the
+        /// next boarding run's animation replaces it (transports/ship_handler.cpp, ship.cpp). The client plays them on the
+        /// clock instead, while the server's own animation has the barge out of sight. Offsets from LandSandBoat
+        /// (data/zones/carpenters_landing/zone.yaml, <c>barge_south_oos_day</c> 1265, <c>barge_north_oos</c> 2285,
+        /// <c>barge_south_oos_night</c> 3377). **Differs from LandSandBoat**, which shows no out-of-service pass.
+        /// </summary>
+        private static readonly (uint Ship, byte Animation, double DaySecond)[] ScheduledPasses =
+        {
+            (16, 23, 1265.0), (16, 22, 2285.0), (16, 23, 3377.0),
+        };
+
+        /// <summary>
+        /// The scheduled pass (<see cref="ScheduledPasses"/>) ship <paramref name="ship"/> is making at server time
+        /// <paramref name="serverSeconds"/> (Earth seconds since the Vana'diel epoch), and where it is; false when none.
+        /// </summary>
+        private static bool TryScheduledPass(uint ship, double serverSeconds, out Vector3 position, out float heading)
+        {
+            position = default;
+            heading = 0f;
+            foreach (var pass in ScheduledPasses)
+            {
+                if (pass.Ship != ship || !TryGet(pass.Ship, pass.Animation, out var motion)) continue;
+                double into = (serverSeconds - pass.DaySecond) % VanaDaySeconds;
+                if (into < 0) into += VanaDaySeconds;
+                if (motion.TryPoseAt(into, out position, out heading)) return true;
+            }
+            return false;
         }
 
         private static Vector3[] Points(params (float X, float Z)[] points) =>
@@ -337,21 +372,53 @@ namespace Gordian.Core.World
 
         private static void Add(uint ship, byte animation, params ShipPath[] legs) => Motions[(ship, animation)] = new ShipMotion(ship, animation, legs);
 
-        /// <summary>The barge's speed coming in to a landing, yalms a second (an estimate: a little faster than it leaves).</summary>
-        private const float BargeInboundSpeed = 6f;
+        /// <summary>
+        /// The barge's speed coming in to a landing, and leaving one out of service, yalms a second (an estimate: a little
+        /// faster than it leaves for boarding, so it is at the berth when LandSandBoat opens the gangway).
+        /// </summary>
+        private const float BargeInboundSpeed = 7f;
 
-        /// <summary>A barge leg in to a landing at <see cref="BargeInboundSpeed"/>, slowing over its last 10 s.</summary>
-        private static ShipPath InboundLeg(byte dockHeading, float turnYalms, params (float X, float Z)[] points)
+        /// <summary>How long the barge takes to slow to rest coming in, or to gather speed leaving out of service, seconds.</summary>
+        private const float BargeEaseSeconds = 8f;
+
+        /// <summary>
+        /// A barge leg in to a landing that takes <paramref name="seconds"/>: the last part of the way, as far as it comes in
+        /// that time at <see cref="BargeInboundSpeed"/>, slowing over its last <see cref="BargeEaseSeconds"/>. It comes into
+        /// sight where that part starts.
+        /// </summary>
+        private static ShipPath InboundLeg(float seconds, byte dockHeading, float turnYalms, params (float X, float Z)[] points)
         {
-            var way = Points(points);
-            return new ShipPath(ShipPathKind.Arrival, ShipPath.SecondsAt(BargeInboundSpeed, 10f, way), 10f, way, dockHeading, turnYalms);
+            var way = Part(Points(points), BargeInboundSpeed * (seconds - (BargeEaseSeconds * 0.5f)), fromEnd: true);
+            return new ShipPath(ShipPathKind.Arrival, seconds, BargeEaseSeconds, way, dockHeading, turnYalms);
         }
 
-        /// <summary>A barge leg away from a landing at <see cref="BargeInboundSpeed"/>, gathering speed over 15 s.</summary>
-        private static ShipPath OutboundLeg(byte dockHeading, float turnYalms, params (float X, float Z)[] points)
+        /// <summary>
+        /// A barge leg away from a landing that takes <paramref name="seconds"/>: the first part of the way, as far as it goes
+        /// in that time at <see cref="BargeInboundSpeed"/> after gathering speed over <see cref="BargeEaseSeconds"/>. It goes
+        /// out of sight where that part ends.
+        /// </summary>
+        private static ShipPath OutboundLeg(float seconds, byte dockHeading, float turnYalms, params (float X, float Z)[] points)
         {
-            var way = Points(points);
-            return new ShipPath(ShipPathKind.Departure, ShipPath.SecondsAt(BargeInboundSpeed, 15f, way), 15f, way, dockHeading, turnYalms);
+            var way = Part(Points(points), BargeInboundSpeed * (seconds - (BargeEaseSeconds * 0.5f)), fromEnd: false);
+            return new ShipPath(ShipPathKind.Departure, seconds, BargeEaseSeconds, way, dockHeading, turnYalms);
+        }
+
+        /// <summary>
+        /// The first (or, <paramref name="fromEnd"/>, the last) <paramref name="yalms"/> of the smooth way through
+        /// <paramref name="way"/>, as points every 4 yalms or less along it (close enough that the curve through them keeps to the way); the whole way when it is no longer.
+        /// </summary>
+        private static Vector3[] Part(Vector3[] way, float yalms, bool fromEnd)
+        {
+            var curve = new ShipPath(ShipPathKind.Departure, 1f, 0f, way);
+            float length = curve.Length;
+            if (yalms >= length) return way;
+            float from = fromEnd ? length - yalms : 0f;
+            int steps = Math.Max(2, (int)MathF.Ceiling(yalms / 4f));
+            var points = new Vector3[steps + 1];
+            for (int i = 0; i <= steps; i++) points[i] = curve.PointAt(from + (yalms * i / steps));
+            if (fromEnd) points[^1] = way[^1];
+            else points[0] = way[0];
+            return points;
         }
 
         /// <summary>A sideways move between the berth and the point beside it, the bow held at <paramref name="heading"/>.</summary>
@@ -368,11 +435,8 @@ namespace Gordian.Core.World
             return legs;
         }
 
-        private static void Repeating(uint ship, byte animation) =>
-            Motions[(ship, animation)] = Motions[(ship, animation)] with { RepeatSeconds = VanaDaySeconds };
-
         /// <summary>One Vana'diel day in Earth seconds (24 game hours of 144 s).</summary>
-        private const float VanaDaySeconds = 3456f;
+        private const double VanaDaySeconds = 3456.0;
 
         /// <summary>What ship <paramref name="ship"/> does while playing <paramref name="animation"/>; false when nothing is known.</summary>
         public static bool TryGet(uint ship, byte animation, out ShipMotion motion) => Motions.TryGetValue((ship, animation), out motion!);
@@ -383,7 +447,8 @@ namespace Gordian.Core.World
         /// <summary>
         /// How a ship entity is drawn at <paramref name="earthSecondsSinceEpoch"/> (the transport clock, see
         /// <see cref="Collision.MovingPlatforms.LegStart"/>'s skew). False when its animation has no known motion: it is drawn
-        /// where the server puts it. True with <paramref name="hidden"/> while the motion has it out of sight.
+        /// where the server puts it. True with <paramref name="hidden"/> while the motion has it out of sight and no scheduled
+        /// pass the server does not send (<see cref="ScheduledPasses"/>) is under way.
         /// </summary>
         public static bool TryGetPose(WorldEntity ship, double earthSecondsSinceEpoch, double clockSkewSeconds, out Vector3 position, out float heading, out bool hidden)
         {
@@ -393,6 +458,8 @@ namespace Gordian.Core.World
             if (ship.ShipNumber is not { } number || !TryGet(number, ship.AnimationState, out var motion) || ship.TransportStartSeconds == 0) return false;
             double elapsed = earthSecondsSinceEpoch - (ship.TransportStartSeconds + clockSkewSeconds);
             hidden = !motion.TryPoseAt(elapsed, out position, out heading);
+            // Out of sight on the server's animation: a pass the server does not send may be under way.
+            if (hidden && TryScheduledPass(number, earthSecondsSinceEpoch - clockSkewSeconds, out position, out heading)) hidden = false;
             return true;
         }
     }

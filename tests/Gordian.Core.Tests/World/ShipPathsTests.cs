@@ -108,12 +108,12 @@ namespace Gordian.Core.Tests.World
         [Fact]
         public void AnArrival_ThatStartsLate_IsOutOfSightUntilThen()
         {
-            // The Manaclipper at Purgonorgo Isle: in sight 12 s after the stamp, at the berth by LandSandBoat's 51 s.
+            // The Manaclipper at Purgonorgo Isle: in sight 6 s after the stamp, at the berth before LandSandBoat's 51 s.
             Assert.True(ShipPaths.TryGet(17, 20, out var motion));
             Assert.False(motion.TryPoseAt(5, out _, out _));
             Assert.True(motion.TryPoseAt(13, out var coming, out _));
             Assert.True(coming.Z > -150f, $"{coming}");
-            Assert.InRange(motion.End, 50f, 52f);
+            Assert.InRange(motion.End, 48f, 50f);
             Assert.True(motion.TryPoseAt(motion.End, out var docked, out _));
             Assert.True(Vector2.Distance(new(docked.X, docked.Z), new(-391.373f, -364.2f)) < 0.01f);
         }
@@ -126,7 +126,7 @@ namespace Gordian.Core.Tests.World
             Assert.Equal(new[] { ShipPathKind.Arrival, ShipPathKind.Shift, ShipPathKind.Shift, ShipPathKind.Departure },
                 System.Linq.Enumerable.Select(motion.Legs, l => l.Kind));
             Assert.True(motion.TryPoseAt(2, out var coming, out _));
-            Assert.True(coming.Z > -330f, $"{coming}");
+            Assert.True(coming.Z > -420f && coming.X > 300f, $"{coming}"); // in the river at the bend, north of the landing
             float landed = motion.Legs[1].End;
             Assert.True(motion.TryPoseAt(landed + 5, out var atBerth, out float heading));
             Assert.True(Vector3.Distance(SouthLanding, atBerth) < 0.01f);
@@ -166,19 +166,54 @@ namespace Gordian.Core.Tests.World
         }
 
         [Fact]
-        public void AnOutOfServicePass_PlaysAgainADayAfterItsStamp()
+        public void AnOutOfServicePass_PlaysOnTheClock_WhileTheServersAnimationHasTheBargeAway()
         {
-            // LandSandBoat stamps these once, at server start; a day (or many) later the pass still plays.
-            Assert.True(ShipPaths.TryGet(16, 22, out var motion));
-            Assert.Equal(3456f, motion.RepeatSeconds);
-            Assert.True(motion.TryPoseAt(30, out var first, out _));
-            Assert.True(motion.TryPoseAt((3456.0 * 5) + 30, out var later, out _));
-            Assert.Equal(first, later);
-            Assert.False(motion.TryPoseAt((3456.0 * 5) + motion.End + 1, out _, out _));
-            // Runs the server re-stamps every pass do not repeat.
-            Assert.True(ShipPaths.TryGet(16, 19, out var boarding));
-            Assert.Equal(0f, boarding.RepeatSeconds);
-            Assert.False(boarding.TryPoseAt(3456.0 + 1, out _, out _));
+            // LandSandBoat never sends 22 / 23 after it starts; the barge entity still holds the Central night departure (21),
+            // long over. The passes play at their second of the Vana'diel day.
+            double midnight = 3456.0 * 1000;
+            var barge = new WorldEntity(0x01004154, 0x154, EntityType.Ship) { ShipNumber = 16, AnimationState = 21, TransportStartSeconds = (uint)(midnight - 3456 + 2864) };
+            var south = new Vector3(246.377f, 0f, -529.793f);
+            var north = new Vector3(-291.355f, 0f, 516.868f);
+            Assert.True(ShipPaths.TryGetPose(barge, midnight + 1000, 0.0, out _, out _, out bool hidden));
+            Assert.True(hidden);
+            foreach (double start in new[] { 1265.0, 3377.0 })
+            {
+                Assert.True(ShipPaths.TryGetPose(barge, midnight + start + 40, 0.0, out var docked, out _, out hidden));
+                Assert.False(hidden);
+                Assert.True(Vector3.Distance(south, docked) < 0.01f, $"{docked}");
+                Assert.True(ShipPaths.TryGetPose(barge, midnight + start + 84, 0.0, out _, out _, out hidden));
+                Assert.True(hidden);
+            }
+            Assert.True(ShipPaths.TryGetPose(barge, midnight + 2285 + 40, 0.0, out var atNorth, out _, out hidden));
+            Assert.False(hidden);
+            Assert.True(Vector3.Distance(north, atNorth) < 0.01f, $"{atNorth}");
+            Assert.True(ShipPaths.TryGetPose(barge, midnight + 2285 + 89, 0.0, out _, out _, out hidden));
+            Assert.True(hidden);
+            // The clock skew moves the schedule as it does the server's stamps.
+            Assert.True(ShipPaths.TryGetPose(barge, midnight + 1265 + 40 + 100, 100.0, out var skewed, out _, out hidden));
+            Assert.False(hidden);
+            Assert.True(Vector3.Distance(south, skewed) < 0.01f);
+            // A run the server does send keeps its own animation.
+            var arriving = new WorldEntity(0x01004154, 0x154, EntityType.Ship) { ShipNumber = 16, AnimationState = 18, TransportStartSeconds = (uint)(midnight + 1351) };
+            Assert.True(ShipPaths.TryGet(16, 18, out var boarding));
+            Assert.True(boarding.TryPoseAt(10, out var expected, out _));
+            Assert.True(ShipPaths.TryGetPose(arriving, midnight + 1361, 0.0, out var actual, out _, out hidden));
+            Assert.False(hidden);
+            Assert.Equal(expected, actual);
+        }
+
+        [Theory]
+        [InlineData(16, 18, 31)]
+        [InlineData(16, 20, 31)]
+        [InlineData(16, 24, 40)]
+        [InlineData(17, 18, 40)]
+        [InlineData(17, 20, 51)]
+        public void AnArrival_LiesAtTheBerth_BeforeTheGangwayOpens(uint ship, byte animation, float gangwayOpens)
+        {
+            // When LandSandBoat's arriving phase ends and it opens the door (data/zones/*/zone.yaml).
+            Assert.True(ShipPaths.TryGet(ship, animation, out var motion));
+            Assert.True(motion.End <= gangwayOpens - 1f, $"{ship}/{animation} berths at {motion.End:F1} s");
+            Assert.True(Vector3.Distance(motion.Legs[^1].Points[^1], motion.Legs[^1].PoseAt(motion.Legs[^1].Seconds).Position) < 0.01f);
         }
 
         [Fact]
