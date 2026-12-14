@@ -40,7 +40,7 @@ Where sending lives is still to decide: it is input broadcasting in the desktop 
 
 ## Labels
 
-- **`area:*`** says where the work is. Every issue has at least one.
+- **`area:*`** says where the work is. Every issue has at least one, except CI and release work, which is labelled `chore`.
 - **`impact:*`** says what kind of gap it is, measured against retail. Every bug and every enhancement that copies retail has exactly one; chores, tests and enhancements beyond retail have none.
 
 | Label | Meaning | Example |
