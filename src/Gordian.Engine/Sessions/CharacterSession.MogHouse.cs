@@ -21,6 +21,7 @@ namespace Gordian.Engine.Sessions
             menus.MogHouse = new MogHouseActions(this);
             menus.MogSafe2Unlocked = () => MogSafe2Unlocked;
             _mannequins = new MogHouseMannequins(World, Inventory, menus.MogHouseLayout);
+            _statues = new MogHouseStatues(World, menus.MogHouseLayout);
             menus.Changed += SyncMannequins;
             Inventory.MannequinLooksChanged += SyncMannequins;
             Progression.MogMenuOpened += () => menus.OpenMoogleMenu();
@@ -31,7 +32,11 @@ namespace Gordian.Engine.Sessions
             };
             World.ZoneChanged += _ => menus.OnMogHouseZoneChanged();
             // Into or out of a room the zone id stays the city's: the room's own change reads the furniture for its floor.
-            World.MapZoneChanged += _ => menus.OnMogHouseFurnitureChanged();
+            World.MapZoneChanged += _ =>
+            {
+                if (World.MogHouseRoom != 0) _statues?.NoteRoomEntered();
+                menus.OnMogHouseFurnitureChanged();
+            };
             // A visit is known from the char sync after the zone-in (#591): the furniture is read again when it comes.
             LocalPlayer.CharSyncUpdated += () => menus.OnMogHouseFurnitureChanged();
             // The pieces just read stand in the room's collision (#509).
@@ -64,7 +69,15 @@ namespace Gordian.Engine.Sessions
 
         private MogHouseMannequins? _mannequins;
 
-        private void SyncMannequins() => _mannequins?.Sync(World.MogHouseRoom != 0);
+        private MogHouseStatues? _statues;
+
+        /// <summary>The room's client-side figures, the mannequins and the statues (#93, #509), matched to the Mog Safes.</summary>
+        private void SyncMannequins()
+        {
+            bool inRoom = World.MogHouseRoom != 0;
+            _mannequins?.Sync(inRoom);
+            _statues?.Sync(inRoom);
+        }
 
         /// <summary>
         /// Whether Mog Safe 2 is open: it has a size in S2C 0x01C. The retail client lights it for a character with none of the

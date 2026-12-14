@@ -234,6 +234,9 @@ namespace Gordian.Engine.Ui
         /// <summary>A piece's footprint and rules from the client's table; set by the App.</summary>
         public Func<ushort, FurnitureInfo?>? InfoOf { get; set; }
 
+        /// <summary>A piece drawn as an actor (the statues, #509; <c>ResourceManager.GetFurnitureActor</c>), null for any other; set by the App.</summary>
+        public Func<ushort, FurnitureActor?>? ActorOf { get; set; }
+
         /// <summary>The Mog Safe and slot of the piece under the cursor, or null with nothing placed on this floor.</summary>
         public (ContainerId Container, byte Slot)? SelectedKey { get; internal set; }
 

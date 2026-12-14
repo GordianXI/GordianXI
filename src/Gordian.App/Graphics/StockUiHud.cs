@@ -259,6 +259,7 @@ namespace Gordian.App.Graphics
                 StockUiAugments.Bundles = () => items.AugmentBundles;
                 StockUiAugments.Strings = row => items.TryGetString(DMsgCategory.AugmentStrings, row, out var text) ? text : null;
                 menus.MogHouseLayout.InfoOf = items.GetFurnitureInfo;
+                menus.MogHouseLayout.ActorOf = items.GetFurnitureActor;
                 menus.OnMogHouseFurnitureChanged();
             }
             if (menus.KeyItemCatalog == null && _resources is { } keyItems)

@@ -18,7 +18,7 @@ namespace Gordian.Engine.Tests.Ui
     /// <summary>The Mog House menus (#93): the moogle's menu, Layout (C2S 0x0FA / 0x0FB), Open Mog House / Remodel (0x0CB), the mannequin (0x03B).</summary>
     public class StockUiMogHouseTests
     {
-        private const ushort SimpleBed = 2, OakBed = 3, OakTable = 24, Vase = 150, Flag = 181, BrassFlowerpot = 217, HumeMannequin = 256, BronzeCap = 12448, LeatherVest = 12568;
+        private const ushort SimpleBed = 2, OakBed = 3, OakTable = 24, Vase = 150, Flag = 181, BrassFlowerpot = 217, HumeMannequin = 256, AtomosStatue = 281, BronzeCap = 12448, LeatherVest = 12568;
 
         private static readonly Dictionary<ushort, ItemRecord> Records = new()
         {
@@ -29,6 +29,7 @@ namespace Gordian.Engine.Tests.Ui
             [Flag] = new ItemRecord { ItemId = Flag, Name = "San d'Orian Flag", ItemType = MogHouseFurniture.FurnishingItemType },
             [BrassFlowerpot] = new ItemRecord { ItemId = BrassFlowerpot, Name = "Brass Flowerpot", ItemType = MogHouseFurniture.FlowerpotItemType },
             [HumeMannequin] = new ItemRecord { ItemId = HumeMannequin, Name = "H Mannequin", ItemType = MogHouseFurniture.MannequinItemType, EquipSlotsMask = 28 },
+            [AtomosStatue] = new ItemRecord { ItemId = AtomosStatue, Name = "Atomos Statue", ItemType = MogHouseFurniture.FurnishingItemType },
             [BronzeCap] = new ItemRecord { ItemId = BronzeCap, Name = "Bronze Cap", ItemType = 5, EquipSlotsMask = 1 << (int)EquipSlotId.Head },
             [LeatherVest] = new ItemRecord { ItemId = LeatherVest, Name = "Leather Vest", ItemType = 5, EquipSlotsMask = 1 << (int)EquipSlotId.Body },
         };
@@ -42,6 +43,7 @@ namespace Gordian.Engine.Tests.Ui
             [Flag] = new FurnitureInfo(FurnitureFlags.Wall, 3, 1, 250),
             [BrassFlowerpot] = new FurnitureInfo(FurnitureFlags.OnTable | FurnitureFlags.Flowerpot, 1, 1, 100),
             [HumeMannequin] = new FurnitureInfo(FurnitureFlags.Floor, 3, 2, 1),
+            [AtomosStatue] = new FurnitureInfo(FurnitureFlags.OnTable, 1, 1, 1),
         };
 
         private static UiMenuDefinition List(string name, short x, short y, int count)
@@ -724,6 +726,55 @@ namespace Gordian.Engine.Tests.Ui
 
             mannequins.Sync(inRoom: false);
             Assert.Empty(world.Entities);
+        }
+
+        [Fact]
+        public void Statues_AreEntitiesOfTheirActorFile_AndFadeInOnlyWithTheRoom()
+        {
+            // An Atomos Statue at (9, 12), v1: its file 51464 is an actor's (#509).
+            var h = new Harness();
+            h.Inventory.SetItemAttributes(ContainerId.MogSafe, 7, AtomosStatue, 1, 0, ItemLockFlag.Normal, Ext(true, 9, 12, 1));
+            var fadeIn = new Gordian.Core.Resources.Events.SceneRoutine
+            {
+                Name = FurnitureActor.AppearRoutine,
+                TotalFrames = 90,
+                Commands = new[]
+                {
+                    new Gordian.Core.Resources.Events.SceneCommand(0x29, Gordian.Core.Resources.Events.SceneCommandKind.ActorColor, 0, 0, string.Empty, 0x00000000),
+                    new Gordian.Core.Resources.Events.SceneCommand(0x29, Gordian.Core.Resources.Events.SceneCommandKind.ActorColor, 4, 86, string.Empty, 0x80808080),
+                },
+            };
+            uint model = CharacterEquipmentResolver.FileModelId(FurnitureTable.ModelFileId(AtomosStatue));
+            var layout = h.Menus.MogHouseLayout;
+            layout.ActorOf = id => id == AtomosStatue ? new FurnitureActor(id, model, fadeIn, HasEffectsRoutine: true) : null;
+            h.Moogle(5);
+            var world = new WorldState();
+            var statues = new MogHouseStatues(world, layout);
+
+            // Entering the room: it fades in with its pop0.
+            statues.NoteRoomEntered();
+            statues.Sync(inRoom: true);
+            var shown = world.Entities.Single();
+            Assert.True(MogHouseStatues.IsStatue(shown));
+            Assert.False(MogHouseMannequins.IsMannequin(shown));
+            Assert.False(TargetCycling.IsTargetable(shown));
+            Assert.Equal(model, shown.Appearance.ModelId);
+            Assert.Equal(51464, CharacterEquipmentResolver.GetMonsterFileId(shown.Appearance.ModelId));
+            Assert.Equal(MogHouseMannequins.FacingOf(1), shown.Direction);
+            var center = layout.CenterOf(layout.Pieces.Single(p => p.ItemId == AtomosStatue))!.Value;
+            Assert.Equal(new Vector3(-center.X, -center.Y, center.Z), shown.Position);
+            Assert.True(shown.ActorColor.IsActive);
+            Assert.Equal(FurnitureActor.EffectsRoutine, shown.Animation.PeekQueuedRoutine()); // its effects
+
+            // Gone and back in the same visit (taken away, set down again): it appears at once, as retail's did.
+            statues.Sync(inRoom: false);
+            Assert.Empty(world.Entities);
+            var later = new MogHouseStatues(world, layout);
+            later.Sync(inRoom: true);
+            Assert.False(world.Entities.Single().ActorColor.IsActive);
+
+            // Pieces that are not actors are left to the mesh renderer.
+            Assert.DoesNotContain(world.Entities, e => e.Appearance.ModelId == 0);
         }
 
         [Fact]

@@ -58,11 +58,11 @@ namespace Gordian.Engine.Input
         /// <c>_4w0</c> (index 493) with Tab, shows it in the target window with no name and opens it with C2S 0x01A on
         /// Enter, and targets Al Zahbi's nameless model-52 point (index 580) too. The nameless scenery NPCs retail skips
         /// (conquest banners, most doors) carry LandSandBoat's untargetable entity flag (TargetOff). The Mog House's client-side
-        /// mannequins are never targets (<see cref="MogHouseMannequins.IsMannequin"/>).
+        /// mannequins and statues are never targets (<see cref="MogHouseMannequins.IsMannequin"/>, <see cref="MogHouseStatues.IsStatue"/>).
         /// </summary>
         public static bool IsTargetable(WorldEntity entity) =>
             entity.IsSpawned && entity.IsServerTargetable && entity.Type is not (EntityType.Elevator or EntityType.Ship)
-            && !MogHouseMannequins.IsMannequin(entity);
+            && !MogHouseMannequins.IsMannequin(entity) && !MogHouseStatues.IsStatue(entity);
 
         /// <summary>
         /// A world position on the ground plane in the space the camera's angles are in: the renderer draws the world

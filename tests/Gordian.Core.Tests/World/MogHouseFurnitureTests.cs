@@ -135,6 +135,41 @@ namespace Gordian.Core.Tests.World
         }
 
         [Fact]
+        public void RetailStatues_AreActorFiles_ThatFadeIn()
+        {
+            string game = RetailData.SkipIfMissing();
+            var rm = new Gordian.Core.Resources.ResourceManager(game);
+            rm.InitializeFileTable();
+            // Atomos Statue 281: file 51183 + 281 = 51464, a skeleton with one clip idl0, read as a model by its file (#509).
+            var atomos = rm.GetFurnitureActor(281);
+            Assert.NotNull(atomos);
+            Assert.Equal(CharacterEquipmentResolver.FileModelId(51464), atomos!.ModelId);
+            var model = Gordian.Core.Resources.EntityModelLoader.LoadMonsterModel(atomos.ModelId, rm.LoadDatBytesByFileId);
+            Assert.NotNull(model?.Skeleton);
+            Assert.Contains("idl0", model!.Animations.Keys);
+            // pop0: to alpha 0 at once, back to the colour as drawn over 86 ticks from tick 4, init at 90.
+            var colors = atomos.Appear!.Commands.Where(c => c.Kind == Gordian.Core.Resources.Events.SceneCommandKind.ActorColor).ToList();
+            Assert.Equal(new[] { (0, 0, 0x00000000u), (4, 86, 0x80808080u) }, colors.Select(c => (c.StartFrame, c.Duration, c.Color)));
+            Assert.Equal(90, atomos.Appear.TotalFrames);
+            Assert.True(atomos.HasEffectsRoutine); // efon: its wisps
+            Assert.NotNull(rm.GetFurnitureActor(264)); // Stuffed Chocobo
+            Assert.NotNull(rm.GetFurnitureActor(294)); // Campfire
+            // Meshes and mannequins are not actors.
+            Assert.Null(rm.GetFurnitureActor(SimpleBed));
+            Assert.Null(rm.GetFurnitureActor(HumeMannequin));
+            Assert.Null(rm.GetFurnitureActor(303)); // CS Gold Cup, a mesh in the same run of files
+            Assert.Null(rm.TryLoadFurnitureModel(281));
+        }
+
+        [Fact]
+        public void FileModelIds_NameTheirFile_AndNeverAServersModel()
+        {
+            Assert.Equal(51464, CharacterEquipmentResolver.GetMonsterFileId(CharacterEquipmentResolver.FileModelId(51464)));
+            Assert.True(CharacterEquipmentResolver.FileModelIdBase > ushort.MaxValue);
+            Assert.Equal(1300 + 5, CharacterEquipmentResolver.GetMonsterFileId(5));
+        }
+
+        [Fact]
         public void WallSlots_AreWalkedByPlace()
         {
             // East: 0 north, 1 south. West: 2 south, 3 middle, 4 north (retail 0x0FA, 2026-11-07: slot 1 on the east wall's south end).

@@ -25,6 +25,30 @@ namespace Gordian.Core.Resources
         /// <summary>A furnishing's footprint, height and placement from the client's table (#93); null for an item that is not furniture.</summary>
         public FurnitureInfo? GetFurnitureInfo(ushort itemId) => _furniture.Value.TryGetValue(itemId, out var info) ? info : null;
 
+        private readonly ConcurrentDictionary<ushort, FurnitureActor?> _furnitureActors = new();
+
+        /// <summary>
+        /// A furnishing drawn as an actor (the statues, #509), cached: the model id that loads its file as an entity's model
+        /// (<see cref="CharacterEquipmentResolver.FileModelId"/>) and its appearing routine; null for any other piece.
+        /// </summary>
+        public FurnitureActor? GetFurnitureActor(ushort itemId) => _furnitureActors.GetOrAdd(itemId, LoadFurnitureActor);
+
+        private FurnitureActor? LoadFurnitureActor(ushort itemId)
+        {
+            int fileId = FurnitureTable.ModelFileId(itemId);
+            if (fileId == 0 || LoadDatBytesByFileId(fileId) is not { Length: > 0 } dat || !FurnitureActor.IsActorFile(dat)) return null;
+            Resources.Events.SceneRoutine? appear = null;
+            bool effects = false;
+            foreach (var header in DatSectionWalker.ReadHeaders(dat))
+            {
+                if (header.TypeCode != DatSectionType.EffectRoutine || header.DataOffset + header.DataSizeBytes > dat.Length) continue;
+                if (header.DatId == FurnitureActor.EffectsRoutine) effects = true;
+                else if (header.DatId == FurnitureActor.AppearRoutine && appear == null)
+                    appear = Resources.Events.SceneRoutine.Decode(dat.AsSpan(header.DataOffset, header.DataSizeBytes), header.DatId);
+            }
+            return new FurnitureActor(itemId, CharacterEquipmentResolver.FileModelId(fileId), appear, effects);
+        }
+
         /// <summary>A furnishing's mesh and textures, cached; null for a piece without a mesh file (mannequins, the statues).</summary>
         public FurnitureModel? TryLoadFurnitureModel(ushort itemId) => _furnitureModels.GetOrAdd(itemId, LoadFurnitureModel);
 

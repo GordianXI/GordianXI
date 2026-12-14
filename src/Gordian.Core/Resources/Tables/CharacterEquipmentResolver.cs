@@ -616,6 +616,10 @@ namespace Gordian.Core.Resources.Tables
         /// </summary>
         public static int GetMonsterFileId(uint modelId)
         {
+            if (modelId >= FileModelIdBase)
+            {
+                return (int)Math.Min(modelId - FileModelIdBase, int.MaxValue);
+            }
             if (modelId < 1500)
             {
                 return (int)modelId + 1300;
@@ -637,5 +641,15 @@ namespace Gordian.Core.Resources.Tables
 
         /// <summary>Returned by <see cref="GetMonsterFileId"/> for an unregistered model id (nothing is drawn).</summary>
         public const int NoModelFileId = -1;
+
+        /// <summary>
+        /// The first model id that names a DAT file rather than a model table entry (#509): <see cref="FileModelId"/> gives a
+        /// client-side entity a model loaded straight from its file, as a Mog House statue's actor file (51183 + item id) is
+        /// drawn. The server's model ids are 16-bit (S2C 0x00E / 0x00D), so it never sends one this high.
+        /// </summary>
+        public const uint FileModelIdBase = 0x0100_0000;
+
+        /// <summary>The model id that loads <paramref name="fileId"/> as a monster-style model (skeleton, meshes, clips, routines).</summary>
+        public static uint FileModelId(int fileId) => FileModelIdBase + (uint)fileId;
     }
 }

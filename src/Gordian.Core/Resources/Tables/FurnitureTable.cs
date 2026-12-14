@@ -39,6 +39,39 @@ namespace Gordian.Core.Resources.Tables
         public byte StackLevel => (byte)(Height / 10);
     }
 
+    /// <summary>
+    /// A furnishing drawn as an actor, not a mesh (#509): the statues (Stuffed Chocobo 264 to Atomos 281, Yovra Replica 282,
+    /// Goobbue 284, the Nanaa Mihgo statues 286 / 287) and the campfire and bonfire (294 / 295). Their file
+    /// (<see cref="FurnitureTable.ModelFileId"/>, 51183 + item id) holds a skeleton (0x29), skinned meshes (0x2A), one clip
+    /// <c>idl0</c> (0x2B) and the routines <c>pop0</c> and <c>init</c> (0x07); <see cref="ModelId"/> loads it as a client-side
+    /// entity's model (<c>CharacterEquipmentResolver.FileModelId</c>). <see cref="Appear"/> is <c>pop0</c> read as a scene
+    /// routine: in every statue the same fade in, op 0x29 to alpha 0 at tick 0, then op 0x29 to 80 80 80 80 over 86 ticks from
+    /// tick 4, then op 0x03 <c>init</c> at tick 90 (<c>init</c> itself is empty); the chairs' <c>init</c> is the same fade.
+    /// <see cref="HasEffectsRoutine"/>: the file has <c>efon</c>, which stops its generators (op 0x03 <c>efof</c>) and starts
+    /// them again (op 0x02 <c>g004</c>-<c>g000</c>), the Atomos Statue's blue and purple wisps about its head; nothing in
+    /// <c>pop0</c> or <c>init</c> links it, yet retail draws the wisps on a placed statue (local LSB, 2026-12-13,
+    /// <c>509-atomos-statue-idle.mp4</c>), so the client starts it.
+    /// **Beyond xi-tools / LandSandBoat**: read from the retail files, 2026-12-13.
+    /// </summary>
+    public sealed record FurnitureActor(ushort ItemId, uint ModelId, Events.SceneRoutine? Appear, bool HasEffectsRoutine = false)
+    {
+        /// <summary>The routine an actor furnishing plays as it appears.</summary>
+        public const string AppearRoutine = "pop0";
+
+        /// <summary>The routine that starts an actor furnishing's own effects.</summary>
+        public const string EffectsRoutine = "efon";
+
+        /// <summary>Whether a furniture model file is an actor's: it holds a skeleton section.</summary>
+        public static bool IsActorFile(ReadOnlySpan<byte> dat)
+        {
+            foreach (var header in Containers.DatSectionWalker.ReadHeaders(dat))
+            {
+                if (header.TypeCode == Containers.DatSectionType.Skeleton) return true;
+            }
+            return false;
+        }
+    }
+
     /// <summary>A furnishing's mesh and textures (<see cref="FurnitureTable.ModelFileId"/>), the mesh in the room's display space around its origin.</summary>
     public sealed record FurnitureModel(ushort ItemId, IReadOnlyList<MeshGroup> Meshes, IReadOnlyDictionary<string, DecodedTexture> Textures)
     {
@@ -74,7 +107,7 @@ namespace Gordian.Core.Resources.Tables
     /// **Beyond LandSandBoat / XiPackets**, neither of which names this table.
     /// A piece's model is one file per item in three runs of ids (<see cref="ModelFileId"/>; found by matching mesh sizes against
     /// this table): a Texture and a ZoneMesh section, the mesh's origin at the middle of its footprint on the floor (a wall piece: at the wall, facing -Z).
-    /// Mannequins have no such file, and the statues from 264 are actors with routines, not meshes.
+    /// Mannequins have no such file, and the statues from 264 are actors with routines, not meshes (<see cref="FurnitureActor"/>).
     /// </summary>
     public static class FurnitureTable
     {
