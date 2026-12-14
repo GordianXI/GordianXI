@@ -3,7 +3,7 @@
 ## Current State Summary
 - **Target Framework:** .NET 10 (C# 14) + Avalonia UI 12.1.3 + Dear ImGui (Hexa.NET.ImGui)
 - **Test Status:** every PR must pass `dotnet test` on Windows and Ubuntu CI (counts are in each PR's test report).
-- **Active Focus:** finishing Phase 5 (MVP): the remaining stock UI windows and menus (5E Tier 2), the rest of the Tier 3 overlays, and the open issues in the [MVP milestone](https://github.com/GordianXI/GordianXI/milestones). The current wave clears long-standing issues: lighting and zone culling (#7 #516 #45, merged), entity effects (#82 #437 #590, merged), cutscenes (#459 #456 #233 #206 #217), player holds and UI (#540 #24 #376 #514, merged), dungeon lighting with NPC part models (#612 #592 #608), and movement, zoning and test stability (#588 #610 #595 #609 #611), and short walls under steep bevels (#632) with a position overlay for collision checks (`/coords`), and the Items lists, equipment with a Use and battle message fixes (#624 #625 #556; the rest of #556 in #633), and storage and profile chores: the profile master key in the OS key store, port-named server folders and camera zoom per character (#531 #683 #680). After it, the maintainer picks the next wave from the [`next-up`](https://github.com/GordianXI/GordianXI/issues?q=is%3Aopen+label%3Anext-up) issues and the MVP milestone. Done alongside it: the launcher profile rework (#527) and direct retail (POL-bypass) login, built from the clean-room spec and working live (login, character select, map, zone changes, search, Auction House and member lists, Log Out and Shut Down; PlayOnline communication #534-#536 not built) ([docs/network/retail-login.md](docs/network/retail-login.md)). Stock UI details: [docs/ui/stock-ui.md](docs/ui/stock-ui.md).
+- **Active Focus:** reaching Alpha (MVP): the open issues in the [Alpha milestone](https://github.com/GordianXI/GordianXI/milestones), the core-loop gaps the [parity inventory](docs/reference/parity.md) turns up, the remaining stock UI windows and menus (5E Tier 2) and the rest of the Tier 3 overlays. The current wave clears long-standing issues: lighting and zone culling (#7 #516 #45, merged), entity effects (#82 #437 #590, merged), cutscenes (#459 #456 #233 #206 #217), player holds and UI (#540 #24 #376 #514, merged), dungeon lighting with NPC part models (#612 #592 #608), and movement, zoning and test stability (#588 #610 #595 #609 #611), and short walls under steep bevels (#632) with a position overlay for collision checks (`/coords`), and the Items lists, equipment with a Use and battle message fixes (#624 #625 #556; the rest of #556 in #633), and storage and profile chores: the profile master key in the OS key store, port-named server folders and camera zoom per character (#531 #683 #680). After it, the maintainer picks the next wave from the [`next-up`](https://github.com/GordianXI/GordianXI/issues?q=is%3Aopen+label%3Anext-up) issues and the Alpha milestone. Done alongside it: the launcher profile rework (#527) and direct retail (POL-bypass) login, built from the clean-room spec and working live (login, character select, map, zone changes, search, Auction House and member lists, Log Out and Shut Down; PlayOnline communication #534-#536 not built) ([docs/network/retail-login.md](docs/network/retail-login.md)). Stock UI details: [docs/ui/stock-ui.md](docs/ui/stock-ui.md).
 - **Storage and app settings (#567 #693 #676):** one data root with the same layout whether portable or installed (settings included), `app_settings.json` with the Application tab (Linux windowing backend), DevTools moved off F12; in review.
 - **Static light layers (#636):** Bastok Mines' misplaced stable building (empty-mesh link fallback) gone, light overlays take the fixed depth pull (West Ronfaure gates, the Auction House), and static zone layers honour their 0x48 distance band; in review.
 - **Auto-translate (#670 #388):** English fixed phrases in chat and macros (editor, storage, `/importretail`, running) done; the Items / Key Items categories are open (#1197).
@@ -12,17 +12,25 @@
 
 ## How This Repo Tracks Work
 - **This file:** phase status, MVP definition, active focus. Keep it short; do not grow it into a changelog. Active Focus stays a few sentences (the phase being finished and where to look); per-sub-phase status lives in the table, one short cell each, with details in issues and `docs/`. Update it in the same PR that changes a phase's status or the active focus.
-- **What to work on next:** open issues labelled `next-up`, then the rest of the current milestone.
+- **What to work on next:** open issues labelled `next-up`, then the rest of the current release milestone.
 - **[`docs/`](docs/README.md):** how each subsystem works: formats, formulas, calibrations against Windower captures, verification commands. Read the matching doc before working in an area, and record new findings there.
-- **[GitHub Issues](https://github.com/GordianXI/GordianXI/issues):** open tasks, known gaps and bugs, grouped by [milestone](https://github.com/GordianXI/GordianXI/milestones) and labelled by area: one milestone per open phase (MVP (Phase 5), Phase 5H: Audio, Phase 9: CI, packaging & releases), plus a Post-MVP backlog for enhancements no phase has scheduled yet. A later phase gets its milestone when it starts. Reference them from commits (`Closes #N`).
+- **[GitHub Issues](https://github.com/GordianXI/GordianXI/issues):** open tasks, known gaps and bugs. Every open issue has a release [milestone](https://github.com/GordianXI/GordianXI/milestones) (Alpha, Beta, 1.0, or Enhancements beyond retail), an `area:*` label and, when it is measured against retail, an `impact:*` label; an issue with no milestone is waiting for triage. The rules are in [docs/release-targets.md](docs/release-targets.md). Reference issues from commits (`Closes #N`).
+- **[Parity inventory](docs/reference/parity.md):** every retail feature, command and window with its GordianXI status, so missing features are found by listing retail rather than by running into them.
 - **Git history:** what was done and when.
 
 ---
 
-## 🏆 MVP Definition (Minimum Viable Product)
-> **Goal:** A player can launch GordianXI, connect directly to a LandSandBoat private server, authenticate through a character lobby (create/select/delete a character), spawn into a zone with 3D world geometry and character models rendered, control movement and camera using customizable Keyboard/Mouse or Gamepad while being correctly blocked by walls/terrain/water instead of clipping through them, execute basic actions and slash commands via an interactive CLI console or hotkeys, view chat/vitals/inventory, and cross zonelines to new map servers without dropping session state.
->
-> *MVP includes Phases 1 through 5, including sub-phases 5A-5G — World Collision & Navigation (5F) and the Character Lobby (5G) are MVP-blocking, since a client that lets players clip through geometry or cannot create/select a character without an external tool does not meet the MVP goal above. Phase 5H (Audio) and Phases 6 through 10 represent Post-MVP extensions.*
+## 🏆 Release Targets
+Each release is a GitHub milestone; what belongs in each, and the activity checklist behind Alpha, are in [docs/release-targets.md](docs/release-targets.md).
+
+| Release | Done when | Phases |
+|---|---|---|
+| **Alpha (MVP)** | A player on a LandSandBoat server can use GordianXI as their everyday client for the core game loop without going back to the retail client: no crashes, lost state or core activity that cannot be done. | 1-5 |
+| **Beta** | Every retail feature exists (no `missing` row left in the parity inventory), nothing left that plays wrong, and the reasons to switch are in: addons, multi-boxing you can play (send commands to your other characters, follow), and installers with updates. | 6, 8 (essentials), 9 |
+| **1.0** | Full retail parity: what is left of the look, sound and timing differences is closed or accepted, and the automation engine is in. | 7, 8 (rest) |
+| **Enhancements beyond retail** | No release gate: opt-in improvements over retail (upscaling, HD assets, presets), and Phase 10. | 10 |
+
+The first MVP goal (log in through the lobby, zone in, move with collision, act, chat and cross zone lines) was met during Phase 5; Alpha replaces it with the everyday-play bar above.
 
 ---
 
@@ -59,9 +67,9 @@ Spatial entity store, dead reckoning, state caches, DAT decoders, XIPivot-compat
 | 5H Audio (non-blocking) | ✅ music (including the lobby title music), ambience, zone and event sound, footsteps on the dry and rain sets with footprints and foot effects (dry under a roof), and UI cues play through OpenAL Soft, with a clean-room ATRAC3 decoder; sound controls, combat / action sounds, shared hit routines, spell and ability sounds, dual-wield sounds, cast chant and release sounds, a bard's voice and instruments, and Trust appearance and departure sounds done | [design/audio.md](docs/design/audio.md) |
 
 ### 🚀 Post-MVP (Phases 6-10)
-Design intent for each is in [docs/design/post-mvp.md](docs/design/post-mvp.md); issues are opened when a phase starts.
-- **Phase 6:** Sandboxed Lua addon runtime, 3-tier addon action API, capability security, package manager.
-- **Phase 7:** Gambit automation engine, multi-box swarm coordination, `FeatureRestrictions` kill-switch compliance.
-- **Phase 8:** Multi-instance desktop shell, input broadcasting, background throttling.
-- **Phase 9:** Self-updating client and cross-platform CI packaging.
+Design intent for each is in [docs/design/post-mvp.md](docs/design/post-mvp.md); issues are opened when a phase starts. The release each phase belongs to is in [Release Targets](#-release-targets).
+- **Phase 6 (Beta):** Sandboxed Lua addon runtime, 3-tier addon action API, capability security, package manager.
+- **Phase 7 (1.0):** Gambit automation engine, multi-box swarm coordination, `FeatureRestrictions` kill-switch compliance.
+- **Phase 8 (essentials in Beta, the rest in 1.0):** Multi-instance desktop shell, input broadcasting, background throttling. Logging in several characters and switching between them is done; Beta adds sending commands to the other characters (a `send` / `sendall`) and following a character.
+- **Phase 9 (Beta):** Self-updating client and cross-platform CI packaging, release signing.
 - **Phase 10:** GordianXI MCP server and AI assistant tooling.
