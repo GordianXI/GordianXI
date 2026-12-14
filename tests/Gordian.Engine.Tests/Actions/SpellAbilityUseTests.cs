@@ -642,7 +642,8 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Equal((StockUiActionType.Trait, "Magic Def. Bonus", 46), (traits[0].Type, Assert.Single(traits).Name, traits[0].Icon));
             var pets = StockUiActionMenu.PetCommandRows(catalog, state, null);
             Assert.Equal(new[] { "Fight" }, pets.Select(r => r.Name)); // pet commands are the type-2 abilities (retail image-40)
-            Assert.Equal((3, 2, 0), (StockUiActionMenu.ReadyCharges(TimeSpan.Zero), StockUiActionMenu.ReadyCharges(TimeSpan.FromSeconds(12)), StockUiActionMenu.ReadyCharges(TimeSpan.FromSeconds(90))));
+            var ready = AbilityCharges.ReadyBase;
+            Assert.Equal((3, 2, 0), (ready.Charges(TimeSpan.Zero), ready.Charges(TimeSpan.FromSeconds(12)), ready.Charges(TimeSpan.FromSeconds(90))));
             var pacts = StockUiActionMenu.PetAbilityRows(catalog, state, 10); // Blood Pact: Ward's list
             Assert.Equal(("Healing Ruby", (ushort)512), (Assert.Single(pacts).Name, pacts[0].Id)); // used as job ability 512 + bit
             Assert.Empty(StockUiActionMenu.PetAbilityRows(catalog, state, 6));

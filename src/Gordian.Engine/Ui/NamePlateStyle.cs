@@ -203,8 +203,10 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// The one icon shown left of the name. XiPackets says only that the linkshell pearl gives way to every other
-        /// icon; the order among the rest is provisional: GM, link dead, PlayOnline, away, the seeking icons, bazaar,
-        /// new player, mentor, trial, linkshell. GM level 4-7 shows the GM icon unless hidden, 3 the PlayOnline icon and
+        /// icon; the order among the rest is provisional: GM, link dead, PlayOnline, away, the seeking icons, mentor,
+        /// new player, bazaar, trial, linkshell. Checked against retail on local LandSandBoat: mentor over new player
+        /// (Northern San d'Oria, 2026-12-06, #557), new player over bazaar and seeking party over bazaar (Bastok Markets,
+        /// 2026-12-13, #1231); mentor over bazaar follows from those two. GM level 4-7 shows the GM icon unless hidden, 3 the PlayOnline icon and
         /// 1-2 the trial arrow (XiPackets 0x000D GmLevel). <paramref name="levelSynced"/> is the Level Sync name flag of
         /// S2C 0x067 mode 2 (<c>NameFlags</c> bit 2, LandSandBoat <c>char_sync.cpp</c> "0x04 - Level Sync"); its place in the
         /// order (after link dead) is PROVISIONAL.
@@ -220,9 +222,9 @@ namespace Gordian.Engine.Ui
             if ((flags & NamePlateFlags.SeekingMasterParty) != 0) return NamePlateIcon.SeekingMasterParty;
             if ((flags & NamePlateFlags.SeekingParty) != 0) return NamePlateIcon.SeekingParty;
             if ((flags & NamePlateFlags.AutoParty) != 0) return NamePlateIcon.AutoParty;
-            if ((flags & NamePlateFlags.Bazaar) != 0) return NamePlateIcon.Bazaar;
-            if ((flags & NamePlateFlags.NewPlayer) != 0) return NamePlateIcon.NewPlayer;
             if ((flags & NamePlateFlags.Mentor) != 0) return NamePlateIcon.Mentor;
+            if ((flags & NamePlateFlags.NewPlayer) != 0) return NamePlateIcon.NewPlayer;
+            if ((flags & NamePlateFlags.Bazaar) != 0) return NamePlateIcon.Bazaar;
             if ((flags & NamePlateFlags.Trial) != 0 || (gmShown && gmLevel is 1 or 2)) return NamePlateIcon.Trial;
             if ((flags & NamePlateFlags.InfoNpc) != 0) return NamePlateIcon.Info;
             if ((flags & NamePlateFlags.Linkshell) != 0) return NamePlateIcon.Linkshell;

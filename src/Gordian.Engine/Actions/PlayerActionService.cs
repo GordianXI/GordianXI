@@ -2550,17 +2550,13 @@ namespace Gordian.Engine.Actions
             => SetConfigFlagCommandAsync("/invite", ChatCommandResultKind.SeekParty, PlayerConfigFlags.Invite, mode, _ => string.Empty);
 
         /// <summary>
-        /// <c>/mentor [on|off]</c> (#557): sets the mentor flag with C2S 0x0DC. LandSandBoat changes it only for a character with
-        /// mentor status unlocked (0x0B4 <c>MentorUnlocked</c>), then answers with S2C 0x0B4, 0x037 (the player's own plate) and a
-        /// General entity update (everyone else's), so the "M" follows the server. Without the unlock nothing is sent or printed, as on retail (#1063).
+        /// <c>/mentor [on|off]</c> (#557): sets the mentor flag with C2S 0x0DC and lets the server decide, as retail does: the
+        /// retail client sent it for a mentor whose 0x0B4 <c>MentorUnlocked</c> was clear (LandSandBoat keeps the unlock in
+        /// <c>chars.mentor</c> and never sets that bit), and LandSandBoat took it, answering with S2C 0x0B4, 0x037 (the player's own
+        /// plate) and a General entity update (everyone else's), so the "M" follows the server. Retail prints nothing (#1063).
         /// </summary>
         public Task<PlayerActionResult> MentorAsync(RestMode mode)
-        {
-            const ChatCommandResultKind Kind = ChatCommandResultKind.Mentor;
-            var state = _configModule?.State;
-            if (state is { Received: true } && !state.IsSet(PlayerConfigFlags.MentorUnlocked)) return Task.FromResult(PlayerActionResult.Fail(string.Empty, Kind)); // retail prints nothing (#1063)
-            return SetConfigFlagCommandAsync("/mentor", Kind, PlayerConfigFlags.Mentor, mode, on => $"Mentor icon {(on ? "on" : "off")} requested.");
-        }
+            => SetConfigFlagCommandAsync("/mentor", ChatCommandResultKind.Mentor, PlayerConfigFlags.Mentor, mode, _ => string.Empty);
 
         /// <summary>
         /// <c>/anon [on|off]</c> (#802): sets the anonymity flag with C2S 0x0DC, the same flag as Config > Misc.'s "Character

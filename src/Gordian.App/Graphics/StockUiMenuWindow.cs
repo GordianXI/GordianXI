@@ -645,12 +645,13 @@ namespace Gordian.App.Graphics
                     Value((row is { MpCost: >= 0 } r ? r.MpCost : 0).ToString(System.Globalization.CultureInfo.InvariantCulture), line2);
                     break;
                 case StockUiActionList.PetAbilities when list.ActionCategory == StockUiActionMenu.ReadyCommandType:
-                    // Ready (retail image-47): "Charge" and the charges left, then "Next".
+                    // Ready (retail image-47): "Charge" and the charges left, then "Next", the time to the next charge (#365).
                     var readyLeft = row?.RecastLeft(timestamp) ?? TimeSpan.Zero;
+                    var readyCharges = row is { Charges.HasCharges: true } readyRow ? readyRow.Charges : AbilityCharges.ReadyBase;
                     renderer.DrawText(font, "Charge", left, line1, ts);
-                    Value(StockUiActionMenu.ReadyCharges(readyLeft).ToString(System.Globalization.CultureInfo.InvariantCulture), line1);
+                    Value(readyCharges.Charges(readyLeft).ToString(System.Globalization.CultureInfo.InvariantCulture), line1);
                     renderer.DrawText(font, "Next", left, line2, ts);
-                    Value(StockUiActionMenu.FormatRecast(readyLeft), line2);
+                    Value(StockUiActionMenu.FormatRecast(readyCharges.NextCharge(readyLeft)), line2);
                     break;
                 case StockUiActionList.WeaponSkills:
                     renderer.DrawText(font, "TP", left, line1, ts);

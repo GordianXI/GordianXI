@@ -522,11 +522,12 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         /// <summary>
-        /// #557: <c>/mentor [on|off]</c> sets 0x0DC MentorFlg (bit 25) for a registered mentor, toggling without a mode, and
-        /// sends and prints nothing for a character without mentor status unlocked.
+        /// #557: <c>/mentor [on|off]</c> sets 0x0DC MentorFlg (bit 25), toggling without a mode, and leaves it to the server:
+        /// sent with 0x0B4's <c>MentorUnlocked</c> clear too (LandSandBoat never sets it; the retail client sent the 0x0DC and
+        /// LandSandBoat took it), printing nothing (#1063).
         /// </summary>
         [Fact]
-        public async Task Mentor_SetsTheMentorFlag_OnlyForARegisteredMentor()
+        public async Task Mentor_SetsTheMentorFlag_AndLetsTheServerDecide()
         {
             var profile = new SessionProfile();
             var world = new WorldState();
@@ -546,14 +547,9 @@ namespace Gordian.Engine.Tests.Ui
 
             var payload = new byte[20];
             state.Apply(new S2C_0x0B4_Config(payload));
-            var refused = await service.ExecuteCommandAsync("/mentor on");
-            Assert.False(refused.Success);
-            Assert.Equal(string.Empty, refused.Message); // retail prints nothing (#1063)
-            Assert.Empty(sent);
-
-            BitConverter.GetBytes((uint)PlayerConfigFlags.MentorUnlocked).CopyTo(payload, 0);
-            state.Apply(new S2C_0x0B4_Config(payload));
-            Assert.True((await service.ExecuteCommandAsync("/mentor")).Success);
+            var result = await service.ExecuteCommandAsync("/mentor");
+            Assert.True(result.Success);
+            Assert.Equal(string.Empty, result.Message); // retail prints nothing (#1063)
             var packet = Assert.Single(sent);
             Assert.Equal(0x0DC, BitConverter.ToUInt16(packet, 0) & 0x1FF);
             Assert.Equal((uint)PlayerConfigFlags.Mentor, BitConverter.ToUInt32(packet, 4));

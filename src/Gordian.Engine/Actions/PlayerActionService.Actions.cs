@@ -93,6 +93,7 @@ namespace Gordian.Engine.Actions
                 CurrentTp = _localPlayer.CurrentTp,
                 SpellRecast = combat.GetSpellRecastRemaining,
                 AbilityRecast = combat.GetAbilityRecastRemaining,
+                AbilityRecastCalc = combat.GetAbilityRecastCalc,
             };
             return list switch
             {

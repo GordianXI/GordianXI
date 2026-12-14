@@ -461,6 +461,13 @@ namespace Gordian.Core.Network.Packets
         public byte TimerId { get; }
         public ushort Calc2 { get; }
 
+        /// <summary>
+        /// <see cref="Calc2"/> read as signed: seconds added to a charged recast's full time. LandSandBoat
+        /// (<c>0x119_abil_recast.cpp</c>) sends a merit or gear cut as <c>65536 - cut * maxCharges</c>, so a negative
+        /// value (XiPackets <c>world/server/0x0119</c>, https://github.com/atom0s/XiPackets).
+        /// </summary>
+        public short Calc2Signed => unchecked((short)Calc2);
+
         public AbilityRecastEntry(ushort timer, byte calc1, byte timerId, ushort calc2)
         {
             TimerSeconds = timer;

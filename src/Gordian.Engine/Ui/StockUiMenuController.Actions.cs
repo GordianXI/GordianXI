@@ -279,7 +279,7 @@ namespace Gordian.Engine.Ui
             {
                 return row.RecastLeft(now) > TimeSpan.Zero ? (StockUiActionMenu.MountRecastMessage, ChatLogChannel.Error) : null;
             }
-            if (!row.GreyedInRecast || row.RecastLeft(now) <= TimeSpan.Zero) return null;
+            if (!row.GreyedInRecast || !row.InRecastAt(now)) return null;
             return (row.Type == StockUiActionType.Spell ? StockUiActionMenu.SpellRecastMessage : StockUiActionMenu.AbilityRecastMessage, ChatLogChannel.System);
         }
 
