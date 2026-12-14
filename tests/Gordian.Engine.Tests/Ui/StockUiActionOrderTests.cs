@@ -104,6 +104,18 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(new[] { "Cure II", "Cure", "Refresh II", "Fire", "Fire II", "Utsusemi: Ichi", "Utsusemi: Ni" }, Open(menus, 0));
         }
 
+        /// <summary>
+        /// Retail on local LSB (#24, 2026-12-13, <c>24-white-magic-manual-cure-moved-to-row-3.png</c>): Cure picked and dropped
+        /// on Cure III's row read Cure II, Cure III, Cure. A move, the rows between shifting up, not a swap; <c>mix.dat</c>'s
+        /// order went 1, 2, 3 to 2, 3, 1.
+        /// </summary>
+        [Fact]
+        public void ManualMovingDown_ShiftsTheRowsBetweenUp_AsRetailDoes()
+        {
+            var menus = Controller(Learned());
+            Assert.Equal(new[] { "Cure II", "Cure IV", "Cure", "Refresh II" }, Move(menus, White, 0, 2));
+        }
+
         [Fact]
         public void ManualInAFilteredList_KeepsTheHiddenSpellsInTheirPlaces()
         {

@@ -81,9 +81,21 @@ Differences between the fresh files and the configured ones, for the next diffin
 
 ### Not read yet
 
-The 4240-byte files (`b2`, `bs`, `ca`, `cl`, `is`, `mb`, `sb`, `sk`, `ti`, `wr`, `wr_2`..`wr_8`), `aix` / `eix` / `mix` / `moix` / `acq` / `pec.dat`, `gst`, `timestamp.dat`, `ffxiusr.msg`, `AUCSORT.DAT`, `M*.MRK`.
+The 4240-byte files (`b2`, `bs`, `ca`, `cl`, `is`, `mb`, `sb`, `sk`, `ti`, `wr`, `wr_2`..`wr_8`), `eix` / `moix` / `acq` / `pec.dat`, `gst`, `timestamp.dat`, `ffxiusr.msg`, `AUCSORT.DAT`, `M*.MRK`.
 
-- `mix.dat` (2204 bytes in every folder of the maintainer's install, 2026-12-07) is the likely spell sort order ([#897](https://github.com/GordianXI/GordianXI/issues/897); XiPackets `lobby/Notes.md` says the `USER` folder holds the sort orders): it starts with the little-endian word 2 and 16 varied bytes, and is zeros after that in the folders looked at; `aix.dat` (6012 bytes) would then be abilities. Not decoded: a retail Manual move of one spell with the file committed before and after would show its layout ([#24](https://github.com/GordianXI/GordianXI/issues/24)). GordianXI keeps its own order (`spell_order.json`, [stock-ui.md](stock-ui.md#magic-and-abilities-windows-240-353)).
+- `aix.dat` (6012 bytes) has the same 24-byte header as `mix.dat` below (u32 version, here 4; the same second u32 as the character's `mix.dat`; the MD5 of bytes 24 to the end at 0x08, checked on folder `2`, 2026-12-13). The rest is not decoded; by analogy it holds the ability order ([#1071](https://github.com/GordianXI/GordianXI/issues/1071)). A Manual move of a spell left it unchanged.
+
+## Spell order file (`mix.dat`, [#24](https://github.com/GordianXI/GordianXI/issues/24))
+
+Decoded 2026-12-13 from a retail Manual move on local LSB: Gemini (folder `2`), Magic > White Magic > Options > Manual, Cure picked and dropped on Cure III's row. The list then read Cure II, Cure III, Cure (a move: the rows between shift up, not a swap; GordianXI's Manual does the same). Retail wrote the file at the next zone change, not when the list closed. Before and after: Retail Captures `24-mix-dat-before-manual-move.dat`, `24-mix-dat-after-cure-to-row-3.dat`; the screens `24-white-magic-manual-before-move.png`, `24-white-magic-manual-cure-moved-to-row-3.png`.
+
+- **0x00: header, 24 bytes.** u32 2 (version), a u32 that is the same in the character's `mix.dat` and `aix.dat` and differs between characters (not decoded; 0 in `es0.dat`'s header), then the **MD5 of bytes 24 to the end** (checked in both files of folder `2` and in folder `14`'s, and recomputed by the client after the move). The same header as `es<n>.dat`.
+- **0x18: a 1024-bit set, 128 bytes,** bit n for spell id n. Folder `2` has 892 bits set: every id below 1024 but 0, 363, 364, 407 and 128 scattered ids from 512 up (among them 700-735). PROVISIONAL: the spells the order covers (likely the spell table's used ids), not the ones the character has learned (not checked against Gemini's spell list).
+- **0x98: the order, u16 x 1024:** spell ids in list order, zero-padded. All magic kinds share the one list; each Magic category shows its own kind's spells in this order. Folder `2`: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 93, 474, 475, 12, 13 ... (Cure to Cure VI, Curaga to Curaga V, Cura, Cura II, Cura III, Raise ...), 888 entries. The move changed only the first three entries, 1, 2, 3 to 2, 3, 1, and the MD5.
+- **0x898: u32** 892 in folder `2`, the number of bits set at 0x18. PROVISIONAL: four ids (356-359) are in the set but not in the list.
+- A character whose folder never had a Manual move (folder `14`) holds the header and zeros: no order.
+
+GordianXI neither reads nor writes `mix.dat`: it keeps its own order per list (`spell_order.json`, [stock-ui.md](stock-ui.md#magic-and-abilities-windows-240-353)). Reading it in `/importretail`, or writing it, waits for the maintainer's decision (#24). **Beyond XiPackets:** `lobby/Notes.md` says only that the `USER` folder holds the sort orders.
 
 ## Equipment set files (`es<n>.dat`, [#92](https://github.com/GordianXI/GordianXI/issues/92))
 
