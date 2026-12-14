@@ -34,7 +34,7 @@ Each source below can be listed in full, so a pass over it finds every gap, not 
 | Feature | Status | Release | Issue | Notes | Evidence |
 |---|---|---|---|---|---|
 | Main menu (Commands, two pages, page turn) | done | | | | `StockUiMenuEntries.cs` (`menuwind`, `socialme`); stock-ui.md "Menu input" |
-| Status > Profile | partial | Beta | NEW | Rank Points fill not drawn (points per rank not known) | stock-ui.md "Status window" Not done |
+| Status > Profile | partial | Beta | #1296 | Rank Points fill not drawn (points per rank not known) | stock-ui.md "Status window" Not done |
 | Status > Job Levels / Master Levels | done | | | | `StockUiStatusPages.cs`; #487 |
 | Status > Combat Skl. / Magic Skl. / Craft Skl. | done | | | | `StockUiMenuController.Status.cs`; #23 |
 | Status > Currencies / Currencies 2 | done | | | | `StockUiStatusPages.cs`; #487, #1149 |
@@ -48,27 +48,27 @@ Each source below can be listed in full, so a pass over it finds every gap, not 
 | Magic > White, Black, Songs, Ninjutsu, Summoning, Blue, Geomancy | done | | | Sort order wrong (#1174, Beta) | `StockUiActionMenu.cs` CategoryKinds; #240 |
 | Magic > Trust (incl. Options Auto / Manual sort) | done | | | | `StockUiActionMenu.cs` TrustKind; #240, #476 |
 | Magic > Blue Magic > Set Spells | done | | | Set spells' stat bonuses not shown | stock-ui.md "Blue Magic Set Spells window"; #363 |
-| Magic / Abilities: AoE range guide, Magic Skills (`mgcskill`) window, ability charges | missing | Beta | NEW | Listed as not done | stock-ui.md "Magic and Abilities windows" Not done |
+| Magic / Abilities: AoE range guide, Magic Skills (`mgcskill`) window, ability charges | missing | Beta | #1297 | Listed as not done | stock-ui.md "Magic and Abilities windows" Not done |
 | Items window (use, drop, sort, item info, temporary items) | done | | | Temp items listed wrongly (#1212, Beta) | `StockUiMenuController.Items.cs`; #351, #1090 |
 | Synthesis > Crystal Synthesis / History | done | | | Retail look gaps #1255 (1.0) | `StockUiSynthesis.cs`; #330 |
 | Synthesis / Party / Gamepad greyed main-menu labels | partial | Alpha | #24 | When retail greys them is not captured | stock-ui.md config section; #24 |
 | Abilities > Job Abil. / Weapon Skl. / Ranged Atk. / Job Traits / Pet Command | done | | | | `StockUiActionMenu.cs`, `StockUiMenuEntries.cs` abimenu; #353 |
 | Abilities > Mount | partial | Beta | #1249 | Mount list stays open; own log lines | `StockUiMenuController.Mounts.cs`; #87 |
 | Party (not in party: Seek Party, Find Member, Request, View Request, Autogroup, Languages) | done | | | LSB ignores party requests (C2S 0x11C) | stock-ui.md "Party menu entries"; #489 |
-| Party > Alarm Type | partial | Beta | NEW | Stored and marked; no sound plays on invite | stock-ui.md "Party menu entries" Alarm Type |
+| Party > Alarm Type | partial | Beta | #1291 | Stored and marked; no sound plays on invite | stock-ui.md "Party menu entries" Alarm Type |
 | Party (member / leader: Member List, Distribution, Chg. Leader, Rmv. Member, Disband, Level Sync, Alliance Form / Dissolve) | done | | | Seek/Autogroup print extra lines (#1233, 1.0) | `StockUiMenuController.Party.cs`; #489, #397, #1077 |
-| Party > Focus | partial | Beta | NEW | Only toggles and prints; what focus targeting does is not built | stock-ui.md "Party menu entries" Focus (PROVISIONAL) |
-| Party > Rearrange | missing | Beta | NEW | "not available yet"; party keeps server order | `StockUiMenuEntries.cs` (Rearrange NotAvailable) |
+| Party > Focus | partial | Beta | #1291 | Only toggles and prints; what focus targeting does is not built | stock-ui.md "Party menu entries" Focus (PROVISIONAL) |
+| Party > Rearrange | missing | Beta | #1291 | "not available yet"; party keeps server order | `StockUiMenuEntries.cs` (Rearrange NotAvailable) |
 | Trade (main menu) and trade windows | done | | | | stock-ui.md "Trade windows"; #486 |
 | Search > Area / Name / Job / Allegiance / Race / Level / Rank / Linkshell / Linkshell 2 / Comment / Edit Comment | done | | | Area list retail diffs #1260 (1.0) | `StockUiMenuController.Search.cs`; #490, #1147 |
 | Search > Friend | partial | Beta | #534 | Always greyed: no friend list | stock-ui.md "Search" (greyed) |
-| Search > Ballista | partial | Beta | NEW | Always greyed; Ballista areas not tracked | `StockUiMenuController.Search.cs` greyed set |
-| Search > Master Level / Requesting / Monipulators / Unity | missing | Beta | NEW | "not available yet"; LSB has no Unity filter | `StockUiMenuEntries.cs` NotAvailable; `StockUiMenuController.Search.cs:321` |
+| Search > Ballista | partial | Beta | — | Always greyed; Ballista areas not tracked. LSB does not run Ballista, so greyed is right there; check on retail only | `StockUiMenuController.Search.cs` greyed set |
+| Search > Master Level / Requesting / Monipulators / Unity | missing | Beta | #1292 | "not available yet"; LSB has no Unity filter | `StockUiMenuEntries.cs` NotAvailable; `StockUiMenuController.Search.cs:321` |
 | Search results window, `/sea` | done | | | | stock-ui.md "Search"; #495, #643 |
 | Linkshell > item list, Set as No. 1 / 2, Drop, Unequip, Create Pearl, Link List, To Sack / To Pearl, Kick | done | | | | stock-ui.md "Linkshell"; #490, #803, #1148 |
 | Linkshell > New Linkshell (name a new shell) | missing | Beta | #1164 | `link1` / `link11` | stock-ui.md "Linkshell" Not done |
-| Linkshell > Dispose (`link14`) | missing | Beta | NEW | Window in DAT, not wired | stock-ui.md "Linkshell" Not done |
-| Region Info > Conquest | partial | Beta | NEW | Another region's Regional Influence words empty | stock-ui.md "Missions, Quests and Region Info" Not done |
+| Linkshell > Dispose (`link14`) | missing | Beta | #1293 | Window in DAT, not wired | stock-ui.md "Linkshell" Not done |
+| Region Info > Conquest | partial | Beta | #1295 | Another region's Regional Influence words empty | stock-ui.md "Missions, Quests and Region Info" Not done |
 | Region Info > Besieged / Campaign / Colonization | done | | | | `StockUiRegionInfo.cs`; #492 |
 | Map (zone map, Change Map) | done | | | | `StockUiMenuController.Map.cs`; #23 |
 | Map > Markers | done | | | | `StockUiMapMarkers.cs`; #1029 |
@@ -85,22 +85,22 @@ Each source below can be listed in full, so a pass over it finds every gap, not 
 | Macros > Edit Macro (books, palette, editor) | done | | | Label colours #1188, #1189 (1.0) | stock-ui.md "Macro windows"; #339 |
 | Macros > Edit Equip. Set | done | | | | `StockUiEquipSets.cs`; #92 |
 | Config (list of pages) | done | | | See Config settings table | `StockUiConfigPages.cs`; stock-ui.md chunk 4c |
-| Help Desk | missing | Beta | NEW | "this window is not available yet" | `StockUiMenuEntries.cs` (Help Desk NotAvailable) |
+| Help Desk | missing | Beta | #1290 | "this window is not available yet" | `StockUiMenuEntries.cs` (Help Desk NotAvailable) |
 | Communication > Friend List > To List / Online Stat. | partial | Beta | #534 | Empty states only; Online Stat. sends nothing | stock-ui.md "Communication" |
 | Communication > Friend List > Messages; person's Send Message | missing | Beta | #535 | Empty list; Send Message not available | stock-ui.md "Communication", "Party menu entries" scoption |
-| Communication > Emote List | partial | Beta | NEW | No item / unlock emotes (/aim, /bell, /dance1-4, job emote), icons or help lines | stock-ui.md "Communication" Not done |
+| Communication > Emote List | partial | Beta | #1294 | No item / unlock emotes (/aim, /bell, /dance1-4, job emote), icons or help lines | stock-ui.md "Communication" Not done |
 | Current Time | done | | | | `StockUiMenuEntries.cs` (CurrentTime) |
 | Shut Down | done | | | | `StockUiMenuEntries.cs`; #270 |
 | Log Out | done | | | | `StockUiMenuEntries.cs` (LogOut) |
 | Help bar "Help" caption; Network window (top right) | missing | Beta | #1143 | | issue |
 | Mog House moogle > Storage | done | | | | `StockUiMenuController.MogHouse.cs`; #93 |
 | Mog House moogle > Delivery Box | missing | Alpha | #1153 | "not available yet" | `StockUiMenuController.MogHouse.cs:231` |
-| Mog House moogle > Change Jobs | missing | Alpha | NEW | "not available yet"; C2S 0x100 built but unused | `StockUiMenuController.MogHouse.cs:231`; docs/network/packets.md 0x100 row |
-| Mog House moogle > Gardening | missing | Beta | NEW | To split from #1153 (Alpha keeps the Delivery Box); planting packets C2S 0x0FC-0x0FF | `StockUiMenuController.MogHouse.cs:231` |
+| Mog House moogle > Change Jobs | missing | Alpha | #1284 | "not available yet"; C2S 0x100 built but unused | `StockUiMenuController.MogHouse.cs:231`; docs/network/packets.md 0x100 row |
+| Mog House moogle > Gardening | missing | Beta | #1289 | To split from #1153 (Alpha keeps the Delivery Box); planting packets C2S 0x0FC-0x0FF | `StockUiMenuController.MogHouse.cs:231` |
 | Mog House moogle > Layout (place, rearrange, remove, mannequin Equip) | partial | Beta | #509 | Mannequin / statue models, wall slots | stock-ui.md "Mog House menus" |
 | Mog House moogle > Open Mog House / Remodel | done | | | | `StockUiMenuController.MogHouse.cs` (OpenHouse, Remodel) |
 | Mog House exit menu, incl. Mog Garden | done | | | Mog Garden content itself is not this pass | `MogHouseExitMenu.cs`; #354 |
-| Away-from-home moogle (`mogext`: Storage, Delivery Box, Change Jobs) | partial | Alpha | #1153, NEW | Same gaps as the home moogle | `StockUiMenuEntries.cs` AwayMoogleMenu |
+| Away-from-home moogle (`mogext`: Storage, Delivery Box, Change Jobs) | partial | Alpha | #1153, #1284 | Same gaps as the home moogle | `StockUiMenuEntries.cs` AwayMoogleMenu |
 | Chat mode list (Say, Tell, Party, Linkshell, Linkshell 2, Unity, Shout) | done | | | Tab name beside input #1267 (1.0) | `StockUiMenuEntries.cs` chatctrl |
 
 ## Config settings
@@ -111,7 +111,7 @@ Each source below can be listed in full, so a pass over it finds every gap, not 
 |---|---|---|---|---|---|
 | Gameplay: Auto-target during battle | done | | | C2S 0x0DC AutoTargetOff | `PlayerActionService.cs` (AutoTarget) |
 | Gameplay: Sound Effects Volume / Music Volume | done | | | | `src/Gordian.App/Audio/GameAudioService.cs`, `VolumeMix.cs` |
-| Gameplay: Gamma Adjustment R / G / B | missing | Beta | NEW | Stored only, nothing reads it | `StockUiSettings.cs` only |
+| Gameplay: Gamma Adjustment R / G / B | missing | Beta | #1288 | Stored only, nothing reads it | `StockUiSettings.cs` only |
 | Gameplay: Inventory Sort / Inventory Type | done | | | | `StockUiMenuController.Items.cs:644,663` |
 | Windows (Shared): Log Window Multi-window | partial | Beta | #1257 | Vertical anchoring wrong | `src/Gordian.App/Graphics/StockUiHud.cs` |
 | Windows (Shared): Timestamp | done | | | | `StockUiHud.cs` |
@@ -122,36 +122,36 @@ Each source below can be listed in full, so a pass over it finds every gap, not 
 | Chat Filters: battle, spam, lot and System Lv. rows | partial | Alpha | #1195 | Sent to server, not applied on client | stock-ui.md chunk 4c |
 | Font Colors (Chat, For Self, For Others, System, Default, R/G/B editor) | done | | | | stock-ui.md "Font Colors"; #53, #20 |
 | Log (Window 1 / 2 routing, Default) | done | | | | stock-ui.md "Log and Effects pages"; #49 |
-| Effects (18 battle-effect filters, screen shaking) | missing | Beta | NEW | Stored only, nothing reads it | stock-ui.md "Log and Effects pages" ("Stored only"); `StockUiMenuController.cs:2243` |
+| Effects (18 battle-effect filters, screen shaking) | missing | Beta | #1288 | Stored only, nothing reads it | stock-ui.md "Log and Effects pages" ("Stored only"); `StockUiMenuController.cs:2243` |
 | Misc.: On-screen damage display (Log / Both / Screen) | partial | Beta | #1242 | Log works; no on-screen numbers | `StockUiSettings.cs` only |
 | Misc.: Character Information Show / Hide | done | | | /anon flag | `PlayerActionService.cs` (CharacterInfoHidden) |
 | Misc.: Shadows | done | | | | `src/Gordian.App/Graphics/EntityRenderer.Shadow.cs` |
-| Misc.: Weather Effects | missing | Beta | NEW | Stored only | `StockUiSettings.cs` only |
-| Misc.: Character Models Displayed | missing | Beta | NEW | Stored only | `StockUiSettings.cs` only |
-| Misc.: Icon Type | missing | Beta | NEW | Stored only | `StockUiSettings.cs` only |
-| Misc.: PC Armor Display (Normal / Static) | missing | Beta | NEW | Stored only | `StockUiSettings.cs` only |
-| Misc. 2: Clipping Plane | missing | Beta | NEW | Stored only | `StockUiSettings.cs` only |
+| Misc.: Weather Effects | missing | Beta | #1288 | Stored only | `StockUiSettings.cs` only |
+| Misc.: Character Models Displayed | missing | Beta | #1288 | Stored only | `StockUiSettings.cs` only |
+| Misc.: Icon Type | missing | Beta | #1288 | Stored only | `StockUiSettings.cs` only |
+| Misc.: PC Armor Display (Normal / Static) | missing | Beta | #1288 | Stored only | `StockUiSettings.cs` only |
+| Misc. 2: Clipping Plane | missing | Beta | #1288 | Stored only | `StockUiSettings.cs` only |
 | Misc. 2: Footstep Effects | done | | | | `src/Gordian.App/Graphics/VeldridViewportControl.cs:1284` |
-| Misc. 2: Animation Frame Rate | missing | Beta | NEW | Stored only | `StockUiSettings.cs` only |
+| Misc. 2: Animation Frame Rate | missing | Beta | #1288 | Stored only | `StockUiSettings.cs` only |
 | Misc. 2: Keyboard Size | done | | | | `StockUiMenuController.Keyboard.cs` |
-| Misc. 2: Background Aspect Ratio | missing | Beta | NEW | Stored only; range unknown | `StockUiSettings.cs` only |
+| Misc. 2: Background Aspect Ratio | missing | Beta | #1288 | Stored only; range unknown | `StockUiSettings.cs` only |
 | Misc. 2: Key Assignment (Movement, Commands, Default) | done | | | | stock-ui.md "Keyboard key assignment"; #337 |
 | Misc. 2: Macro Palette Size / Position | done | | | | `StockUiHud.cs:871-873` |
-| Misc. 3: Weapon Effect | missing | Beta | NEW | Stored only | `StockUiSettings.cs` only |
+| Misc. 3: Weapon Effect | missing | Beta | #1288 | Stored only | `StockUiSettings.cs` only |
 | Misc. 3: Style Lock (Normal / Static) | done | | | | `PlayerActionService.cs`; #386 |
-| Misc. 3: Area Display | missing | Beta | NEW | Stored only | `StockUiSettings.cs` only |
-| Misc. 3: Target Expressions | missing | Beta | NEW | Stored only | `StockUiSettings.cs` only |
+| Misc. 3: Area Display | missing | Beta | #1288 | Stored only | `StockUiSettings.cs` only |
+| Misc. 3: Target Expressions | missing | Beta | #1288 | Stored only | `StockUiSettings.cs` only |
 | Misc. 3: Status Icons: Party Icon Display | done | | | | `StockUiMenuController.cs` (PartyIconDisplay) |
-| Misc. 3: Status Icons: Timer Display | missing | Beta | NEW | Stored only | `StockUiSettings.cs` only |
+| Misc. 3: Status Icons: Timer Display | missing | Beta | #1288 | Stored only | `StockUiSettings.cs` only |
 | Misc. 3: Furniture Camera Collision | done | | | | `src/Gordian.Engine/Sessions/CharacterSession.MogHouse.cs` |
-| Misc. 4: Software Keyboard | missing | Beta | NEW | Stored only | `StockUiSettings.cs` only |
-| Misc. 4: Term Filter | missing | Beta | NEW | Stored only | `StockUiSettings.cs` only |
-| Mouse/Cam.: Mouse Control (Type 1 / 2) | missing | Alpha | NEW | Stored only; changes play | `StockUiSettings.cs` only |
-| Mouse/Cam.: Screen Edge Panning | missing | Alpha | NEW | Stored only; changes play | `StockUiSettings.cs` only |
-| Mouse/Cam.: Camera View (Normal / Chase Cam) | missing | Alpha | NEW | Stored only; changes play | `StockUiSettings.cs` only |
+| Misc. 4: Software Keyboard | missing | Beta | #1288 | Stored only | `StockUiSettings.cs` only |
+| Misc. 4: Term Filter | missing | Beta | #1288 | Stored only | `StockUiSettings.cs` only |
+| Mouse/Cam.: Mouse Control (Type 1 / 2) | missing | Alpha | #1285 | Stored only; changes play | `StockUiSettings.cs` only |
+| Mouse/Cam.: Screen Edge Panning | missing | Alpha | #1285 | Stored only; changes play | `StockUiSettings.cs` only |
+| Mouse/Cam.: Camera View (Normal / Chase Cam) | missing | Alpha | #1285 | Stored only; changes play | `StockUiSettings.cs` only |
 | Mouse/Cam.: Third- / First-Person Camera X / Y Axis | done | | | | `CameraInversion.cs`; #672, #1146 |
-| Global: Chat Language Filter | missing | Beta | NEW | Stored only; what it hides not captured | stock-ui.md chunk 4c; `StockUiSettings.cs` |
-| Global: Idle time until auto-disconnect | missing | Beta | NEW | Stored only | `StockUiSettings.cs` only |
+| Global: Chat Language Filter | missing | Beta | #1288 | Stored only; what it hides not captured | stock-ui.md chunk 4c; `StockUiSettings.cs` |
+| Global: Idle time until auto-disconnect | missing | Beta | #1288 | Stored only | `StockUiSettings.cs` only |
 | Gamepad (key assignment) | done | | | Retail starts an external program; GordianXI has its own list | stock-ui.md "Gamepad key assignment"; #21 |
 | Retail config defaults | partial | Alpha | #24 | Hold effect and greyed main-menu entries open | issue |
 
@@ -174,75 +174,75 @@ A verb the command router does not know prints nothing, as retail does for an un
 | `/echo` | done | | | | CCR:278 |
 | `/chatmode`, `/cm` | done | | | | StockUiChat.cs `TryChatModeCommand` |
 | `/servmes` | done | | | | CCR:405; PAS `ServerMessage` |
-| `/smes` (alias of `/servmes`) | missing | Beta | NEW-1 | Alias not routed | CCR has no `smes` |
+| `/smes` (alias of `/servmes`) | missing | Beta | #1286 | Alias not routed | CCR has no `smes` |
 | `/search`, `/sea` | done | | #495, #578 (closed) | Opens the results window and prints retail's count lines | CCR:354; docs/ui/stock-ui.md (`/sea`) |
 | `/blacklist` | done | | | add / delete / list | CCR:356; PAS `BlacklistAsync` |
-| `/blist` (alias of `/blacklist`) | missing | Beta | NEW-1 | | CCR has no `blist` |
+| `/blist` (alias of `/blacklist`) | missing | Beta | #1286 | | CCR has no `blist` |
 | `/itemsearch` | done | | | C2S 0x02C, answer 0x049 | CCR:355; PAS `ItemSearchAsync` |
-| `/seacom`, `/sc`; `/seacomup`, `/scu` | missing | Beta | NEW-7 | Search comment saved from the macro palette and written to the search comment | not in CCR |
-| `/friendlist`, `/flist` | missing | Beta | NEW-4 | Main menu Friend List exists (`flistmai`); no command | not in CCR; docs/ui/stock-ui.md (Communication) |
+| `/seacom`, `/sc`; `/seacomup`, `/scu` | missing | Beta | #1305 | Search comment saved from the macro palette and written to the search comment | not in CCR |
+| `/friendlist`, `/flist` | missing | Beta | #1302 | Main menu Friend List exists (`flistmai`); no command | not in CCR; docs/ui/stock-ui.md (Communication) |
 | `/befriend` | missing | Beta | #534 | PlayOnline friend request; needs the friend list service | not in CCR |
 | `/away` | missing | Beta | #1095 | | not in CCR |
 | `/online`, `/hide` (`/invisible`) | missing | Beta | #1095 | Same Friend List online status as `/away`; extend #1095 | not in CCR (Online Stat. menu only keeps the pick, docs/ui/stock-ui.md) |
 | `/anon` | done | | | C2S 0x0DC `AnonymityFlg` | CCR:362; docs/reference/entity-flags.md |
 | `/mentor` | done | | #557 | | CCR:359 |
 | `/invite on\|off` (Seek Party) | done | | | `/invite Name` does nothing, as retail | CCR:285; docs/input/console-and-input.md |
-| `/inv` (alias of `/invite`) | missing | Beta | NEW-1 | | not in CCR |
-| `/autogroup`, `/ag` | missing | Beta | NEW-4 | Party menu's Autogroup exists (#1233 for its lines); no command | not in CCR |
+| `/inv` (alias of `/invite`) | missing | Beta | #1286 | | not in CCR |
+| `/autogroup`, `/ag` | missing | Beta | #1302 | Party menu's Autogroup exists (#1233 for its lines); no command | not in CCR |
 | `/join` | done | | | GordianXI also `/accept` | CCR:281 |
 | `/decline` | done | | | GordianXI also `/refuse` | CCR:282 |
 | `/pcmd add\|leave\|kick\|breakup\|leader` | done | | | GordianXI also takes `/leave`, `/kick`, `/disband` | CCR:289 `ParsePartyCmd` |
-| `/partycmd` (alias of `/pcmd`) | missing | Beta | NEW-1 | | not in CCR |
+| `/partycmd` (alias of `/pcmd`) | missing | Beta | #1286 | | not in CCR |
 | `/acmd add\|leave\|kick\|breakup\|leader` | done | | | Prints GordianXI's own confirmation lines ("Invited X's party to the alliance.", "Left the alliance."...); retail's lines not compared | CCR:377; PAS.Macros.cs:272-295 |
-| `/alliancecmd` (alias of `/acmd`) | missing | Beta | NEW-1 | | not in CCR |
+| `/alliancecmd` (alias of `/acmd`) | missing | Beta | #1286 | | not in CCR |
 | `/nominate`, `/propose` | done | | | | CCR:349 |
 | `/vote` | done | | | | CCR:350 |
 | `/random` | done | | #1065 (closed) | | CCR:348 |
 | `/clock` | done | | #1062, #1173 (closed) | Moon range names partly PROVISIONAL | CCR:368; docs/input/console-and-input.md |
-| `/playtime`, `/playlog` | missing | Beta | NEW-5 | | not in CCR |
-| `/ver` | missing | Beta | NEW-5 | | not in CCR |
-| `/?` (command help) | partial | 1.0 | NEW-5 | GordianXI's `/?` lists its own commands (`/commands`); retail's prints the help text from ROM/119/65 | CCR:416 |
+| `/playtime`, `/playlog` | missing | Beta | #1303 | | not in CCR |
+| `/ver` | missing | Beta | #1303 | | not in CCR |
+| `/?` (command help) | partial | 1.0 | #1303 | GordianXI's `/?` lists its own commands (`/commands`); retail's prints the help text from ROM/119/65 | CCR:416 |
 | `/logout` | done | | | on/off/toggle | CCR:345 |
 | `/shutdown` | done | | | | CCR:346 |
-| `/attack`, `/a` | partial | Beta | NEW-8 | Targeting works; retail's `on` / `off` subcommands are read as a target name and ignored | CCR:292, `ParseCombatTargetCommand` (665) |
+| `/attack`, `/a` | partial | Beta | #1306 | Targeting works; retail's `on` / `off` subcommands are read as a target name and ignored | CCR:292, `ParseCombatTargetCommand` (665) |
 | `/attackoff` | done | | | GordianXI also `/aoff`, `/disengage` | CCR:293 |
 | `/target`, `/ta` | done | | | | CCR:332 |
 | `/targetnpc` | done | | | | CCR:374 |
 | `/targetbnpc` | done | | | | CCR:375 |
-| `/targetpc` | missing | Beta | NEW-2 | Nearest PC | not in CCR |
+| `/targetpc` | missing | Beta | #1301 | Nearest PC | not in CCR |
 | `/lockon` | done | | #1015 (closed), #1086 | GordianXI adds `/lockon auto` | CCR:295; PAS `ToggleLockOn` |
 | `/assist`, `/as` | done | | | | CCR:302 |
 | `/follow` | missing | Beta | #1061 | | not in CCR |
-| `/automove` | missing | Beta | NEW-2 | Keeps running in the current direction | not in CCR |
+| `/automove` | missing | Beta | #1301 | Keeps running in the current direction | not in CCR |
 | `/magic`, `/ma` | done | | | GordianXI also `/cast` | CCR:296 |
-| `/ninjutsu`, `/nin` | missing | Alpha | NEW-1 | Common in retail macros (`/nin "Utsusemi: Ichi" <me>`); imported macros fail silently | not in CCR |
-| `/song`, `/so` | missing | Alpha | NEW-1 | Common in retail BRD macros | not in CCR |
+| `/ninjutsu`, `/nin` | missing | Alpha | #1286 | Common in retail macros (`/nin "Utsusemi: Ichi" <me>`); imported macros fail silently | not in CCR |
+| `/song`, `/so` | missing | Alpha | #1286 | Common in retail BRD macros | not in CCR |
 | `/weaponskill`, `/ws` | done | | | | CCR:297 |
 | `/jobability`, `/ja` | done | | | | CCR:298 |
 | `/pet` | done | | | Pet commands, blood pacts, Ready by name | CCR:300 |
-| `/bstpet` | missing | Beta | NEW-6 | BST Ready / pet command by slot number | not in CCR |
+| `/bstpet` | missing | Beta | #1304 | BST Ready / pet command by slot number | not in CCR |
 | `/monsterskill`, `/ms` | done | | | Monstrosity | CCR:313 |
 | `/range`, `/ra`, `/shoot` | done | | | | CCR:301 |
-| `/throw`, `/range` (aliases) | missing | Alpha | NEW-1 | `/ra` and `/shoot` work; retail's own long name `/range` and `/throw` do not | not in CCR |
+| `/throw`, `/range` (aliases) | missing | Alpha | #1286 | `/ra` and `/shoot` work; retail's own long name `/range` and `/throw` do not | not in CCR |
 | `/check` | done | | #1177 (closed) | | CCR:294 |
-| `/c` (alias of `/check`) | missing | Beta | NEW-1 | | not in CCR |
+| `/c` (alias of `/check`) | missing | Beta | #1286 | | not in CCR |
 | `/item` | done | | #1089 (closed) | | CCR:401 |
 | `/equip` | done | | | GordianXI also `/eq` | CCR:402 |
 | `/equipset` | done | | | | CCR:398 |
 | `/lockstyle` | done | | | | CCR:396 |
 | `/lockstyleset` | done | | | | CCR:397 |
-| `/displayhead` | missing | Beta | NEW-6 | Show or hide headgear | not in CCR |
+| `/displayhead` | missing | Beta | #1304 | Show or hide headgear | not in CCR |
 | `/heal` | done | | | | CCR:342 |
 | `/sit` | done | | | | CCR:343 |
 | `/sitchair [n]` | done | | | Plain and numbered chairs | CCR:344; PAS `SitChairAsync` |
 | `/help` | done | | #1064 (closed) | Call for help, as retail; GordianXI also `/callforhelp`, `/cfh` | CCR:312 |
-| `/h` (alias of `/help`) | missing | Beta | NEW-1 | | not in CCR |
+| `/h` (alias of `/help`) | missing | Beta | #1286 | | not in CCR |
 | `/fish` | partial | Beta | #1028 | Casts (0x01A); never gets a bite, no mini-game | CCR:305; PAS `FishAsync` |
 | `/dig` | partial | Beta | #1249 | Works; prints GordianXI's own lines | CCR:307 |
 | `/mount`, `/dismount` | partial | Beta | #1249 | Works; prints GordianXI's own lines | CCR:308-309 |
 | `/refa`, `/returnfaith` | done | | | GordianXI also `/retr`, `/returntrust` | CCR:317 |
-| `/emotefaith` | missing | Beta | NEW-6 | Trust emote ids are decoded, not used | not in CCR; docs/network/session-and-packets.md |
-| `/ignorepet` | missing | Beta | NEW-6 | Retail takes it (even while KO'd, #843 notes) | not in CCR |
+| `/emotefaith` | missing | Beta | #1304 | Trust emote ids are decoded, not used | not in CCR; docs/network/session-and-packets.md |
+| `/ignorepet` | missing | Beta | #1304 | Retail takes it (even while KO'd, #843 notes) | not in CCR |
 | `/jobmasterdisp` | done | | | | CCR:358 |
 | `/blockaid` | done | | | | CCR:310 |
 | `/autotarget` | done | | #1062 (closed) | | CCR:365 |
@@ -253,18 +253,18 @@ A verb the command router does not know prints nothing, as retail does for an un
 | `/sprint` | done | | | Sent (0x01A); LSB does nothing with it | CCR:306 |
 | `/quarry`, `/scout`, `/targetopp` | n/a | | | Ballista / Brenner only; LandSandBoat does not run Ballista | not in CCR |
 | `/volunteer`, `/vol` | n/a | | | Volunteer staff only | not in CCR |
-| `/makelinkshell`, `/breaklinkshell` | missing | Beta | NEW-3 | | not in CCR |
-| `/lsmes`, `/linkshellmes` | missing | Beta | NEW-3 | View / set / clear the linkshell message (C2S 0x0E2, fixed in #97) | not in CCR |
-| `/keyitem`, `/quest`, `/mission`, `/map`, `/regionmap` (`/rmap`), `/besiegemap` (`/bmap`), `/supportdesk` (`/sd`, `/helpdesk`) | missing | Beta | NEW-4 | Menu-opening commands; the windows exist from the main menu (#23) except Help Desk | not in CCR |
-| `/bank`, `/storage`, `/locker`, `/layout`, `/garden`, `/mailbox` (`/deliverybox`) | missing | Beta | NEW-4 | Mog House menu commands; Delivery Box and Gardening also wait for #1153 | not in CCR |
-| `/names` | missing | Beta | NEW-5 | Name display on/off | not in CCR (`names` appears only in comments) |
-| `/localsettings shadows\|charanum\|distance\|footeffect` | missing | Beta | NEW-5 | | not in CCR |
+| `/makelinkshell`, `/breaklinkshell` | missing | Beta | #1299 | | not in CCR |
+| `/lsmes`, `/linkshellmes` | missing | Beta | #1299 | View / set / clear the linkshell message (C2S 0x0E2, fixed in #97) | not in CCR |
+| `/keyitem`, `/quest`, `/mission`, `/map`, `/regionmap` (`/rmap`), `/besiegemap` (`/bmap`), `/supportdesk` (`/sd`, `/helpdesk`) | missing | Beta | #1302 | Menu-opening commands; the windows exist from the main menu (#23) except Help Desk | not in CCR |
+| `/bank`, `/storage`, `/locker`, `/layout`, `/garden`, `/mailbox` (`/deliverybox`) | missing | Beta | #1302 | Mog House menu commands; Delivery Box and Gardening also wait for #1153 | not in CCR |
+| `/names` | missing | Beta | #1303 | Name display on/off | not in CCR (`names` appears only in comments) |
+| `/localsettings shadows\|charanum\|distance\|footeffect` | missing | Beta | #1303 | | not in CCR |
 | Emotes with text / motion subcommands: `/point`, `/bow`, `/salute`, `/kneel`, `/laugh`, `/cry`, `/no`, `/yes`, `/wave`, `/goodbye` (`/farewell`), `/welcome`, `/joy`, `/cheer`, `/clap`, `/praise`, `/smile`, `/poke`, `/slap`, `/stagger`, `/sigh`, `/comfort`, `/surprised`, `/amazed`, `/stare`, `/blush`, `/angry`, `/disgusted`, `/muted`, `/doze`, `/panic`, `/grin`, `/dance`, `/think`, `/fume`, `/doubt`, `/sulk`, `/psych`, `/huh`, `/shocked`, `/hurray`, `/toss` | done | | #178 (closed) | `[target] [motion\|text\|both]`; seated variants not checked | CCR `TryGetEmote` (~983); docs/network/session-and-packets.md |
 | `/dance1`-`/dance4`, `/jobemote <job>`, `/bell [note]` | done | | | | CCR `TryGetEmote`, `ParseJobEmote`, `ParseBell` |
 | `/jump` (emote) | done | | | Sends C2S 0x11D; prints "Jumped." (retail's line not compared) | CCR:304; PAS `JumpAsync` |
-| `/nod` (alias of `/yes`), `/upset` (alias of `/disgusted`) | missing | Beta | NEW-1 | | CCR `TryGetEmote` lacks them |
-| `/aim` | missing | Beta | NEW-6 | `EmoteId.Aim` exists, not routed | docs/reference/enums.md; CCR comment ~978 |
-| `/bellsw` | missing | Beta | NEW-6 | BG-Wiki lists it as the bell's mute switch (not in ROM/119/65) | not in CCR |
+| `/nod` (alias of `/yes`), `/upset` (alias of `/disgusted`) | missing | Beta | #1286 | | CCR `TryGetEmote` lacks them |
+| `/aim` | missing | Beta | #1304 | `EmoteId.Aim` exists, not routed | docs/reference/enums.md; CCR comment ~978 |
+| `/bellsw` | missing | Beta | #1304 | BG-Wiki lists it as the bell's mute switch (not in ROM/119/65) | not in CCR |
 
 ## Activities
 
@@ -272,22 +272,22 @@ A verb the command router does not know prints nothing, as retail does for an un
 
 | Activity | Status | Release | Issue | Notes | Evidence |
 |---|---|---|---|---|---|
-| Job change (Mog House moogle, Nomad Moogle) | missing | Alpha | NEW | The moogle menu's Change Jobs prints "Change Jobs is not available yet." in the own house (`myroom`) and away (`mogext`); C2S 0x100 `MYROOM_JOB` is built but nothing calls it. No other way to change job in the client. LSB: implemented (0x100 handler). | `StockUiMenuController.MogHouse.cs:231`; `ProgressionPacketModule.SendMyRoomJobChangeAsync` (no caller); packets.md C2S 0x100 `built, unused`; stock-ui.md "Entries" |
+| Job change (Mog House moogle, Nomad Moogle) | missing | Alpha | #1284 | The moogle menu's Change Jobs prints "Change Jobs is not available yet." in the own house (`myroom`) and away (`mogext`); C2S 0x100 `MYROOM_JOB` is built but nothing calls it. No other way to change job in the client. LSB: implemented (0x100 handler). | `StockUiMenuController.MogHouse.cs:231`; `ProgressionPacketModule.SendMyRoomJobChangeAsync` (no caller); packets.md C2S 0x100 `built, unused`; stock-ui.md "Entries" |
 | Mog House layout, remodel, Open Mog, visiting | partial | Beta | #509 | Mannequin and statue models, visitors' furniture, furniture collision, second-floor walls missing; layout view issues #1151 | #93 closed; stock-ui.md Layout flow; event opcode 0xC2 runs (#509) |
 | Mog Garden | partial | Beta | - | Entry from the Mog House exit menu (mode 127) is built; the garden's NPCs run on the event VM. Unverified. LSB: minimal (zone with Green Thumb Moogle, Mog Dinghy, Porter Moogle; `mog_garden.lua` 36 lines with TODOs) | `MogHouseExitMenu.AreaOptions`, `MogHouseRooms.OffersMogGarden` |
 | Porter Moogle (storage slips) | partial | Beta | - | Event and trade driven; unverified. LSB: implemented (`porter_moogle.lua`) | NPC trade window #486 (packets.md C2S 0x036) |
 | Auction House | done | | #90 | Range and remote access are their own parity row (#449, Beta) | #90, #944-#948, #464 closed; packets.md S2C 0x04C / C2S 0x04E |
 | Synthesis and desynthesis | done | | #330 | Cosmetic left: #1255, #1258, #1159, #1179 | #112, #315, #330, #1156-#1158, #1160 closed; packets.md C2S 0x096, S2C 0x06F / 0x070 / 0x030 |
 | Guild shops, recipe lists, guild points | done | | #405 | Guild points turn-in runs on the event VM (unverified) | #330, #405, #1010 closed; packets.md C2S 0x058 / 0x0AA-0x0AD |
-| HELM gathering (logging, mining, harvesting, excavation) | partial | Beta | NEW | Trade and event work through the generic path (unverified); the gathering motion LSB sends as a player emote (S2C 0x05A ids 40-42: `xi.emote.LOGGING` / `EXCAVATION` / `HARVESTING`) plays nothing: `EmoteMotion.PlayerMotion` falls to the event slot, which has no clip. LSB: implemented (`hobbies/helm`) | schedulers-and-motions.md emote table row "39-45 ... nothing plays" and "Not done"; enums.md 40-42; #475 closed (name plates) |
+| HELM gathering (logging, mining, harvesting, excavation) | partial | Beta | #1308 | Trade and event work through the generic path (unverified); the gathering motion LSB sends as a player emote (S2C 0x05A ids 40-42: `xi.emote.LOGGING` / `EXCAVATION` / `HARVESTING`) plays nothing: `EmoteMotion.PlayerMotion` falls to the event slot, which has no clip. LSB: implemented (`hobbies/helm`) | schedulers-and-motions.md emote table row "39-45 ... nothing plays" and "Not done"; enums.md 40-42; #475 closed (name plates) |
 | Fishing | missing | Beta | #1028 | No cast, bite check (C2S 0x110 never sent), fight or catch. LSB: implemented but off by default (`FISHING_ENABLE = false`) | packets.md S2C 0x115 `decoded, unused`, C2S 0x110 `built, unused` |
-| Fishing contests and ranking boards | missing | Beta | NEW | Event opcode 0xB3 stepped (14 events); S2C 0x04D kind 2 decoded and logged only. LSB: implemented (`fishingcontest.cpp`, `AUTO_FISHING_CONTEST = true`) | opcodes.md 0xB3; packets.md S2C 0x04D |
+| Fishing contests and ranking boards | missing | Beta | #1311 | Event opcode 0xB3 stepped (14 events); S2C 0x04D kind 2 decoded and logged only. LSB: implemented (`fishingcontest.cpp`, `AUTO_FISHING_CONTEST = true`) | opcodes.md 0xB3; packets.md S2C 0x04D |
 | Clamming (Bibiki Bay) | partial | Beta | - | Event menus only; unverified. LSB: implemented (`hobbies/clamming`) | none in GordianXI |
 | Chocobo rental and riding | done | | #1034 | Retail capture of the rental scene and arrival | #1034 closed; captures `pr1131-rental-chocobo-*`; opcode 0x7E subs 0-2, 5, 7, 8 run |
 | Chocobo digging | done | | #437 | Cosmetic: #1246 (splash); flaky test #1264 | packets.md S2C 0x02F, C2S 0x063; #437 closed |
 | Chocobo raising | partial | Beta | #1133, #1259, #1132 | Coloured chocobo (0x7E subs 3 / 6) not drawn, stable scenes film from under the floor (#1132, wrong). LSB: implemented (`hobbies/chocobo_raising`) | #1009, #1042 closed (Zopago name / sex) |
 | Chocobo Circuit racing | missing | Beta | #95 | S2C 0x069 / 0x074 dropped, 0x073 unused, C2S 0x09B unused, opcode 0xBF stepped. LSB: implemented (`hobbies/chocobo_racing`, Chocobo_Circuit NPCs) | packets.md rows; opcodes.md 0xBF |
-| Chocobo riding game (quest "Full Speed Ahead") | partial | Beta | NEW (0x075) | LSB puts a countdown up with `player:countdown()` (S2C 0x075), which is dropped; unverified otherwise | LSB `quests/full_speed_ahead.lua` |
+| Chocobo riding game (quest "Full Speed Ahead") | partial | Beta | #1309 | LSB puts a countdown up with `player:countdown()` (S2C 0x075), which is dropped; unverified otherwise | LSB `quests/full_speed_ahead.lua` |
 | Mounts | partial | Beta | #1249 | Mount commands print our own log lines and the list stays open (#1249, wrong); cosmetic #1247, #1248, #1250 | #87, #499, #768 closed; packets.md S2C 0x0AE |
 | Trusts | done | | #476 | Cosmetic #1253 | #240, #373, #476, #757, #793, #1067 closed; session-and-packets.md Trust release |
 | Level Sync and level restrictions | done | | - | Party menu Level Sync, name plate and party marks; restrictions are server-side (status and level from S2C 0x061 / 0x067) | `StockUiPartyWindow` LevelSyncTarget, `StockUiNamePlates` LevelSyncNameFlag; stock-ui.md Party menu |
@@ -297,7 +297,7 @@ A verb the command router does not know prints nothing, as retail does for an un
 | Alter Ego points (Trust upgrades) | done | | #491 | LSB accepts C2S 0x0C1 but applies no upgrade | packets.md S2C 0x08E, C2S 0x0C1 |
 | Records of Eminence | done | | #493 | | #493, #817 closed; captures `RoE_*.png`; packets.md S2C 0x111 / 0x112, C2S 0x10C / 0x10D |
 | Unity (menus, chat, ranking, Unity warp) | done | | #94 | Cosmetic #1267; the warp and Unity NMs run on the event VM | #65, #94, #491 closed; packets.md S2C 0x110, C2S 0x116-0x118 |
-| Sparks, Unity accolade and similar exchange shops | partial | Beta | NEW (0xCC) | Event menus; the item information window they open is event opcode 0xCC (stepped). Unverified. LSB: implemented (`sparkshop.lua`) | opcodes.md 0xCC |
+| Sparks, Unity accolade and similar exchange shops | partial | Beta | #1316 | Event menus; the item information window they open is event opcode 0xCC (stepped). Unverified. LSB: implemented (`sparkshop.lua`) | opcodes.md 0xCC |
 | Gobbie Mystery Box | partial | Beta | - | Event and trade driven; unverified. LSB: implemented (`gobbie_mystery_box.lua`, daily tally on) | none in GordianXI |
 | Magian trials | partial | Beta | - | Event menus with item windows (0xCC); unverified. LSB: implemented (`magian.lua`) | augment text for Magian items in stock-ui.md |
 | Home Points | done | | #103 | Cosmetic #1240 | #103, #533, #709, #750 closed; capture `Home point teleport fade ...mp4`; `HomePoints` table, opcode 0xD4 |
@@ -315,20 +315,20 @@ A verb the command router does not know prints nothing, as retail does for an un
 | Besieged | partial | Beta | - | Region Info Besieged map done (#492); Imperial Standing shop and Runic Portal unverified. LSB: no Besieged battles ("Read this from the Besieged state once it exists"); shops and maps only | #492 closed |
 | Campaign | partial | Beta | - | Region Info Campaign map done (#492); LSB never sends S2C 0x071 mode 2 and has no Campaign battles (TODOs in `campaign.lua`) | #492 closed; capture `Campaign page with Allied Notes, no 0x071.png` |
 | Colonization Reives | partial | Beta | - | Colonization map done (#492); reive obstacles and progress unverified. LSB: implemented (`colonization_reives.lua`) | packets.md S2C 0x071 mode 3 |
-| Domain Invasion | partial | Beta | NEW (0x075) | LSB fences the area with `objectiveUtility` (S2C 0x075), dropped. LSB: minimal (20 lines) | LSB `domain_invasion.lua` |
+| Domain Invasion | partial | Beta | #1309 | LSB fences the area with `objectiveUtility` (S2C 0x075), dropped. LSB: minimal (20 lines) | LSB `domain_invasion.lua` |
 | Garrison | partial | Beta | - | Unverified. LSB: implemented (`garrison.lua`, `ENABLE_GARRISON = true`) | garrison flag in entity-flags.md |
-| Battlefields (BCNM, KSNM, mission and avatar fights, ENM) | partial | Beta | NEW (0x075), NEW (0xA7) | Entry and exit scenes play (warp packages 5013 / 5014, Cloister of Gales cs 32003 captured); the time-remaining display (S2C 0x075) is dropped; whether the 0xA7 handshake matters on LSB entry is not known | opcodes.md 0x62 warps; capture `206-cloister-of-gales-cs32003-*`; `SchedulerPlaybackTests.BattlefieldWarps_CarryTheirColourCommands` |
-| Dynamis | partial | Beta | NEW (0x075), NEW (0xA7) | LSB runs Dynamis as a battlefield (timer packet) and XiEvents names 0xA7 for its entry NPCs. Unverified. LSB: implemented (`dynamis.lua`) | Dynamis-Jeuno lighting checks in lighting.md (rendering only) |
-| Limbus (Apollyon, Temenos) | partial | Beta | NEW (0x075) | LSB battlefields; unverified | currencies 2 reads Temenos / Apollyon units (packets.md S2C 0x118) |
-| Assault | partial | Beta | NEW (0xA7) | Entry sends S2C 0x0BF (`instanceEntry`), dropped; temporary items listed first (#596). Unverified | `StockUiItems` temporary items; packets.md S2C 0x0BF |
-| Salvage, Nyzul Isle | partial | Beta | NEW (0xA7) | Same entry path as Assault. LSB: Nyzul off by default (`NYZUL_ENABLED = false`) | #239 closed (staging point doors) |
-| Einherjar | partial | Beta | NEW (0xA7) | Hazhalm entry uses `instanceEntry`. Unverified | LSB `zones/Hazhalm_Testing_Grounds/npcs/_260.lua` |
-| Ambuscade | partial | Beta | NEW (0x075) | LSB instance with `player:countdown()`; unverified | LSB `Maquette_Abdhaljs-Legion_B/instances/ambuscade.lua` |
+| Battlefields (BCNM, KSNM, mission and avatar fights, ENM) | partial | Beta | #1309, #1310 | Entry and exit scenes play (warp packages 5013 / 5014, Cloister of Gales cs 32003 captured); the time-remaining display (S2C 0x075) is dropped; whether the 0xA7 handshake matters on LSB entry is not known | opcodes.md 0x62 warps; capture `206-cloister-of-gales-cs32003-*`; `SchedulerPlaybackTests.BattlefieldWarps_CarryTheirColourCommands` |
+| Dynamis | partial | Beta | #1309, #1310 | LSB runs Dynamis as a battlefield (timer packet) and XiEvents names 0xA7 for its entry NPCs. Unverified. LSB: implemented (`dynamis.lua`) | Dynamis-Jeuno lighting checks in lighting.md (rendering only) |
+| Limbus (Apollyon, Temenos) | partial | Beta | #1309 | LSB battlefields; unverified | currencies 2 reads Temenos / Apollyon units (packets.md S2C 0x118) |
+| Assault | partial | Beta | #1310 | Entry sends S2C 0x0BF (`instanceEntry`), dropped; temporary items listed first (#596). Unverified | `StockUiItems` temporary items; packets.md S2C 0x0BF |
+| Salvage, Nyzul Isle | partial | Beta | #1310 | Same entry path as Assault. LSB: Nyzul off by default (`NYZUL_ENABLED = false`) | #239 closed (staging point doors) |
+| Einherjar | partial | Beta | #1310 | Hazhalm entry uses `instanceEntry`. Unverified | LSB `zones/Hazhalm_Testing_Grounds/npcs/_260.lua` |
+| Ambuscade | partial | Beta | #1309 | LSB instance with `player:countdown()`; unverified | LSB `Maquette_Abdhaljs-Legion_B/instances/ambuscade.lua` |
 | Abyssea (visitant time, lights, conflux) | partial | Beta | - | Unverified. LSB: implemented (`abyssea.lua`) | none in GordianXI beyond names |
 | Trade-to-pop NM systems (ZNM, Voidwalker, KSNM orbs) | partial | Beta | - | NPC trade and event menus; unverified. LSB: implemented (`znm.lua`, `voidwalker.lua`) | NPC trade #486 |
-| Monstrosity | missing | Beta | NEW | No Monipulator / Feretory menus, S2C 0x063 types 0x03 (beyond the Gladiator rank) and 0x04 not decoded, no drawing of a player as a monster (0x00D `MonstrosityFlags` read, unused), `/monsterskill` only. LSB: implemented and on (`monstrosity.cpp` 1,766 lines, `ENABLE_MONSTROSITY = 1`) | session-and-packets.md "0x03, 0x04 not decoded"; `S2C_0x044` species / instincts decoded |
-| World Pass | missing | Beta | NEW | Event opcodes 0x87 / 0x88 stepped; C2S 0x01B built unused; S2C 0x059 decoded unused. LSB: implemented (`world_pass.lua`, C2S 0x01B handler) | opcodes.md 0x87 / 0x88; packets.md 0x01B / 0x059 |
-| Linkshell Concierge | missing | Beta | NEW | Event opcode 0x71 subs 0x40 / 0x41 stepped; S2C 0x048 decoded unused. LSB: implemented (`linkshell_concierge.lua`) | opcodes.md 0x71 sub table; packets.md S2C 0x048 |
+| Monstrosity | missing | Beta | #1312 | No Monipulator / Feretory menus, S2C 0x063 types 0x03 (beyond the Gladiator rank) and 0x04 not decoded, no drawing of a player as a monster (0x00D `MonstrosityFlags` read, unused), `/monsterskill` only. LSB: implemented and on (`monstrosity.cpp` 1,766 lines, `ENABLE_MONSTROSITY = 1`) | session-and-packets.md "0x03, 0x04 not decoded"; `S2C_0x044` species / instincts decoded |
+| World Pass | missing | Beta | #1313 | Event opcodes 0x87 / 0x88 stepped; C2S 0x01B built unused; S2C 0x059 decoded unused. LSB: implemented (`world_pass.lua`, C2S 0x01B handler) | opcodes.md 0x87 / 0x88; packets.md 0x01B / 0x059 |
+| Linkshell Concierge | missing | Beta | #1314 | Event opcode 0x71 subs 0x40 / 0x41 stepped; S2C 0x048 decoded unused. LSB: implemented (`linkshell_concierge.lua`) | opcodes.md 0x71 sub table; packets.md S2C 0x048 |
 | Moblin Maze Mongers | n/a | - | - | LSB: off by default (`ENABLE_MMM = 0`) and its C2S 0x0D8 handler is "Not implemented"; the client decodes S2C 0x0AD only, 0x71 subs 0x20 / 0x21 stepped | packets.md S2C 0x0AD, C2S 0x0D8 |
 | Voidwatch | n/a | - | - | LSB: "Not Implemented" (settings comment) | LSB `settings/default/main.lua` |
 | Pankration | n/a | - | - | LSB: a family table only (`pankration.lua`, 93 lines) | |
@@ -344,16 +344,16 @@ Features found from the packet registry that no other table covers.
 
 | Feature | Status | Release | Issue | Notes (ids) | Evidence |
 |---|---|---|---|---|---|
-| Battlefield time limit and objective display (countdown, progress bars, fence) | missing | Beta | NEW | S2C 0x075 `BATTLEFIELD` dropped | LSB sends it on every battlefield entry and clear (`battlefield.cpp` -> `charutils::SendTimerPacket` / `SendClearTimerPacket`), and from `player:countdown()` / objective helpers (`lua_base_entity.cpp` ~13018, 13079; Domain Invasion, Ambuscade, Full Speed Ahead). Nothing in `src/` draws a battlefield timer. |
-| Instance entry (Assault, Nyzul Isle and other instanced content) | missing | Beta | NEW | S2C 0x0BF `REGISTRATION` dropped; event 0xA7 subs 0/1 (54 events) stepped; C2S 0x112 `BATTLEFIELD_REQ` not built (LSB handler only logs "Not implemented") | LSB `player:instanceEntry()` sends 0x0BF (`scripts/globals/instance.lua`, `globals/assault/container.lua`). 0xA7 waits for that answer and stores its result; stepped, the script reads no result. Not checked in-game whether entry fails. |
-| Map window: party and alliance members' positions | missing | Beta | NEW | C2S 0x0D2 `MAP_GROUP` built, unused; S2C 0x0A0 decoded, unused (`SocialState.SnapshotMapGroup` no reader) | LSB `c2s/0x0d2_map_group.cpp` answers one 0x0A0 per member in the zone. #1056 is nearby NPCs / players only, not party members. |
-| Linkshell message: read and set (`/lsmes`), write level | partial | Beta | NEW | C2S 0x0E1 (request), 0x0E2 `SET_LSMSG` and 0x0E4 `GET_LSPRIV` built, unused | `ChatPacketModule.RequestLinkshellMessageAsync` / `SetLinkshellMessageAsync` / `SetLinkshellWriteLevelAsync` / `RequestLinkshellPrivilegesAsync` have no caller; no `lsmes` in `ChatCommandRouter`. The message received at login (S2C 0x0CC) is shown. LSB handles 0x0E2 and 0x0E4. #97 (closed) fixed only the sizes. |
-| Help Desk: call a GM, report stuck | missing | Beta | NEW | C2S 0x0D3 `FAQ_GMCALL`, 0x0D4 `FAQ_GMPARAM`, 0x0D5 `ACK_GMMSG`, 0x0F0 `RESCUE` not built; S2C 0x0B5 `FAQ_GMPARAM`, 0x0B6 `SET_GMMSG` dropped | Main menu "Help Desk" is `NotAvailable` (`StockUiMenuEntries.cs:292`). LSB stores GM calls (`gmcall_container.cpp`, sends 0x0B6), answers 0x0D4 with 0x0B5, and `c2s/0x0f0_rescue.cpp` warps to the home point when `map.SELF_UNSTUCK_ENABLED`. Listed in #117 ("GM and help desk") but not split out. |
-| `/translate` | missing | Beta | NEW | C2S 0x02B `TRANSLATE` built, unused (S2C 0x047 answer decoded and wired to the chat view) | XiPackets client/0x002B: sent by `/translate`. No `translate` in `ChatCommandRouter`. LSB `c2s/0x02b_translate.cpp` answers 0x047. |
-| Assist channel mentor actions (thumbs up, warning, mute, unmute) | missing | Beta | NEW | C2S 0x0B7 `ASSIST_CHANNEL` built, unused | Assist J/E chat itself works (`/assistj`, `/assiste`, log tabs). XiPackets client/0x00B7; LSB `c2s/0x0b7_assist_channel.cpp` handles thumbs-up and warning with cooldown messages. |
-| `/jump` animation (own and other players') | missing | Beta | NEW | S2C 0x11E `JUMP` decoded, unused (only `WorldEntity.JumpCount`) | `PlayerActionService.JumpAsync` sends C2S 0x11D and returns "Jumped."; nothing plays a jump motion for the local player or others. LSB `c2s/0x11d_jump.cpp` relays 0x11E. |
-| Emote List: unlocked job emotes and chairs | partial | Beta | NEW | C2S 0x119 `EMOTE_LIST` built, unused; S2C 0x11A decoded, unused (`EmoteListState`) | Communication > Emote List exists but lists a fixed table (`StockUiSearch.Emotes`); `/jobemote` and `/sitchair` work as commands. LSB `c2s/0x119_emote_list.cpp`. |
-| Quest/mission NPCs shown to one player only | missing | Alpha | NEW | S2C 0x077 `ENTITY_VIS` decoded, unused (`EntityVisibilityReceived` no subscriber) | LSB `player:enableEntities()` (`lua_base_entity.cpp` ~13150): "special hidden entities", default off. Used by CoP 1-1 The Rites of Life (Lower Delkfutt's Tower Tales' Beginning NPCs), RotZ 1 The New Frontier, quest Full Speed Ahead. Not checked whether GordianXI hides or shows these NPCs now; either way it ignores the server. |
+| Battlefield time limit and objective display (countdown, progress bars, fence) | missing | Beta | #1309 | S2C 0x075 `BATTLEFIELD` dropped | LSB sends it on every battlefield entry and clear (`battlefield.cpp` -> `charutils::SendTimerPacket` / `SendClearTimerPacket`), and from `player:countdown()` / objective helpers (`lua_base_entity.cpp` ~13018, 13079; Domain Invasion, Ambuscade, Full Speed Ahead). Nothing in `src/` draws a battlefield timer. |
+| Instance entry (Assault, Nyzul Isle and other instanced content) | missing | Beta | #1310 | S2C 0x0BF `REGISTRATION` dropped; event 0xA7 subs 0/1 (54 events) stepped; C2S 0x112 `BATTLEFIELD_REQ` not built (LSB handler only logs "Not implemented") | LSB `player:instanceEntry()` sends 0x0BF (`scripts/globals/instance.lua`, `globals/assault/container.lua`). 0xA7 waits for that answer and stores its result; stepped, the script reads no result. Not checked in-game whether entry fails. |
+| Map window: party and alliance members' positions | missing | Beta | #1298 | C2S 0x0D2 `MAP_GROUP` built, unused; S2C 0x0A0 decoded, unused (`SocialState.SnapshotMapGroup` no reader) | LSB `c2s/0x0d2_map_group.cpp` answers one 0x0A0 per member in the zone. #1056 is nearby NPCs / players only, not party members. |
+| Linkshell message: read and set (`/lsmes`), write level | partial | Beta | #1299 | C2S 0x0E1 (request), 0x0E2 `SET_LSMSG` and 0x0E4 `GET_LSPRIV` built, unused | `ChatPacketModule.RequestLinkshellMessageAsync` / `SetLinkshellMessageAsync` / `SetLinkshellWriteLevelAsync` / `RequestLinkshellPrivilegesAsync` have no caller; no `lsmes` in `ChatCommandRouter`. The message received at login (S2C 0x0CC) is shown. LSB handles 0x0E2 and 0x0E4. #97 (closed) fixed only the sizes. |
+| Help Desk: call a GM, report stuck | missing | Beta | #1290 | C2S 0x0D3 `FAQ_GMCALL`, 0x0D4 `FAQ_GMPARAM`, 0x0D5 `ACK_GMMSG`, 0x0F0 `RESCUE` not built; S2C 0x0B5 `FAQ_GMPARAM`, 0x0B6 `SET_GMMSG` dropped | Main menu "Help Desk" is `NotAvailable` (`StockUiMenuEntries.cs:292`). LSB stores GM calls (`gmcall_container.cpp`, sends 0x0B6), answers 0x0D4 with 0x0B5, and `c2s/0x0f0_rescue.cpp` warps to the home point when `map.SELF_UNSTUCK_ENABLED`. Listed in #117 ("GM and help desk") but not split out. |
+| `/translate` | missing | Beta | #1307 | C2S 0x02B `TRANSLATE` built, unused (S2C 0x047 answer decoded and wired to the chat view) | XiPackets client/0x002B: sent by `/translate`. No `translate` in `ChatCommandRouter`. LSB `c2s/0x02b_translate.cpp` answers 0x047. |
+| Assist channel mentor actions (thumbs up, warning, mute, unmute) | missing | Beta | #1300 | C2S 0x0B7 `ASSIST_CHANNEL` built, unused | Assist J/E chat itself works (`/assistj`, `/assiste`, log tabs). XiPackets client/0x00B7; LSB `c2s/0x0b7_assist_channel.cpp` handles thumbs-up and warning with cooldown messages. |
+| `/jump` animation (own and other players') | missing | Beta | #1315 | S2C 0x11E `JUMP` decoded, unused (only `WorldEntity.JumpCount`) | `PlayerActionService.JumpAsync` sends C2S 0x11D and returns "Jumped."; nothing plays a jump motion for the local player or others. LSB `c2s/0x11d_jump.cpp` relays 0x11E. |
+| Emote List: unlocked job emotes and chairs | partial | Beta | #1294 | C2S 0x119 `EMOTE_LIST` built, unused; S2C 0x11A decoded, unused (`EmoteListState`) | Communication > Emote List exists but lists a fixed table (`StockUiSearch.Emotes`); `/jobemote` and `/sitchair` work as commands. LSB `c2s/0x119_emote_list.cpp`. |
+| Quest/mission NPCs shown to one player only | missing | Alpha | #1287 | S2C 0x077 `ENTITY_VIS` decoded, unused (`EntityVisibilityReceived` no subscriber) | LSB `player:enableEntities()` (`lua_base_entity.cpp` ~13150): "special hidden entities", default off. Used by CoP 1-1 The Rites of Life (Lower Delkfutt's Tower Tales' Beginning NPCs), RotZ 1 The New Frontier, quest Full Speed Ahead. Not checked whether GordianXI hides or shows these NPCs now; either way it ignores the server. |
 | Records of Eminence: claim a completed objective | partial | Beta | n/a on LSB | C2S 0x10E `ROE_CLAIM` built, unused | XiPackets client/0x010E: claims a completed objective's reward. Accept / remove work (#493). LSB's handler only resends currencies (`c2s/0x10e_roe_claim.cpp`), so LSB grants nothing through it; no issue proposed. |
 | Party join requests | done | - | - | S2C 0x11D | Registry row is stale: `StockUiSocialActions.JoinRequests()` reads `SnapshotJoinRequests`. Fix the row to `decoded`. |
 | Search: party group id | done | - | - | S2C 0x0E1 | Registry row is stale: `SocialState.GroupId` is read by `SearchService` / `StockUiSearch`. Fix the row to `decoded`. |
@@ -364,15 +364,15 @@ Features behind event opcodes that are stepped or ignored. Counts are retail eve
 
 | Feature | Status | Release | Issue | Notes (ids) | Evidence |
 |---|---|---|---|---|---|
-| Item information windows opened by events | partial | Beta | NEW | 0xCC stepped, 2,708 events: subs 0x00 / 0x01 / 0x03 item info (sub 0x01 alone 2,666), 0x02 (an item described from work values), 0x20 event item window (13), 0x10 / 0x11 zone search menu (2 / 2). 0xB4 subs 0x0D / 0x0E target window (2 / 2) and cast bar 0x07-0x09 (0) stepped | XiEvents 0x00CC: `CTkItemInfo::OpenSetChase`. 0x93 (5,479 events) already shows item info (`IEventVmHost.ShowItemInfo`), so the window exists; 0xCC has no case in `EventVm`. No issue found. |
-| Map windows and NPC map markers in events (town guides, guards) | missing | Beta | NEW | 0x8D open map without markers (85 events), 0xB8 add a named marker (36), 0xB9 rename a marker (9), 0xA8 reset a marker (56), 0xB4 subs 0x14 / 0x15 map window update / test (87 / 83) stepped; 0xD4 subs 0x03-0x05 travel-menu markers recorded, not shown (163 / 6 / 19) | XiEvents 0x008D (Luthiaque's San d'Oria map), 0x00B8 / 0x00B9 / 0x00A8. The Map window and player Markers exist (#1029); `EventVm` has no case for these. |
-| Event NPC renames and name colours | missing | Beta | NEW | 0xB5 renames the event entity from a work string (1,339 events); 0xB7 sub 0x01 names another actor (19); 0xAE subs 0x01 / 0x02 name colour (17) | XiEvents 0x00B5 / 0x00B7 / 0x00AE. Stepped, the name plate and speaker name keep the server's name. Distinct from #1144 (`<%0>` in lines). |
-| Event script values: date, clock, distances, actor queries | missing | Beta | NEW | 0xAA Vana'diel date split (190 events), 0xA9 stop clock (6), 0xC9 restart clock (16), 0x64 2D distance (176), 0x65 3D actor distance (13), 0xB7 subs 0x00 / 0x02 actor VM write / server id (8 incl. table data), 0xB1 client flag (28), 0xAF camera position (0); 0x82 zone-rectangle branch partial (9) | Stepped, the work values these write stay unchanged and the scripts branch on stale values (dialog by day or moon phase, distance checks). Effect per event not checked. |
-| NPCs keep running their own scripts during another event | missing | Beta | NEW | 0x7A request-stack control on another entity stepped, 594 events (sub 0x00 clear an actor's whole VM: 533 events, 3,149 uses; 0x02 / 0x03 borrow / return event data 22 / 4; 0x04 / 0x05 copy / undo a request 23 / 13) | opcodes.md 0x7A: "would map onto freeing stacks of another VM in the scene; not done". |
-| Event password and text entry | missing | Beta | NEW | 0x71 subs 0x00-0x03 text window, send (C2S 0x060 `PASSWARDS`, not built), wait, vulgar filter (21 / 23 / 17 / 5 events); 0x30-0x32 text windows (3 / 11 / 8); 0x50-0x55 unknown menu (1 each); 0x9D string subs 0x01 / 0x08 compare (6 / 10) | LSB `c2s/0x060_passwards.cpp` passes the string to `onEventUpdate` (comment: `!cs 199` in zone 245). The number subs 0x10-0x13 (treasure caskets, counts) run (#582). |
-| Cutscene spell casts and scheduler actions | partial | 1.0 | NEW | 0xC4 (0x73's casting task with three more kinds, 206-225 events) stepped; 0xAD subs other than 0 (of 420 events) stepped | 0x73 and 0xAD sub 0 run (#953). impact:cosmetic; could be Beta if a story scene shows a large missing effect. |
-| Cutscene motion, waits and control timing | partial | 1.0 | NEW | 0x9B wait while acting (130 events), 0xD3 clear queued motions (89), 0xC1 end action / release resources (1), 0x63 emote and wait (0), 0x91 base walk speed (7), 0x59 subs 0x07 / 0x08 movement flag (0 / 1), 0x98 wait for a room load (15), 0x9E region report on room load (21), 0x30 clear "continue after control release" (848); 0x80 `CodeLOADWAIT` ignored (7,553); 0x5E / 0x6B idle return partial (3,008 / 1,145); 0x4A / 0x4B turn timing partial | Each is stepped or passed at once, so scenes move on early or actors keep motions. Related open timing issues #997, #1229 are frame-level and do not name these opcodes. |
-| Cutscene environment: weather, wind, areas, sound limit | missing | 1.0 | NEW | 0xAE sub 0x00 weather change (31 events), subs 0x03 / 0x04 mouth clip set (11 / 11), 0x05 / 0x06 actor links (54 / 50), 0x07 / 0x08 environment area (1 / 1); 0x97 zone wind (165); 0xD9 sound-effect limit (24) | XiEvents 0x00AE, 0x0097, 0x00D9 (12 to 20 sounds at once). impact:cosmetic. |
+| Item information windows opened by events | partial | Beta | #1316 | 0xCC stepped, 2,708 events: subs 0x00 / 0x01 / 0x03 item info (sub 0x01 alone 2,666), 0x02 (an item described from work values), 0x20 event item window (13), 0x10 / 0x11 zone search menu (2 / 2). 0xB4 subs 0x0D / 0x0E target window (2 / 2) and cast bar 0x07-0x09 (0) stepped | XiEvents 0x00CC: `CTkItemInfo::OpenSetChase`. 0x93 (5,479 events) already shows item info (`IEventVmHost.ShowItemInfo`), so the window exists; 0xCC has no case in `EventVm`. No issue found. |
+| Map windows and NPC map markers in events (town guides, guards) | missing | Beta | #1317 | 0x8D open map without markers (85 events), 0xB8 add a named marker (36), 0xB9 rename a marker (9), 0xA8 reset a marker (56), 0xB4 subs 0x14 / 0x15 map window update / test (87 / 83) stepped; 0xD4 subs 0x03-0x05 travel-menu markers recorded, not shown (163 / 6 / 19) | XiEvents 0x008D (Luthiaque's San d'Oria map), 0x00B8 / 0x00B9 / 0x00A8. The Map window and player Markers exist (#1029); `EventVm` has no case for these. |
+| Event NPC renames and name colours | missing | Beta | #1318 | 0xB5 renames the event entity from a work string (1,339 events); 0xB7 sub 0x01 names another actor (19); 0xAE subs 0x01 / 0x02 name colour (17) | XiEvents 0x00B5 / 0x00B7 / 0x00AE. Stepped, the name plate and speaker name keep the server's name. Distinct from #1144 (`<%0>` in lines). |
+| Event script values: date, clock, distances, actor queries | missing | Beta | #1319 | 0xAA Vana'diel date split (190 events), 0xA9 stop clock (6), 0xC9 restart clock (16), 0x64 2D distance (176), 0x65 3D actor distance (13), 0xB7 subs 0x00 / 0x02 actor VM write / server id (8 incl. table data), 0xB1 client flag (28), 0xAF camera position (0); 0x82 zone-rectangle branch partial (9) | Stepped, the work values these write stay unchanged and the scripts branch on stale values (dialog by day or moon phase, distance checks). Effect per event not checked. |
+| NPCs keep running their own scripts during another event | missing | Beta | #1320 | 0x7A request-stack control on another entity stepped, 594 events (sub 0x00 clear an actor's whole VM: 533 events, 3,149 uses; 0x02 / 0x03 borrow / return event data 22 / 4; 0x04 / 0x05 copy / undo a request 23 / 13) | opcodes.md 0x7A: "would map onto freeing stacks of another VM in the scene; not done". |
+| Event password and text entry | missing | Beta | #1321 | 0x71 subs 0x00-0x03 text window, send (C2S 0x060 `PASSWARDS`, not built), wait, vulgar filter (21 / 23 / 17 / 5 events); 0x30-0x32 text windows (3 / 11 / 8); 0x50-0x55 unknown menu (1 each); 0x9D string subs 0x01 / 0x08 compare (6 / 10) | LSB `c2s/0x060_passwards.cpp` passes the string to `onEventUpdate` (comment: `!cs 199` in zone 245). The number subs 0x10-0x13 (treasure caskets, counts) run (#582). |
+| Cutscene spell casts and scheduler actions | partial | 1.0 | #1322 | 0xC4 (0x73's casting task with three more kinds, 206-225 events) stepped; 0xAD subs other than 0 (of 420 events) stepped | 0x73 and 0xAD sub 0 run (#953). impact:cosmetic; could be Beta if a story scene shows a large missing effect. |
+| Cutscene motion, waits and control timing | partial | 1.0 | #1323 | 0x9B wait while acting (130 events), 0xD3 clear queued motions (89), 0xC1 end action / release resources (1), 0x63 emote and wait (0), 0x91 base walk speed (7), 0x59 subs 0x07 / 0x08 movement flag (0 / 1), 0x98 wait for a room load (15), 0x9E region report on room load (21), 0x30 clear "continue after control release" (848); 0x80 `CodeLOADWAIT` ignored (7,553); 0x5E / 0x6B idle return partial (3,008 / 1,145); 0x4A / 0x4B turn timing partial | Each is stepped or passed at once, so scenes move on early or actors keep motions. Related open timing issues #997, #1229 are frame-level and do not name these opcodes. |
+| Cutscene environment: weather, wind, areas, sound limit | missing | 1.0 | #1324 | 0xAE sub 0x00 weather change (31 events), subs 0x03 / 0x04 mouth clip set (11 / 11), 0x05 / 0x06 actor links (54 / 50), 0x07 / 0x08 environment area (1 / 1); 0x97 zone wind (165); 0xD9 sound-effect limit (24) | XiEvents 0x00AE, 0x0097, 0x00D9 (12 to 20 sounds at once). impact:cosmetic. |
 | Event render flags and event status with unknown effect | partial | Beta | #217 | In #217: 0x94, 0xC0, 0x7C (1,576, ignored), 0xAB client-wide subs (0x09 396, 0x0A 635, 0x11 1,082 events). Not yet in #217: 0x2F `Render.Flags0` bit 19 (10,668, ignored), 0x5F (15 / 18), 0x60 subs 0 / 1 (0), 0x61 (327), 0x74 (12), 0x84 (134), 0x86 (194), 0xA4 (442), 0xA5 (406), 0xAC subs 0x02 / 0x03 render flags 6 / 7 (38 / 38); event status setters 0x4F (77), 0x8E / 0x8F (27 / 23), 0xAC subs 0x00 / 0x01 (644), 0x95 / 0x96 event NPC state (378 / 167); 0x38 mode-mask bits other than NO_PCS / NO_NPCS (5,425 partial); 0xB6 subs 0x0C, 0x10-0x15 (0x11: 76) | Suggest adding the second list to #217 rather than a new issue. |
 
 ## PlayOnline and the retail service
