@@ -23,6 +23,17 @@ namespace Gordian.Engine.Events
         public int[] Memorize { get; } = new int[64];
         public int[] Zone1700 { get; } = new int[32];
 
+        /// <summary>The number of name slots (<see cref="NameSlots"/>).</summary>
+        public const int NameSlotCount = 8;
+
+        /// <summary>
+        /// The eight name slots event opcode 0xC3 fills, each a work string (16 bytes) and a value (XiEvents OpCodes/0x00C3,
+        /// a global array of 8 entries of 20 bytes, so shared by every event like the work values). The dialog codes 0x01
+        /// kind 0x84 (the slot's name) and 0x85 (a pick by the slot's value) read them: the chocobo trainers fill slot 0
+        /// with the raised chocobo's name and its sex at the start of the condition report (#1042).
+        /// </summary>
+        public EventNameSlot[] NameSlots { get; } = new EventNameSlot[NameSlotCount];
+
         /// <summary>Index of the last query's selection (0-based; 254 = cancelled by the player).</summary>
         public int Selection
         {
@@ -104,6 +115,14 @@ namespace Gordian.Engine.Events
             Array.Clear(Tables);
             Array.Clear(Memorize);
             Array.Clear(Zone1700);
+            Array.Clear(NameSlots);
         }
+    }
+
+    /// <summary>One name slot of <see cref="EventWorkZone.NameSlots"/>: a name (null until a 0xC3 fills the slot) and a number.</summary>
+    public readonly record struct EventNameSlot(string? Name, int Value)
+    {
+        /// <summary>Whether a 0xC3 has filled the slot (its name may still be empty).</summary>
+        public bool IsFilled => Name != null;
     }
 }

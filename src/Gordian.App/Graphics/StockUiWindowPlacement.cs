@@ -55,6 +55,12 @@ namespace Gordian.App.Graphics
             || menu.MacroView is StockUiMacroView.PaletteEditor or StockUiMacroView.Editor or StockUiMacroView.LineOptions or StockUiMacroView.ButtonOptions;
 
         /// <summary>
+        /// How far (layout px) the command menu and its chat modes stand above Window 1's top edge: their bottom border 5 px
+        /// above the log's where they stood 3 px above it (retail on local LSB, 2026-12-13, #1173).
+        /// </summary>
+        public const float CommandMenuLogGap = 2;
+
+        /// <summary>
         /// Whether a root window the player has not moved stands with its bottom on Window 1's top edge, rising and falling
         /// with the log's line count: the command menu, the shop's Buy / Sell window, the moogle's menus and an event's
         /// question. The DAT authors them for the eight-line log only. Retail's question box (366 x 88) ends on the log's top
@@ -77,7 +83,9 @@ namespace Gordian.App.Graphics
         /// of those windows.
         /// </summary>
         public static float? RootTopOnLog(StockUiOpenMenu root, bool moved, float? window1Top, float scale, float height) =>
-            !moved && window1Top is { } logTop && StandsOnLog(root) ? TopOnWindow1(root.Menu.Frame, logTop, scale, height) : null;
+            !moved && window1Top is { } logTop && StandsOnLog(root)
+                ? TopOnWindow1(root.Menu.Frame, logTop - (root.IsCommandMenu ? CommandMenuLogGap * scale : 0), scale, height)
+                : null;
 
         /// <summary>
         /// Where a window goes with its bottom on Window 1 top edge and its authored offset from the log left edge (the confirm

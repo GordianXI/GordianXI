@@ -220,7 +220,7 @@ namespace Gordian.App.Graphics
                     row.ShowsCount ? (int)row.Count : null, iconTint: iconTint, logFont: logFont);
             }
             renderer.ClearClip();
-            if (rows.Count > visible) StockUiMenuWindow.DrawScrollbar(renderer, placement, frame, first, rows.Count, visible);
+            if (rows.Count > visible) StockUiMenuWindow.DrawScrollbar(renderer, library, placement, frame, first, rows.Count, visible);
         }
 
         /// <summary>

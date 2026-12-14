@@ -58,26 +58,21 @@ namespace Gordian.Engine.Tests.Resources
         }
 
         [Fact]
-        public void IndoorOnlyZone_IgnoresTheWeather_OutdoorZoneDoesNot()
+        public void IndoorZone_TakesTheWeathersKeyframes()
         {
-            // #612 round 2: Eldieme's dust keyframe (brown 0-39.5 yalm fog) is not shown inside; indoor zones keep fine.
+            // #653: vanilla retail draws Eldieme's and Garlaige's dust keyframe (brown 0-39.5 yalm fog) in a dust storm.
             var indoor = new ZoneEnvironmentData();
             indoor.AddKeyframe("fine", new EnvironmentKeyframe { Indoors = true, TerrainFogEnd = 84f });
             indoor.AddKeyframe("dust", new EnvironmentKeyframe { Indoors = true, TerrainFogEnd = 39.5f });
-            Assert.True(indoor.IsIndoorOnly);
-            Assert.Equal(84f, indoor.Interpolate(12f, "dust")!.TerrainFogEnd);
-
-            var outdoor = new ZoneEnvironmentData();
-            outdoor.AddKeyframe("fine", new EnvironmentKeyframe { TerrainFogEnd = 300f });
-            outdoor.AddKeyframe("dust", new EnvironmentKeyframe { TerrainFogEnd = 200f });
-            Assert.False(outdoor.IsIndoorOnly);
-            Assert.Equal(200f, outdoor.Interpolate(12f, "dust")!.TerrainFogEnd);
+            Assert.Equal(39.5f, indoor.Interpolate(12f, "dust")!.TerrainFogEnd);
+            Assert.Equal(84f, indoor.Interpolate(12f, "suny")!.TerrainFogEnd);
         }
 
         [Fact]
-        public void IndoorKeyframe_TakesTheIndoorLightConversion_AndScaledFog()
+        public void IndoorKeyframe_TakesTheIndoorLightConversion_AndAuthoredFog()
         {
-            // #612 round 2: indoor ambient byte/255 with the dark lift, directional light without the lift, fog x multiplier.
+            // #612 round 2: indoor ambient byte/255 with the dark lift, directional light without the lift; the fog as
+            // authored at the Retail preset, as vanilla retail (Garlaige's far corridor near black, #653).
             var ambient = new Vector4(0x41 / 255f, 0x45 / 255f, 0x49 / 255f, 1f); // Garlaige Citadel
             var sun = new Vector4(0x36 / 255f, 0x3E / 255f, 0x45 / 255f, 1f);
             var settings = new ZoneEnvironmentSettings();
@@ -89,7 +84,7 @@ namespace Gordian.Engine.Tests.Resources
             Assert.Equal(2f * ZoneEnvironmentSettings.AmbientToLight(ambient).X, settings.AmbientColor.X, 4);
             Assert.Equal(0x36 / 255f * 1.98f, settings.SunColor.X, 4);
             Assert.Equal(0f, settings.FogStart);
-            Assert.Equal(61.7f * ZoneEnvironmentSettings.IndoorFogMultiplier, settings.FogEnd, 3);
+            Assert.Equal(61.7f, settings.FogEnd, 3);
         }
 
         [Fact]

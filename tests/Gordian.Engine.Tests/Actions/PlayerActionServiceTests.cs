@@ -115,7 +115,7 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Empty(_sentChunks);
         }
 
-        /// <summary>#1062: <c>/clock</c> prints retail's three lines through the action service, as system text.</summary>
+        /// <summary>#1062: <c>/clock</c> prints retail's three lines through the action service, in the echo yellow (#1173).</summary>
         [Fact]
         public async Task ExecuteCommand_Clock_PrintsThreeLines()
         {
@@ -126,7 +126,7 @@ namespace Gordian.Engine.Tests.Actions
             Assert.StartsWith("Vana'diel: ", lines[0]);
             Assert.EndsWith("%)", lines[1]);
             Assert.StartsWith("Earth: ", lines[2]);
-            Assert.True(StockUiChat.IsSystemReply(clock.CommandKind));
+            Assert.False(StockUiChat.IsSystemReply(clock.CommandKind));
         }
 
         /// <summary>#1064: <c>/help</c> calls for help, as retail's does, and prints nothing of its own (the server answers).</summary>

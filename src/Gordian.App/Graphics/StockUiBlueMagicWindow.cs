@@ -52,7 +52,7 @@ namespace Gordian.App.Graphics
             {
                 DrawLearned(renderer, library, font, logFont, menu.Menu, menu.BlueSpells, placement,
                     StockUiMenuWindow.ScrolledFirstRow(menu, timestamp), menu.EntryIndex(menu.SelectedButtonId));
-                if (menu.CanScroll) StockUiMenuWindow.DrawScrollbar(renderer, placement, menu.Menu.Frame, StockUiMenuWindow.ScrolledFirstRow(menu, timestamp),
+                if (menu.CanScroll) StockUiMenuWindow.DrawScrollbar(renderer, library, placement, menu.Menu.Frame, StockUiMenuWindow.ScrolledFirstRow(menu, timestamp),
                     menu.Rows.Count, menu.VisibleRows);
                 DrawDetail(renderer, library, font, logFont, menu, placement);
             }
@@ -84,7 +84,7 @@ namespace Gordian.App.Graphics
                 Line(renderer, font, logFont, slot.Name, areaX + NameX * s, ry, s, i == selected ? StockUiMenuWindow.ActionSelectedTint : StockUiMenuWindow.White);
             }
             renderer.ClearClip();
-            if (menu.CanScroll) StockUiMenuWindow.DrawScrollbar(renderer, placement, definition.Frame, first, menu.Rows.Count, menu.VisibleRows);
+            if (menu.CanScroll) StockUiMenuWindow.DrawScrollbar(renderer, library, placement, definition.Frame, first, menu.Rows.Count, menu.VisibleRows);
         }
 
         /// <summary>The learned list's rows over a <c>bluinven</c> frame: "Type ▶", "(Remove All)", then each spell's icon and name.</summary>

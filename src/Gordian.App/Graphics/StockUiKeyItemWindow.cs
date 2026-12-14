@@ -11,10 +11,10 @@ namespace Gordian.App.Graphics
     /// the maintainer's retail captures 2026-10-13 (image-6 ... image-14, UI 1:1) show them (see <see cref="StockUiKeyItems"/>
     /// and <see cref="StockUiEquipSets"/>):
     /// <list type="bullet">
-    /// <item>Key Items: per row a bullet (small <c>windowps</c> #71 for categories and read key items, big <c>keytops3</c> #104
-    /// for key items not read yet) and the name in the log font 35 px into the row, white, pink under the cursor; the help
-    /// bar ("Key Items" and the main menu's help, or the category's name); the "Examine ...?" question with Yes / No; the
-    /// description page (bullet and name, then the text wrapped to the window).</item>
+    /// <item>Key Items: per row a bullet (the 8 x 8 ball <c>frames</c> #35 for categories and read key items, the 14 x 14
+    /// <c>keytops3</c> #170 for key items not read yet) and the name in the log font 36 px into the row, white, pink under the
+    /// cursor; the help bar ("Key Items" with an empty line, or the category's name); the "Examine ...?" question with
+    /// Yes / No; the description page (bullet and name, then the text wrapped to the window).</item>
     /// <item>Equipment Sets: the set names over <c>mcres20</c>'s capsules, all white, and its page arrows; the set's grid
     /// (beside the options, and while it is edited) with the items' icons and the red X (<c>keytops3</c> #429) on "Remove
     /// piece" slots; while the grid has the cursor, the help bar, the storage's equipment right of it and the slot's item
@@ -28,12 +28,21 @@ namespace Gordian.App.Graphics
         /// <summary>The row under the cursor (image-6: pink, as the Magic list's).</summary>
         private static readonly UiColor SelectedTint = new(0x80, 0x41, 0x64, 0x80);
 
-        /// <summary>Row text 35 px into the row button; the small bullet's 6 x 6 at 20 px in, 6 down; the big one's 14 x 14 at 16, 2 (image-6, -7, -8).</summary>
-        private const float RowTextInset = 35, SmallBulletX = 20, SmallBulletY = 6, BigBulletX = 16, BigBulletY = 2;
+        /// <summary>
+        /// Where a row's parts sit in the row button, as the retail client draws them (#1162; local LandSandBoat beside
+        /// GordianXI, 2026-12-13, UI scale 1, Southern San d'Oria): the name's cell 36 px in, level with the row's top; the small ball at
+        /// (22, 5) on a category, a pixel further right (23) on a read key item; the big one at (19, 1).
+        /// </summary>
+        private const float RowTextInset = 36, RowTextY = 0, SmallBulletX = 22, ReadBulletX = 23, SmallBulletY = 5, BigBulletX = 19, BigBulletY = 1;
 
-        /// <summary>The bullets: <c>windowps</c> #71 and <c>keytops3</c> #104, the <c>colorbal</c> earth ball at 6 and 14 px.</summary>
-        private const string SmallBulletGroup = "windowps", BigBulletGroup = "keytops3";
-        private const int SmallBulletImage = 71, BigBulletImage = 104;
+        /// <summary>
+        /// The bullets, matched by their pixels against the retail capture (#1162; no DAT menu references either here): the
+        /// categories' and read key items' 8 x 8 green and brown ball <c>frames</c> #35 (the <c>gauge</c> texture at 0,8, as the
+        /// Currencies rows'), and the unread key items' yellow ball with the green goblet, <c>keytops3</c> #170 (the
+        /// <c>ustats</c> ball at 49,1 under the <c>colorbal</c> yellow ball; <see cref="DrawUnreadBall"/>).
+        /// </summary>
+        private const string SmallBulletGroup = "frames", BigBulletGroup = "keytops3";
+        private const int SmallBulletImage = 35, BigBulletImage = 170;
 
         /// <summary>The red X over a "Remove piece" slot (<c>keytops3</c> #429: the <c>marker</c> X stretched over 32 x 32; image-13).</summary>
         private const string RemoveGroup = "keytops3";
@@ -46,8 +55,11 @@ namespace Gordian.App.Graphics
         private const float QuestionX = 28, QuestionY = 32;
         private const int QuestionMaxLines = 2;
 
-        /// <summary>The description page (image-10): the bullet at (38, 23), the name from (51, 18), the text from (42, 49), 16 px lines.</summary>
-        private const float DescBulletX = 38, DescBulletY = 23, DescNameX = 51, DescNameY = 18, DescTextX = 42, DescTextY = 49, DescRightPad = 16;
+        /// <summary>
+        /// The description page: the small ball at (36, 25), the name from (50, 20), the text from (40, 66), 16 px lines (#1162,
+        /// the same retail capture; image-10 had the name from (51, 18) and the text a line higher, from (42, 49)).
+        /// </summary>
+        private const float DescBulletX = 36, DescBulletY = 25, DescNameX = 50, DescNameY = 20, DescTextX = 40, DescTextY = 66, DescRightPad = 16;
 
         public static void Draw(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont, StockUiOpenMenu menu,
             StockUiPlacement placement, long timestamp, StockUiScreen screen)
@@ -66,6 +78,28 @@ namespace Gordian.App.Graphics
             if (library.TryGetGroup(group, out var g) && index < g.Images.Count) renderer.DrawImage(g.Images[index], x, y, s);
         }
 
+        /// <summary>
+        /// The unread key items' ball, <c>keytops3</c> #170, part by part as the retail client draws it (#1162): the <c>ustats</c>
+        /// goblet ball untinted (the DAT tints it orange), and the <c>colorbal</c> yellow ball added onto it at 0x60 (the DAT
+        /// alpha-blends it at 0x40). Drawn as the DAT authors it, the ball came out olive where retail's is pale yellow with a
+        /// light green goblet: 0.27 RMS from retail's pixels on the 14 x 14 ball, 0.08 drawn so (the same capture).
+        /// </summary>
+        private static void DrawUnreadBall(StockUiRenderer renderer, UiResourceLibrary library, float x, float y, float s)
+        {
+            if (!library.TryGetGroup(BigBulletGroup, out var group) || BigBulletImage >= group.Images.Count) return;
+            var parts = group.Images[BigBulletImage].Parts;
+            for (int i = 0; i < parts.Length && i < 2; i++)
+            {
+                var part = parts[i];
+                var color = i == 0 ? UnreadBallUnderColor : UnreadBallOverColor;
+                renderer.DrawTextureRect(part.TrimmedTextureName, part.SourceX, part.SourceY, part.SourceWidth, part.SourceHeight,
+                    x + part.TopLeft.X * s, y + part.TopLeft.Y * s, (part.TopRight.X - part.TopLeft.X) * s, (part.BottomLeft.Y - part.TopLeft.Y) * s,
+                    color, color, i == 0 ? UiBlendMode.Alpha : UiBlendMode.Add);
+            }
+        }
+
+        private static readonly UiColor UnreadBallUnderColor = new(0x7F, 0x7F, 0x7F, 0x7F), UnreadBallOverColor = new(0x7F, 0x7F, 0x7F, 0x60);
+
         private static void DrawKeyItems(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont, StockUiOpenMenu menu,
             StockUiPlacement placement, long timestamp, StockUiScreen screen)
         {
@@ -74,8 +108,8 @@ namespace Gordian.App.Graphics
             var frame = definition.Frame;
             if (screen.Width > 0 && screen.Height > 0)
             {
-                // "Key Items", then the main menu's help on the categories, the category's name in it (image-7 ... -10).
-                string? line = menu.KeyItemCategory?.Name ?? menu.ItemHelpText(StockUiKeyItems.HelpKeyItems);
+                // "Key Items" with an empty line over the categories (#1162), the category's name in it once one is open (image-7 ... -10).
+                string? line = menu.KeyItemCategory?.Name;
                 StockUiHelpBar.DrawOnScreen(renderer, library, font, logFont, StockUiKeyItems.Title, line, s, (uint)screen.Width, (uint)screen.Height);
             }
 
@@ -127,12 +161,12 @@ namespace Gordian.App.Graphics
             {
                 var row = menu.Rows[i];
                 float by = placement.Y + (firstRow.Y + (i - first) * pitch) * s;
-                if (menu.IsKeyItemList && row.Marked) Image(renderer, library, BigBulletGroup, BigBulletImage, bx + BigBulletX * s, by + BigBulletY * s, s);
-                else Image(renderer, library, SmallBulletGroup, SmallBulletImage, bx + SmallBulletX * s, by + SmallBulletY * s, s);
-                Text(renderer, font, logFont, row.Text, bx + RowTextInset * s, by + 1 * s, s, i == selected ? SelectedTint : White);
+                if (menu.IsKeyItemList && row.Marked) DrawUnreadBall(renderer, library, bx + BigBulletX * s, by + BigBulletY * s, s);
+                else Image(renderer, library, SmallBulletGroup, SmallBulletImage, bx + (menu.IsKeyItemList ? ReadBulletX : SmallBulletX) * s, by + SmallBulletY * s, s);
+                Text(renderer, font, logFont, row.Text, bx + RowTextInset * s, by + RowTextY * s, s, i == selected ? SelectedTint : White);
             }
             renderer.ClearClip();
-            if (menu.CanScroll) StockUiMenuWindow.DrawScrollbar(renderer, placement, frame, first, menu.Rows.Count, menu.VisibleRows);
+            if (menu.CanScroll) StockUiMenuWindow.DrawScrollbar(renderer, library, placement, frame, first, menu.Rows.Count, menu.VisibleRows);
         }
 
         /// <summary>The page's set names over the capsules (all white, image-11), and the page arrows.</summary>

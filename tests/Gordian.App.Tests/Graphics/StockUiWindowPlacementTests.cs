@@ -59,5 +59,26 @@ namespace Gordian.App.Tests.Graphics
             // Kept on screen when the log stands higher than the box is tall.
             Assert.Equal(0, StockUiWindowPlacement.RootTopOnLog(open, moved: false, 40, 1, 1080));
         }
+
+        [Fact]
+        public void TheCommandMenu_StandsTwoPixelsAboveTheLog()
+        {
+            // #1173: the command menu's bottom border 5 px above the log's in retail (local LSB, 2026-12-13), 2 px higher
+            // than the windows that stand on the log (CommandMenuLogGap), at the menu's scale.
+            var buttons = new List<UiMenuButton>();
+            for (short b = 1; b <= 10; b++) buttons.Add(new UiMenuButton { ButtonId = b, X = 8, Y = (short)(8 + (b - 1) * 16), Width = 80, Height = 16 });
+            var template = new UiMenuDefinition
+            {
+                Name = StockUiCommandMenu.Template,
+                Frame = new UiMenuFrame { X = 16, Y = 128, Width = 112, Height = 176, Anchor = UiAnchor.BottomLeft },
+                Buttons = buttons,
+            };
+            var menus = new StockUiMenuController { Library = UiResourceLibrary.FromDefinitions(new[] { template }) };
+            Assert.True(menus.OpenCommandMenu(new StockUiTargetContext(StockUiTargetKind.Self, 1, "Me")));
+            var open = menus.Top!;
+            float height = open.Menu.Frame.Height;
+            Assert.Equal(929 - 2 - height, StockUiWindowPlacement.RootTopOnLog(open, moved: false, 929, 1, 1080));
+            Assert.Equal(929 - 2 * 2 - height * 2, StockUiWindowPlacement.RootTopOnLog(open, moved: false, 929, 2, 1080));
+        }
     }
 }

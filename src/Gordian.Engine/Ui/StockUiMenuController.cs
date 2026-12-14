@@ -63,9 +63,11 @@ namespace Gordian.Engine.Ui
 
     /// <summary>
     /// Client text drawn beside a button's label, starting at layout <paramref name="X"/> from the frame's left edge, in
-    /// <paramref name="Tint"/> (half-scale, 0x80 = the font's own colour) or the font's own colour when null.
+    /// <paramref name="Tint"/> (half-scale, 0x80 = the font's own colour) or the font's own colour when null. With
+    /// <paramref name="Added"/> the glyphs are added to the window behind them, so their dark outline shows none and
+    /// <paramref name="Tint"/> is what each glyph adds (the chat-mode list's, #1173).
     /// </summary>
-    public readonly record struct StockUiSideText(string Text, float X, float Y = 0, UiColor? Tint = null);
+    public readonly record struct StockUiSideText(string Text, float X, float Y = 0, UiColor? Tint = null, bool Added = false);
 
     /// <summary>
     /// Where the HUD drew an open menu on the last frame (its frame's top-left in screen pixels and the UI scale),
@@ -586,6 +588,24 @@ namespace Gordian.Engine.Ui
         public bool IsOpen => _open.Length > 0;
 
         /// <summary>
+        /// Whether a window past the main menu and the target command menu is open, which makes retail refuse <c>/equip</c>
+        /// with "You must close the currently open window to use that command." (retail on local LSB, 2026-12-13, #1089: refused
+        /// over the Items list and its Use / Drop window, the Status list, the Equipment window and the command menu's Items;
+        /// carried out with the main menu or the command menu alone open).
+        /// </summary>
+        public bool HasWindowOpen
+        {
+            get
+            {
+                foreach (var menu in _open)
+                {
+                    if (menu is not ({ IsCommandMenu: true } or { Name: StockUiMenuEntries.MainMenu or StockUiMenuEntries.MainMenuPage2 })) return true;
+                }
+                return false;
+            }
+        }
+
+        /// <summary>
         /// Whether a selection of the log, the status icons or the full-screen log has the keys: no menu, sub-target cursor
         /// (<paramref name="subTargeting"/>) or Mog House layout has taken them, the engaged target command menu alone
         /// excepted (#339 round 4: retail lets you read back and cancel a buff mid-fight). <paramref name="menus"/> is null
@@ -680,10 +700,17 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Moves the cursor and cues the cursor sound when the selection (or a slider / count) changed, or the menu-open sound
-        /// when it turned the main menu's page (retail, #1074).
+        /// when it turned the main menu's page (retail, #1074). Left out of the chat modes plays nothing: retail recorded on
+        /// local LSB, 2026-12-14, had neither the cursor nor the cancel sound there, where Escape out of them played the cancel
+        /// sound (#1173).
         /// </summary>
         private void MoveWithCue(InputAction direction)
         {
+            if (direction == InputAction.MenuLeft && LeavesChatModes())
+            {
+                Move(direction);
+                return;
+            }
             bool moved = false;
             Action onChanged = () => moved = true;
             var before = Top;
@@ -1526,10 +1553,10 @@ namespace Gordian.Engine.Ui
                 menu.TellTargetPlaced = true;
                 menu.TellCandidates = candidates;
                 if (menu.TellIndex >= candidates.Count) menu.TellIndex = 0;
-                if (candidates.Count > 0) texts[StockUiMenuEntries.ChatModeTellButton] = new StockUiSideText(candidates[menu.TellIndex], nameX, Tint: TellNameTint);
-                if (HasLinkshell?.Invoke(1) != true) { greyed.Add(StockUiMenuEntries.ChatModeLinkshellButton); texts[StockUiMenuEntries.ChatModeLinkshellButton] = new StockUiSideText(NoLinkshellText, textX); }
-                if (HasLinkshell?.Invoke(2) != true) { greyed.Add(StockUiMenuEntries.ChatModeLinkshell2Button); texts[StockUiMenuEntries.ChatModeLinkshell2Button] = new StockUiSideText(NoLinkshellText, textX); }
-                if (HasUnity?.Invoke() != true) { greyed.Add(StockUiMenuEntries.ChatModeUnityButton); texts[StockUiMenuEntries.ChatModeUnityButton] = new StockUiSideText(NoUnityText, textX, Tint: NoUnityTint); }
+                if (candidates.Count > 0) texts[StockUiMenuEntries.ChatModeTellButton] = new StockUiSideText(candidates[menu.TellIndex], nameX, Tint: TellNameTint, Added: true);
+                if (HasLinkshell?.Invoke(1) != true) { greyed.Add(StockUiMenuEntries.ChatModeLinkshellButton); texts[StockUiMenuEntries.ChatModeLinkshellButton] = new StockUiSideText(NoLinkshellText, textX, Tint: NoLinkshellTint, Added: true); }
+                if (HasLinkshell?.Invoke(2) != true) { greyed.Add(StockUiMenuEntries.ChatModeLinkshell2Button); texts[StockUiMenuEntries.ChatModeLinkshell2Button] = new StockUiSideText(NoLinkshellText, textX, Tint: NoLinkshellTint, Added: true); }
+                if (HasUnity?.Invoke() != true) { greyed.Add(StockUiMenuEntries.ChatModeUnityButton); texts[StockUiMenuEntries.ChatModeUnityButton] = new StockUiSideText(NoUnityText, textX, Tint: NoUnityTint, Added: true); }
                 menu.SetGreyed(greyed.Count > 0 ? greyed : null);
                 menu.SideTexts = texts;
             }
@@ -1548,16 +1575,14 @@ namespace Gordian.Engine.Ui
         public const string NoLinkshellText = "No Linkshell", NoUnityText = "No Unity";
 
         /// <summary>
-        /// The tell candidate after Tell's red arrow is pale gold, cursor on the row or not (retail on local LSB, 2026-12-11,
-        /// #1066: its cores average (184, 183, 97) beside "No Linkshell"'s (183, 182, 192)).
+        /// The chat-mode list's client text is added to the window (<see cref="StockUiSideText.Added"/>): retail draws it with
+        /// no outline, and these are what its glyphs add to the backdrop (local LSB, 2026-12-13, #1173: cores of "No
+        /// Linkshell" (206, 204, 214), the tell candidate (196, 195, 108) and "No Unity" (206, 80, 116) over a backdrop of
+        /// about (24, 21, 49), the brightest 15 pixels of each). The tell candidate is pale gold and "No Unity" red, cursor on
+        /// the row or not (#1066).
         /// </summary>
-        public static readonly UiColor TellNameTint = new(0x80, 0x80, 0x40, 0x80);
-
-        /// <summary>
-        /// "No Unity" is red where "No Linkshell" is white (retail on local LSB, 2026-12-11, #1066: its cores read (209, 83, 118)
-        /// beside the white's (209, 208, 217), so (255, 102, 140) at white's scale).
-        /// </summary>
-        public static readonly UiColor NoUnityTint = new(0x80, 0x33, 0x46, 0x80);
+        public static readonly UiColor NoLinkshellTint = new(0x5A, 0x59, 0x51, 0x80), TellNameTint = new(0x59, 0x58, 0x21, 0x80),
+            NoUnityTint = new(0x58, 0x17, 0x1A, 0x80);
 
         /// <summary>Where the chat-mode list's client text starts when the DAT lacks the arrow button: its authored x.</summary>
         private const float ChatModeSideTextX = 81;
@@ -1697,6 +1722,13 @@ namespace Gordian.Engine.Ui
             if (pageMoved)
             {
                 Changed?.Invoke();
+                return;
+            }
+            if (direction == InputAction.MenuLeft && LeavesChatModes())
+            {
+                // Left in the chat modes goes back to the command menu, as Right came in (retail on local LSB, 2026-12-13,
+                // #1173); on Tell with several candidates it cycles them instead (below).
+                CloseTop();
                 return;
             }
             lock (_sync)
@@ -1887,6 +1919,16 @@ namespace Gordian.Engine.Ui
             }
             _open = open;
             return true;
+        }
+
+        /// <summary>Whether the top window is the chat modes opened from the command menu, and Left there leaves them.</summary>
+        private bool LeavesChatModes()
+        {
+            lock (_sync)
+            {
+                return Top is { Parent.IsCommandMenu: true } top && top.Name.Equals(StockUiMenuEntries.ChatModeMenu, StringComparison.OrdinalIgnoreCase)
+                    && !(IsChatModeTell(top, top.SelectedButtonId) && top.TellCandidates.Count > 1);
+            }
         }
 
         private static bool IsChatModeTell(StockUiOpenMenu menu, int buttonId) =>

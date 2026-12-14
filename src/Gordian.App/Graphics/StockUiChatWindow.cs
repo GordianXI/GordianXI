@@ -37,6 +37,12 @@ namespace Gordian.App.Graphics
         /// </summary>
         public const float TabLeft = 0, TabTop = -10, TabHeight = 12;
 
+        /// <summary>
+        /// The input line's text inset from its left edge: retail's "/tell Bevel" starts 4 px left of where the log's inset put
+        /// it (local LSB, 2026-12-13, #1115).
+        /// </summary>
+        public const float InputTextLeft = 2;
+
         // The caret is a 1-px bar from the pale texel of the "gauge" strip (the chat filter scrollbar's thumb colour).
         private const string CaretTexture = "gauge";
         private const float CaretSourceX = 30, CaretSourceY = 12, CaretHeight = 13;
@@ -485,8 +491,9 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// Draws the chat input line: the <c>inline</c> strip opaque (as menus are) and stretched to
-        /// <paramref name="frameWidth"/>, the chat mode's tab on its top edge (while the line is not a slash
-        /// command), the text in the log font (scrolled left so the caret stays in view) and a blinking caret; chosen
+        /// <paramref name="frameWidth"/>, the tab of the line's chat mode on its top edge (<see cref="StockUiChatInput.TabMode"/>;
+        /// none on a slash line that is not a chat-mode command, #1115), the text in the log font added to the line as the log's is, with no outline (retail on
+        /// local LSB, 2026-12-13, #1115; scrolled left so the caret stays in view) and a blinking caret; chosen
         /// auto-translate phrases in pale blue and the menu's highlighted row in green where the word it completes was
         /// typed, then the menu above the line (<see cref="DrawCompletion"/>).
         /// </summary>
@@ -498,19 +505,19 @@ namespace Gordian.App.Graphics
 
             var view = input.View;
             string text = view.Text;
-            if (!text.StartsWith('/') && library.TryGetGroup("fep", out var fep) && (int)input.Mode < fep.Images.Count)
+            if (StockUiChatInput.TabModeFor(text, input.Mode) is { } tab && library.TryGetGroup("fep", out var fep) && (int)tab < fep.Images.Count)
             {
-                renderer.DrawImage(fep.Images[(int)input.Mode], placement.X + TabLeft * s, placement.Y + TabTop * s, s);
+                renderer.DrawImage(fep.Images[(int)tab], placement.X + TabLeft * s, placement.Y + TabTop * s, s);
             }
 
             int caret = Math.Clamp(view.Caret, 0, text.Length);
-            float available = frameWidth - TextLeft - TextRight;
+            float available = frameWidth - InputTextLeft - TextRight;
             int start = VisibleStart(logFont, text, caret, available);
             int end = start;
             float width = 0;
             while (end < text.Length && width + logFont.GetAdvance(text[end]) <= available) width += logFont.GetAdvance(text[end++]);
 
-            float textX = placement.X + TextLeft * s;
+            float textX = placement.X + InputTextLeft * s;
             float rowY = placement.Y + (inline.Frame.Height - StockUiLogFont.CellHeight) * 0.5f * s;
             UiColor plain = StockUiFontColors.FixedColor(ChatLogChannel.Say);
             float x = textX;
@@ -530,7 +537,7 @@ namespace Gordian.App.Graphics
                     }
                 }
                 next = Math.Min(next, end);
-                x = logFont.Draw(renderer, text.AsSpan(i, next - i), x, rowY, s, color);
+                x = logFont.Draw(renderer, text.AsSpan(i, next - i), x, rowY, s, color, blend: UiBlendMode.Add);
                 i = next;
             }
 

@@ -472,6 +472,12 @@ namespace Gordian.Engine.Events
         /// </summary>
         int PlayEntityEmote(uint serverId, int emote, int variant) => 0;
 
+        /// <summary>
+        /// Event string <paramref name="index"/> (0-3) the server sent with the event (S2C 0x033) or since (S2C 0x05D), or
+        /// null: opcode 0xB4 sub 0x01 copies it into a work string (#1042).
+        /// </summary>
+        string? GetEventString(int index) => null;
+
         /// <summary>Opcode 0x50: the entity stops the event motion <paramref name="routine"/>.</summary>
         void StopEntityMotion(uint serverId, string routine)
         {

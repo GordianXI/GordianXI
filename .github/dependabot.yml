@@ -15,6 +15,17 @@ updates:
       - "chore"
     commit-message:
       prefix: "Deps"
+    ignore:
+      # .NET runtime packages stay on the runtime's major version (net10.0); patch and
+      # minor updates still come. Move to the next major with the TargetFramework (#1266).
+      - dependency-name: "System.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.Extensions.*"
+        update-types: ["version-update:semver-major"]
+      # QRCoder 1.7.0+ pulls System.Drawing.Common 6.0.0 onto every platform; held at 1.6.0
+      # until it is replaced (#1268).
+      - dependency-name: "QRCoder"
+        versions: [">= 1.7.0"]
     groups:
       avalonia:
         patterns:

@@ -30,6 +30,14 @@ namespace Gordian.Core.Resources.Tables
         /// message entity n is one or many, so always the first here.
         /// </summary>
         Selector,
+        /// <summary>
+        /// One of several alternatives picked by the value of the event's name slot <see cref="EventMessageSegment.Argument"/>
+        /// (0x01 kind 0x85 "[a/b]": the slots event opcode 0xC3 fills, each a name and a number). The chocobo raising lines
+        /// write "Your chocobo seems to be a {01 05 85 82 80 80 80}[male/female]!" (Bastok Mines 13560), slot 0 holding the
+        /// chocobo's name and its sex (0 male, 1 female; #1042). Picked as 0x0C picks, clamped to the list.
+        /// <b>Beyond xi-tools:</b> its kind list does not name 0x85.
+        /// </summary>
+        NameSlotSelector,
         /// <summary>The message waits for the player to confirm before the event continues (0x7F 0x31, 0x32, 0x33, 0x37).</summary>
         Prompt,
         /// <summary>The player's name (0x08).</summary>
@@ -182,7 +190,8 @@ namespace Gordian.Core.Resources.Tables
     /// <item>0x00 ends the message; 0x07 breaks the line; 0x0B starts the choice list of a query.</item>
     /// <item>0x01 len type ... names something: the type byte says what ('#' item, '3' key item, '8' zone and the
     /// rest listed in docs/events/message-codes.md), then sub-blocks of (length ^ 0x80), that many value bytes each ^ 0x80
-    /// (little-endian), and a closing byte.</item>
+    /// (little-endian), and a closing byte. Type 0x85 is a selector: it picks from the next "[a/b]" by an event name
+    /// slot's value.</item>
     /// <item>0x0A n prints number parameter n; 0x0C n picks one alternative of the next "[a/b/c]" by number parameter n;
     /// 0x08 / 0x09 the player's / NPC's name; 0x18 n the name of the entity whose server id is parameter n; 0x19 n party
     /// member n's name; 0x1C n string parameter n; 0x1F c sets a colour; 0x02 x:u16 / 0x03 y:u16 set the line's screen
@@ -266,6 +275,12 @@ namespace Gordian.Core.Resources.Tables
                 {
                     case 0x01:
                         i = DecodeNameBlock(raw, i, segments);
+                        if (segments[^1] is { Kind: EventMessageSegmentKind.Name, Code: NameSlotSelectorKind } slotTag)
+                        {
+                            // 0x01 kind 0x85 picks from the "[a/b]" list after it by a name slot's value (#1042).
+                            segments.RemoveAt(segments.Count - 1);
+                            pending = new PendingSelector(EventMessageSegmentKind.NameSlotSelector, NameSlotSelectorKind, slotTag.Argument);
+                        }
                         break;
                     case 0x02:
                         // 0x02 x:u16 0x03 y:u16: the narration's screen position (the Southern San d'Oria intro's lines
@@ -377,6 +392,19 @@ namespace Gordian.Core.Resources.Tables
             FlushText(segments, text);
             return new EventMessage(segments);
         }
+
+        /// <summary>The 0x01 kind that picks from the next "[a/b]" list by a name slot's value (<see cref="EventMessageSegmentKind.NameSlotSelector"/>).</summary>
+        public const byte NameSlotSelectorKind = 0x85;
+
+        /// <summary>Text in the client's code page (CP932), up to its first NUL: an event's work string or name slot.</summary>
+        public static string DecodeText(ReadOnlySpan<byte> bytes)
+        {
+            int end = bytes.IndexOf((byte)0);
+            return Cp932.GetString(end >= 0 ? bytes.Slice(0, end) : bytes);
+        }
+
+        /// <summary>Text as the client's code page (CP932) writes it, the inverse of <see cref="DecodeText"/>.</summary>
+        public static byte[] EncodeText(string text) => Cp932.GetBytes(text);
 
         private static bool IsSjisLead(byte b) => (b >= 0x81 && b <= 0x9F) || (b >= 0xE0 && b <= 0xFC);
 

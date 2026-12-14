@@ -1100,18 +1100,12 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Use: as <see cref="UseItem"/>. Drop: the yes/no prompt for the whole stack, with no count box (the maintainer on
-        /// the official retail server, round 5 of the 2026-11-03 test).
+        /// the official retail server, round 5 of the 2026-11-03 test). A greyed Use or Drop does nothing and prints nothing
+        /// (retail on local LSB, 2026-12-13, #1089: Use on a Pebble, Drop on a worn Bronze cap).
         /// </summary>
         private void ActivateItemAction(StockUiOpenMenu menu, UiMenuButton button, StockUiItemRow row)
         {
-            var record = StockUiShop.Lookup(ItemLookup, row.ItemId);
-            if (menu.IsGreyed(button.ButtonId))
-            {
-                NoticePosted?.Invoke(button.ButtonId == StockUiItems.UseButton
-                    ? $"{record.Name} cannot be used."
-                    : row.Equipped ? $"{record.Name} is equipped and cannot be dropped." : $"{record.Name} cannot be dropped.");
-                return;
-            }
+            if (menu.IsGreyed(button.ButtonId)) return;
             if (button.ButtonId == StockUiItems.UseButton)
             {
                 UseItem(row, (menu.Parent ?? menu).ItemTarget, menu.Parent ?? menu);
@@ -1140,11 +1134,7 @@ namespace Gordian.Engine.Ui
                 OpenSynthesisGrid(list, row);
                 return;
             }
-            if (!StockUiItems.IsUsable(known, row.Equipped))
-            {
-                NoticePosted?.Invoke($"{record.Name} cannot be used.");
-                return;
-            }
+            if (!StockUiItems.IsUsable(known, row.Equipped)) return; // retail prints nothing (#1089)
             CloseItemAction(list);
             if (ItemSubTarget is { } subTarget)
             {

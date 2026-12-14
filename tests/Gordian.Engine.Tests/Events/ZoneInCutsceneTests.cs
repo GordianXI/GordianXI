@@ -123,8 +123,14 @@ namespace Gordian.Engine.Tests.Events
             });
             var chat = new StockUiChat();
             var controller = new EventDialogController(rm.LoadDatBytesByFileId);
+            // The server answers each C2S 0x016 with the NPC (server id 0x01000000 | zone << 12 | index).
+            var requested = new List<ushort>();
             controller.Attach(parser.Progression, parser.ProgressionModule, parser.World, parser.LocalPlayer, chat,
-                new StockUiMenuController(), () => "Cybin");
+                new StockUiMenuController(), () => "Cybin", requestEntity: index =>
+                {
+                    requested.Add(index);
+                    parser.World.UpsertEntity(new Gordian.Core.World.WorldEntity(0x01000000u | ((uint)NorthernSandoria << 12) | index, index, Gordian.Core.World.EntityType.Npc));
+                });
 
             byte[] login = new byte[144];
             BinaryPrimitives.WriteUInt32LittleEndian(login.AsSpan(0, 4), 0x00012345);
@@ -135,11 +141,14 @@ namespace Gordian.Engine.Tests.Events
             BinaryPrimitives.WriteUInt16LittleEndian(login.AsSpan(96, 2), 878);
             parser.Dispatcher.Dispatch(new PacketHeader(0x00A, 1, (ushort)login.Length), login);
 
-            // None of the eight NPCs is in this world: a zone-in start waits for them (C2S 0x016) longer, then runs anyway.
+            // None of the eight NPCs is in this world: the start asks for them (C2S 0x016) one per frame as each comes, and
+            // runs once the last is in.
             int waited = 0;
             for (; waited < 2000 && !controller.IsActive; waited++) controller.Tick(Frame);
             Assert.True(controller.IsActive);
-            Assert.InRange(waited, 60 * EventDialogController.ZoneInEntityWaitSeconds - 2, 60 * EventDialogController.ZoneInEntityWaitSeconds + 2);
+            Assert.Equal(8, requested.Count);
+            Assert.Equal(8, requested.Distinct().Count());
+            Assert.InRange(waited, 8, 10);
             for (int i = 0; i < 100000 && controller.IsActive; i++)
             {
                 controller.Tick(Frame);

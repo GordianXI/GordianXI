@@ -113,7 +113,7 @@ namespace Gordian.App.Graphics
             {
                 // PlayOnline's message list: only its column bar (GordianXI has no PlayOnline messages).
                 StockUiMenuWindow.DrawMapRowBar(renderer, placement.X + StockUiMenuWindow.ListClipInset * s, areaY,
-                    placement.X + (frame.Width - StockUiMenuWindow.ScrollbarInset) * s, firstRow.Height * s);
+                    placement.X + (frame.Width - StockUiMenuWindow.ScrollbarWidth) * s, firstRow.Height * s);
                 foreach (var (text, x) in StockUiSearch.MessageColumns)
                     renderer.DrawText(font, text, areaX + x * s, areaY + (firstRow.Height * s - font.LineHeight * s) * 0.5f, s, HeaderTint);
                 return;
@@ -133,7 +133,7 @@ namespace Gordian.App.Graphics
                 float ry = areaY + (i - first) * pitch * s;
                 if (i == selected || (i == 0 && menu.PeopleOffset > 0))
                     StockUiMenuWindow.DrawMapRowBar(renderer, placement.X + StockUiMenuWindow.ListClipInset * s, ry,
-                        placement.X + (frame.Width - StockUiMenuWindow.ScrollbarInset) * s, firstRow.Height * s);
+                        placement.X + (frame.Width - StockUiMenuWindow.ScrollbarWidth) * s, firstRow.Height * s);
                 if (i < menu.PeopleOffset)
                 {
                     // The search's bar: its title, the count and "more...".
@@ -212,7 +212,7 @@ namespace Gordian.App.Graphics
                 }
             }
             renderer.ClearClip();
-            if (menu.CanScroll) StockUiMenuWindow.DrawScrollbar(renderer, placement, frame, first, menu.Rows.Count, menu.VisibleRows);
+            if (menu.CanScroll) StockUiMenuWindow.DrawScrollbar(renderer, library, placement, frame, first, menu.Rows.Count, menu.VisibleRows);
         }
 
         /// <summary>The search bar's "▶", centred on the row, in <paramref name="color"/> (<see cref="HeaderArrowGroup"/>).</summary>

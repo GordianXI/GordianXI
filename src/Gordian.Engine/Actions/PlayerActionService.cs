@@ -2101,7 +2101,7 @@ namespace Gordian.Engine.Actions
             sb.AppendLine("  /coords [on|off]          - Viewport position overlay: position, heading, distance to target (Ctrl+Shift+F10)");
             sb.AppendLine("  /campose look|fov|off|get - Hold the camera at an exact eye, aim and field of view (for retail comparisons)");
             sb.AppendLine("  /lockstyle [on|off]       - Lock your equipment's appearance, or show whether it is locked");
-            sb.AppendLine("  /item \"<name>\" [target]   - Use an item (<me>, <t> or a name; yourself or your target without one)");
+            sb.AppendLine("  /item \"<name>\" <target>   - Use an item on <me>, <t> or a name");
             sb.AppendLine("  /equip <slot> [\"<name>\"]  - Equip an item in a slot, or without a name remove the slot's item (/eq)");
             sb.AppendLine("  /equipset <n>             - Equip an equipment set; /lockstyleset <n> [echo] locks your look to one");
             sb.AppendLine("  /servmes                  - Show the server message");
@@ -2209,12 +2209,18 @@ namespace Gordian.Engine.Actions
 
         #region Items and equipment (/item, /equip, the Items window's targets; #351, #352)
 
-        private const string ItemUsage = "Usage: /item \"<item name>\" [<me>|<t>|name] - Use an item from your inventory, temporary items or wardrobes (yourself or your target without a target).";
+        private const string ItemUsage = "Usage: /item \"<item name>\" <me>|<t>|name - Use an item from your inventory, temporary items or wardrobes.";
         private const string EquipUsage = "Usage: /equip <main|sub|range|ammo|head|neck|ear1|ear2|body|hands|ring1|ring2|back|waist|legs|feet> [\"<item name>\"] - Equip an item, or without a name remove the slot's item.";
 
         /// <summary>
-        /// <c>/item "&lt;name&gt;" [target]</c>: uses the first item of that name in the containers items are used from
-        /// (inventory, temporary items, wardrobes) on the target (C2S 0x037, the count sent as 0 as LandSandBoat requires).
+        /// <c>/item "&lt;name&gt;" &lt;target&gt;</c>: uses the first item of that name in the containers items are used from
+        /// (inventory, temporary items, wardrobes) on the target (C2S 0x037, the count sent as 0 as LandSandBoat requires) and
+        /// prints nothing: the server's lines answer it, "Gauge uses a flask of echo drops." or, for an item that cannot be used
+        /// or a target it cannot reach, "Unable to use item." / "You cannot attack that target." (#1089). Retail on local LSB,
+        /// 2026-12-13: a Pebble or a Maple log <c>&lt;me&gt;</c> and Echo Drops on another player all went out as 0x037. The
+        /// client refuses with its command error only what it cannot send: no item of that name, a worn item that cannot be
+        /// used (the Bronze cap on your head; off, it went out), no target given (even with one selected), a name no one near
+        /// has, or <c>&lt;t&gt;</c> with nothing targeted.
         /// </summary>
         public async Task<PlayerActionResult> UseItemCommandAsync(string args)
         {
@@ -2227,13 +2233,12 @@ namespace Gordian.Engine.Actions
             if (item == null) return PlayerActionResult.CommandError(ChatCommandResultKind.ItemUse); // retail: /item "Fooxyz" (#1064)
             var record = StockUiShop.Lookup(Menus.ItemLookup, item.ItemId);
             bool worn = StockUiItems.EquippedSlots(inventory).Contains((item.Container, item.Slot));
-            if (!StockUiItems.IsUsable(record, worn)) return PlayerActionResult.Warn($"{record.Name} cannot be used.", ChatCommandResultKind.ItemUse);
-            var (target, error) = ResolveItemTarget(record.ValidTargets, targetText);
-            if (target is not { } t) return PlayerActionResult.Warn(error ?? "No valid target.", ChatCommandResultKind.ItemUse);
+            if (worn && !StockUiItems.IsUsable(record, worn)) return PlayerActionResult.CommandError(ChatCommandResultKind.ItemUse);
+            if (ResolveItemTarget(targetText) is not { } t) return PlayerActionResult.CommandError(ChatCommandResultKind.ItemUse);
             try
             {
                 await module.UseItemAsync(t.ServerId, t.TargetIndex, 0, item.Slot, item.Container).ConfigureAwait(false);
-                return PlayerActionResult.Ok($"Using {record.Name} on {t.Name}.", ChatCommandResultKind.ItemUse);
+                return PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.ItemUse);
             }
             catch (Exception ex)
             {
@@ -2243,14 +2248,24 @@ namespace Gordian.Engine.Actions
         }
 
         /// <summary>
-        /// Retail's line after <c>/equip &lt;slot&gt;</c> takes a piece off, "Equipment removed." (#1063; retail on local LSB,
-        /// 2026-12-11): row 68 of the menu message table (ROM/165/72).
+        /// Retail's lines after <c>/equip</c> changes a slot, from the menu message table (ROM/165/72), white: row 67
+        /// "Equipment changed." when it puts an item on (#1089) and row 68 "Equipment removed." when it takes one off (#1063;
+        /// retail on local LSB, 2026-12-11 and 2026-12-13).
         /// </summary>
-        private const int EquipmentRemovedMessage = 68;
+        private const int EquipmentChangedMessage = 67, EquipmentRemovedMessage = 68;
 
         /// <summary>
-        /// <c>/equip &lt;slot&gt; ["&lt;name&gt;"]</c>: equips the first item of that name that fits the slot and is not worn in
-        /// another slot (inventory, then the wardrobes), or without a name removes the slot's item (C2S 0x050, index 0).
+        /// Retail's refusal of <c>/equip</c>, in the error pink, for an item that does not fit the slot or one the job cannot
+        /// wear: the client message table (ROM/165/70) #142. Nothing is sent (retail on local LSB, 2026-12-13, #1089: a Maple
+        /// log on the head, a Bronze cap on the body, a Bronze sword on a Monk).
+        /// </summary>
+        public const string EquipRefusedMessage = "You were unable to change your equipped items.";
+
+        /// <summary>
+        /// <c>/equip &lt;slot&gt; ["&lt;name&gt;"]</c>: equips the first item of that name that fits the slot and is not worn
+        /// (inventory, then the wardrobes), or without a name removes the slot's item (C2S 0x050, index 0). A name with no item
+        /// that is not worn (not held, "Fooxyz", or only the piece already on: the Bronze cap on the head, asked for the head or
+        /// the body) sends and prints nothing, as retail's (#1089).
         /// </summary>
         public async Task<PlayerActionResult> EquipCommandAsync(string args)
         {
@@ -2262,6 +2277,7 @@ namespace Gordian.Engine.Actions
             var inventory = Menus.Inventory;
             var module = InventoryModule;
             if (inventory == null || module == null) return PlayerActionResult.Fail("/equip is unavailable: no inventory.", ChatCommandResultKind.Equip);
+            if (Menus.HasWindowOpen) return PlayerActionResult.Warn(CloseWindowFirstMessage, ChatCommandResultKind.Equip);
             try
             {
                 if (name.Length == 0)
@@ -2270,23 +2286,24 @@ namespace Gordian.Engine.Actions
                     await module.EquipItemAsync(0, slot, ContainerId.Inventory).ConfigureAwait(false);
                     return PlayerActionResult.SystemLine(Menus.MenuText(EquipmentRemovedMessage, "Equipment removed."), ChatCommandResultKind.Equip);
                 }
+                // Retail looks only at the items not worn: a name with none of them (not held, or only the piece already
+                // worn) prints nothing, one that is held but fits no such slot is refused (#1089).
                 var worn = StockUiItems.EquippedSlots(inventory);
-                var wornHere = StockUiItems.EquippedItem(inventory, slot);
                 var item = StockUiItems.FindItem(inventory, Menus.ItemLookup, name, StockUiItems.EquippableContainers, (it, record) =>
-                    StockUiItems.FitsSlot(record, slot)
-                    && (!worn.Contains((it.Container, it.Slot)) || (wornHere != null && wornHere.Container == it.Container && wornHere.Slot == it.Slot)));
+                    StockUiItems.FitsSlot(record, slot) && !worn.Contains((it.Container, it.Slot)));
                 if (item == null)
                 {
-                    bool held = StockUiItems.FindItem(inventory, Menus.ItemLookup, name, StockUiItems.EquippableContainers) != null;
-                    return PlayerActionResult.Warn(held ? $"{name} cannot be equipped there." : $"You do not have any {name}.", ChatCommandResultKind.Equip);
+                    bool held = StockUiItems.FindItem(inventory, Menus.ItemLookup, name, StockUiItems.EquippableContainers,
+                        (it, _) => !worn.Contains((it.Container, it.Slot))) != null;
+                    return held ? PlayerActionResult.Warn(EquipRefusedMessage, ChatCommandResultKind.Equip) : PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.Equip);
                 }
                 var found = StockUiShop.Lookup(Menus.ItemLookup, item.ItemId);
-                if (StockUiItems.CannotEquipReason(found, new StockUiEquipCharacter((byte)_localPlayer.MainJob, _localPlayer.MainJobLevel)) is { } reason)
+                if (StockUiItems.CannotEquipReason(found, new StockUiEquipCharacter((byte)_localPlayer.MainJob, _localPlayer.MainJobLevel)) != null)
                 {
-                    return PlayerActionResult.Warn(reason, ChatCommandResultKind.Equip);
+                    return PlayerActionResult.Warn(EquipRefusedMessage, ChatCommandResultKind.Equip);
                 }
                 await module.EquipItemAsync(item.Slot, slot, item.Container).ConfigureAwait(false);
-                return PlayerActionResult.Ok($"Equipping {found.Name}.", ChatCommandResultKind.Equip);
+                return PlayerActionResult.SystemLine(Menus.MenuText(EquipmentChangedMessage, "Equipment changed."), ChatCommandResultKind.Equip);
             }
             catch (Exception ex)
             {
@@ -2297,30 +2314,19 @@ namespace Gordian.Engine.Actions
 
         /// <summary>
         /// Whom <c>/item</c> uses an item on: <c>&lt;me&gt;</c>, <c>&lt;t&gt;</c> (other <c>&lt;...&gt;</c> tokens take the current
-        /// target too, until the sub-target cursor exists), a name, or with nothing given the Items window's default.
+        /// target too, until the sub-target cursor exists) or a name; null for none given, nothing targeted or no one of that
+        /// name near. Whether the item can reach the target is the server's to answer, as retail leaves it (#1089).
         /// </summary>
-        private (StockUiItemTarget? Target, string? Error) ResolveItemTarget(ushort validTargets, string targetText)
+        private StockUiItemTarget? ResolveItemTarget(string targetText)
         {
             string text = targetText.Trim();
-            if (text.Length == 0) return ResolveItemUseTarget(validTargets, null);
+            if (text.Length == 0) return null;
             string token = text.Trim('<', '>').Trim();
+            if (token.Equals("me", StringComparison.OrdinalIgnoreCase) || token.Equals("self", StringComparison.OrdinalIgnoreCase)) return SelfItemTarget();
             WorldEntity? entity;
-            if (token.Equals("me", StringComparison.OrdinalIgnoreCase) || token.Equals("self", StringComparison.OrdinalIgnoreCase))
-            {
-                return (validTargets & StockUiItems.TargetSelf) != 0 ? (SelfItemTarget(), null) : (null, "You cannot use that item on yourself.");
-            }
-            if (text.StartsWith('<'))
-            {
-                entity = CurrentTarget;
-                if (entity == null) return (null, "Nothing is targeted.");
-            }
-            else if (!_world.TryGetByName(token, out entity) || entity == null)
-            {
-                return (null, $"{token} is not here.");
-            }
-            return ItemTargetAllowed(validTargets, entity)
-                ? (new StockUiItemTarget(entity.ServerId, entity.TargetIndex, entity.Name), null)
-                : (null, $"You cannot use that item on {entity.Name}.");
+            if (text.StartsWith('<')) entity = CurrentTarget;
+            else if (!_world.TryGetByName(token, out entity)) entity = null;
+            return entity == null ? null : new StockUiItemTarget(entity.ServerId, entity.TargetIndex, entity.Name);
         }
 
         /// <summary>

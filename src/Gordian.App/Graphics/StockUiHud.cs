@@ -1108,7 +1108,8 @@ namespace Gordian.App.Graphics
                         // does: Say level with Chat on the seven-row list, and following the log when it shrinks (retail on local
                         // LSB, 2026-12-11, #1066). The DAT authors them 16 px lower (bottom at 312, the command menu's 296). A
                         // command menu the player has moved keeps them at its offset, as its other lists.
-                        (x, y) = StockUiWindowPlacement.OnLog(frame, _window1Left.X, chatLogTop, root.Scale, width, height);
+                        (x, y) = StockUiWindowPlacement.OnLog(frame, _window1Left.X, chatLogTop - StockUiWindowPlacement.CommandMenuLogGap * root.Scale,
+                            root.Scale, width, height);
                     }
                     else if (menu.PageRing.Count > 0)
                     {
@@ -1174,7 +1175,10 @@ namespace Gordian.App.Graphics
                 int drawnBefore = renderer.DrawnWindows.Count;
                 StockUiMenuWindow.Draw(renderer, library, _font, menu, placement, timestamp, logFont: _logFont,
                     screen: new StockUiScreen(width, height, _window1Top),
-                    treasureActionOpen: menu.IsTreasureList && HasTreasureAction(open));
+                    treasureActionOpen: menu.IsTreasureList && HasTreasureAction(open),
+                    // The command menu under its chat modes keeps Chat orange but shows no pointer (retail on local LSB,
+                    // 2026-12-13, #1173).
+                    hideCursor: HasChatModesOver(open, menu));
                 // A confirm window beside the compass leaves it up (round 2 of the 2026-11-03 test: it only reaches the E's edge).
                 if (menu.IsPrompt && !StockUiWindowPlacement.KeepsOwnPlace(menu) && StockUiCompass.ClearsDial(placement.X, placement.Scale))
                     renderer.ForgetDrawnWindows(drawnBefore);
@@ -1902,6 +1906,17 @@ namespace Gordian.App.Graphics
             {
                 StockUiTreasureWindow.DrawRollColumn(renderer, font, column.Window, column.Placement, column.Texts, column.Label);
             }
+        }
+
+        /// <summary>Whether the chat modes are open over <paramref name="menu"/> (a loop: this runs every frame).</summary>
+        private static bool HasChatModesOver(IReadOnlyList<StockUiOpenMenu> open, StockUiOpenMenu menu)
+        {
+            for (int i = 0; i < open.Count; i++)
+            {
+                if (ReferenceEquals(open[i].Parent, menu) && open[i].Name.Equals(StockUiMenuEntries.ChatModeMenu, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            return false;
         }
 
         /// <summary>Whether a Cast Lot / Pass window is among the open menus (a loop: this runs every frame the list is open).</summary>

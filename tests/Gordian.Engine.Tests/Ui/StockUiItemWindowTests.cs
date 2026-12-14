@@ -339,7 +339,27 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(StockUiItems.UseButton, action.SelectedButtonId);
             h.Menus.Activate();
             Assert.Empty(h.Uses);
-            Assert.Contains("Bronze Cap cannot be used.", h.Notices);
+            // Retail prints nothing and keeps Use / Drop open (#1089: Use on a Pebble).
+            Assert.Empty(h.Notices);
+            Assert.Same(action, h.Menus.Top);
+        }
+
+        /// <summary>
+        /// #1089: retail refuses <c>/equip</c> while a window past the main menu (or the target command menu) is open: the
+        /// Items list and its Use / Drop window count, the main menu alone does not.
+        /// </summary>
+        [Fact]
+        public void HasWindowOpen_PastTheMainMenu()
+        {
+            var h = new Harness();
+            Assert.False(h.Menus.HasWindowOpen);
+            Assert.True(h.Menus.OpenMainMenu());
+            Assert.False(h.Menus.HasWindowOpen);
+            h.Menus.Top!.SelectedButtonId = 4;
+            h.Menus.Activate();
+            Assert.True(h.Menus.HasWindowOpen);
+            h.Menus.CloseAll();
+            Assert.False(h.Menus.HasWindowOpen);
         }
 
         [Fact]
@@ -467,7 +487,9 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal((StockUiItems.TitleItems, (int?)null), (list.ItemHelpBar!.Value.Title, list.ItemHelpBar!.Value.Numerator));
             action.SelectedButtonId = StockUiItems.DropButton;
             h.Menus.Activate();
-            Assert.Contains("Bronze Cap is equipped and cannot be dropped.", h.Notices);
+            // Retail prints nothing and asks nothing (#1089: Drop on a worn Bronze cap).
+            Assert.Empty(h.Notices);
+            Assert.Same(action, h.Menus.Top);
         }
 
         [Fact]
