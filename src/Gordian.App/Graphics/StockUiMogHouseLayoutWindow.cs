@@ -114,17 +114,34 @@ namespace Gordian.App.Graphics
 
         private static void DrawWallFrame(StockUiRenderer renderer, MogHouseLayoutState layout, in Projection view, float line)
         {
-            if (layout.HeldTransform()?.Translation is not { } at) return;
+            if (layout.HeldTransform() is not { } at) return;
             bool placeable = layout.CanPlaceHeld();
             var color = placeable ? FootprintColor : RefusedColor;
-            WallRectangle(renderer, view, at, 0f, color, line);
-            if (placeable) WallRectangle(renderer, view, at, InsetYalms * 4f, color, line);
+            var (halfWidth, bottom, top) = layout.SecondFloor
+                ? (MogHouseFurniture.SecondFloorFrameHalfWidth, -MogHouseFurniture.SecondFloorFrameHalfHeight, MogHouseFurniture.SecondFloorFrameHalfHeight)
+                : (WallHalf, WallBottom - MogHouseFurniture.WallHeight, WallTop - MogHouseFurniture.WallHeight);
+            if (layout.SecondFloor)
+            {
+                // Retail draws every second-floor slot's frame in the grid's purple while a wall piece is in hand, the held
+                // one in pink (local LSB, 2026-12-13, #509, 509-2f-layout-wall-frames-north-half.png).
+                for (int slot = 0; slot < MogHouseFurniture.SecondFloorWallSlots; slot++)
+                {
+                    if (slot == layout.HeldX || MogHouseFurniture.WallTransform(slot, true) is not { } other) continue;
+                    WallRectangle(renderer, view, other, halfWidth, bottom, top, 0f, GridColor, line);
+                }
+            }
+            WallRectangle(renderer, view, at, halfWidth, bottom, top, 0f, color, line);
+            if (placeable) WallRectangle(renderer, view, at, halfWidth, bottom, top, InsetYalms * (layout.SecondFloor ? 1.5f : 4f), color, line);
         }
 
-        private static void WallRectangle(StockUiRenderer renderer, in Projection view, Vector3 at, float inset, UiColor color, float line)
+        /// <summary>A rectangle on the wall in the slot's own plane (its mesh's x across the wall, y up), drawn through its transform.</summary>
+        private static void WallRectangle(StockUiRenderer renderer, in Projection view, Matrix4x4 slot, float halfWidth, float bottom, float top, float inset,
+            UiColor color, float line)
         {
-            Vector3 a = new(at.X, WallBottom + inset, at.Z - WallHalf + inset), b = new(at.X, WallBottom + inset, at.Z + WallHalf - inset);
-            Vector3 c = new(at.X, WallTop - inset, at.Z + WallHalf - inset), d = new(at.X, WallTop - inset, at.Z - WallHalf + inset);
+            Vector3 a = Vector3.Transform(new Vector3(-halfWidth + inset, bottom + inset, 0f), slot);
+            Vector3 b = Vector3.Transform(new Vector3(halfWidth - inset, bottom + inset, 0f), slot);
+            Vector3 c = Vector3.Transform(new Vector3(halfWidth - inset, top - inset, 0f), slot);
+            Vector3 d = Vector3.Transform(new Vector3(-halfWidth + inset, top - inset, 0f), slot);
             Segment(renderer, view, a, b, color, line);
             Segment(renderer, view, b, c, color, line);
             Segment(renderer, view, c, d, color, line);

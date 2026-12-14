@@ -462,7 +462,7 @@ namespace Gordian.Engine.Ui
                 layout.UpdatePiece(moved);
                 _ = SendMogHouseAsync(() => house.PlaceAsync(child, secondFloor, moved.X, moved.Level, moved.Z, moved.Rotation), "Place");
             }
-            var placed = held with { Installed = true, SecondFloor = secondFloor, X = (byte)x, Z = (byte)z, Level = (byte)level, Rotation = wall ? (byte)0 : rotation };
+            var placed = held with { Installed = true, SecondFloor = secondFloor, X = (byte)x, Z = (byte)z, Level = (byte)level, Rotation = wall ? MogHouseFurniture.WallRotation(x, secondFloor) : rotation };
             layout.UpdatePiece(placed);
             layout.Held = null;
             layout.SelectedKey = (placed.Container, placed.Slot);

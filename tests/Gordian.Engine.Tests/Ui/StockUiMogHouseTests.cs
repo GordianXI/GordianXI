@@ -484,7 +484,40 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(4, layout.HeldX); // west wall, north, and no further
             h.Menus.TurnHeldPiece();
             h.Menus.ConfirmLayoutCell();
-            Assert.Equal($"0x0FA {Flag} {(byte)ContainerId.MogSafe}:6 f0 4,0,0 r0", h.House.Sent.Last());
+            // A wall piece sends its wall's rotation (retail: v1 on the east wall, v3 on the west), not the turns pressed.
+            Assert.Equal($"0x0FA {Flag} {(byte)ContainerId.MogSafe}:6 f0 4,0,0 r3", h.House.Sent.Last());
+        }
+
+        [Fact]
+        public void Layout_OnTheSecondFloor_AWallPieceWalksRetailsSlots()
+        {
+            // Retail on local LSB, 2026-12-13 (#509): a San d'Orian Flag at slot 83 went to 67 with four Downs, then Left
+            // crossed the floor to 19, sending v1 on the east wall and v3 on the west.
+            var h = new Harness();
+            h.House.OnSecondFloor = true;
+            var ext = new byte[24];
+            ext[1] = 0x41; // placed, second floor
+            ext[6] = 83;
+            h.Inventory.SetItemAttributes(ContainerId.MogSafe, 3, Flag, 1, 0, ItemLockFlag.Normal, ext);
+            h.Moogle(5);
+            var layout = h.Menus.MogHouseLayout;
+            Assert.Equal(Flag, layout.Selected?.ItemId);
+            Assert.NotNull(layout.CenterOf(layout.Selected!.Value));
+
+            h.Menus.ConfirmLayoutCell();
+            h.Choose(1); // Rearrange
+            for (int i = 0; i < 4; i++) h.Menus.MoveLayoutCursor(0, -1);
+            Assert.Equal(67, layout.HeldX);
+            Assert.NotNull(layout.HeldTransform());
+            h.Menus.ConfirmLayoutCell();
+            Assert.Equal($"0x0FA {Flag} {(byte)ContainerId.MogSafe}:3 f1 67,0,0 r1", h.House.Sent.Last());
+
+            h.Menus.ConfirmLayoutCell();
+            h.Choose(1);
+            h.Menus.MoveLayoutCursor(-1, 0);
+            Assert.Equal(19, layout.HeldX);
+            h.Menus.ConfirmLayoutCell();
+            Assert.Equal($"0x0FA {Flag} {(byte)ContainerId.MogSafe}:3 f1 19,0,0 r3", h.House.Sent.Last());
         }
 
         [Fact]

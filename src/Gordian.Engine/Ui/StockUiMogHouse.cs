@@ -421,19 +421,13 @@ namespace Gordian.Engine.Ui
             Hold(piece, x - (w + 1) / 2, z - (d + 1) / 2, 0);
         }
 
-        /// <summary>The held piece a cell over, its footprint staying on the grid; a wall piece to the next slot.</summary>
+        /// <summary>The held piece a cell over, its footprint staying on the grid; a wall piece to the slot that way (<see cref="MogHouseFurniture.WallSlotToward"/>).</summary>
         internal void MoveHeld(int dx, int dz)
         {
             if (HeldInfo is not { } info) return;
             if (info.IsWall)
             {
-                if (!SecondFloor)
-                {
-                    HeldX = MogHouseFurniture.WallSlotToward(HeldX, dx, dz);
-                    return;
-                }
-                int slots = MogHouseFurniture.SecondFloorWallSlots;
-                HeldX = (HeldX + (dx + dz > 0 ? 1 : slots - 1)) % slots;
+                HeldX = MogHouseFurniture.WallSlotToward(HeldX, dx, dz, SecondFloor);
                 return;
             }
             HeldX += dx;

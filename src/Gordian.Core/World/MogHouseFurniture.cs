@@ -139,12 +139,13 @@ namespace Gordian.Core.World
         }
 
         /// <summary>
-        /// The first-floor wall slot a direction leads to from <paramref name="slot"/>, as retail moves a wall piece (2026-11-07): Up
-        /// and Down go to the next slot north or south on the same wall, Left and Right to the west or east wall's slot nearest the
-        /// same place; the same slot when there is none that way.
+        /// The wall slot a direction (x east, z north) leads to from <paramref name="slot"/>, as retail moves a held wall piece; the
+        /// same slot when there is none that way. First floor (2026-11-07): Up and Down go to the next slot north or south on the
+        /// same wall, Left and Right to the west or east wall's slot nearest the same place. Second floor: <see cref="SecondFloorWallSlotToward"/>.
         /// </summary>
-        public static int WallSlotToward(int slot, int dx, int dz)
+        public static int WallSlotToward(int slot, int dx, int dz, bool secondFloor = false)
         {
+            if (secondFloor) return SecondFloorWallSlotToward(slot, dx, dz);
             if (slot < 0 || slot >= FirstFloorWalls.Length) return 0;
             var (east, z) = FirstFloorWalls[slot];
             int best = slot;
@@ -173,12 +174,170 @@ namespace Gordian.Core.World
             return best;
         }
 
-        /// <summary>A first-floor wall slot's place, display space, its mesh's back on the wall and facing into the room; null for a slot with no known place.</summary>
+        /// <summary>
+        /// A wall slot's place, display space, its mesh's back on the wall and facing into the room (the mesh faces -Z and is turned
+        /// by <see cref="WallRotation"/> as a floor piece is, a quarter clockwise from above per step); null for a slot that does not
+        /// exist on that floor.
+        /// </summary>
         public static Matrix4x4? WallTransform(int slot, bool secondFloor)
         {
-            if (secondFloor || slot < 0 || slot >= FirstFloorWalls.Length) return null;
+            if (secondFloor)
+            {
+                if (SecondFloorWallSlotPlace(slot) is not { } place) return null;
+                var (eastOf, northOf) = place.Wall switch
+                {
+                    MogHouseWall.East => (SecondFloorSideWallX, place.Along),
+                    MogHouseWall.West => (-SecondFloorSideWallX, place.Along),
+                    MogHouseWall.North => (place.Along, SecondFloorEndWallZ),
+                    _ => (place.Along, -SecondFloorEndWallZ),
+                };
+                return Matrix4x4.CreateRotationY(-WallRotation(slot, true) * MathF.PI / 2) * Matrix4x4.CreateTranslation(-eastOf, place.Height, northOf);
+            }
+            if (slot < 0 || slot >= FirstFloorWalls.Length) return null;
             var (east, z) = FirstFloorWalls[slot];
             return Matrix4x4.CreateRotationY(east ? -MathF.PI / 2 : MathF.PI / 2) * Matrix4x4.CreateTranslation(east ? -WallX : WallX, WallHeight, z);
+        }
+
+        /// <summary>
+        /// The rotation C2S 0x0FA sends for a wall slot, which is the wall's: north 0, east 1, south 2, west 3 (retail on local LSB,
+        /// 2026-12-13, #509: a San d'Orian Flag sent v1 on the east wall, v3 on the west, v0 on the north and v2 on the south; the
+        /// first floor's east wall sent v1 on 2026-11-07). LandSandBoat stores whatever is sent.
+        /// </summary>
+        public static byte WallRotation(int slot, bool secondFloor)
+        {
+            if (!secondFloor) return slot is >= 0 and < 5 ? (FirstFloorWalls[slot].East ? (byte)1 : (byte)3) : (byte)0;
+            return SecondFloorWallSlotPlace(slot)?.Wall switch
+            {
+                MogHouseWall.East => 1,
+                MogHouseWall.South => 2,
+                MogHouseWall.West => 3,
+                _ => 0,
+            };
+        }
+
+        /// <summary>The second floor's side walls' distance from the room's middle (the plaster of room files 83806-83808, x = ±6.2).</summary>
+        public const float SecondFloorSideWallX = 6.2f;
+
+        /// <summary>The second floor's north and south walls' distance from the room's middle (z = ±8.0 in the room files).</summary>
+        public const float SecondFloorEndWallZ = 8.0f;
+
+        /// <summary>
+        /// The heights of a second-floor wall section's four rows, top first: one above the wood divider (4.11-4.73 in the room
+        /// file) and three below it. From retail on local LSB, 2026-12-13 (#509): a San d'Orian Flag (mesh origin 1.06 below its
+        /// hanger) hung at slot 43 and slot 40, seen face on from the doorway (48 px per yalm against the divider and skirting),
+        /// put the bottom row at 1.8 and the top at 5.7; the Layout frames seen from above give three equal rows 0.69 apart.
+        /// </summary>
+        public static readonly float[] SecondFloorRowHeights = { 5.7f, 3.2f, 2.5f, 1.8f };
+
+        /// <summary>
+        /// The wall slot frame's half width along the wall and half height on the second floor (retail's Layout frames, 2026-12-13:
+        /// about 1.03 x 0.6 yalms, centred on the slot).
+        /// </summary>
+        public const float SecondFloorFrameHalfWidth = 0.5f, SecondFloorFrameHalfHeight = 0.3f;
+
+        /// <summary>
+        /// Where a second-floor wall slot is, null outside 0-91. The 92 slots (counts: XiPackets <c>world/client/0x00FA</c>) are
+        /// 12 on each of the side walls' three sections (west 0-35 = A-C, east 48-83 = G-I, south section first) and 4 on each of
+        /// the north wall's three sections (36-47 = D-F, west first) and the south wall's two beside the stairs (84-87 = J west,
+        /// 88-91 = K east). A side section is three columns along the wall, south first, of four rows, top first (slot = section x
+        /// 12 + column x 4 + row); the others are one column of four rows. **Beyond XiPackets** (whose diagram gives the
+        /// sections, letters and column-major order): the places, from retail on local LSB, 2026-12-13 (#509; 0x0FA packets for
+        /// slots 19, 38-40, 43, 67, 83, 85, 87, 89-91 against the Layout's frames and the room file's posts at z = ±2.4 and
+        /// x = ±1.8): a section's columns are centred on it, 1.04 apart in the middle sections (z -2.2-2.2) and 1.08 in the end
+        /// ones (2.6-7.8, centre 5.2); the north and south walls' sections sit at x = ±4.1 and 0. Captures:
+        /// <c>509-2f-wall-slots-notes.txt</c> in the Retail Captures library.
+        /// </summary>
+        public static WallSlotPlace? SecondFloorWallSlotPlace(int slot)
+        {
+            if (slot < 0 || slot >= SecondFloorWallSlots) return null;
+            if (slot < 36 || slot is >= 48 and < 84)
+            {
+                var wall = slot < 36 ? MogHouseWall.West : MogHouseWall.East;
+                int index = slot < 36 ? slot : slot - 48;
+                int section = index / 12, sideColumn = index % 12 / 4, row = index % 4;
+                float pitch = section == 1 ? 1.04f : 1.08f;
+                return new WallSlotPlace(wall, section * 3 + sideColumn, row, (section - 1) * 5.2f + (sideColumn - 1) * pitch, SecondFloorRowHeights[row]);
+            }
+            bool north = slot < 48;
+            int offset = north ? slot - 36 : slot - 84;
+            int part = offset / 4;
+            // North: D west, E middle, F east. South: J west of the stairs, K east.
+            int column = north ? part : part * 2;
+            return new WallSlotPlace(north ? MogHouseWall.North : MogHouseWall.South, column, offset % 4, (column - 1) * 4.1f, SecondFloorRowHeights[offset % 4]);
+        }
+
+        /// <summary>The second-floor slot at a place, or -1 when none is there.</summary>
+        private static int SecondFloorSlotAt(MogHouseWall wall, int column, int row)
+        {
+            if (row is < 0 or > 3) return -1;
+            switch (wall)
+            {
+                case MogHouseWall.West or MogHouseWall.East:
+                    if (column is < 0 or > 8) return -1;
+                    return (wall == MogHouseWall.West ? 0 : 48) + column / 3 * 12 + column % 3 * 4 + row;
+                case MogHouseWall.North:
+                    return column is >= 0 and <= 2 ? 36 + column * 4 + row : -1;
+                default:
+                    return column switch { 0 => 84 + row, 2 => 88 + row, _ => -1 };
+            }
+        }
+
+        /// <summary>
+        /// The second-floor slot a direction (x east, z north) leads to, as retail moves a held wall piece in the top-down Layout
+        /// view: the way the slot lies on screen (local LSB, 2026-12-13, #509). On a side wall Up and Down walk its nine columns
+        /// north and south and run on to the north or south wall's nearest section at the same row (C's north column to D, A's
+        /// south column Down to J); the direction towards the wall's top raises a row (Right on the east wall), the other way
+        /// lowers it, and past the bottom row crosses the floor to the other side wall's same column and row (67 Left to 19). On the
+        /// north wall Up raises a row and Down lowers it, past the bottom crossing to the south wall (J's bottom Up to D's
+        /// bottom, so D Down to J); Left and Right walk D, E, F and on to the side walls' north columns at the same row. The south
+        /// wall turns that round: Up lowers a row (89, 90, 91), Down raises it, Left and Right go between J and K (91 Left to 87,
+        /// 85 Right to 89) and on to the side walls' south columns. A move with nothing that way keeps the slot (Right at the
+        /// east wall's top row). Seen: the moves named here; the others follow the same rule and are <b>provisional</b>.
+        /// </summary>
+        public static int SecondFloorWallSlotToward(int slot, int dx, int dz)
+        {
+            if (SecondFloorWallSlotPlace(slot) is not { } at) return slot;
+            int next = -1;
+            switch (at.Wall)
+            {
+                case MogHouseWall.West or MogHouseWall.East:
+                {
+                    int up = at.Wall == MogHouseWall.East ? 1 : -1; // the screen direction (x) towards the wall's top
+                    if (dz != 0)
+                    {
+                        int column = at.Column + dz;
+                        if (column is >= 0 and <= 8) next = SecondFloorSlotAt(at.Wall, column, at.Row);
+                        else next = SecondFloorSlotAt(dz > 0 ? MogHouseWall.North : MogHouseWall.South,
+                            at.Wall == MogHouseWall.West ? 0 : 2, at.Row);
+                    }
+                    else if (dx != 0)
+                    {
+                        int row = at.Row - dx * up;
+                        next = row < 0 ? -1 : row <= 3 ? SecondFloorSlotAt(at.Wall, at.Column, row)
+                            : SecondFloorSlotAt(at.Wall == MogHouseWall.West ? MogHouseWall.East : MogHouseWall.West, at.Column, 3);
+                    }
+                    break;
+                }
+                case MogHouseWall.North or MogHouseWall.South:
+                {
+                    int up = at.Wall == MogHouseWall.North ? 1 : -1; // the screen direction (z) towards the wall's top
+                    if (dz != 0)
+                    {
+                        int row = at.Row - dz * up;
+                        if (row is >= 0 and <= 3) next = SecondFloorSlotAt(at.Wall, at.Column, row);
+                        else if (row > 3) next = SecondFloorSlotAt(at.Wall == MogHouseWall.North ? MogHouseWall.South : MogHouseWall.North, at.Column, 3);
+                    }
+                    else if (dx != 0)
+                    {
+                        int column = at.Column + dx;
+                        if (at.Wall == MogHouseWall.South && column == 1) column += dx; // the stairs between J and K
+                        next = column is >= 0 and <= 2 ? SecondFloorSlotAt(at.Wall, column, at.Row)
+                            : SecondFloorSlotAt(dx > 0 ? MogHouseWall.East : MogHouseWall.West, at.Wall == MogHouseWall.North ? 8 : 0, at.Row);
+                    }
+                    break;
+                }
+            }
+            return next < 0 ? slot : next;
         }
 
         /// <summary>
@@ -290,4 +449,20 @@ namespace Gordian.Core.World
             return list;
         }
     }
+
+    /// <summary>The Mog House wall a slot is on.</summary>
+    public enum MogHouseWall
+    {
+        North,
+        East,
+        South,
+        West,
+    }
+
+    /// <summary>
+    /// A second-floor wall slot's place: its wall, its column (side walls 0-8 from the south; north and south walls 0-2 from the
+    /// west, the south wall using 0 and 2), its row (0 the top), how far along the wall it is (yalms north on a side wall, east on
+    /// the others, from the room's middle) and its height above the floor.
+    /// </summary>
+    public readonly record struct WallSlotPlace(MogHouseWall Wall, int Column, int Row, float Along, float Height);
 }

@@ -167,7 +167,74 @@ namespace Gordian.Core.Tests.World
             Assert.Equal(-7.8f, MogHouseFurniture.CellCorner(0, 0, true).Z, 3);
             Assert.NotNull(MogHouseFurniture.WallTransform(4, false));
             Assert.Null(MogHouseFurniture.WallTransform(5, false));
-            Assert.Null(MogHouseFurniture.WallTransform(0, true));
+            Assert.NotNull(MogHouseFurniture.WallTransform(0, true));
+            Assert.Null(MogHouseFurniture.WallTransform(92, true));
+        }
+
+        [Theory]
+        // Retail on local LSB, 2026-12-13 (#509): each slot a San d'Orian Flag was put in (C2S 0x0FA x and v) and where it hung.
+        [InlineData(83, MogHouseWall.East, 8, 3, 1)] // east wall, north column, bottom row
+        [InlineData(67, MogHouseWall.East, 4, 3, 1)] // east wall, middle section's middle column
+        [InlineData(19, MogHouseWall.West, 4, 3, 3)]
+        [InlineData(38, MogHouseWall.North, 0, 2, 0)] // D, the north wall's west section
+        [InlineData(39, MogHouseWall.North, 0, 3, 0)]
+        [InlineData(40, MogHouseWall.North, 1, 0, 0)] // E's top row, above the divider
+        [InlineData(43, MogHouseWall.North, 1, 3, 0)]
+        [InlineData(85, MogHouseWall.South, 0, 1, 2)] // J, west of the stairs
+        [InlineData(89, MogHouseWall.South, 2, 1, 2)] // K, east of them
+        public void SecondFloorWallSlots_AreWhereRetailHangsThem(int slot, MogHouseWall wall, int column, int row, int rotation)
+        {
+            var place = MogHouseFurniture.SecondFloorWallSlotPlace(slot)!.Value;
+            Assert.Equal((wall, column, row), (place.Wall, place.Column, place.Row));
+            Assert.Equal(rotation, MogHouseFurniture.WallRotation(slot, true));
+        }
+
+        [Fact]
+        public void SecondFloorWallSlots_HangOnTheRoomsWalls()
+        {
+            // Display space: x west, y up, z north. Slot 83: the east wall (x -6.2), its north section's north column, bottom row.
+            var at = MogHouseFurniture.WallTransform(83, true)!.Value;
+            Assert.Equal(-MogHouseFurniture.SecondFloorSideWallX, at.Translation.X, 3);
+            Assert.Equal(5.2f + 1.08f, at.Translation.Z, 3);
+            Assert.Equal(1.8f, at.Translation.Y, 3);
+            // The mesh faces -Z; on the east wall it faces west, into the room (display +x).
+            Assert.Equal(1f, Vector3.TransformNormal(-Vector3.UnitZ, at).X, 3);
+            // Slot 40, E's top row: the north wall's middle, facing south.
+            at = MogHouseFurniture.WallTransform(40, true)!.Value;
+            Assert.Equal(new Vector3(0f, 5.7f, MogHouseFurniture.SecondFloorEndWallZ), at.Translation);
+            Assert.Equal(-1f, Vector3.TransformNormal(-Vector3.UnitZ, at).Z, 3);
+            // J and K sit either side of the stairs, facing north.
+            Assert.Equal(4.1f, MogHouseFurniture.WallTransform(84, true)!.Value.Translation.X, 3);
+            Assert.Equal(-4.1f, MogHouseFurniture.WallTransform(88, true)!.Value.Translation.X, 3);
+            Assert.Equal(1f, Vector3.TransformNormal(-Vector3.UnitZ, MogHouseFurniture.WallTransform(88, true)!.Value).Z, 3);
+            // Every slot has a place, and no two share one.
+            var places = new HashSet<Vector3>();
+            for (int slot = 0; slot < MogHouseFurniture.SecondFloorWallSlots; slot++) Assert.True(places.Add(MogHouseFurniture.WallTransform(slot, true)!.Value.Translation));
+        }
+
+        [Fact]
+        public void SecondFloorWallSlots_AreWalkedAsRetailWalksThem()
+        {
+            // Retail on local LSB, 2026-12-13 (#509), Layout with a San d'Orian Flag in hand.
+            int Walk(int slot, params (int Dx, int Dz)[] moves)
+            {
+                foreach (var (dx, dz) in moves) slot = MogHouseFurniture.WallSlotToward(slot, dx, dz, secondFloor: true);
+                return slot;
+            }
+            (int, int) up = (0, 1), down = (0, -1), left = (-1, 0), right = (1, 0);
+            Assert.Equal(67, Walk(83, down, down, down, down)); // a column south each, across the post into H
+            Assert.Equal(64, Walk(67, right, right, right)); // Right raises a row on the east wall
+            Assert.Equal(64, Walk(64, right)); // and stops at the top row
+            Assert.Equal(19, Walk(64, left, left, left, left)); // past the bottom row to the west wall's same column
+            Assert.Equal(35, Walk(19, up, up, up, up)); // C's north column
+            Assert.Equal(39, Walk(35, up)); // on to D, the north wall's west section, same row
+            Assert.Equal(38, Walk(39, up)); // Up raises a row on the north wall
+            Assert.Equal(89, Walk(85, right)); // J to K across the stairs
+            Assert.Equal(91, Walk(89, up, up)); // Up lowers a row on the south wall
+            Assert.Equal(87, Walk(91, left));
+            Assert.Equal(39, Walk(87, up)); // past J's bottom row to D's
+            Assert.Equal(43, Walk(39, right)); // D to E
+            Assert.Equal(40, Walk(43, up, up, up));
         }
 
         [Fact]
