@@ -20,8 +20,19 @@ namespace Gordian.Engine.Tests.Ui
     {
         private const int White = 1, Black = 2, Ninjutsu = 4;
 
-        private static StockUiActionRow Spell(ushort id, string name, int kind) =>
-            new(StockUiActionType.Spell, id, name, ActionTargetFlags.Self, 0, 0, 0, null, SpellKind: kind);
+        private static StockUiActionRow Spell(ushort id, string name, int kind, int menuIndex = 0) =>
+            new(StockUiActionType.Spell, id, name, ActionTargetFlags.Self, 0, 0, 0, null, SpellKind: kind, MenuIndex: menuIndex);
+
+        /// <summary>
+        /// A WHM's white magic with the spell table's menu indices (ROM/118/114 +0x3E, read 2026-12-13): Cura (93) and Cura II
+        /// (474) come right after Curaga (7), and Raise (12) after them, though their ids are higher or lower.
+        /// </summary>
+        private static List<StockUiActionRow> WhiteByMenu() => new()
+        {
+            Spell(1, "Cure", White, 1), Spell(7, "Curaga", White, 7), Spell(12, "Raise", White, 14),
+            Spell(93, "Cura", White, 12), Spell(474, "Cura II", White, 13), Spell(135, "Reraise", White, 17),
+            Spell(244, "Unlisted", White, 0),
+        };
 
         /// <summary>A WHM/NIN's learned spells, in the provider's spell id order (Refresh II's id is past the black magic's).</summary>
         private static List<StockUiActionRow> Learned() => new()
@@ -216,6 +227,73 @@ namespace Gordian.Engine.Tests.Ui
             finally
             {
                 if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+            }
+        }
+
+        /// <summary>
+        /// Retail's Auto sorts a type by the spell table's menu index (#1174; Gemini's Black and White Magic on local LSB,
+        /// 2026-12-13, read from mix.dat): Cura and Cura II after Curaga, then Raise and Reraise; a spell without a menu index
+        /// last.
+        /// </summary>
+        [Fact]
+        public void Auto_SortsATypeByMenuIndex_AsRetailDoes()
+        {
+            var menus = Controller(WhiteByMenu());
+            Assert.Equal(new[] { "Cure", "Curaga", "Cura", "Cura II", "Raise", "Reraise", "Unlisted" }, Open(menus, White));
+        }
+
+        [Fact]
+        public void ANewSpellInAKeptOrder_TakesItsMenuIndexPlace()
+        {
+            var learned = WhiteByMenu();
+            learned.RemoveAll(r => r.Id == 93);
+            var menus = Controller(learned);
+            Move(menus, White, 4, 0); // Reraise to the top: Reraise, Cure, Curaga, Cura II, Raise, Unlisted
+            learned.Add(Spell(93, "Cura", White, 12));
+            // Cura goes right after Curaga, the spell before it in menu index order, not by its id (after Raise, 12).
+            Assert.Equal(new[] { "Reraise", "Cure", "Curaga", "Cura", "Cura II", "Raise", "Unlisted" }, Open(menus, White));
+        }
+
+        [Fact]
+        public void Seed_StartsFromRetailsOrder_OnlyWhenNoneIsKept_AndSavesNothing()
+        {
+            var order = new StockUiActionOrder();
+            int saves = 0;
+            order.Changed += () => saves++;
+            Assert.True(order.Seed(new StockUiActionOrderEntry[] { new(474, White), new(1, White), new(93, White) }));
+            var menus = Controller(WhiteByMenu(), order: order);
+            // Retail's order, the spells mix.dat lacked each right after the one before it in Auto order: Curaga after Cure,
+            // Raise after Cura II (menu 13, though it heads the list), Reraise after Raise, the unlisted spell after Reraise.
+            Assert.Equal(new[] { "Cura II", "Raise", "Reraise", "Unlisted", "Cure", "Curaga", "Cura" }, Open(menus, White));
+            Assert.Equal(0, saves);
+            Assert.False(order.Seed(new StockUiActionOrderEntry[] { new(1, White) }));
+        }
+
+        [Fact]
+        public void SeedSpellsFromRetail_UsesMixDat_WithoutAnOrderFile_AndKeepsOursWhenThereIsOne()
+        {
+            var retail = Gordian.Core.Resources.RetailSpellOrderFile.Parse(RetailSpellOrderBytes.Build(new ushort[] { 2, 3, 1, 9999 }))!;
+            (int, int)? SpellOf(ushort id) => id is 1 or 2 or 3 ? (White, id) : null;
+
+            var fresh = new Gordian.Core.Config.CharacterFolderKey("127.0.0.1", "Gordian", "Mix" + Guid.NewGuid().ToString("N")[..8]);
+            Assert.True(StockUiActionOrderStore.SeedSpellsFromRetail(fresh, retail, SpellOf));
+            var file = StockUiActionOrder.Files[StockUiActionList.Spells];
+            Assert.Equal(new ushort[] { 2, 3, 1 }, StockUiActionOrderStore.GetForCharacter(fresh, file).Sequence.Select(e => e.Id));
+            Assert.False(File.Exists(Gordian.Core.Config.CharacterConfigStorage.Resolve(file, fresh)));
+
+            var kept = new Gordian.Core.Config.CharacterFolderKey("127.0.0.1", "Gordian", "Mix" + Guid.NewGuid().ToString("N")[..8]);
+            string path = Gordian.Core.Config.CharacterConfigStorage.Resolve(file, kept);
+            try
+            {
+                var ours = new StockUiActionOrder();
+                ours.Seed(new StockUiActionOrderEntry[] { new(3, White) });
+                ours.SaveToFile(path);
+                Assert.False(StockUiActionOrderStore.SeedSpellsFromRetail(kept, retail, SpellOf));
+                Assert.Equal(new ushort[] { 3 }, StockUiActionOrderStore.GetForCharacter(kept, file).Sequence.Select(e => e.Id));
+            }
+            finally
+            {
+                if (Directory.Exists(Path.GetDirectoryName(path))) Directory.Delete(Path.GetDirectoryName(path)!, recursive: true);
             }
         }
     }

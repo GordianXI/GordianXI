@@ -448,7 +448,7 @@ namespace Gordian.Engine.Ui
         /// which the provider composes in id order (as Auto places them).
         /// </summary>
         private static StockUiActionOrderEntry OrderEntry(StockUiActionRow row, StockUiActionList list, int category) =>
-            list != StockUiActionList.Spells ? new(row.Id, StockUiActionOrder.SingleKind) : new(row.Id, row.SpellKind != 0 ? row.SpellKind : category);
+            list != StockUiActionList.Spells ? new(row.Id, StockUiActionOrder.SingleKind) : new(row.Id, row.SpellKind != 0 ? row.SpellKind : category, row.MenuIndex);
 
         /// <summary>
         /// Manual sort: the first Confirm picks the action, the second the place; the first takes the second's place and the

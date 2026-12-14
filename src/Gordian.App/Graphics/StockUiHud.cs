@@ -248,6 +248,14 @@ namespace Gordian.App.Graphics
                 // /importretail reads the install's USER folder (read-only).
                 string directory = game.GameDirectory;
                 session.Chat.GameDirectory = () => directory;
+                // The spell order starts from retail's own (USER/<id>/mix.dat, read only, #24) while the character has no
+                // spell_order.json of ours.
+                if (session.ActionService.Catalog?.Tables.Spells is { } spells)
+                {
+                    var retail = RetailSpellOrderFile.TryRead(directory, session.CharacterId);
+                    StockUiActionOrderStore.SeedSpellsFromRetail(session.Folder, retail,
+                        id => id < spells.Count && spells[id] is { } spell ? (spell.Kind, spell.MenuIndex) : null);
+                }
             }
             if (menus.ItemLookup == null && _resources is { } items)
             {

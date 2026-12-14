@@ -55,11 +55,12 @@ namespace Gordian.Engine.Ui
     /// (<see cref="System.Diagnostics.Stopwatch"/> ticks, 0 when ready), why it is greyed (null when usable), whether a
     /// running recast greys it (job abilities, retail D2 note 2026-10-12), its help line, and for a pet command that opens
     /// a list, that list's command type, and for a spell its magic type (the spell kind, 1-8; 0 when not given), which the
-    /// spell order groups by (<see cref="StockUiActionOrder"/>).
+    /// spell order groups by (<see cref="StockUiActionOrder"/>), and its menu index (the spell table's +0x3E, 0 when not
+    /// given), which Auto sorts a type by (#1174).
     /// </summary>
     public readonly record struct StockUiActionRow(StockUiActionType Type, ushort Id, string Name, ActionTargetFlags TargetFlags,
         int Icon, int MpCost, long RecastEndsAt, string? GreyedReason, int SmallIcon = -1, bool GreyedInRecast = false,
-        string? Help = null, int OpensPetList = 0, int SpellKind = 0)
+        string? Help = null, int OpensPetList = 0, int SpellKind = 0, int MenuIndex = 0)
     {
         /// <summary>Whether the row is greyed by a reason (level, MP, TP, out of combat).</summary>
         public bool IsGreyed => GreyedReason != null;
@@ -363,8 +364,8 @@ namespace Gordian.Engine.Ui
         /// spell: without Unbridled Learning or Wisdom); from the command menu every spell your jobs can cast, whatever its
         /// target can take (retail note C5, 2026-10-12: the cursor then picks a valid target), so only the set blue spells
         /// and the Unbridled ones your level reaches: castable under the effect (#686: retail on local LandSandBoat,
-        /// 2026-12-05), greyed without it (#852). Every list is in spell id order, the list of all magic too (#836: retail on local LandSandBoat,
-        /// 2026-12-06, across every kind; a Red Mage's list puts Refresh II, id 473, after the black magic). The icon is the
+        /// 2026-12-05), greyed without it (#852). The rows come in spell id order; the list shows them in the character's spell order
+        /// (<see cref="StockUiActionOrder"/>: Auto sorts by type and menu index, #1174). The icon is the
         /// spell's picture (+0x42) when it has one (retail image-39, the Cures), else its small icon (+0x40: the songs' notes,
         /// image-14).
         /// </summary>
@@ -387,7 +388,8 @@ namespace Gordian.Engine.Ui
                 long ends = EndsAt(state, state.SpellRecast((ushort)id));
                 int icon = spell.Icon2 != 0xFFFF ? spell.Icon2 : spell.Icon;
                 rows.Add(new StockUiActionRow(StockUiActionType.Spell, (ushort)id, name, flags, icon, spell.MpCost, ends, reason,
-                    SmallIcon: spell.Icon, GreyedInRecast: true, Help: catalog.SpellHelp(id), SpellKind: spell.Kind));
+                    SmallIcon: spell.Icon, GreyedInRecast: true, Help: catalog.SpellHelp(id), SpellKind: spell.Kind,
+                    MenuIndex: spell.MenuIndex));
             }
             return rows;
         }
