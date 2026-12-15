@@ -442,21 +442,23 @@ namespace Gordian.Engine.Graphics
         }
 
         /// <summary>
-        /// Directly positions the camera and look-at target (useful for scripted events, cutscenes, and tests).
+        /// Directly positions the camera and look-at target (useful for scripted events, cutscenes, and tests),
+        /// with the camera's own field of view unless <paramref name="fieldOfView"/> (vertical, radians) gives one for this view.
         /// </summary>
-        public void SetLookAt(Vector3 eye, Vector3 target, Vector3? up = null)
+        public void SetLookAt(Vector3 eye, Vector3 target, Vector3? up = null, float? fieldOfView = null)
         {
             _position = eye;
             _target = target;
             var upVec = up ?? Vector3.UnitY;
 
+            float fov = fieldOfView ?? _fov;
             _viewMatrix = Matrix4x4.CreateLookAt(_position, _target, upVec);
-            _projectionMatrix = Matrix4x4.CreatePerspectiveFieldOfView(_fov, _aspectRatio, _nearClip, _farClip);
+            _projectionMatrix = Matrix4x4.CreatePerspectiveFieldOfView(fov, _aspectRatio, _nearClip, _farClip);
             _viewProjectionMatrix = Matrix4x4.Multiply(_viewMatrix, _projectionMatrix);
             _frustum.Update(_viewProjectionMatrix);
             _viewUp = upVec;
             ViewRoll = RollOf(_target - _position, upVec);
-            ViewFieldOfView = _fov;
+            ViewFieldOfView = fov;
         }
 
         /// <summary>

@@ -897,9 +897,61 @@ namespace Gordian.Engine.Tests.Ui
 
             Vector2 Focus()
             {
-                var (_, target, _) = camera.View(Vector3.Zero, Vector3.Zero);
+                var (_, target, _, _) = camera.View(Vector3.Zero, Vector3.Zero, 1f);
                 return new Vector2(target.X, target.Z);
             }
+        }
+
+        /// <summary>
+        /// The focus stops 4 yalms east and west of the room's middle and 5 (second floor 6) north and south, so a wall piece, in
+        /// hand or under the cursor, is seen from inside the room (#509; display x runs west). The row does not move the view.
+        /// </summary>
+        [Theory]
+        [InlineData(true, 83, -4f, 6f)]   // east wall, north column
+        [InlineData(true, 80, -4f, 6f)]   // its top row
+        [InlineData(true, 79, -4f, 5.18f)] // the next column south is level with the middle of the screen
+        [InlineData(true, 67, -4f, 0f)]
+        [InlineData(true, 19, 4f, 0f)]    // west wall
+        [InlineData(true, 34, 4f, 6f)]
+        [InlineData(true, 43, 0f, 6f)]    // north wall
+        [InlineData(true, 85, 4f, -6f)]   // south wall, west of the stairs
+        [InlineData(true, 89, -4f, -6f)]
+        [InlineData(false, 0, -4f, 4.56f)]
+        [InlineData(false, 3, 4f, 0f)]
+        public void Camera_LooksAtWallPiecesFromInsideTheRoom(bool secondFloor, int slot, float x, float z)
+        {
+            var flag = new FurniturePlacement(ContainerId.MogSafe, 1, Flag, true, secondFloor, (byte)slot, 0, 0, MogHouseFurniture.WallRotation(slot, secondFloor));
+            foreach (bool inHand in new[] { false, true })
+            {
+                var layout = new MogHouseLayoutState { InfoOf = _ => new FurnitureInfo(FurnitureFlags.Wall, 1, 1, 0), Active = true, SecondFloor = secondFloor };
+                layout.SetPieces(new List<FurniturePlacement> { flag });
+                layout.SelectFirst();
+                if (inHand) layout.Hold(flag, slot, 0, flag.Rotation);
+                var camera = new MogHouseLayoutCamera();
+                camera.Update(layout, 1f);
+                var (eye, target, up, fieldOfView) = camera.View(Vector3.Zero, Vector3.Zero, 1f);
+                Assert.Equal(new Vector2(x, z), new Vector2(target.X, target.Z), new Vector2Comparer());
+                Assert.Equal(secondFloor ? 9.34f : 7.33f, eye.Y, 2);
+                Assert.InRange(target.Z - eye.Z, 0.1f, 0.25f); // the eye sits a little south
+                Assert.Equal(74.5f * MathF.PI / 180f, fieldOfView, 3);
+                Assert.Equal(Vector3.UnitZ, up);
+            }
+        }
+
+        /// <summary>A floor piece stops at the same limits: retail's Oak Table at the first floor's north-west corner cell is off the screen's middle both ways.</summary>
+        [Fact]
+        public void Camera_StopsAtTheSameLimitsForFloorPieces()
+        {
+            var table = new FurniturePlacement(ContainerId.MogSafe, 1, OakTable, true, false, 0, 0, 20, 0);
+            var layout = new MogHouseLayoutState { InfoOf = _ => new FurnitureInfo(FurnitureFlags.Floor, 3, 4, 0), Active = true };
+            layout.SetPieces(new List<FurniturePlacement> { table });
+            layout.SelectFirst();
+            var center = layout.CenterOf(table)!.Value;
+            Assert.Equal(new Vector2(5.1f, 6f), new Vector2(center.X, center.Z), new Vector2Comparer());
+            var camera = new MogHouseLayoutCamera();
+            camera.Update(layout, 1f);
+            var target = camera.View(Vector3.Zero, Vector3.Zero, 1f).Target;
+            Assert.Equal(new Vector2(4f, 5f), new Vector2(target.X, target.Z), new Vector2Comparer());
         }
 
         private sealed class Vector2Comparer : IEqualityComparer<Vector2>
@@ -979,6 +1031,20 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(4, h.Menus.Top!.Rows.Count);
             h.Answer(2);
             Assert.Equal(new[] { "0x0CB Remodel 616" }, h.House.Sent);
+        }
+
+        /// <summary>Mog Patio needs the Mog Patio Design Document (key item 3051): greyed, and sending nothing, without it.</summary>
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void Remodel_GreysMogPatioWithoutItsKeyItem(bool held)
+        {
+            var h = new Harness();
+            h.Menus.KeyItemHeld = id => held && id == StockUiMogHouse.MogPatioKeyItem;
+            h.Moogle(7);
+            Assert.Equal(new[] { false, false, false, !held }, h.Menus.Top!.QueryOptions.Select(o => o.Greyed));
+            h.Answer(4);
+            Assert.Equal(held ? new[] { "0x0CB Remodel 618" } : Array.Empty<string>(), h.House.Sent);
         }
 
         [Fact]

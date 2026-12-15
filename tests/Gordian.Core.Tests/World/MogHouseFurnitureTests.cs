@@ -230,17 +230,17 @@ namespace Gordian.Core.Tests.World
             // Display space: x west, y up, z north. Slot 83: the east wall (x -6.2), its north section's north column, bottom row.
             var at = MogHouseFurniture.WallTransform(83, true)!.Value;
             Assert.Equal(-MogHouseFurniture.SecondFloorSideWallX, at.Translation.X, 3);
-            Assert.Equal(5.2f + 1.08f, at.Translation.Z, 3);
+            Assert.Equal(5.18f + 1.05f, at.Translation.Z, 3);
             Assert.Equal(1.8f, at.Translation.Y, 3);
             // The mesh faces -Z; on the east wall it faces west, into the room (display +x).
             Assert.Equal(1f, Vector3.TransformNormal(-Vector3.UnitZ, at).X, 3);
             // Slot 40, E's top row: the north wall's middle, facing south.
             at = MogHouseFurniture.WallTransform(40, true)!.Value;
-            Assert.Equal(new Vector3(0f, 5.7f, MogHouseFurniture.SecondFloorEndWallZ), at.Translation);
+            Assert.Equal(new Vector3(0f, 5.6f, MogHouseFurniture.SecondFloorEndWallZ), at.Translation);
             Assert.Equal(-1f, Vector3.TransformNormal(-Vector3.UnitZ, at).Z, 3);
             // J and K sit either side of the stairs, facing north.
-            Assert.Equal(4.1f, MogHouseFurniture.WallTransform(84, true)!.Value.Translation.X, 3);
-            Assert.Equal(-4.1f, MogHouseFurniture.WallTransform(88, true)!.Value.Translation.X, 3);
+            Assert.Equal(4.0f, MogHouseFurniture.WallTransform(84, true)!.Value.Translation.X, 3);
+            Assert.Equal(-4.0f, MogHouseFurniture.WallTransform(88, true)!.Value.Translation.X, 3);
             Assert.Equal(1f, Vector3.TransformNormal(-Vector3.UnitZ, MogHouseFurniture.WallTransform(88, true)!.Value).Z, 3);
             // Every slot has a place, and no two share one.
             var places = new HashSet<Vector3>();
@@ -264,6 +264,9 @@ namespace Gordian.Core.Tests.World
             Assert.Equal(35, Walk(19, up, up, up, up)); // C's north column
             Assert.Equal(39, Walk(35, up)); // on to D, the north wall's west section, same row
             Assert.Equal(38, Walk(39, up)); // Up raises a row on the north wall
+            Assert.Equal(34, Walk(38, left)); // D's third row to the west wall's north column, same row
+            Assert.Equal(86, Walk(34, down, down, down, down, down, down, down, down, down)); // the whole west wall, on to J
+            Assert.Equal(85, Walk(86, down)); // Down raises a row on the south wall
             Assert.Equal(89, Walk(85, right)); // J to K across the stairs
             Assert.Equal(91, Walk(89, up, up)); // Up lowers a row on the south wall
             Assert.Equal(87, Walk(91, left));

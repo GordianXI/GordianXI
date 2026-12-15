@@ -26,8 +26,12 @@ namespace Gordian.App.Graphics
         /// </summary>
         private const float InsetYalms = 0.05f;
 
-        /// <summary>A wall section's frame: half its length along the wall and its height range (video at 0:36, <b>provisional</b>).</summary>
-        private const float WallHalf = 2.4f, WallBottom = 0.6f, WallTop = 4.4f;
+        /// <summary>
+        /// A first-floor wall section's frame: half its length along the wall, its height range and how far in front of the wall it
+        /// is drawn (negative: behind). Its outline in the Layout view matches retail's (Mog_House_Wall_Slot_Frame.png, 2026-12-14);
+        /// depth and height trade off from above.
+        /// </summary>
+        private const float WallHalf = 1.9f, WallBottom = 0f, WallTop = 4.64f, WallInset = -0.11f;
 
         /// <summary>How far above a floor the lines float, so they do not sink into it.</summary>
         private const float LineLift = 0.01f;
@@ -117,9 +121,9 @@ namespace Gordian.App.Graphics
             if (layout.HeldTransform() is not { } at) return;
             bool placeable = layout.CanPlaceHeld();
             var color = placeable ? FootprintColor : RefusedColor;
-            var (halfWidth, bottom, top) = layout.SecondFloor
-                ? (MogHouseFurniture.SecondFloorFrameHalfWidth, -MogHouseFurniture.SecondFloorFrameHalfHeight, MogHouseFurniture.SecondFloorFrameHalfHeight)
-                : (WallHalf, WallBottom - MogHouseFurniture.WallHeight, WallTop - MogHouseFurniture.WallHeight);
+            var (halfWidth, bottom, top, depth) = layout.SecondFloor
+                ? (MogHouseFurniture.SecondFloorFrameHalfWidth, -MogHouseFurniture.SecondFloorFrameHalfHeight, MogHouseFurniture.SecondFloorFrameHalfHeight, MogHouseFurniture.SecondFloorFrameInset)
+                : (WallHalf, WallBottom - MogHouseFurniture.WallHeight, WallTop - MogHouseFurniture.WallHeight, WallInset);
             if (layout.SecondFloor)
             {
                 // Retail draws every second-floor slot's frame in the grid's purple while a wall piece is in hand, the held
@@ -127,21 +131,21 @@ namespace Gordian.App.Graphics
                 for (int slot = 0; slot < MogHouseFurniture.SecondFloorWallSlots; slot++)
                 {
                     if (slot == layout.HeldX || MogHouseFurniture.WallTransform(slot, true) is not { } other) continue;
-                    WallRectangle(renderer, view, other, halfWidth, bottom, top, 0f, GridColor, line);
+                    WallRectangle(renderer, view, other, halfWidth, bottom, top, 0f, depth, GridColor, line);
                 }
             }
-            WallRectangle(renderer, view, at, halfWidth, bottom, top, 0f, color, line);
-            if (placeable) WallRectangle(renderer, view, at, halfWidth, bottom, top, InsetYalms * (layout.SecondFloor ? 1.5f : 4f), color, line);
+            WallRectangle(renderer, view, at, halfWidth, bottom, top, 0f, depth, color, line);
+            if (placeable) WallRectangle(renderer, view, at, halfWidth, bottom, top, InsetYalms * (layout.SecondFloor ? 1.5f : 4f), depth, color, line);
         }
 
-        /// <summary>A rectangle on the wall in the slot's own plane (its mesh's x across the wall, y up), drawn through its transform.</summary>
-        private static void WallRectangle(StockUiRenderer renderer, in Projection view, Matrix4x4 slot, float halfWidth, float bottom, float top, float inset,
+        /// <summary>A rectangle on the wall in the slot's own plane (its mesh's x across the wall, y up), <paramref name="depth"/> out from the wall, drawn through its transform.</summary>
+        private static void WallRectangle(StockUiRenderer renderer, in Projection view, Matrix4x4 slot, float halfWidth, float bottom, float top, float inset, float depth,
             UiColor color, float line)
         {
-            Vector3 a = Vector3.Transform(new Vector3(-halfWidth + inset, bottom + inset, 0f), slot);
-            Vector3 b = Vector3.Transform(new Vector3(halfWidth - inset, bottom + inset, 0f), slot);
-            Vector3 c = Vector3.Transform(new Vector3(halfWidth - inset, top - inset, 0f), slot);
-            Vector3 d = Vector3.Transform(new Vector3(-halfWidth + inset, top - inset, 0f), slot);
+            Vector3 a = Vector3.Transform(new Vector3(-halfWidth + inset, bottom + inset, -depth), slot);
+            Vector3 b = Vector3.Transform(new Vector3(halfWidth - inset, bottom + inset, -depth), slot);
+            Vector3 c = Vector3.Transform(new Vector3(halfWidth - inset, top - inset, -depth), slot);
+            Vector3 d = Vector3.Transform(new Vector3(-halfWidth + inset, top - inset, -depth), slot);
             Segment(renderer, view, a, b, color, line);
             Segment(renderer, view, b, c, color, line);
             Segment(renderer, view, c, d, color, line);

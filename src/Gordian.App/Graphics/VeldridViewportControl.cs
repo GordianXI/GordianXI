@@ -1817,8 +1817,8 @@ namespace Gordian.App.Graphics
                 if (!IsThumbnail) session.UpdateMogHouseView(deltaSeconds);
                 if (layoutMenus.MogHouseCamera.InUse && pose == null)
                 {
-                    var (eye, target, up) = layoutMenus.MogHouseCamera.View(camera.Position, camera.Target);
-                    camera.SetLookAt(eye, target, up);
+                    var (eye, target, up, fov) = layoutMenus.MogHouseCamera.View(camera.Position, camera.Target, camera.ViewFieldOfView);
+                    camera.SetLookAt(eye, target, up, fov);
                     view.CameraName = "Mog House layout";
                 }
             }

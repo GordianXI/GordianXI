@@ -152,8 +152,14 @@ namespace Gordian.Engine.Ui
         /// <summary>The house styles of C2S 0x0CB Remodel's <c>Param2</c> (LandSandBoat <c>GP_CLI_COMMAND_MYROOM_IS_PARAM2</c>).</summary>
         public static readonly IReadOnlyList<(ushort Style, string Name)> HouseStyles = new (ushort, string)[]
         {
-            (615, "San d'Orian style"), (616, "Bastokan style"), (617, "Windurstian style"), (618, "Mog Patio"),
+            (615, "San d'Orian style"), (616, "Bastokan style"), (617, "Windurstian style"), (MogPatioStyle, "Mog Patio"),
         };
+
+        /// <summary>
+        /// The Mog Patio's style and the key item it needs, the Mog Patio Design Document (LandSandBoat <c>0x0cb_myroom_is.cpp</c>,
+        /// which gives a character without it the nation's style instead). Retail greys the row without it (the maintainer, 2026-12-14).
+        /// </summary>
+        public const ushort MogPatioStyle = 618, MogPatioKeyItem = 3051;
 
         /// <summary>The mannequin's slots in C2S 0x03B's order, with the equipment slot bit (item DAT <c>EquipSlotsMask</c>) each takes.</summary>
         public static readonly IReadOnlyList<(SubcontainerSlotIndex Slot, string Name, int EquipBit)> MannequinSlots = new (SubcontainerSlotIndex, string, int)[]
@@ -517,17 +523,31 @@ namespace Gordian.Engine.Ui
 
     /// <summary>
     /// The Layout's camera (#93): looks down on the room from above a focus point on the floor, north at the top. It eases in from
-    /// the player's camera and back out, and keeps the piece in hand, else the piece under the cursor, else the room's middle in
-    /// the middle of the screen: each move eases the view after it, so the piece stays put on screen and the room slides under
-    /// it, with no clamp at the walls (retail, local LSB, 2026-12-12, #1152: a cell's step, 62 px at 1920 x 1080, kept 0.705 of
-    /// what was left each 30 fps frame, 10.5 per second; the cursor moved from a vase to a table 1.8 yalms north and the view
-    /// centred on the table, where the 4 x 2 yalm box fitted before would not have moved). 85 px per yalm at 1600 x 900 is 9.2
-    /// yalms up at the client's 60 degree field of view; the grid's lines lean 3.3 degrees, so the eye sits a little north of
-    /// the point it looks at (both fitted to the video <c>20261104-0517-47</c>, <b>provisional</b>). Positions are display space.
+    /// the player's camera and back out, and follows the piece in hand, else the piece under the cursor, else the room's middle:
+    /// each move eases the view after it (retail, local LSB, 2026-12-12, #1152: a cell's step kept 0.705 of what was left each
+    /// 30 fps frame, 10.5 per second). The focus stops <see cref="FocusLimitX"/> east and west and <see cref="FocusLimitZ"/> north
+    /// and south of the room's middle, so a wall piece is seen from inside the room and not edge on (#509). Positions are display
+    /// space. The lens, the heights, the lean and the limits are fitted to retail's grids, wall slot frames and the room files'
+    /// beams (local LSB, 2026-12-13, San d'Oria rooms; within 1 px at 2560 x 1440): see docs/reference/calibrations.md.
     /// </summary>
     public sealed class MogHouseLayoutCamera
     {
-        public const float Height = 9.16f, EyeNorth = 0.53f, BlendSeconds = 0.6f, PanRate = 10.5f;
+        public const float BlendSeconds = 0.6f, PanRate = 10.5f;
+
+        /// <summary>The eye's height over the floor; the second floor's is higher.</summary>
+        public const float FirstFloorHeight = 7.33f, SecondFloorHeight = 9.34f;
+
+        /// <summary>How far south of the focus the eye sits per yalm of height (a lean of 1.25 degrees).</summary>
+        public const float EyeSouthPerYalm = 0.022f;
+
+        /// <summary>The Layout's vertical field of view, wider than the player camera's.</summary>
+        public const float FieldOfViewDegrees = 74.5f;
+
+        /// <summary>How far from the room's middle the focus goes east or west, on both floors.</summary>
+        public const float FocusLimitX = 4f;
+
+        /// <summary>How far from the room's middle the focus goes north or south.</summary>
+        public static float FocusLimitZ(bool secondFloor) => secondFloor ? 6f : 5f;
 
         /// <summary>
         /// The Mannequin window's view: from the room side, this far away and this high, at the mannequin's chest. The distance puts
@@ -542,6 +562,7 @@ namespace Gordian.Engine.Ui
         private Vector3 _focus;
         private float _blend;
         private bool _hasFocus;
+        private bool _secondFloor;
 
         /// <summary>Whether the view is any part layout (the player's model is hidden, the camera is overridden).</summary>
         public bool InUse => _blend > 0f;
@@ -558,8 +579,10 @@ namespace Gordian.Engine.Ui
                 if (_blend == 0f) _hasFocus = false;
                 return;
             }
+            _secondFloor = layout.SecondFloor;
             Vector3? piece = layout.HeldTransform()?.Translation ?? (layout.Selected is { } selected ? layout.CenterOf(selected) : null);
-            var goal = piece is { } p ? new Vector3(p.X, 0f, p.Z) : Vector3.Zero;
+            float limitZ = FocusLimitZ(_secondFloor);
+            var goal = piece is { } p ? new Vector3(Math.Clamp(p.X, -FocusLimitX, FocusLimitX), 0f, Math.Clamp(p.Z, -limitZ, limitZ)) : Vector3.Zero;
             if (!_hasFocus)
             {
                 _hasFocus = true;
@@ -568,12 +591,17 @@ namespace Gordian.Engine.Ui
             _focus += (goal - _focus) * (1f - MathF.Exp(-PanRate * seconds));
         }
 
-        /// <summary>The view this frame, blended from the player's camera (<paramref name="eye"/>, <paramref name="target"/>).</summary>
-        public (Vector3 Eye, Vector3 Target, Vector3 Up) View(Vector3 eye, Vector3 target)
+        /// <summary>
+        /// The view this frame, blended from the player's camera (<paramref name="eye"/>, <paramref name="target"/> and its vertical
+        /// <paramref name="fieldOfView"/> in radians). The Mannequin window's view keeps the player camera's lens.
+        /// </summary>
+        public (Vector3 Eye, Vector3 Target, Vector3 Up, float FieldOfView) View(Vector3 eye, Vector3 target, float fieldOfView)
         {
             float t = _blend * _blend * (3f - 2f * _blend);
-            var topEye = _focus + new Vector3(0f, Height, EyeNorth);
-            var view = (Eye: Vector3.Lerp(eye, topEye, t), Target: Vector3.Lerp(target, _focus, t), Up: Vector3.Normalize(Vector3.Lerp(Vector3.UnitY, Vector3.UnitZ, MathF.Max(t, 0.05f))));
+            float height = _secondFloor ? SecondFloorHeight : FirstFloorHeight;
+            var topEye = _focus + new Vector3(0f, height, -height * EyeSouthPerYalm);
+            float topFov = FieldOfViewDegrees * MathF.PI / 180f;
+            var view = (Eye: Vector3.Lerp(eye, topEye, t), Target: Vector3.Lerp(target, _focus, t), Up: Vector3.Normalize(Vector3.Lerp(Vector3.UnitY, Vector3.UnitZ, MathF.Max(t, 0.05f))), FieldOfView: float.Lerp(fieldOfView, topFov, t));
             if (_mannequinBlend <= 0f || _mannequin is not { } at) return view;
             float m = _mannequinBlend * _mannequinBlend * (3f - 2f * _mannequinBlend);
             // From the room's middle side, so the eye stays inside the walls.
@@ -581,7 +609,7 @@ namespace Gordian.Engine.Ui
             away = away.LengthSquared() > 0.01f ? Vector3.Normalize(away) : Vector3.UnitZ;
             var close = at + away * MannequinDistance + new Vector3(0f, MannequinEyeHeight, 0f);
             var look = at + new Vector3(0f, MannequinLookHeight, 0f);
-            return (Vector3.Lerp(view.Eye, close, m), Vector3.Lerp(view.Target, look, m), Vector3.Normalize(Vector3.Lerp(view.Up, Vector3.UnitY, m)));
+            return (Vector3.Lerp(view.Eye, close, m), Vector3.Lerp(view.Target, look, m), Vector3.Normalize(Vector3.Lerp(view.Up, Vector3.UnitY, m)), float.Lerp(view.FieldOfView, fieldOfView, m));
         }
     }
 }

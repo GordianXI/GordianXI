@@ -105,17 +105,18 @@ namespace Gordian.Core.World
         /// <summary>A grid cell's side in yalms.</summary>
         public const float CellSize = 0.6f;
 
-        /// <summary>The east and west walls' distance from the room's middle (video: one cell's width past the grid, less a little).</summary>
-        public const float WallX = 6.5f;
+        /// <summary>The east and west walls' distance from the room's middle (the plaster of room file 0x121, x = ±6.25). At 6.5, from the video, a flag hung inside the wall.</summary>
+        public const float WallX = 6.25f;
 
-        /// <summary>How high a wall piece's origin hangs (<b>provisional</b>: the top-down video does not show it).</summary>
-        public const float WallHeight = 2.5f;
+        /// <summary>How high a wall piece's origin hangs: a San d'Orian Flag at slot 0 rendered at 3.0 matches retail's size and place (<c>Mog_House_Wall_Slot_Frame.png</c>, 2026-12-14).</summary>
+        public const float WallHeight = 3.0f;
 
         /// <summary>
         /// The first floor's wall slots' places along the walls: slots 0-1 on the east wall (north, south), 2-4 on the west (south,
-        /// middle, north) (XiPackets' diagram; slot 1 on the east wall's south end confirmed by retail 0x0FA, 2026-11-07).
+        /// middle, north) (XiPackets' diagram; slot 1 on the east wall's south end confirmed by retail 0x0FA, 2026-11-07). The
+        /// end slots' z is from retail's frame at slot 0 (<c>Mog_House_Wall_Slot_Frame.png</c>, within 1 px, 2026-12-14); the others mirror it.
         /// </summary>
-        private static readonly (bool East, float Z)[] FirstFloorWalls = { (true, 4.8f), (true, -4.8f), (false, -4.8f), (false, 0f), (false, 4.8f) };
+        private static readonly (bool East, float Z)[] FirstFloorWalls = { (true, 4.56f), (true, -4.56f), (false, -4.56f), (false, 0f), (false, 4.56f) };
 
         /// <summary>A cell corner's place on the floor, internal space: x east, z north (the room's middle is the origin).</summary>
         public static (float X, float Z) CellCorner(float x, float z, bool secondFloor) =>
@@ -225,15 +226,16 @@ namespace Gordian.Core.World
         /// The heights of a second-floor wall section's four rows, top first: one above the wood divider (4.11-4.73 in the room
         /// file) and three below it. From retail on local LSB, 2026-12-13 (#509): a San d'Orian Flag (mesh origin 1.06 below its
         /// hanger) hung at slot 43 and slot 40, seen face on from the doorway (48 px per yalm against the divider and skirting),
-        /// put the bottom row at 1.8 and the top at 5.7; the Layout frames seen from above give three equal rows 0.69 apart.
+        /// put the bottom row at 1.8 and the top at 5.7; the Layout's frames seen from above, with its camera fitted to the room file
+        /// (2026-12-14), give 5.6, 3.2, 2.5 and 1.8.
         /// </summary>
-        public static readonly float[] SecondFloorRowHeights = { 5.7f, 3.2f, 2.5f, 1.8f };
+        public static readonly float[] SecondFloorRowHeights = { 5.6f, 3.2f, 2.5f, 1.8f };
 
         /// <summary>
         /// The wall slot frame's half width along the wall and half height on the second floor (retail's Layout frames, 2026-12-13:
-        /// about 1.03 x 0.6 yalms, centred on the slot).
+        /// 1.0 x 0.6 yalms, centred on the slot) and how far into the room from the wall it is drawn.
         /// </summary>
-        public const float SecondFloorFrameHalfWidth = 0.5f, SecondFloorFrameHalfHeight = 0.3f;
+        public const float SecondFloorFrameHalfWidth = 0.5f, SecondFloorFrameHalfHeight = 0.3f, SecondFloorFrameInset = 0.2f;
 
         /// <summary>
         /// Where a second-floor wall slot is, null outside 0-91. The 92 slots (counts: XiPackets <c>world/client/0x00FA</c>) are
@@ -243,8 +245,8 @@ namespace Gordian.Core.World
         /// 12 + column x 4 + row); the others are one column of four rows. **Beyond XiPackets** (whose diagram gives the
         /// sections, letters and column-major order): the places, from retail on local LSB, 2026-12-13 (#509; 0x0FA packets for
         /// slots 19, 38-40, 43, 67, 83, 85, 87, 89-91 against the Layout's frames and the room file's posts at z = ±2.4 and
-        /// x = ±1.8): a section's columns are centred on it, 1.04 apart in the middle sections (z -2.2-2.2) and 1.08 in the end
-        /// ones (2.6-7.8, centre 5.2); the north and south walls' sections sit at x = ±4.1 and 0. Captures:
+        /// x = ±1.8): a section's columns are centred on it, 1.0 apart in the middle sections and 1.05 in the end ones (centre
+        /// ±5.18); the north and south walls' sections sit at x = ±4.0 and 0. Captures:
         /// <c>509-2f-wall-slots-notes.txt</c> in the Retail Captures library.
         /// </summary>
         public static WallSlotPlace? SecondFloorWallSlotPlace(int slot)
@@ -255,15 +257,15 @@ namespace Gordian.Core.World
                 var wall = slot < 36 ? MogHouseWall.West : MogHouseWall.East;
                 int index = slot < 36 ? slot : slot - 48;
                 int section = index / 12, sideColumn = index % 12 / 4, row = index % 4;
-                float pitch = section == 1 ? 1.04f : 1.08f;
-                return new WallSlotPlace(wall, section * 3 + sideColumn, row, (section - 1) * 5.2f + (sideColumn - 1) * pitch, SecondFloorRowHeights[row]);
+                float pitch = section == 1 ? 1.0f : 1.05f;
+                return new WallSlotPlace(wall, section * 3 + sideColumn, row, (section - 1) * 5.18f + (sideColumn - 1) * pitch, SecondFloorRowHeights[row]);
             }
             bool north = slot < 48;
             int offset = north ? slot - 36 : slot - 84;
             int part = offset / 4;
             // North: D west, E middle, F east. South: J west of the stairs, K east.
             int column = north ? part : part * 2;
-            return new WallSlotPlace(north ? MogHouseWall.North : MogHouseWall.South, column, offset % 4, (column - 1) * 4.1f, SecondFloorRowHeights[offset % 4]);
+            return new WallSlotPlace(north ? MogHouseWall.North : MogHouseWall.South, column, offset % 4, (column - 1) * 4.0f, SecondFloorRowHeights[offset % 4]);
         }
 
         /// <summary>The second-floor slot at a place, or -1 when none is there.</summary>
