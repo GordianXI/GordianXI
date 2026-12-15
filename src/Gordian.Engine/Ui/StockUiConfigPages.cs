@@ -158,8 +158,9 @@ namespace Gordian.Engine.Ui
         /// Retail's green "Hold" ball (<c>framesus</c> #83): "Will hold the message, so as to not scroll by" (retail's
         /// description, from the maintainer, 2026-12-12). Its effect is not captured yet: with Say on Hold, your own say
         /// printed, was pushed out by later lines and shrank away with the log like any other line (local LSB, 2026-12-12,
-        /// <c>24-chat-filters-say-on-hold.txt</c>); other players' held lines were not tested. GordianXI stores it and
-        /// changes nothing for it.
+        /// <c>24-chat-filters-say-on-hold.txt</c>). Other players' lines on Hold printed exactly as with OFF: the same
+        /// window, gone after the same ~30 s (local LSB, 2026-12-13, <c>24-say-hold-others-lines.txt</c>). GordianXI stores
+        /// it and changes nothing for it, which matches; a busy or scrolled-back log was not captured.
         /// </summary>
         Hold,
     }

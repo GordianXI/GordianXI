@@ -457,7 +457,7 @@ namespace Gordian.App.Graphics
             if ((_hiddenElements & StockUiElement.Menus) == 0)
             {
                 if (renderer.HelpBarsDrawn == 0) StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, string.Empty, null, Layout.EffectiveScale, width, height);
-                if (!menus.OpenMenus.Any(m => m.IsPrompt) && _window1Top is { } logTop && library.TryGetMenu(PromptPlaceholderMenu, out var prompt))
+                if (!menus.OpenMenus.Any(m => m.IsPrompt) && _logTop is { } logTop && library.TryGetMenu(PromptPlaceholderMenu, out var prompt))
                 {
                     float ps = renderer.ScaleOf(StockUiWindowIds.Prompt, Layout.EffectiveScale);
                     var (x, y) = StockUiWindowPlacement.OnLog(prompt.Frame, _window1Left.X, logTop, ps, width, height);
@@ -695,7 +695,7 @@ namespace Gordian.App.Graphics
         {
             if (_font is not { } font) return;
             float s = Layout.EffectiveScale;
-            float lineBottom = StockUiCompass.LineBottom(_window1Top, height, s);
+            float lineBottom = StockUiCompass.LineBottom(_logTop, height, s);
             var world = session.World;
             int weather = world.WeatherNumber;
             if (StockUiCompass.IsCovered(StockUiCompass.Bounds(lineBottom, s, StockUiCompass.WeatherIcons(weather) != null), renderer.DrawnWindows, coverFrom)) return;
@@ -1033,12 +1033,12 @@ namespace Gordian.App.Graphics
                 : StockUiWindowIds.MainMenu;
             var root = ResolveWindow(rootId, rootFrame, width, height, out bool rootMoved);
             var unclampedRoot = root;
-            // Retail keeps the command menu's bottom on Window 1's top edge whatever the log's line count
+            // Retail keeps the command menu's bottom on the log's top edge whatever the log's line count
             // (in-game check 2026-09-28); the DAT's authored place only fits the eight-line window. The shop's
             // Buy / Sell window sits there too, while its item list and the gil, item info and quantity windows
             // under the list keep their authored places at the top (the maintainer's in-game check 2026-09-28).
             // So does an event's question (#1175).
-            if (StockUiWindowPlacement.RootTopOnLog(open[0], rootMoved, _window1Top, root.Scale, height) is { } rootTop)
+            if (StockUiWindowPlacement.RootTopOnLog(open[0], rootMoved, _logTop, root.Scale, height) is { } rootTop)
                 root = root with { Y = rootTop };
             // A root at its place at the top left goes below the help bar (#621 round 2); its sub-menus follow it.
             if (!rootMoved) root = StockUiWindowPlacement.BelowHelpBar(renderer, rootFrame, root, height);
@@ -1101,15 +1101,16 @@ namespace Gordian.App.Graphics
                         // A Drop / Recycling Bin count box sits at the bottom left, its description beside it (retail capture 2026-10-11).
                         // A picker's count box keeps its authored place under the trade windows, in Current Gil's (retail 2026-12-07, #868),
                         // and a synthesis material's under the grid (retail on local LSB, 2026-12-12, #1156).
-                        y = Math.Max(0, StockUiWindowPlacement.BottomOf(new StockUiScreen(width, height, _window1Top), root.Scale) - frame.Height * root.Scale);
+                        y = Math.Max(0, StockUiWindowPlacement.BottomOf(new StockUiScreen(width, height, _logTop), root.Scale) - frame.Height * root.Scale);
                     }
-                    else if (menu.Name.Equals(StockUiMenuEntries.ChatModeMenu, StringComparison.OrdinalIgnoreCase) && !rootMoved && _window1Top is { } chatLogTop)
+                    else if (menu.Name.Equals(StockUiMenuEntries.ChatModeMenu, StringComparison.OrdinalIgnoreCase) && !rootMoved && _logTop is { } chatLogTop)
                     {
-                        // The chat modes stand on Window 1's top edge at their DAT offset from its left edge, as the command menu
+                        // The chat modes stand on the log's top edge at their DAT offset from its left edge, as the command menu
                         // does: Say level with Chat on the seven-row list, and following the log when it shrinks (retail on local
                         // LSB, 2026-12-11, #1066). The DAT authors them 16 px lower (bottom at 312, the command menu's 296). A
                         // command menu the player has moved keeps them at its offset, as its other lists.
-                        (x, y) = StockUiWindowPlacement.OnLog(frame, _window1Left.X, chatLogTop, root.Scale, width, height);
+                        (x, y) = StockUiWindowPlacement.OnLog(frame, _window1Left.X, chatLogTop - StockUiWindowPlacement.CommandMenuLogGap * root.Scale,
+                            root.Scale, width, height);
                     }
                     else if (menu.PageRing.Count > 0)
                     {
@@ -1127,30 +1128,30 @@ namespace Gordian.App.Graphics
                         x = Math.Max(0, listAt.X - (frame.Width + 4) * root.Scale);
                         y = Math.Clamp(listAt.Y + (bookRow.Y - 6) * root.Scale, 0, Math.Max(0, height - frame.Height * root.Scale));
                     }
-                    else if (menu.IsPrompt && !shopWindow && _window1Top is { } promptLogTop)
+                    else if (menu.IsPrompt && !shopWindow && _logTop is { } promptLogTop)
                     {
-                        // The confirm windows (comyn, yesno) stand on Window 1's top edge whatever its line count, at their
+                        // The confirm windows (comyn, yesno) stand on the log's top edge whatever its line count, at their
                         // DAT offset from its left edge (round 1 of the 2026-11-03 test; authored for the eight-line log only),
                         // at the prompts' own size (#621 round 2).
                         promptScale = renderer.ScaleOf(StockUiWindowIds.Prompt, root.Scale);
                         (x, y) = StockUiWindowPlacement.OnLog(frame, _window1Left.X, promptLogTop, promptScale.Value, width, height);
                     }
-                    else if (StockUiWindowPlacement.SubMenuStandsOnLog(menu) && _window1Top is { } roomLogTop)
+                    else if (StockUiWindowPlacement.SubMenuStandsOnLog(menu) && _logTop is { } roomLogTop)
                     {
-                        // The moogle's menu and the Layout's menus stand on Window 1's top edge, opened from anywhere (round 2),
+                        // The moogle's menu and the Layout's menus stand on the log's top edge, opened from anywhere (round 2),
                         // as a question does over another menu (Remodel's house styles, #1175).
                         x = authored.X;
-                        y = StockUiWindowPlacement.TopOnWindow1(frame, roomLogTop, root.Scale, height);
+                        y = StockUiWindowPlacement.TopOnLogEdge(frame, roomLogTop, root.Scale, height);
                     }
-                    else if (menu.IsActionList && _window1Top is { } listTop)
+                    else if (menu.IsActionList && _logTop is { } listTop)
                     {
-                        // The spell and ability lists sit on Window 1's top edge as the command menu does (retail image-14, the video).
+                        // The spell and ability lists sit on the log's top edge as the command menu does (retail image-14, the video).
                         x = authored.X;
                         y = Math.Clamp(listTop - frame.Height * root.Scale, 0, Math.Max(0, height - frame.Height * root.Scale));
                     }
                     float scale = promptScale ?? root.Scale;
                     if ((menu.ListKind == StockUiListKind.MapAreas || menu.ProgressionList == StockUiProgressionList.UnityLeaders)
-                        && _window1Top is { } chatTop && _window1Left.Scale > 0)
+                        && _logTop is { } chatTop && _window1Left.Scale > 0)
                     {
                         // The Change Map lists sit on the chat log at its left edge and scale, moving with it (#23, round 2;
                         // retail round 1 image-6); Unity Lists, also arealist, does the same (#94, round 3).
@@ -1174,8 +1175,11 @@ namespace Gordian.App.Graphics
                 }
                 int drawnBefore = renderer.DrawnWindows.Count;
                 StockUiMenuWindow.Draw(renderer, library, _font, menu, placement, timestamp, logFont: _logFont,
-                    screen: new StockUiScreen(width, height, _window1Top),
-                    treasureActionOpen: menu.IsTreasureList && HasTreasureAction(open));
+                    screen: new StockUiScreen(width, height, _logTop),
+                    treasureActionOpen: menu.IsTreasureList && HasTreasureAction(open),
+                    // The command menu under its chat modes keeps Chat orange but shows no pointer (retail on local LSB,
+                    // 2026-12-13, #1173), as do the main menu and the Search menu under a window opened over them (#1260).
+                    hideCursor: HasChatModesOver(open, menu) || (menu.HidesPointerUnderChild && i < open.Count - 1));
                 // A confirm window beside the compass leaves it up (round 2 of the 2026-11-03 test: it only reaches the E's edge).
                 if (menu.IsPrompt && !StockUiWindowPlacement.KeepsOwnPlace(menu) && StockUiCompass.ClearsDial(placement.X, placement.Scale))
                     renderer.ForgetDrawnWindows(drawnBefore);
@@ -1185,9 +1189,11 @@ namespace Gordian.App.Graphics
                     var f = spoils.Frame;
                     renderer.DrawMenu(spoils, AtOwnPlace(f, placement.Scale), opaqueBody: true);
                 }
-                if (menu.ItemListKind == StockUiItemListKind.Storage && i == open.Count - 1 && library.TryGetMenu(StockUiViewHouse.OptionsMenu, out var storageOptions))
+                if (menu.ItemListKind == StockUiItemListKind.Storage && i == open.Count - 1 && menus.HasStorageOptions(menu)
+                    && library.TryGetMenu(StockUiViewHouse.OptionsMenu, out var storageOptions))
                 {
-                    // A storage's options ("+ : Sort": Auto, Manual, Switch) stand at the top right while its list takes input (image-8).
+                    // A storage's options ("+ : Sort": Auto, Manual, Switch) stand at the top right while its list takes input (image-8);
+                    // a locked Mog Locker has none (#1200).
                     var f = storageOptions.Frame;
                     renderer.DrawMenu(storageOptions, AtOwnPlace(f, placement.Scale), includeButtons: true, opaqueBody: true);
                 }
@@ -1256,7 +1262,7 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// The windows an event shows beside its dialog: the item window, describing the open query's option under the cursor
-        /// when it names an item, else the item the script opened (opcode 0x93), above the query or else on Window 1's top edge
+        /// when it names an item, else the item the script opened (opcode 0x93), above the query or else on the log's top edge
         /// at its left (#1033; retail has the one item window: the Sparks exchange's list, and its "Are you sure" line 2 px above
         /// the log), and the event timer (opcode 0xB4, #1035). The synthesis result's item info (#1156) stands in the item
         /// window's place on the log.
@@ -1275,7 +1281,7 @@ namespace Gordian.App.Graphics
                 float s = query.Menu != null ? query.Scale : Layout.EffectiveScale;
                 float h = StockUiItemInfoWindow.HeightOf(library, page, StockUiItemInfoWindow.ScaleOf(renderer, s));
                 float x = query.Menu != null ? query.X : _window1Left.X;
-                float bottom = query.Menu != null ? query.Y : StockUiWindowPlacement.BottomOf(new StockUiScreen(width, height, _window1Top), s);
+                float bottom = query.Menu != null ? query.Y : StockUiWindowPlacement.BottomOf(new StockUiScreen(width, height, _logTop), s);
                 var at = new StockUiPlacement(x, Math.Max(0, bottom - StockUiMenuWindow.QueryItemInfoGap * s - h), s, false);
                 StockUiItemInfoWindow.Draw(renderer, library, font, _logFont, described, at, fixedCorner: UiAnchor.BottomLeft);
             }
@@ -1295,8 +1301,11 @@ namespace Gordian.App.Graphics
 
         private readonly List<StockUiMenuPlacement> _menuPlacements = new();
 
-        /// <summary>Window 1's top edge (screen px) as drawn this frame, null while the log is hidden: the command menu sits on it.</summary>
-        private float? _window1Top;
+        /// <summary>
+        /// The log's top edge (screen px) as drawn this frame, null while the log is hidden: the command menu, prompts, the item
+        /// info box and the compass sit on it (<see cref="StockUiWindowPlacement.LogTop(float, float?, bool, bool)"/>).
+        /// </summary>
+        private float? _logTop;
 
         /// <summary>Window 1's left edge (screen px) and scale as drawn this frame: the Map window's Change Map lists sit on the log.</summary>
         private (float X, float Scale) _window1Left;
@@ -1479,8 +1488,8 @@ namespace Gordian.App.Graphics
         /// The log window(s) and the chat input line. Window 1 keeps its authored left edge and stretches right to
         /// meet the party window (retail spans the bottom of the screen up to it; the authored 366 x 134 frame only
         /// fills the 512-wide layout). That width is the retail arrangement's and stays when either window is moved
-        /// (a moved party window counts at its retail place), so a dragged log keeps its size. The Window 1/2 settings pick each window's frame ("log1".."log8" by "Maximum lines displayed", plus
-        /// the title band) and its share of that width ("Window Width"); "Log Window Multi-window" adds Window 2 above
+        /// (a moved party window counts at its retail place), so a dragged log keeps its size. The Window 1/2 settings pick each window's frame ("log1".."log8" by "Maximum lines displayed")
+        /// and its share of that width ("Window Width"); "Log Window Multi-window" adds Window 2 above
         /// Window 1 (Vertical) or beside it (Horizontal). The input line takes the bottom of Window 1, whose rows that
         /// no longer fit above it are not shown (retail capture, 2026-09-27). Each window is titled with the chat
         /// mode ("Say"; "Window 1:Say" and "Window 2" when split).
@@ -1492,7 +1501,7 @@ namespace Gordian.App.Graphics
             int multi = Settings.GetValue(StockUiSettingKey.LogMultiWindow);
             chat.SetMultiWindow(multi != 0);
             var logFont = _logFont;
-            _window1Top = null;
+            _logTop = null;
             _logWindowRects.Clear();
             UseLogSession(session);
             // Reactive sizing picks each window's line count (and so its frame) from the lines arriving; it shows the
@@ -1572,7 +1581,7 @@ namespace Gordian.App.Graphics
                 int pageRows = StockUiChatWindow.DrawFullLog(renderer, library, logFont, chat, placement.X, top, logBottom, width1, s,
                     Settings.GetValue(StockUiSettingKey.LogTimestamp), Settings, bottomRoom);
                 if (pageRows > 0) chat.FullLogPageLines = pageRows;
-                _window1Top = top;
+                _logTop = top;
                 _window1Left = (placement.X, s);
                 DrawInputLine();
                 return;
@@ -1589,11 +1598,11 @@ namespace Gordian.App.Graphics
             }
 
             string modeLabel = StockUiChatInput.Label(input.Mode);
-            float fullHeight1 = menu1.Frame.Height + StockUiChatWindow.TitleBand;
+            float fullHeight1 = menu1.Frame.Height;
             float height1 = Math.Min(fullHeight1, StockUiChatWindow.WindowHeight(display1));
             float rise1 = (fullHeight1 - height1) / StockUiChatWindow.RowPitch;
             var window1 = new StockUiPlacement(placement.X, logBottom - height1 * s, s, false);
-            _window1Top = window1.Y;
+            _logTop = window1.Y;
             _window1Left = (placement.X, s);
             float textBottom1 = fullHeight1 - bottomRoom;
             // Minimum lines 0: a quiet log closes entirely (the command menu then sits on its bottom edge).
@@ -1624,7 +1633,7 @@ namespace Gordian.App.Graphics
                     if (!horizontal) width2 = fullWidth * s / s2;
                     width2 = Math.Min(ApplyWidthSetting(width2, StockUiSettingKey.Window2Width), width / s2);
                     _logTextWidth[1] = width2 - StockUiChatWindow.TextLeft - StockUiChatWindow.TextRight;
-                    float fullHeight2 = menu2.Frame.Height + StockUiChatWindow.TitleBand;
+                    float fullHeight2 = menu2.Frame.Height;
                     float height2 = Math.Min(fullHeight2, StockUiChatWindow.WindowHeight(display2));
                     float rise2 = (fullHeight2 - height2) / StockUiChatWindow.RowPitch;
                     float x2, bottom2;
@@ -1644,6 +1653,7 @@ namespace Gordian.App.Graphics
                         bottom2 = window1.Y - 2 * s;
                     }
                     var window2 = new StockUiPlacement(x2, bottom2 - height2 * s2, s2, false);
+                    _logTop = StockUiWindowPlacement.LogTop(window1.Y, window2.Y, moved2, horizontal);
                     DrawLog(renderer, library, chat.Log, 2, menu2, window2, width2, height2,
                         StockUiChatWindow.RowsThatFit(fullHeight2 - StockUiChatWindow.BottomPadding, maxRows2), "Window 2",
                         chat.IsLogSelected, logFont, rise2);
@@ -1673,7 +1683,8 @@ namespace Gordian.App.Graphics
                     }
                     return;
                 }
-                StockUiChatWindow.DrawInput(renderer, library, logFont, inline, inputPlacement, inputWidth, input, Stopwatch.GetTimestamp());
+                StockUiChatWindow.DrawInput(renderer, library, logFont, inline, inputPlacement, inputWidth, input, Stopwatch.GetTimestamp(),
+                    _font, session.ActionService.Menus);
                 Drag.Register(StockUiWindowIds.ChatInput, inline.Frame, inputPlacement, hitWidth: inputWidth * inputScale, hitHeight: stripHeight * inputScale);
             }
         }
@@ -1903,6 +1914,17 @@ namespace Gordian.App.Graphics
             {
                 StockUiTreasureWindow.DrawRollColumn(renderer, font, column.Window, column.Placement, column.Texts, column.Label);
             }
+        }
+
+        /// <summary>Whether the chat modes are open over <paramref name="menu"/> (a loop: this runs every frame).</summary>
+        private static bool HasChatModesOver(IReadOnlyList<StockUiOpenMenu> open, StockUiOpenMenu menu)
+        {
+            for (int i = 0; i < open.Count; i++)
+            {
+                if (ReferenceEquals(open[i].Parent, menu) && open[i].Name.Equals(StockUiMenuEntries.ChatModeMenu, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            return false;
         }
 
         /// <summary>Whether a Cast Lot / Pass window is among the open menus (a loop: this runs every frame the list is open).</summary>

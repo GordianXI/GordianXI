@@ -237,6 +237,51 @@ namespace Gordian.Core.Tests.Network
             Assert.Equal("Valaineral R Dv", trust!.Name);
             Assert.Equal(LocalIndex, trust.OwnerTargetIndex);
             Assert.Equal(EntityType.Trust, trust.Type);
+            // #1253: the Trust's sync sets NameFlags bit 2, which is not a Level Sync: retail draws no icon for it.
+            Assert.Equal(0u, trust.SyncNameFlags);
+        }
+
+        /// <summary>
+        /// #1252: a charmed monster's pet sync carries its database name ("Savanna_Rarab"); the pet takes the entity's own
+        /// name, as retail's pet row shows it.
+        /// </summary>
+        [Fact]
+        public void PetSync_OfACharmedMonster_KeepsTheEntitysName()
+        {
+            var f = new Fixture();
+            f.World.UpsertEntity(new WorldEntity(0x010C8020, 0x020, EntityType.Monster) { Name = "Savanna Rarab" });
+
+            f.Send(0x068, PetSync(LocalId, LocalIndex, 0x020, hpp: 100, name: "Savanna_Rarab"));
+
+            Assert.Equal("Savanna Rarab", f.Module.Pet.Current!.Name);
+            Assert.True(f.World.TryGetByServerId(0x010C8020, out var pet));
+            Assert.Equal("Savanna Rarab", pet!.Name);
+            Assert.Equal(EntityType.Pet, pet.Type);
+            Assert.True(pet.TakesArticle);
+        }
+
+        /// <summary>#1252: before the pet's entity is known, its database name is shown as retail names it: spaces, no "DE_".</summary>
+        [Theory]
+        [InlineData("Savanna_Rarab", "Savanna Rarab")]
+        [InlineData("DE_RigDummy", "RigDummy")]
+        [InlineData("Carbuncle", "Carbuncle")]
+        public void PetSync_BeforeTheEntity_ShowsTheDisplayName(string sent, string shown)
+        {
+            var f = new Fixture();
+            f.Send(0x068, PetSync(LocalId, LocalIndex, 0x700, hpp: 100, name: sent));
+            Assert.Equal(shown, f.Module.Pet.Current!.Name);
+        }
+
+        [Fact]
+        public void RenameOfADynamicEntity_DropsTheDatabasePrefix()
+        {
+            var f = new Fixture();
+            f.World.UpsertEntity(new WorldEntity(0x01000702, 0x702, EntityType.Npc) { Name = "Old" });
+
+            f.Send(0x067, Rename(0x01000702, 0x702, 0, "DE_Rig_Post"));
+
+            Assert.True(f.World.TryGetByServerId(0x01000702, out var npc));
+            Assert.Equal("Rig Post", npc!.Name);
         }
 
         [Fact]

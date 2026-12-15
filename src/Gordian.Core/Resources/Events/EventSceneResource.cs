@@ -202,7 +202,12 @@ namespace Gordian.Core.Resources.Events
     /// <summary>What a scene routine command does, as far as the event presentation plays it.</summary>
     public enum SceneCommandKind : byte
     {
-        /// <summary>Anything not played here (markers, motion clips 0x05: the event dialog plays those as gestures, #238; scene colour 0x46, the unknown ops of #206).</summary>
+        /// <summary>
+        /// Anything not played here: markers, motion clips 0x05 (the event dialog plays those as gestures, #238), and the
+        /// ops of #206 that xi-tools names in its routine table (xi-tools <c>src/xi/ability/xi_inspect.py</c> and
+        /// docs/fx/effect_system.md): 0x15 / 0x22 stand-in copies of the actor, 0x40-0x48 and 0x54 a texture wrapped
+        /// over the actor (texture, UV floats, colour fade), 0x7F specular power (docs/events/schedulers-and-motions.md).
+        /// </summary>
         Other,
 
         /// <summary>Op 0x04: plays the camera route <see cref="SceneCommand.Reference"/> over the command's duration.</summary>

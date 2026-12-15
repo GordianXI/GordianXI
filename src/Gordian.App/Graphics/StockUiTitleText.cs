@@ -82,13 +82,13 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>Width of a title in layout pixels.</summary>
-        public float Measure(string text, UiFont? fallback) => Layout(null, text, 0, 0, 1, fallback);
+        public float Measure(string text, UiFont? fallback) => Layout(null, text, 0, 0, 1, fallback, White);
 
-        /// <summary>Draws a title with its glyph box's top-left at (x, y) screen pixels.</summary>
-        public void Draw(StockUiRenderer renderer, string text, float x, float y, float scale, UiFont? fallback) =>
-            Layout(renderer, text, x, y, scale, fallback);
+        /// <summary>Draws a title with its glyph box's top-left at (x, y) screen pixels, white or in <paramref name="tint"/>.</summary>
+        public void Draw(StockUiRenderer renderer, string text, float x, float y, float scale, UiFont? fallback, UiColor? tint = null) =>
+            Layout(renderer, text, x, y, scale, fallback, tint ?? White);
 
-        private float Layout(StockUiRenderer? renderer, string text, float x, float y, float scale, UiFont? fallback)
+        private float Layout(StockUiRenderer? renderer, string text, float x, float y, float scale, UiFont? fallback, UiColor colour)
         {
             float pen = 0;
             int i = 0;
@@ -102,7 +102,7 @@ namespace Gordian.App.Graphics
                         foreach (var g in label.Glyphs)
                         {
                             renderer.DrawTextureRegion(_cacheKey, _atlas, g.SrcX, g.SrcY, g.SrcWidth, g.SrcHeight,
-                                x + (pen + g.X) * scale, y + g.Y * scale, g.Width * scale, g.Height * scale, White);
+                                x + (pen + g.X) * scale, y + g.Y * scale, g.Width * scale, g.Height * scale, colour);
                         }
                     }
                     pen += label.Width;
@@ -120,7 +120,7 @@ namespace Gordian.App.Graphics
                         foreach (var (dx, dy) in new[] { (2f, 3f), (1f, 7f) })
                         {
                             renderer.DrawTextureRect(DotTexture, DotX, DotY, 1, 1, x + (pen + dx - 1) * scale, y + (dy - 1) * scale, 4 * scale, 4 * scale, DotEdge);
-                            renderer.DrawTextureRect(DotTexture, DotX, DotY, 1, 1, x + (pen + dx) * scale, y + dy * scale, 2 * scale, 2 * scale, White);
+                            renderer.DrawTextureRect(DotTexture, DotX, DotY, 1, 1, x + (pen + dx) * scale, y + dy * scale, 2 * scale, 2 * scale, colour);
                         }
                     }
                     pen += 5;
@@ -130,7 +130,7 @@ namespace Gordian.App.Graphics
                 // fontshp glyphs (the colon) sit lower in their line than the label glyphs; nudged to share a baseline.
                 if (renderer != null && c != ' ' && fallback.TryGetGlyph(c, out var glyph))
                 {
-                    renderer.DrawImage(glyph, x + pen * scale, y - 1 * scale, scale);
+                    renderer.DrawImage(glyph, x + pen * scale, y - 1 * scale, scale, colour);
                 }
                 pen += c == ' ' ? 4 : fallback.GetAdvance(c) - 1;
             }

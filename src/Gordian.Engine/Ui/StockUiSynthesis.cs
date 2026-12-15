@@ -32,9 +32,11 @@ namespace Gordian.Engine.Ui
     /// (<see cref="ElementWord"/>) in the frame's top band, each slot's item icon with the count over its bottom right, and the
     /// inventory list beside it at x 198 (<c>inventor</c>, help 7 "Select materials for synthesis." while it has the cursor).
     /// Confirm on a slot gives the list the cursor; a stack asks "No. of Items" (<c>itemctrl</c> under the grid, help 268); the
-    /// item goes in and the cursor stays on its slot (retail on local LSB, 2026-12-12, #1156). The crystal in use and worn
-    /// items are greyed in the list, items placed in the grid red. OK sends C2S 0x096 and the windows close back to the menu
-    /// they came from; Cancel goes back to the crystal list, and the cancel key only moves the cursor to Cancel (#1156).</item>
+    /// item goes in and the cursor stays on its slot (retail on local LSB, 2026-12-12, #1156). Confirm on a filled slot opens
+    /// the list on its item's row and keeps the item; an item holds one slot, so picking it again for its own slot empties
+    /// that slot and picking it for another moves it (retail on local LSB, 2026-12-14, #1255). The crystal in use and worn
+    /// items are greyed in the list, items placed in the grid salmon. OK sends C2S 0x096 and the windows close back to the
+    /// menu they came from; Cancel goes back to the crystal list, and the cancel key only moves the cursor to Cancel (#1156).</item>
     /// <item>History: the grid with <c>cmbhlst</c> (the same list frame, title 170) beside it listing the recipes done
     /// (<see cref="SynthesisHistory"/>), the selected recipe shown in the grid and its result described under the grid;
     /// "+ : Synthesis Options" (<c>cmbhwin</c>, top right, title 171 "Favorites": Favorite, help 817, and Unfavorite, help
@@ -42,9 +44,8 @@ namespace Gordian.Engine.Ui
     /// </list>
     /// Packet: C2S 0x096 COMBINE_ASK (<see cref="CraftingPacketBuilders.BuildCombineAsk"/>, XiPackets world/client/0x0096,
     /// LandSandBoat c2s/0x096_combine_ask): the crystal, then up to eight ingredient items, one entry per item.
-    /// PROVISIONAL (not in the captures): what Confirm on a filled slot does (here it empties the slot), the History list's
-    /// order, where the cursor starts in a grid's first material list (here its first row; later ones open where the last was
-    /// left, as retail's do, #1156).
+    /// PROVISIONAL (not in the captures): the History list's order, where the cursor starts in a grid's first material list
+    /// (here its first row; later ones open where the last was left, as retail's do, #1156).
     /// </summary>
     public static class StockUiSynthesis
     {
@@ -76,10 +77,10 @@ namespace Gordian.Engine.Ui
         public const string Title = "Synthesis";
 
         /// <summary>
-        /// How long the result's item info stays up after the character's own successful synthesis: retail's stayed 3-5 s
-        /// (local LSB, 2026-12-12, #1156).
+        /// How long the result's item info stays up after the character's own successful synthesis: 4.94 s on retail from the
+        /// middle of its opening to the middle of its closing, each about 0.3 s (local LSB, 2026-12-14, 13 fps, #1255).
         /// </summary>
-        public static readonly TimeSpan ResultInfoDuration = TimeSpan.FromSeconds(4);
+        public static readonly TimeSpan ResultInfoDuration = TimeSpan.FromSeconds(5);
 
         /// <summary>The lock message retail prints when a synthesis is already running (pink; capture 2026-10-07).</summary>
         public const string LockedMessage = "You cannot use that command during synthesis.";
@@ -129,15 +130,14 @@ namespace Gordian.Engine.Ui
             return rows;
         }
 
-        /// <summary>How many of an item the grid's slots hold, the slot <paramref name="except"/> left out (-1 for none).</summary>
-        public static uint PlacedCount(IReadOnlyList<StockUiSynthesisSlot?> slots, ushort itemId, int except = -1)
+        /// <summary>The slot (0-7) holding an item, or -1: an item holds one slot at most.</summary>
+        public static int SlotOf(IReadOnlyList<StockUiSynthesisSlot?> slots, ushort itemId)
         {
-            uint n = 0;
             for (int i = 0; i < slots.Count; i++)
             {
-                if (i != except && slots[i] is { } s && s.ItemId == itemId) n += s.Count;
+                if (slots[i] is { } s && s.ItemId == itemId) return i;
             }
-            return n;
+            return -1;
         }
 
         /// <summary>How many items the grid holds in all, the slot <paramref name="except"/> left out.</summary>
@@ -165,7 +165,8 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// The material list beside the grid: the inventory in the client's order, the crystal in use and worn items greyed
-        /// (the video: the Wind Crystal and the linkshells lavender), items in the grid marked (red in the video).
+        /// (the video: the Wind Crystal and the linkshells lavender; retail greys the crystal's stack of twelve too, local LSB,
+        /// 2026-12-14, #1255), items in the grid marked (salmon, #1255).
         /// </summary>
         public static List<StockUiItemRow> MaterialRows(List<StockUiItemRow> inventoryRows, StockUiSynthesisCrystal crystal, IReadOnlyList<StockUiSynthesisSlot?> slots)
         {
@@ -173,7 +174,7 @@ namespace Gordian.Engine.Ui
             foreach (var row in inventoryRows)
             {
                 bool isCrystal = row.Container == ContainerId.Inventory && row.Slot == crystal.InventorySlot && row.ItemId == crystal.ItemId;
-                bool placed = PlacedCount(slots, row.ItemId) > 0;
+                bool placed = SlotOf(slots, row.ItemId) >= 0;
                 var r = row with { PlacedIn = placed ? StockUiRowPlacedIn.SynthesisGrid : StockUiRowPlacedIn.None };
                 if (isCrystal) r = r with { Greyed = true, GreyedReason = $"{row.Name} is the crystal being used." };
                 else if (row.Equipped) r = r with { Greyed = true, GreyedReason = $"{row.Name} is equipped." };

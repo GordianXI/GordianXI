@@ -342,6 +342,12 @@ namespace Gordian.Core.Network
         public event EventHandler<PacketLogEntry>? PacketInspected;
 
         /// <summary>
+        /// Raised after every sub-packet of an inbound datagram has been dispatched: lines the client prints only once the
+        /// whole datagram is read wait for it (a synthesis result after the same datagram's skill-up message, #1255).
+        /// </summary>
+        public event Action? DatagramDispatched;
+
+        /// <summary>
         /// Raised when the handshake has fully completed (after GP_SERV_ENTERZONE 0x008 and GP_CLI_NETEND 0x00D).
         /// </summary>
         public event Action? HandshakeCompleted
@@ -642,6 +648,7 @@ namespace Gordian.Core.Network
             if (inboundSubPacketCount > 0)
             {
                 Performance?.RecordInboundPackets(inboundSubPacketCount);
+                DatagramDispatched?.Invoke();
             }
 
             long elapsedTicks = Stopwatch.GetTimestamp() - startTicks;

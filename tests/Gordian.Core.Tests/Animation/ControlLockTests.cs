@@ -77,14 +77,20 @@ namespace Gordian.Core.Tests.Animation
 
         private static long After(long start, double seconds) => start + (long)(seconds * Stopwatch.Frequency);
 
+        /// <summary>
+        /// A state whose clock stands still at <paramref name="start"/>: its locks start there, however slowly a loaded machine
+        /// runs the frames, so the checks at fixed offsets from it cannot race the wall clock (#1264).
+        /// </summary>
+        private static EntityAnimationState StateAt(long start) => new() { Clock = () => start };
+
         [Fact]
         public void AnActionsLockHoldsItsActorUntilItEnds()
         {
             var model = Model(("cast", MotionRoutineBuilder.Routine(120, ControlLock(0, 60), MotionRoutineBuilder.PlayClip("cm0?", 0, 120, 4, 4, 1))));
-            var state = new EntityAnimationState();
+            long before = Stopwatch.GetTimestamp();
+            var state = StateAt(before);
             state.Advance(0f, AnimationCategory.Idle, 0, model);
 
-            long before = Stopwatch.GetTimestamp();
             state.EnqueueAction(new ActionRequest { Motion = ActionMotion.Routine, Routine = "cast", ReceivedTimestamp = before });
             state.Advance(Tick, AnimationCategory.Idle, 0, model);
 
@@ -98,10 +104,10 @@ namespace Gordian.Core.Tests.Animation
             var model = Model(
                 ("long", MotionRoutineBuilder.Routine(120, ControlLock(0, 90), MotionRoutineBuilder.PlayClip("cm0?", 0, 120, 4, 4, 1))),
                 ("shrt", MotionRoutineBuilder.Routine(30, ControlLock(0, 30), MotionRoutineBuilder.PlayClip("cm0?", 0, 30, 4, 4, 1))));
-            var state = new EntityAnimationState();
+            long start = Stopwatch.GetTimestamp();
+            var state = StateAt(start);
             state.Advance(0f, AnimationCategory.Idle, 0, model);
 
-            long start = Stopwatch.GetTimestamp();
             state.EnqueueAction(new ActionRequest { Motion = ActionMotion.Routine, Routine = "long", ReceivedTimestamp = start });
             state.Advance(Tick, AnimationCategory.Idle, 0, model);
             state.EnqueueAction(new ActionRequest { Motion = ActionMotion.Routine, Routine = "shrt", ReceivedTimestamp = start });
@@ -121,10 +127,10 @@ namespace Gordian.Core.Tests.Animation
         public void TheWeaponDrawLockIsAnEngageLock()
         {
             var model = Model(("in 0", MotionRoutineBuilder.Routine(72, ControlLock(0, 72), MotionRoutineBuilder.PlayClip("ind?", 0, 72, 4, 4, 1))));
-            var state = new EntityAnimationState();
+            long start = Stopwatch.GetTimestamp();
+            var state = StateAt(start);
             state.Advance(0f, AnimationCategory.Idle, 0, model);
 
-            long start = Stopwatch.GetTimestamp();
             state.Advance(Tick, AnimationCategory.Combat, 0, model);
 
             Assert.Equal(ActionFreezeSource.Engage, state.ControlLocksAt(After(start, 0.5)));

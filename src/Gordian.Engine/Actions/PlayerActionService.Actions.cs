@@ -49,6 +49,7 @@ namespace Gordian.Engine.Actions
             Menus.ActionRowsProvider = ComposeActionRows;
             Menus.ActionRequested = RunMenuActionAsync;
             Menus.InCombat = () => Combat?.IsEngaged == true;
+            Menus.Mounted = () => _localPlayer.IsMounted;
             Action refresh = () =>
             {
                 if (Menus.IsOpen) Menus.RefreshActionLists();
@@ -93,6 +94,7 @@ namespace Gordian.Engine.Actions
                 CurrentTp = _localPlayer.CurrentTp,
                 SpellRecast = combat.GetSpellRecastRemaining,
                 AbilityRecast = combat.GetAbilityRecastRemaining,
+                AbilityRecastCalc = combat.GetAbilityRecastCalc,
             };
             return list switch
             {
@@ -121,7 +123,8 @@ namespace Gordian.Engine.Actions
             }
             if (request.Type == StockUiActionType.Mount)
             {
-                // Calling a mount needs no target (retail capture Mounts.mp4: the mount comes at once).
+                // Calling a mount needs no target (retail capture Mounts.mp4: the mount comes at once). The list refuses it
+                // while mounted itself (Menus.Mounted, #1249).
                 return MountAsync(request.Id);
             }
             if (request.Type == StockUiActionType.RangedAttack)

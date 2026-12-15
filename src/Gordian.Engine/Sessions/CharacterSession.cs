@@ -425,7 +425,7 @@ namespace Gordian.Engine.Sessions
                 () => LocalPlayer.ServerId, () => CharacterName, () => World.CurrentZoneId, () => LocalPlayer.MainJobLevel,
                 Progression.HasVisitedZone);
             // Unity membership (#65): the Unity leader (1-11) in S2C 0x061's unity_info; 0 = not in a Unity.
-            ActionService.Menus.HasUnity = () => LocalPlayer.UnityFaction != 0;
+            ActionService.Menus.UnityLeader = () => LocalPlayer.UnityFaction;
             ChatModule.LinkshellMessageReceived += msg =>
             {
                 if (!string.IsNullOrEmpty(msg.LinkshellName)) Party.SetLinkshellEquipped(msg.Slot == LinkshellSlot.LS1 ? 1 : 2, true);
@@ -574,11 +574,12 @@ namespace Gordian.Engine.Sessions
             {
                 foreach (var line in treasureLog.FormatSolutionRich(solution)) Chat.Log.Add(new Ui.ChatLogLine(Ui.ChatLogChannel.System, line, DateTime.Now));
             };
-            // Synthesis results print to the message log as the retail client does.
+            // Synthesis results print to the message log as the retail client does, once the datagram that brought them has
+            // been read: after the skill-up the server sends behind the result (#1255).
+            var synthesisLines = new Ui.SynthesisResultLines(line => Chat.Log.Add(new Ui.ChatLogLine(Ui.ChatLogChannel.System, line, DateTime.Now)));
             Crafting.SynthesisCompleted += outcome =>
-            {
-                foreach (var line in Ui.CraftingLog.FormatOwnRich(outcome, id => ActionService.Menus.ItemLookup?.Invoke(id), Messages)) Chat.Log.Add(new Ui.ChatLogLine(Ui.ChatLogChannel.System, line, DateTime.Now));
-            };
+                synthesisLines.Add(Ui.CraftingLog.FormatOwnRich(outcome, id => ActionService.Menus.ItemLookup?.Invoke(id), Messages));
+            NetworkManager.Parser.DatagramDispatched += synthesisLines.Flush;
             Crafting.OtherSynthesisCompleted += outcome =>
             {
                 foreach (var line in Ui.CraftingLog.FormatOtherRich(outcome, id => ActionService.Menus.ItemLookup?.Invoke(id), Messages)) Chat.Log.Add(new Ui.ChatLogLine(Ui.ChatLogChannel.System, line, DateTime.Now));

@@ -32,6 +32,19 @@ namespace Gordian.App.Tests.Graphics
             Assert.False(StockUiWindowPlacement.HasScreen(default));
         }
 
+        /// <summary>
+        /// #1257: with Vertical, Window 2 stacked on Window 1 is the log's top, as retail; Horizontal, a moved Window 2 or none
+        /// drawn leaves the log's top on Window 1.
+        /// </summary>
+        [Fact]
+        public void TheLogsTop_IsWindow2s_OnlyWhileStackedOnWindow1()
+        {
+            Assert.Equal(764, StockUiWindowPlacement.LogTop(916, 764, window2Moved: false, horizontal: false));
+            Assert.Equal(916, StockUiWindowPlacement.LogTop(916, 916, window2Moved: false, horizontal: true));
+            Assert.Equal(916, StockUiWindowPlacement.LogTop(916, 300, window2Moved: true, horizontal: false));
+            Assert.Equal(916, StockUiWindowPlacement.LogTop(916, null, window2Moved: false, horizontal: false));
+        }
+
         [Fact]
         public void AnEventQuestion_StandsOnTheLog_UnlessMoved()
         {
@@ -58,6 +71,27 @@ namespace Gordian.App.Tests.Graphics
             Assert.Null(StockUiWindowPlacement.RootTopOnLog(open, moved: false, null, 1, 1080));
             // Kept on screen when the log stands higher than the box is tall.
             Assert.Equal(0, StockUiWindowPlacement.RootTopOnLog(open, moved: false, 40, 1, 1080));
+        }
+
+        [Fact]
+        public void TheCommandMenu_StandsTwoPixelsAboveTheLog()
+        {
+            // #1173: the command menu's bottom border 5 px above the log's in retail (local LSB, 2026-12-13), 2 px higher
+            // than the windows that stand on the log (CommandMenuLogGap), at the menu's scale.
+            var buttons = new List<UiMenuButton>();
+            for (short b = 1; b <= 10; b++) buttons.Add(new UiMenuButton { ButtonId = b, X = 8, Y = (short)(8 + (b - 1) * 16), Width = 80, Height = 16 });
+            var template = new UiMenuDefinition
+            {
+                Name = StockUiCommandMenu.Template,
+                Frame = new UiMenuFrame { X = 16, Y = 128, Width = 112, Height = 176, Anchor = UiAnchor.BottomLeft },
+                Buttons = buttons,
+            };
+            var menus = new StockUiMenuController { Library = UiResourceLibrary.FromDefinitions(new[] { template }) };
+            Assert.True(menus.OpenCommandMenu(new StockUiTargetContext(StockUiTargetKind.Self, 1, "Me")));
+            var open = menus.Top!;
+            float height = open.Menu.Frame.Height;
+            Assert.Equal(929 - 2 - height, StockUiWindowPlacement.RootTopOnLog(open, moved: false, 929, 1, 1080));
+            Assert.Equal(929 - 2 * 2 - height * 2, StockUiWindowPlacement.RootTopOnLog(open, moved: false, 929, 2, 1080));
         }
     }
 }

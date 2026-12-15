@@ -271,11 +271,14 @@ namespace Gordian.Engine.Tests.Input
             model.RawMotionRoutines["chor"] = Gordian.Core.Resources.Graphics.MotionRoutineDecoder.Decode(Gordian.Tests.Shared.MotionRoutineBuilder.Routine(168,
                 Gordian.Tests.Shared.MotionRoutineBuilder.PlayClip("chh?", 0, 168, 4, 4, 1)), "chor")!;
             model.RebuildMotionRoutines();
+            // The rider's clock stands still at start, so the lock starts there however long a loaded machine takes to reach
+            // the Advance that starts the dig, and the controller's Update reads the same moment (#1264).
+            long start = System.Diagnostics.Stopwatch.GetTimestamp();
+            localEnt.Animation.Clock = () => start;
             var running = Gordian.Core.Animation.AnimationCategory.Run;
             localEnt.Animation.Advance(0f, running, 0, model);
             localEnt.MountAnimation.Advance(0f, running, 0, model);
 
-            long start = System.Diagnostics.Stopwatch.GetTimestamp();
             Gordian.Engine.Animation.MountTransitions.PlayDig(localEnt);
             for (int i = 0; i < 2; i++)
             {
@@ -348,8 +351,9 @@ namespace Gordian.Engine.Tests.Input
                 Gordian.Tests.Shared.MotionRoutineBuilder.Command(0x2E, 2, 0, 30),
                 Gordian.Tests.Shared.MotionRoutineBuilder.PlayClip("cm0?", 0, 60, 4, 4, 1)), "cmd0")!;
             model.RebuildMotionRoutines();
-            localEnt.Animation.Advance(0f, Gordian.Core.Animation.AnimationCategory.Idle, 0, model);
             long start = System.Diagnostics.Stopwatch.GetTimestamp();
+            localEnt.Animation.Clock = () => start; // the lock starts at start, whatever the machine's load (#1264)
+            localEnt.Animation.Advance(0f, Gordian.Core.Animation.AnimationCategory.Idle, 0, model);
             localEnt.Animation.EnqueueAction(new Gordian.Core.Animation.ActionRequest
             {
                 Motion = Gordian.Core.Animation.ActionMotion.Routine, Routine = "cmd0", ReceivedTimestamp = start

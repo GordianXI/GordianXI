@@ -228,8 +228,9 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// Confirm on an action list's row: a refused one posts why (<see cref="ActionRefusal"/>), a trait does nothing;
-        /// otherwise the action service opens the sub-target cursor and the menus step aside until it ends.
+        /// Confirm on an action list's row: a refused one posts why (<see cref="RowRefusal"/>), a trait does nothing, a
+        /// mount is called and closes the Mount list; otherwise the action service opens the sub-target cursor and the menus
+        /// step aside until it ends.
         /// </summary>
         private void ActivateActionRow(StockUiOpenMenu list)
         {
@@ -245,7 +246,7 @@ namespace Gordian.Engine.Ui
                 OpenActionList(StockUiActionList.PetAbilities, row.OpensPetList, list);
                 return;
             }
-            if (ActionRefusal(row, Stopwatch.GetTimestamp()) is { } refusal)
+            if (RowRefusal(row, Stopwatch.GetTimestamp()) is { } refusal)
             {
                 GordianLog.Info(LogCategories.Ui, $"{row.Name} refused in the list: {refusal.Message}");
                 (refusal.Channel switch
@@ -256,8 +257,21 @@ namespace Gordian.Engine.Ui
                 })?.Invoke(refusal.Message);
                 return;
             }
-            _ = RequestActionAsync(new StockUiActionRequest(row.Type, row.Id, row.Name, row.TargetFlags, list.ActionTarget));
+            // A mount that goes out closes the Mount list, back on the window it was opened from with Mount still selected; a
+            // refused one (already mounted) leaves it open (retail on local LSB, 2026-12-13 and 2026-12-14, #1249).
+            _ = RequestActionAsync(new StockUiActionRequest(row.Type, row.Id, row.Name, row.TargetFlags, list.ActionTarget),
+                row.Type == StockUiActionType.Mount ? list : null);
         }
+
+        /// <summary>
+        /// <see cref="ActionRefusal"/> with the character's state: a mount while riding one is refused first with retail's
+        /// "You cannot use that command while mounted." in red, nothing sent and the list left open, even while the mount
+        /// recast runs (retail on local LSB, 2026-12-14; the maintainer's review of #1249).
+        /// </summary>
+        private (string Message, ChatLogChannel Channel)? RowRefusal(in StockUiActionRow row, long now) =>
+            row.Type == StockUiActionType.Mount && Mounted?.Invoke() == true
+                ? (PlayerActionService.MountedRefusalMessage, ChatLogChannel.Error)
+                : ActionRefusal(row, now);
 
         /// <summary>
         /// Why the list refuses Confirm on an action row at <paramref name="now"/>, and the log channel its line goes to; null when
@@ -279,7 +293,7 @@ namespace Gordian.Engine.Ui
             {
                 return row.RecastLeft(now) > TimeSpan.Zero ? (StockUiActionMenu.MountRecastMessage, ChatLogChannel.Error) : null;
             }
-            if (!row.GreyedInRecast || row.RecastLeft(now) <= TimeSpan.Zero) return null;
+            if (!row.GreyedInRecast || !row.InRecastAt(now)) return null;
             return (row.Type == StockUiActionType.Spell ? StockUiActionMenu.SpellRecastMessage : StockUiActionMenu.AbilityRecastMessage, ChatLogChannel.System);
         }
 
@@ -300,7 +314,8 @@ namespace Gordian.Engine.Ui
             return null;
         }
 
-        private async Task RequestActionAsync(StockUiActionRequest request)
+        /// <summary>Runs an action chosen in a list; <paramref name="closeOnSuccess"/> closes when the action went out.</summary>
+        private async Task RequestActionAsync(StockUiActionRequest request, StockUiOpenMenu? closeOnSuccess = null)
         {
             var run = ActionRequested;
             if (run == null)
@@ -315,6 +330,7 @@ namespace Gordian.Engine.Ui
                 {
                     NoticePosted?.Invoke(result.Message);
                 }
+                if (result.Success && closeOnSuccess != null) CloseMenu(closeOnSuccess);
             }
             catch (Exception ex)
             {
@@ -375,7 +391,7 @@ namespace Gordian.Engine.Ui
             options.Name.Equals(StockUiActionMenu.AbilityOptionsMenu, StringComparison.OrdinalIgnoreCase) ? StockUiActionMenu.AbilityOptionsManualButton : StockUiActionMenu.OptionsManualButton;
 
         /// <summary>
-        /// The Options window: Auto puts the list's spells back in their Auto places (<see cref="StockUiActionOrder"/>) and
+        /// The Options window: Auto sorts the list's spells by menu index (<see cref="StockUiActionOrder"/>) and
         /// returns to it; Manual returns to the list to move spells, as the item list's Manual (#476; the maintainer: every
         /// Manual sort works the same).
         /// </summary>
@@ -408,8 +424,8 @@ namespace Gordian.Engine.Ui
             // Auto is the spell lists' alone: the ability lists' window has only Manual (#1071).
             if (options.Parent is { ActionList: StockUiActionList.Spells } list)
             {
-                // Auto in a type's list puts only that type back; in the list of all magic, every spell (#897).
-                OrderOf(StockUiActionList.Spells)!.ResetKind(list.ActionCategory);
+                // Auto in a type's list sorts only that type; in the list of all magic, every type (#897, #1174).
+                OrderOf(StockUiActionList.Spells)!.SortAuto(list.ActionCategory);
                 lock (_sync)
                 {
                     list.FirstRow = 0;
@@ -426,7 +442,7 @@ namespace Gordian.Engine.Ui
         /// The order <paramref name="list"/> shows its rows in (<see cref="StockUiActionOrder.Files"/>): the character's one spell
         /// order (#897), which every spell list shows filtered to its magic type (the command menu's list of all magic
         /// unfiltered), and one each for Job Abil., Weapon Skl. and Mount (#1071). The session sets them from its per-character
-        /// store (<see cref="SetOrder"/>); a fresh Auto order until then. Null for a list without Manual sort (composed order).
+        /// store (<see cref="SetOrder"/>); a fresh default order until then. Null for a list without Manual sort (composed order).
         /// </summary>
         public StockUiActionOrder? OrderOf(StockUiActionList list) =>
             StockUiActionOrder.Files.ContainsKey(list) ? _orders.GetOrAdd(list, _ => new StockUiActionOrder()) : null;
@@ -445,10 +461,10 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// A row's place key: a spell's magic type, or the list's when the row does not carry one; one group for the other lists,
-        /// which the provider composes in id order (as Auto places them).
+        /// which the provider composes in id order (as the default places them).
         /// </summary>
         private static StockUiActionOrderEntry OrderEntry(StockUiActionRow row, StockUiActionList list, int category) =>
-            list != StockUiActionList.Spells ? new(row.Id, StockUiActionOrder.SingleKind) : new(row.Id, row.SpellKind != 0 ? row.SpellKind : category);
+            list != StockUiActionList.Spells ? new(row.Id, StockUiActionOrder.SingleKind) : new(row.Id, row.SpellKind != 0 ? row.SpellKind : category, row.MenuIndex);
 
         /// <summary>
         /// Manual sort: the first Confirm picks the action, the second the place; the first takes the second's place and the

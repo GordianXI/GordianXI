@@ -13,15 +13,26 @@ namespace Gordian.Engine.Tests.Ui
 {
     /// <summary>
     /// The one spell order (#897): every spell list, the main menu's and the command menu's (each type's and the list of all
-    /// magic), is a view of it; Manual in a list moves only that list's spells within their places; Auto resets the list's type
-    /// (all magic: everything); newly learned spells take their Auto place; the order survives a relog.
+    /// magic), is a view of it; Manual in a list moves only that list's spells within their places; Auto sorts the list's type
+    /// (all magic: every type); newly learned spells take their place in their type's order; the order survives a relog.
     /// </summary>
     public class StockUiActionOrderTests
     {
         private const int White = 1, Black = 2, Ninjutsu = 4;
 
-        private static StockUiActionRow Spell(ushort id, string name, int kind) =>
-            new(StockUiActionType.Spell, id, name, ActionTargetFlags.Self, 0, 0, 0, null, SpellKind: kind);
+        private static StockUiActionRow Spell(ushort id, string name, int kind, int menuIndex = 0) =>
+            new(StockUiActionType.Spell, id, name, ActionTargetFlags.Self, 0, 0, 0, null, SpellKind: kind, MenuIndex: menuIndex);
+
+        /// <summary>
+        /// A WHM's white magic with the spell table's menu indices (ROM/118/114 +0x3E, read 2026-12-13): Cura (93) and Cura II
+        /// (474) come right after Curaga (7), and Raise (12) after them, though their ids are higher or lower.
+        /// </summary>
+        private static List<StockUiActionRow> WhiteByMenu() => new()
+        {
+            Spell(1, "Cure", White, 1), Spell(7, "Curaga", White, 7), Spell(12, "Raise", White, 14),
+            Spell(93, "Cura", White, 12), Spell(474, "Cura II", White, 13), Spell(135, "Reraise", White, 17),
+            Spell(244, "Unlisted", White, 0),
+        };
 
         /// <summary>A WHM/NIN's learned spells, in the provider's spell id order (Refresh II's id is past the black magic's).</summary>
         private static List<StockUiActionRow> Learned() => new()
@@ -82,7 +93,7 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
-        public void Auto_GroupsByTypeThenId_EvenWhereIdsInterleave()
+        public void Default_GroupsByTypeThenId_EvenWhereIdsInterleave()
         {
             var menus = Controller(Learned());
             Assert.Equal(new[] { "Cure", "Cure II", "Cure IV", "Refresh II", "Fire", "Fire II", "Utsusemi: Ichi", "Utsusemi: Ni" }, Open(menus, 0));
@@ -102,6 +113,18 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(new[] { "Cure II", "Cure", "Refresh II" }, Open(menus, White));
             // The list of all magic: the same order, the other types in their Auto places.
             Assert.Equal(new[] { "Cure II", "Cure", "Refresh II", "Fire", "Fire II", "Utsusemi: Ichi", "Utsusemi: Ni" }, Open(menus, 0));
+        }
+
+        /// <summary>
+        /// Retail on local LSB (#24, 2026-12-13, <c>24-white-magic-manual-cure-moved-to-row-3.png</c>): Cure picked and dropped
+        /// on Cure III's row read Cure II, Cure III, Cure. A move, the rows between shifting up, not a swap; <c>mix.dat</c>'s
+        /// order went 1, 2, 3 to 2, 3, 1.
+        /// </summary>
+        [Fact]
+        public void ManualMovingDown_ShiftsTheRowsBetweenUp_AsRetailDoes()
+        {
+            var menus = Controller(Learned());
+            Assert.Equal(new[] { "Cure II", "Cure IV", "Cure", "Refresh II" }, Move(menus, White, 0, 2));
         }
 
         [Fact]
@@ -163,7 +186,7 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
-        public void ANewlyLearnedSpellTakesItsAutoPlace()
+        public void ANewlyLearnedSpellTakesItsPlaceById()
         {
             var learned = Learned();
             var menus = Controller(learned);
@@ -196,7 +219,7 @@ namespace Gordian.Engine.Tests.Ui
                 var relogged = Controller(Learned(), order: StockUiActionOrder.LoadOrDefault(path));
                 Assert.Equal(new[] { "Cure", "Cure II", "Cure IV", "Utsusemi: Ni", "Refresh II", "Fire", "Fire II", "Utsusemi: Ichi" }, Open(relogged, 0));
 
-                // An unreadable file falls back to Auto and is kept aside.
+                // An unreadable file falls back to the default and is kept aside.
                 File.WriteAllText(path, "{ not json");
                 Assert.False(StockUiActionOrder.LoadOrDefault(path).IsManual);
                 Assert.True(File.Exists(path + ".bad"));
@@ -205,6 +228,108 @@ namespace Gordian.Engine.Tests.Ui
             {
                 if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
             }
+        }
+
+        private static void Auto(StockUiMenuController menus, int category)
+        {
+            menus.CloseAll();
+            menus.OpenActionList(StockUiActionList.Spells, category, null);
+            Options(menus, StockUiActionMenu.OptionsAutoButton);
+        }
+
+        private static readonly string[] WhiteInIdOrder = { "Cure", "Curaga", "Raise", "Cura", "Reraise", "Unlisted", "Cura II" };
+        private static readonly string[] WhiteInAutoOrder = { "Cure", "Curaga", "Cura", "Cura II", "Raise", "Reraise", "Unlisted" };
+
+        /// <summary><see cref="WhiteByMenu"/> with three black spells whose menu indices put Fire VI (849) before Blizzard (149).</summary>
+        private static List<StockUiActionRow> WhiteAndBlackByMenu()
+        {
+            var learned = WhiteByMenu();
+            learned.AddRange(new[] { Spell(148, "Fire V", Black, 201), Spell(149, "Blizzard", Black, 203), Spell(849, "Fire VI", Black, 202) });
+            return learned;
+        }
+
+        /// <summary>
+        /// A list never sorted is in spell id order, as retail's (#836, and an untouched mix.dat, #24). Auto sorts a type by the
+        /// spell table's menu index (#1174; Gemini's Black and White Magic on local LSB, 2026-12-13, read from mix.dat): Cura
+        /// and Cura II after Curaga, then Raise and Reraise; a spell without a menu index last.
+        /// </summary>
+        [Fact]
+        public void DefaultIsIdOrder_AutoSortsTheTypeByMenuIndex_AsRetailDoes()
+        {
+            var menus = Controller(WhiteAndBlackByMenu());
+            Assert.Equal(WhiteInIdOrder, Open(menus, White));
+            Auto(menus, White);
+            Assert.Equal(WhiteInAutoOrder, Open(menus, White));
+            Assert.Equal(new[] { "Fire V", "Blizzard", "Fire VI" }, Open(menus, Black)); // still unsorted
+            Auto(menus, 0);
+            Assert.Equal(new[] { "Fire V", "Fire VI", "Blizzard" }, Open(menus, Black));
+        }
+
+        [Fact]
+        public void AManualMove_LeavesTheOtherTypesInTheirOwnOrder()
+        {
+            var menus = Controller(WhiteAndBlackByMenu());
+            Move(menus, Black, 1, 0);
+            Assert.Equal(WhiteInIdOrder, Open(menus, White));
+            Auto(menus, White);
+            Assert.Equal(WhiteInAutoOrder, Open(menus, White));
+            Assert.Equal(new[] { "Blizzard", "Fire V", "Fire VI" }, Open(menus, Black));
+        }
+
+        [Fact]
+        public void AutoOutlivesARelog_AndANewSpellTakesItsMenuIndexPlace()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "spell-order-" + Guid.NewGuid().ToString("N"));
+            string path = Path.Combine(dir, "spell_order.json");
+            try
+            {
+                var order = new StockUiActionOrder();
+                order.Changed += () => order.SaveToFile(path);
+                var learned = WhiteByMenu();
+                learned.RemoveAll(r => r.Id == 93);
+                var menus = Controller(learned, order: order);
+                Auto(menus, White);
+                Assert.Equal(new[] { "Cure", "Curaga", "Cura II", "Raise", "Reraise", "Unlisted" },
+                    Open(Controller(learned, order: StockUiActionOrder.LoadOrDefault(path)), White));
+
+                Move(menus, White, 4, 0); // Reraise to the top
+                learned.Add(Spell(93, "Cura", White, 12));
+                // Cura goes right after Curaga, the spell before it in menu index order, not by its id (after Raise, 12).
+                Assert.Equal(new[] { "Reraise", "Cure", "Curaga", "Cura", "Cura II", "Raise", "Unlisted" },
+                    Open(Controller(learned, order: StockUiActionOrder.LoadOrDefault(path)), White));
+            }
+            finally
+            {
+                if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+            }
+        }
+
+        [Fact]
+        public void ImportRetail_ReplacesTheOrder_AndPlacesMissingSpellsByTheOrderTheTypeWasIn()
+        {
+            static Gordian.Core.Resources.RetailSpellOrderFile MixDat(params ushort[] ids) =>
+                Gordian.Core.Resources.RetailSpellOrderFile.Parse(RetailSpellOrderBytes.Build(ids))!;
+            var table = WhiteByMenu().ToDictionary(r => r.Id, r => (r.SpellKind, r.MenuIndex));
+            (int, int)? SpellOf(ushort id) => table.TryGetValue(id, out var spell) ? spell : null;
+            var order = new StockUiActionOrder();
+            var menus = Controller(WhiteByMenu(), order: order);
+            Move(menus, White, 5, 0);
+            int saves = 0;
+            order.Changed += () => saves++;
+
+            // An Auto-sorted file without Cura, and with a spell the table lacks.
+            Assert.Equal(6, order.ImportRetail(MixDat(1, 7, 474, 12, 135, 244, 999), SpellOf));
+            Assert.Equal(1, saves);
+            Assert.Equal(WhiteInAutoOrder, Open(menus, White));
+
+            // A file in id order without Cura: Cura goes by its id, after Raise.
+            Assert.Equal(6, order.ImportRetail(MixDat(1, 7, 12, 135, 244, 474), SpellOf));
+            Assert.Equal(WhiteInIdOrder, Open(menus, White));
+
+            // A file with no order changes nothing.
+            Assert.Equal(0, order.ImportRetail(MixDat(), SpellOf));
+            Assert.Equal(2, saves);
+            Assert.Equal(WhiteInIdOrder, Open(menus, White));
         }
     }
 }

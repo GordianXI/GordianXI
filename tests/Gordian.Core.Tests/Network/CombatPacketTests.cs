@@ -368,6 +368,31 @@ namespace Gordian.Core.Tests.Network
             Assert.Equal(60u, combatState.MountRecastSeconds);
         }
 
+        /// <summary>
+        /// #365: a charged recast's Calc1 / Calc2 are kept per recast id, Calc2 signed: LandSandBoat sends a 5-merit Ready
+        /// (recast 102, -10 s a charge x 3) as 0xFFE2 = -30.
+        /// </summary>
+        [Fact]
+        public void S2C_0x119_AbilRecast_KeepsTheChargeCut()
+        {
+            byte[] payload = new byte[256];
+            BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(8, 2), 40);
+            payload[10] = 0;   // Calc1
+            payload[11] = 102; // TimerId: Ready
+            BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(12, 2), 0xFFE2);
+
+            var recast = new S2C_0x119_AbilRecast(payload);
+            Assert.Equal((short)-30, recast.GetTimer(1).Calc2Signed);
+
+            var combatState = new CombatState();
+            combatState.UpdateRecasts(recast);
+            Assert.Equal(((byte)0, (short)-30), combatState.GetAbilityRecastCalc(102));
+            Assert.Equal(default, combatState.GetAbilityRecastCalc(5));
+
+            combatState.UpdateRecasts(new S2C_0x119_AbilRecast(new byte[256]));
+            Assert.Equal(default, combatState.GetAbilityRecastCalc(102)); // a new packet replaces the old values
+        }
+
         [Fact]
         public void OutboundBuilders_BuildValidC2SPackets()
         {

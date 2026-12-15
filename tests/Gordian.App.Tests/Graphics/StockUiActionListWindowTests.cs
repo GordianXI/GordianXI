@@ -102,6 +102,31 @@ namespace Gordian.App.Tests.Graphics
             }
         }
 
+        /// <summary>#365: a shot or Stratagem shows "Charge" over "Next" in the info window; an uncharged ability only "Next".</summary>
+        [Fact]
+        public void RendersChargeLineForAChargedAbility()
+        {
+            using var screen = StockUiOffscreen.TryCreate();
+            if (screen == null) return;
+            long now = Stopwatch.GetTimestamp();
+            var anchor = (screen.Width - 128f, screen.Height - 100f);
+            bool ChargeLine(AbilityChargeTimes charges, string dump)
+            {
+                var rows = new List<StockUiActionRow>
+                {
+                    new(StockUiActionType.JobAbility, 125, "Fire Shot", ActionTargetFlags.Enemy, 48, -1, now + Stopwatch.Frequency * 45, null, GreyedInRecast: true, Charges: charges),
+                };
+                var menus = new StockUiMenuController { Library = screen.Library, ActionRowsProvider = (_, _, _) => rows };
+                var list = menus.OpenActionList(StockUiActionList.JobAbilities, 0, null)!;
+                var shot = screen.Render(r => StockUiMenuWindow.DrawActionInfo(r, screen.Library, screen.Font, list, anchor, 1, now, 0), dump);
+                int infoTop = (int)anchor.Item2 - 44;
+                Assert.True(screen.HasLightPixel(shot, (int)anchor.Item1 + 7, (int)anchor.Item1 + 60, infoTop + 30), "no Next label");
+                return screen.HasLightPixel(shot, (int)anchor.Item1 + 7, (int)anchor.Item1 + 60, infoTop + 12);
+            }
+            Assert.True(ChargeLine(new AbilityChargeTimes(2, 120), "gpu_charge_info.png"), "no Charge label");
+            Assert.False(ChargeLine(default, "gpu_uncharged_info.png"), "a Charge label without charges");
+        }
+
         [Fact]
         public void RendersPetRowAndBloodPactInfoWindow()
         {

@@ -1,5 +1,7 @@
 // tests/Gordian.Core.Tests/Resources/VfsHotReloadTests.cs
 using System;
+using System.Collections.Concurrent;
+using System.Linq;
 using System.Diagnostics;
 using System.IO;
 using System.Threading;
@@ -95,17 +97,37 @@ namespace Gordian.Core.Tests.Resources
             // Added: the pack's index (built when it was mounted) must learn the new file.
             Directory.CreateDirectory(pack);
             File.WriteAllText(Path.Combine(pack, "1.DAT"), "added");
-            Assert.True(await WaitUntilAsync(() => ReadResolved(vfs) == "added"), "added file not resolved");
+            string last = ""; // what the last look resolved, for the message: a second read could throw mid-copy
+            Assert.True(await WaitUntilAsync(() => (last = ReadResolved(vfs)) == "added"),
+                $"added: ROM/1/1.DAT resolved to '{last}', not 'added', after {Volatile.Read(ref reloads)} reload(s)");
 
             // Replaced in place (copy over it): a reload is raised so the caches drop the old bytes.
             int before = Volatile.Read(ref reloads);
             File.Copy(Path.Combine(_dats, "Pack", "ROM", "2", "2.DAT"), Path.Combine(pack, "1.DAT"), overwrite: true);
-            Assert.True(await WaitUntilAsync(() => Volatile.Read(ref reloads) > before), "no reload after a replace");
+            Assert.True(await WaitUntilAsync(() => Volatile.Read(ref reloads) > before), $"replaced: no reload after the copy ({before} before it)");
             Assert.Equal("other", ReadResolved(vfs));
 
             // Deleted: back to the game's own file.
             File.Delete(Path.Combine(pack, "1.DAT"));
-            Assert.True(await WaitUntilAsync(() => ReadResolved(vfs) == "base"), "deleted file still resolved");
+            Assert.True(await WaitUntilAsync(() => (last = ReadResolved(vfs)) == "base"),
+                $"deleted: ROM/1/1.DAT resolved to '{last}', not 'base', after {Volatile.Read(ref reloads)} reload(s)");
+        }
+
+        /// <summary>A watcher error (an overflowed event queue) re-mounts the packs, as changes may have been missed (#1263).</summary>
+        [Fact]
+        public async Task WatcherError_RaisesAStructuralChange()
+        {
+            using var watcher = new VfsHotReloadWatcher(debounceDelayMs: 50);
+            int structural = 0;
+            var changed = new ConcurrentQueue<string>();
+            watcher.OnPacksStructureChanged += () => Interlocked.Increment(ref structural);
+            watcher.OnChanged += paths => { foreach (var path in paths) changed.Enqueue(path); }; // what the VFS re-mounts on
+            using var source = new FileSystemWatcher(_dats) { IncludeSubdirectories = true };
+
+            watcher.OnWatcherError(source, new ErrorEventArgs(new InternalBufferOverflowException()));
+
+            Assert.True(await WaitUntilAsync(() => changed.Contains(_dats)), $"watched folder not reported after a watcher error; got [{string.Join(", ", changed)}]");
+            Assert.True(Volatile.Read(ref structural) > 0, "a watcher error is not a structural change");
         }
 
         [Fact]

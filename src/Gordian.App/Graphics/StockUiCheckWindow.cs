@@ -82,7 +82,7 @@ namespace Gordian.App.Graphics
             }
         }
 
-        /// <summary>The bazaar message, its window's bottom on Window 1's top edge (or the screen's bottom), as retail shows it.</summary>
+        /// <summary>The bazaar message, its window's bottom on the log's top edge (or the screen's bottom), as retail shows it.</summary>
         private static void DrawComment(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont,
             StockUiCheckData check, StockUiPlacement placement, UiMenuFrame frame, StockUiScreen screen)
         {

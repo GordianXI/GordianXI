@@ -80,6 +80,15 @@ namespace Gordian.App.Graphics
         public const float NameWidth = 98;
 
         /// <summary>
+        /// Width a pet's or Trust's name may take on its one line above the owner's (layout pixels, as <see cref="NameWidth"/>):
+        /// a longer name is cut to the longest prefix that fits, with "..." after it. Retail on local LandSandBoat (West
+        /// Sarutabaruta, 2026-12-13/14, #1252) keeps "SheepFamiliar" (89.25) and "NajaSalaheem" (87.5) whole and cuts
+        /// "Savanna Rarab" and "AmbusherAllie" (both 91.875) to "Savanna Rara..." and "AmbusherAlli...", so the limit lies
+        /// between 89.25 and 91.875; 90 is provisional within that range.
+        /// </summary>
+        public const float OwnedNameWidth = 90;
+
+        /// <summary>
         /// The HP gauge's top-left in the window (#734: its body on screen rows 1013-1020 and its knob from x 1820 in the
         /// retail capture of 2026-12-06 under Ashita on LSB).
         /// </summary>
@@ -119,14 +128,18 @@ namespace Gordian.App.Graphics
         /// The lines the target window prints: the name wrapped as <see cref="WrapName(TextMeasure, string, float, float, int)"/>
         /// does, and for a player's pet whose owner is known, the owner in brackets on one more line, laid out as a wrapped
         /// name's next line (retail on local LandSandBoat, West Ronfaure, 2026-12-07, #902: "Luopan" / "(Inclinometer)",
-        /// "Carbuncle" / "(Zenith)", "Azure" / "(Tally)", the owner in the name's colour). The owner's line comes out of the
-        /// name's allowance, so a name that would wrap keeps one line fewer; an owner too long for its line is cut with "..".
+        /// "Carbuncle" / "(Zenith)", "Azure" / "(Tally)", the owner in the name's colour; a Trust's too, "Naji" / "(Bevel)",
+        /// #1253). The owner's line comes out of the name's allowance, so a name that would wrap keeps one line fewer; a name
+        /// left one line is cut to <see cref="OwnedNameWidth"/> with "..." ("Savanna Rara...", #1252), and an owner too long
+        /// for its line is cut with "..".
         /// </summary>
         public static IReadOnlyList<string> TargetLines(TextMeasure measure, string name, string? owner, bool showGauge)
         {
             int maxLines = showGauge ? MaxLinesWithGauge : MaxLinesWithoutGauge;
             if (string.IsNullOrWhiteSpace(owner)) return WrapName(measure, name, NameWidth, LineIndent, maxLines);
-            var lines = new List<string>(WrapName(measure, name, NameWidth, LineIndent, maxLines - 1));
+            var lines = new List<string>(maxLines - 1 == 1
+                ? [measure(name.Trim()) <= OwnedNameWidth ? name.Trim() : Truncate(measure, name.Trim(), OwnedNameWidth, "...")]
+                : WrapName(measure, name, NameWidth, LineIndent, maxLines - 1));
             string ownerLine = $"({owner.Trim()})";
             float limit = NameWidth - lines.Count * LineIndent;
             lines.Add(measure(ownerLine) <= limit ? ownerLine : Truncate(measure, ownerLine, limit));
@@ -167,11 +180,11 @@ namespace Gordian.App.Graphics
             TargetLines(text => font.MeasureWidth(text) * StockUiPartyWindow.TextScale, name, owner, showGauge);
 
         /// <summary>
-        /// The owner the target window names under a player's pet (#902): the entity at its <see cref="WorldEntity.OwnerTargetIndex"/>
+        /// The owner the target window names under a player's pet (#902) or a Trust (#1253): the entity at its <see cref="WorldEntity.OwnerTargetIndex"/>
         /// when it is in the world with a name; null for anything else, or a pet whose owner is unknown or out of view.
         /// </summary>
         public static string? OwnerOf(WorldState world, WorldEntity target) =>
-            target.Type == EntityType.Pet && target.OwnerTargetIndex != 0
+            target.Type is EntityType.Pet or EntityType.Trust && target.OwnerTargetIndex != 0
             && world.TryGetByTargetIndex(target.OwnerTargetIndex, out var owner) && owner is { Name.Length: > 0 }
                 ? owner.Name : null;
 
@@ -254,15 +267,15 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// The longest prefix that fits with ".." after it (the dots may overhang).
+        /// The longest prefix that fits with <paramref name="dots"/> after it (".." by default; the dots may overhang).
         /// </summary>
-        private static string Truncate(TextMeasure measure, string text, float limit)
+        private static string Truncate(TextMeasure measure, string text, float limit, string dots = "..")
         {
             for (int length = text.Length - 1; length > 0; length--)
             {
-                if (measure(text.AsSpan(0, length)) <= limit) return string.Concat(text.AsSpan(0, length).TrimEnd(), "..");
+                if (measure(text.AsSpan(0, length)) <= limit) return string.Concat(text.AsSpan(0, length).TrimEnd(), dots);
             }
-            return "..";
+            return dots;
         }
 
         /// <summary>

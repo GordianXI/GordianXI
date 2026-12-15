@@ -239,6 +239,16 @@ namespace Gordian.Engine.Ui
         /// <summary>The linkshell items the character holds (inventory and wardrobes), worn ones first.</summary>
         IReadOnlyList<StockUiLinkshellItem> LinkshellItems();
 
+        /// <summary>The linkshell item worn in slot 1 or 2, or null when none is or the server hasn't said where it is.</summary>
+        StockUiLinkshellItem? WornLinkshell(int slot)
+        {
+            foreach (var item in LinkshellItems())
+            {
+                if (item.WornSlot == slot) return item;
+            }
+            return null;
+        }
+
         /// <summary>
         /// Unequips a worn linkshell item or wears one in <paramref name="slot"/> (C2S 0x0C4), or makes a linkpearl from it
         /// (C2S 0x0C3).

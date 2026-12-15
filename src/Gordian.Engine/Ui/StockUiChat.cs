@@ -589,7 +589,7 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>Subscribes the log to a session's message sources.</summary>
-        /// <param name="entityTakesArticle">Whether an entity's name takes "the" in battle messages (a monster's), or null.</param>
+        /// <param name="entityTakesArticle">Whether an entity's name takes "the" in battle messages (a monster's or a player's pet's without NamedFlag), or null.</param>
         /// <param name="entityIsFemale">An entity's sex for the "[his/her]" of battle messages (null when not known: "his"), or null.</param>
         public void Attach(ChatPacketModule chat, PartyState party, CombatState combat, StockUiMenuController menus,
             Func<uint, string?> resolveEntityName, Func<uint, bool>? entityTakesArticle = null, Func<uint, bool?>? entityIsFemale = null)
@@ -808,11 +808,12 @@ namespace Gordian.Engine.Ui
             }
             if (string.IsNullOrEmpty(result.Message)) return;
             // Search, item search and blacklist replies are server answers retail prints as plain system text (white,
-            // Basic system messages); other client results keep GordianXI's notice colour.
+            // Basic system messages); /echo, /recast and /clock print in the echo yellow ("/clock"'s three lines peak (255, 255,
+            // 213-247) in retail, as /echo's do, local LSB 2026-12-13, #1173); other client results keep GordianXI's notice colour.
             var channel = result.Kind is PlayerActionResultKind.Warning or PlayerActionResultKind.Error
                 ? ChatLogChannel.Error
                 : result.Kind == PlayerActionResultKind.System || IsSystemReply(parsed.Kind) ? ChatLogChannel.System
-                : parsed.Kind is ChatCommandResultKind.LocalEcho or ChatCommandResultKind.Recast ? ChatLogChannel.Echo
+                : parsed.Kind is ChatCommandResultKind.LocalEcho or ChatCommandResultKind.Recast or ChatCommandResultKind.Clock ? ChatLogChannel.Echo
                 : ChatLogChannel.Notice;
             foreach (var row in result.Message.Split('\n'))
             {
@@ -822,29 +823,24 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// Opens the input line with "/tell &lt;name&gt; " typed, the default chat mode unchanged: the command menu's Chat on
-        /// yourself or another player (retail on local LSB, 2026-12-11, #1066).
+        /// Opens the input line with "/tell &lt;name&gt; " typed, which shows a Tell tab as any typed "/tell " does
+        /// (<see cref="StockUiChatInput.TabModeFor"/>), the default chat mode unchanged: the command menu's Chat on yourself or another player (retail on local LSB, 2026-12-11, #1066; the
+        /// tab 2026-12-13, #1115).
         /// </summary>
         public void OpenTell(string name)
         {
             if (Input.IsOpen) return;
-            Input.Open();
-            Input.InsertText($"/tell {name} ");
+            Input.Open(text: $"/tell {name} ");
         }
 
         /// <summary>
-        /// A chat mode picked in the command menu's chat-mode list (retail, in-game check 2026-09-28): the default
-        /// mode changes and the input line opens at once in it (Tell to the partner just chosen). Shout is the
-        /// exception: the default mode is left alone and the line opens with <c>/sh </c> typed.
+        /// A chat mode picked in the command menu's chat-mode list: the default mode changes and the input line opens at
+        /// once, empty, in it (Tell to the partner just chosen). Shout too: it lasts one sent line, as <c>/chatmode shout</c>
+        /// (<see cref="SubmitAsync"/>), and a line dropped with Escape keeps it (retail on local LSB, 2026-12-13, #1115).
+        /// <b>Differs from</b> the in-game check of 2026-09-28, which saw Shout open the line with <c>/sh </c> typed.
         /// </summary>
         public void OpenInputInMode(ChatInputMode mode)
         {
-            if (mode == ChatInputMode.Shout)
-            {
-                Input.Open();
-                Input.InsertText("/sh ");
-                return;
-            }
             Input.SetMode(mode);
             Input.Open();
         }
@@ -870,19 +866,7 @@ namespace Gordian.Engine.Ui
                 return true;
             }
 
-            ChatInputMode? mode = words[1].ToLowerInvariant() switch
-            {
-                "say" or "s" => ChatInputMode.Say,
-                "shout" or "sh" => ChatInputMode.Shout,
-                "tell" or "t" => ChatInputMode.Tell,
-                "party" or "p" => ChatInputMode.Party,
-                "linkshell" or "linkshell1" or "l" or "l1" => ChatInputMode.Linkshell,
-                "linkshell2" or "l2" => ChatInputMode.Linkshell2,
-                "unity" or "u" => ChatInputMode.Unity,
-                "assistj" => ChatInputMode.AssistJ,
-                "assiste" => ChatInputMode.AssistE,
-                _ => null,
-            };
+            ChatInputMode? mode = StockUiChatInput.CommandMode(words[1]);
             if (mode == null)
             {
                 Log.Add(ChatLogChannel.Error, $"Unknown chat mode \"{words[1]}\".");
@@ -916,13 +900,17 @@ namespace Gordian.Engine.Ui
         /// <summary>Imports a USER folder's equipment sets for <c>/importretail</c> (#92); returns what was imported.</summary>
         public Func<string, IReadOnlyList<string>>? ImportEquipmentSets { get; set; }
 
+        /// <summary>Replaces the character's spell order with a retail one for <c>/importretail</c> (#24); returns the spells taken.</summary>
+        public Func<Gordian.Core.Resources.RetailSpellOrderFile, int>? ImportSpellOrder { get; set; }
+
         /// <summary>The character's stock UI settings, which <c>/importretail</c> overwrites.</summary>
         public Func<StockUiSettings?> Settings { get; set; } = () => null;
 
         /// <summary>
         /// <c>/importretail [folder]</c> (#51): with no folder, lists the retail USER folders (newest first, the one
         /// named after this character marked); with one, imports its cnf.dat (the Font Colors and the Log page's
-        /// routing, which it overwrites). The game folder is only read. Returns false for any other line.
+        /// routing, which it overwrites), equipment sets (#92) and spell order (<c>mix.dat</c>, #24); <c>macros</c> or
+        /// <c>spells</c> after the folder imports only those. The game folder is only read. Returns false for any other line.
         /// </summary>
         public bool TryImportRetailCommand(string raw)
         {
@@ -951,9 +939,11 @@ namespace Gordian.Engine.Ui
                     string mark = folder.Name.Equals(guess, StringComparison.Ordinal) ? "  <- this character?" : string.Empty;
                     string config = folder.HasConfig ? string.Empty : " (no cnf.dat)";
                     string macros = Gordian.Engine.Macros.RetailMacroFiles.HasMacroFiles(folder.Path) ? " (macros)" : string.Empty;
-                    Log.Add(ChatLogChannel.Notice, $"  {folder.Name}  {folder.LastModifiedUtc.ToLocalTime():yyyy-MM-dd HH:mm}{config}{macros}{mark}");
+                    string spells = Gordian.Core.Resources.RetailSpellOrderFile.TryRead(folder.Path) is { Order.Count: > 0 } ? " (spell order)" : string.Empty;
+                    Log.Add(ChatLogChannel.Notice, $"  {folder.Name}  {folder.LastModifiedUtc.ToLocalTime():yyyy-MM-dd HH:mm}{config}{macros}{spells}{mark}");
                 }
                 Log.Add(ChatLogChannel.Notice, "Import a folder's macros (replacing this character's) with /importretail <folder> macros.");
+                Log.Add(ChatLogChannel.Notice, "Import only a folder's spell order with /importretail <folder> spells.");
                 return true;
             }
 
@@ -973,6 +963,13 @@ namespace Gordian.Engine.Ui
                 ImportRetailMacros(chosen);
                 return true;
             }
+            if (words.Length > 2 && words[2].Equals("spells", StringComparison.OrdinalIgnoreCase))
+            {
+                int taken = ImportRetailSpellOrder(chosen, out string refusal);
+                if (taken > 0) Log.Add(ChatLogChannel.Notice, $"Imported the spell order ({taken} spells) from USER/{chosen.Name}.");
+                else Log.Add(ChatLogChannel.Error, refusal);
+                return true;
+            }
             var settings = Settings();
             var cnf = RetailUserSettings.ReadConfig(chosen.Path);
             if (settings == null || cnf == null)
@@ -983,10 +980,35 @@ namespace Gordian.Engine.Ui
             var applied = new List<string>(RetailUserSettings.Apply(cnf, settings));
             // The folder's equipment set files (es<n>.dat, #92), when the session takes them.
             if (ImportEquipmentSets?.Invoke(chosen.Path) is { } sets) applied.AddRange(sets);
+            int spellCount = ImportRetailSpellOrder(chosen, out string spellProblem);
+            if (spellCount > 0) applied.Add($"the spell order ({spellCount} spells)");
+            else Log.Add(ChatLogChannel.Notice, spellProblem);
             Log.Add(ChatLogChannel.Notice, applied.Count == 0
                 ? $"Imported nothing from USER/{chosen.Name}."
                 : $"Imported {string.Join(" and ", applied)} from USER/{chosen.Name}.");
             return true;
+        }
+
+        /// <summary>
+        /// Replaces the character's spell order with the folder's <c>mix.dat</c> (only read; #24) and returns the spells taken;
+        /// 0 when there is none to take, with <paramref name="problem"/> saying why (the order is then left as it was).
+        /// </summary>
+        private int ImportRetailSpellOrder(RetailUserFolder folder, out string problem)
+        {
+            problem = string.Empty;
+            var retail = Gordian.Core.Resources.RetailSpellOrderFile.TryRead(folder.Path);
+            int count = retail is { Order.Count: > 0 } ? ImportSpellOrder?.Invoke(retail) ?? 0 : 0;
+            if (count > 0) return count;
+            string path = System.IO.Path.Combine(folder.Path, Gordian.Core.Resources.RetailSpellOrderFile.FileName);
+            string reason = retail switch
+            {
+                null when !System.IO.File.Exists(path) => $"USER/{folder.Name} has no mix.dat",
+                null => $"USER/{folder.Name}'s mix.dat could not be read",
+                { Order.Count: 0 } => $"USER/{folder.Name}'s mix.dat holds no spell order",
+                _ => "the spell table is not available",
+            };
+            problem = $"Spell order not imported: {reason}.";
+            return 0;
         }
 
         /// <summary>Replaces the character's macros with a retail USER folder's (the folder is only read; #339).</summary>
@@ -1016,12 +1038,12 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// The commands whose replies are the server's answers (<c>/sea</c>, <c>/itemsearch</c>, <c>/blacklist</c>) or the
-        /// retail client's own lines (<c>/autotarget</c>, <c>/clock</c>), logged as system text.
+        /// retail client's own lines (<c>/autotarget</c>), logged as system text. <c>/clock</c>'s are the echo yellow (#1173).
         /// </summary>
         public static bool IsSystemReply(ChatCommandResultKind kind) =>
             kind is ChatCommandResultKind.PlayerSearch or ChatCommandResultKind.ItemSearch or ChatCommandResultKind.Blacklist
-                // The retail client's own lines for /autotarget and /clock, white as its system lines (#1062).
-                or ChatCommandResultKind.AutoTarget or ChatCommandResultKind.Clock;
+                // The retail client's own lines for /autotarget, white as its system lines (#1062).
+                or ChatCommandResultKind.AutoTarget;
 
         public static ChatSendKind SendKindOf(ChatInputMode mode) => mode switch
         {

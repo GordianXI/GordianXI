@@ -301,7 +301,7 @@ namespace Gordian.App.Graphics
                 }
             }
             renderer.ClearClip();
-            if (menu.CanScroll) StockUiMenuWindow.DrawScrollbar(renderer, placement, frame, first, lines.Count, menu.VisibleRows);
+            if (menu.CanScroll) StockUiMenuWindow.DrawScrollbar(renderer, library, placement, frame, first, lines.Count, menu.VisibleRows);
         }
 
         private static void DrawDescription(StockUiRenderer renderer, UiFont font, StockUiLogFont? logFont, StockUiOpenMenu menu, StockUiPlacement placement)

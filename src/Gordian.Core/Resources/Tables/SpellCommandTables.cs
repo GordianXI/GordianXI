@@ -42,9 +42,9 @@ namespace Gordian.Core.Resources.Tables
     /// <param name="JobLevels">Level per job in job order (0 none, 1 WAR ... 22 RUN, 23 MON); <see cref="SpellRecord.CannotLearn"/> when the job cannot learn it.</param>
     /// <param name="MenuIndex">
     /// +0x3E (u16): an index that keeps each kind in one block (white 1-196, black 197-389, ninjutsu 390-432, geomancy
-    /// 433-492, blue 512-708, summoning 709-730, songs 731-843, trust 844-972). <b>Differs from xi-tools</b>, which calls it
-    /// the slot the known-spell list sorts into: retail's spell lists sort by spell id instead (#836: retail on local
-    /// LandSandBoat, 2026-12-06, every kind and the command menu's list of all magic).
+    /// 433-492, blue 512-708, summoning 709-730, songs 731-843, trust 844-972): the key retail's Auto sorts a spell list by,
+    /// as xi-tools says (#1174: Gemini's <c>mix.dat</c> after Auto on Black and White Magic, local LandSandBoat, 2026-12-13).
+    /// A list never Auto-sorted keeps spell id order (#836: retail on local LandSandBoat, 2026-12-06).
     /// </param>
     /// <param name="Range">
     /// +0x45 (u8), the casting range index (Cure 12, Horde Lullaby 11, self-only spells 15). <b>Beyond xi-tools</b>, which

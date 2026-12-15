@@ -55,17 +55,24 @@ namespace Gordian.Engine.Ui
     /// (<see cref="System.Diagnostics.Stopwatch"/> ticks, 0 when ready), why it is greyed (null when usable), whether a
     /// running recast greys it (job abilities, retail D2 note 2026-10-12), its help line, and for a pet command that opens
     /// a list, that list's command type, and for a spell its magic type (the spell kind, 1-8; 0 when not given), which the
-    /// spell order groups by (<see cref="StockUiActionOrder"/>).
+    /// spell order groups by (<see cref="StockUiActionOrder"/>), and its menu index (the spell table's +0x3E, 0 when not
+    /// given), which Auto sorts a type by (#1174), and for a charged recast its charge times (#365).
     /// </summary>
     public readonly record struct StockUiActionRow(StockUiActionType Type, ushort Id, string Name, ActionTargetFlags TargetFlags,
         int Icon, int MpCost, long RecastEndsAt, string? GreyedReason, int SmallIcon = -1, bool GreyedInRecast = false,
-        string? Help = null, int OpensPetList = 0, int SpellKind = 0)
+        string? Help = null, int OpensPetList = 0, int SpellKind = 0, int MenuIndex = 0, AbilityChargeTimes Charges = default)
     {
         /// <summary>Whether the row is greyed by a reason (level, MP, TP, out of combat).</summary>
         public bool IsGreyed => GreyedReason != null;
 
         /// <summary>Whether the row is greyed at <paramref name="now"/>: by a reason, or by a running recast where that greys it.</summary>
-        public bool IsGreyedAt(long now) => GreyedReason != null || (GreyedInRecast && RecastEndsAt > now);
+        public bool IsGreyedAt(long now) => GreyedReason != null || (GreyedInRecast && InRecastAt(now));
+
+        /// <summary>
+        /// Whether the row's recast holds it back at <paramref name="now"/>: running, and for a charged recast (Quick Draw,
+        /// Stratagems) with no charge left (#365).
+        /// </summary>
+        public bool InRecastAt(long now) => RecastEndsAt > now && (!Charges.HasCharges || Charges.Charges(RecastLeft(now)) == 0);
 
         /// <summary>The time left on the row's recast at <paramref name="now"/>.</summary>
         public TimeSpan RecastLeft(long now) => RecastEndsAt > now
@@ -102,6 +109,9 @@ namespace Gordian.Engine.Ui
 
         /// <summary>The time left on a recast id (S2C 0x119).</summary>
         public Func<int, TimeSpan> AbilityRecast { get; init; } = _ => TimeSpan.Zero;
+
+        /// <summary>The <c>Calc1</c> / signed <c>Calc2</c> S2C 0x119 sent with a recast id (a charged recast's cut, #365).</summary>
+        public Func<int, (byte Calc1, short Calc2)> AbilityRecastCalc { get; init; } = _ => default;
 
         /// <summary>The clock rows' recast ends are stamped with (<see cref="System.Diagnostics.Stopwatch"/> ticks).</summary>
         public long Now { get; init; } = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -363,8 +373,8 @@ namespace Gordian.Engine.Ui
         /// spell: without Unbridled Learning or Wisdom); from the command menu every spell your jobs can cast, whatever its
         /// target can take (retail note C5, 2026-10-12: the cursor then picks a valid target), so only the set blue spells
         /// and the Unbridled ones your level reaches: castable under the effect (#686: retail on local LandSandBoat,
-        /// 2026-12-05), greyed without it (#852). Every list is in spell id order, the list of all magic too (#836: retail on local LandSandBoat,
-        /// 2026-12-06, across every kind; a Red Mage's list puts Refresh II, id 473, after the black magic). The icon is the
+        /// 2026-12-05), greyed without it (#852). The rows come in spell id order; the list shows them in the character's spell order
+        /// (<see cref="StockUiActionOrder"/>: by id until Auto sorts by menu index, #1174). The icon is the
         /// spell's picture (+0x42) when it has one (retail image-39, the Cures), else its small icon (+0x40: the songs' notes,
         /// image-14).
         /// </summary>
@@ -387,7 +397,8 @@ namespace Gordian.Engine.Ui
                 long ends = EndsAt(state, state.SpellRecast((ushort)id));
                 int icon = spell.Icon2 != 0xFFFF ? spell.Icon2 : spell.Icon;
                 rows.Add(new StockUiActionRow(StockUiActionType.Spell, (ushort)id, name, flags, icon, spell.MpCost, ends, reason,
-                    SmallIcon: spell.Icon, GreyedInRecast: true, Help: catalog.SpellHelp(id), SpellKind: spell.Kind));
+                    SmallIcon: spell.Icon, GreyedInRecast: true, Help: catalog.SpellHelp(id), SpellKind: spell.Kind,
+                    MenuIndex: spell.MenuIndex));
             }
             return rows;
         }
@@ -451,8 +462,11 @@ namespace Gordian.Engine.Ui
                 if (commandType == ReadyCommandType)
                 {
                     // Ready moves take charges (+0x06), not the whole recast: greyed only without enough charges.
-                    int left = ReadyCharges(row.RecastLeft(state.Now));
-                    row = row with { GreyedInRecast = false };
+                    // The moves share Ready's recast (102); without a table row for the jobs, Ready's unmerited 3 x 30 s.
+                    var charges = row.Charges.HasCharges ? row.Charges
+                        : ChargesFor(state, AbilityCharges.ReadyRecastId) is { HasCharges: true } ready ? ready : AbilityCharges.ReadyBase;
+                    int left = charges.Charges(row.RecastLeft(state.Now));
+                    row = row with { GreyedInRecast = false, Charges = charges };
                     if (row.GreyedReason == null && left < Math.Max(1, record.Charges)) row = row with { GreyedReason = $"{name} needs {Math.Max(1, record.Charges)} charge(s)." };
                 }
                 if (commandType is 6 or 10)
@@ -467,22 +481,30 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// Ready's charges left (retail image-47: "Charge 3"): LandSandBoat gives Ready (recast id 102) 3 charges of 30 s each
-        /// (<c>sql/abilities_charges.sql</c>), so the charges are 3 less one per started 30 s still on the recast. PROVISIONAL:
-        /// merits shorten the charge time, which the client cannot see here.
+        /// A recast's charge times for the character's jobs and levels and the cut S2C 0x119 sent with it (#365): Ready's
+        /// "Charge 3" (retail image-47), the Quick Draw shots and Stratagems. <c>default</c> for a recast without charges.
         /// </summary>
-        public static int ReadyCharges(TimeSpan recastLeft) =>
-            Math.Clamp(ReadyMaxCharges - (int)Math.Ceiling(recastLeft.TotalSeconds / ReadyChargeSeconds), 0, ReadyMaxCharges);
+        public static AbilityChargeTimes ChargesFor(StockUiActionState state, int recastId)
+        {
+            if (!AbilityCharges.IsCharged(recastId)) return default;
+            var (calc1, calc2) = state.AbilityRecastCalc(recastId);
+            return AbilityCharges.For(recastId, state.MainJob, state.MainJobLevel, state.SubJob, state.SubJobLevel, calc1, calc2);
+        }
 
-        public const int ReadyMaxCharges = 3, ReadyChargeSeconds = 30, ReadyCommandType = 18;
+        public const int ReadyCommandType = 18;
 
+        /// <summary>
+        /// One ability's row. Only a command that takes charges (+0x06, <see cref="CommandRecord.Charges"/>) gets charge times:
+        /// Sic shares Ready's recast (102) but takes none, so its whole recast holds it back (as LandSandBoat's
+        /// <c>char_entity.cpp</c>), and Quick Draw itself (124) is on recast 199, its shots (125-132) on the charged 195.
+        /// </summary>
         private static StockUiActionRow AbilityRow(ActionCatalog catalog, StockUiActionState state, CommandRecord record, ushort id, string name)
         {
             var flags = TableTargetFlags.From(record.TargetFlags);
             string? reason = record.TpCost > 0 && state.CurrentTp < record.TpCost ? $"You do not have enough TP to use {name}." : null;
             return new StockUiActionRow(StockUiActionType.JobAbility, id, name, flags, CommandIcon(record), -1,
                 EndsAt(state, state.AbilityRecast(record.RecastId)), reason, SmallIcon: record.Icon, GreyedInRecast: true,
-                Help: catalog.CommandHelp(record.Id));
+                Help: catalog.CommandHelp(record.Id), Charges: record.Charges > 0 ? ChargesFor(state, record.RecastId) : default);
         }
 
         /// <summary>

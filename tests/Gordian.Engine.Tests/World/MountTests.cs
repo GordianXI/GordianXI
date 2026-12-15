@@ -711,7 +711,9 @@ namespace Gordian.Engine.Tests.World
         public async Task MountCommand_ByName_SendsTheClientMountId()
         {
             var s = new Service();
-            Assert.True((await s.Actions.ExecuteCommandAsync("/mount raptor")).Success);
+            var mount = await s.Actions.ExecuteCommandAsync("/mount raptor");
+            Assert.True(mount.Success);
+            Assert.Equal(string.Empty, mount.Message); // retail prints nothing (#1249)
             Assert.Equal((CliActionId.Mount, 1u), s.LastAction());
             Assert.False((await s.Actions.ExecuteCommandAsync("/mount Tiger")).Success); // not owned
             Assert.Equal(new[] { 0, 1 }, s.Actions.UnlockedMounts);
@@ -723,31 +725,76 @@ namespace Gordian.Engine.Tests.World
             var s = new Service();
             Assert.False((await s.Actions.ExecuteCommandAsync("/dismount")).Success);
             s.Local.UpdateFromCharStatus(new S2C_0x037_CharStatus(CharStatus(85, 2, 2)));
-            Assert.True((await s.Actions.ExecuteCommandAsync("/dismount")).Success);
+            var dismount = await s.Actions.ExecuteCommandAsync("/dismount");
+            Assert.True(dismount.Success);
+            Assert.Equal(string.Empty, dismount.Message); // retail prints nothing (#1249)
             Assert.Equal((CliActionId.Dismount, 0u), s.LastAction());
-            Assert.False((await s.Actions.ExecuteCommandAsync("/mount raptor")).Success); // already mounted
+            var mounted = await s.Actions.ExecuteCommandAsync("/mount raptor");
+            Assert.Equal((false, PlayerActionService.MountedRefusalMessage), (mounted.Success, mounted.Message)); // retail's own line (#1249)
+            // A name you don't own and /refa, with or without a Trust named, get the same line while mounted (the maintainer's review).
+            foreach (string line in new[] { "/mount Foo", "/refa", "/refa all", "/refa foo" })
+            {
+                var refused = await s.Actions.ExecuteCommandAsync(line);
+                Assert.Equal((PlayerActionResultKind.Warning, PlayerActionService.MountedRefusalMessage), (refused.Kind, refused.Message));
+            }
         }
 
         [Fact]
         public void MountList_ListsTheOwnedMounts()
         {
             var s = new Service();
+            static Gordian.Core.Resources.Ui.UiMenuDefinition Window(string name, int rows) => new()
+            {
+                Name = name,
+                Frame = new Gordian.Core.Resources.Ui.UiMenuFrame { X = 16, Y = 96, Width = 182, Height = 200 },
+                Buttons = Enumerable.Range(1, rows).Select(i => new Gordian.Core.Resources.Ui.UiMenuButton
+                {
+                    ButtonId = (short)i, X = 16, Y = (short)(4 + 16 * (i - 1)), Width = 132, Height = 16,
+                    NavUp = (sbyte)Math.Max(1, i - 1), NavDown = (sbyte)Math.Min(rows, i + 1), NavLeft = (sbyte)i, NavRight = (sbyte)i,
+                }).ToList(),
+            };
             s.Actions.Menus.Library = Gordian.Core.Resources.Ui.UiResourceLibrary.FromDefinitions(new[]
             {
-                new Gordian.Core.Resources.Ui.UiMenuDefinition
-                {
-                    Name = StockUiActionMenu.MountListMenu,
-                    Frame = new Gordian.Core.Resources.Ui.UiMenuFrame { X = 16, Y = 96, Width = 182, Height = 200 },
-                    Buttons = Enumerable.Range(1, 12).Select(i => new Gordian.Core.Resources.Ui.UiMenuButton
-                    {
-                        ButtonId = (short)i, X = 16, Y = (short)(4 + 16 * (i - 1)), Width = 132, Height = 16,
-                        NavUp = (sbyte)Math.Max(1, i - 1), NavDown = (sbyte)Math.Min(12, i + 1), NavLeft = (sbyte)i, NavRight = (sbyte)i,
-                    }).ToList(),
-                },
+                Window(StockUiActionMenu.AbilityMenu, 6),
+                Window(StockUiActionMenu.MountListMenu, 12),
             });
             var list = s.Actions.Menus.OpenActionList(StockUiActionList.Mounts, 0, null)!;
             Assert.Equal(StockUiActionMenu.MountListMenu, list.Name);
             Assert.Equal(new[] { "Chocobo", "Raptor" }, list.ActionRows.Select(r => r.Name));
+
+            // Confirm on a mount calls it and closes the list, as retail does (#1249).
+            s.Actions.Menus.Activate();
+            Assert.Null(s.Actions.Menus.Top);
+            Assert.Equal((CliActionId.Mount, 0u), s.LastAction());
+
+            // Opened from Abilities, it goes back there with Mount still selected.
+            var menus = s.Actions.Menus;
+            Assert.True(menus.Open(StockUiActionMenu.AbilityMenu));
+            for (int i = 0; i < 5; i++) menus.Move(InputAction.MenuDown); // Mount, button 6
+            menus.Activate();
+            Assert.Equal(StockUiActionList.Mounts, menus.Top!.ActionList);
+            menus.Activate();
+            Assert.Equal((StockUiActionMenu.AbilityMenu, 6), (menus.Top!.Name, menus.Top.SelectedButtonId));
+            Assert.Equal((CliActionId.Mount, 0u), s.LastAction());
+            menus.CloseAll();
+
+            // Already mounted, with the mount recast still running: retail's mounted refusal in the error pink, not the recast
+            // line, as typed /mount gives it, nothing sent, the list left open (the maintainer's review of #1249).
+            var errors = new List<string>();
+            var notices = new List<string>();
+            s.Actions.Menus.ErrorPosted += errors.Add;
+            s.Actions.Menus.NoticePosted += notices.Add;
+            s.Local.UpdateFromCharStatus(new S2C_0x037_CharStatus(CharStatus(85, 2, 2)));
+            var recast = new byte[256];
+            BinaryPrimitives.WriteUInt32LittleEndian(recast.AsSpan(248, 4), 60);
+            s.Actions.Combat!.UpdateRecasts(new S2C_0x119_AbilRecast(recast));
+            int sent = s.Sent.Count;
+            var again = s.Actions.Menus.OpenActionList(StockUiActionList.Mounts, 0, null);
+            s.Actions.Menus.Activate();
+            Assert.Same(again, s.Actions.Menus.Top); // the list stays open, as in retail
+            Assert.Equal(new[] { PlayerActionService.MountedRefusalMessage }, errors);
+            Assert.Empty(notices);
+            Assert.Equal(sent, s.Sent.Count);
         }
     }
 }

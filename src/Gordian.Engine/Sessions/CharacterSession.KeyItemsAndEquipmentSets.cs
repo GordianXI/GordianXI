@@ -32,6 +32,15 @@ namespace Gordian.Engine.Sessions
             menus.EquipSetValidation = Inventory.SnapshotEquipsetValidation;
             Inventory.EquipsetChanged += () => menus.OnEquipSetValidated(Inventory.SnapshotEquipsetValidation());
             Chat.ImportEquipmentSets = folder => Ui.RetailEquipSets.Import(folder, ActionService.EquipmentSets);
+            // The spell order of a retail USER folder (mix.dat, #24).
+            Chat.ImportSpellOrder = retail =>
+            {
+                if (ActionService.Catalog?.Tables.Spells is not { } spells) return 0;
+                int count = menus.OrderOf(Ui.StockUiActionList.Spells)!.ImportRetail(retail,
+                    id => id < spells.Count && spells[id] is { } spell ? (spell.Kind, spell.MenuIndex) : null);
+                menus.RefreshActionLists();
+                return count;
+            };
 
             // S2C 0x009 messages print from the system message table (MsgStd ids) with their numbers and names, in the
             // colour the message's code gives: the style lock's "Style lock mode enabled." (round 1: "Msg#267"), "Bevel

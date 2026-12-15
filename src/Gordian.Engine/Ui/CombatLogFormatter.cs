@@ -148,7 +148,7 @@ namespace Gordian.Engine.Ui
         /// for the monster check (170-178, worded from a retail capture by <see cref="FormatCheck"/>), and for messages
         /// that read a number the packet does not carry (index 2 and up). Lines are joined with '\n'.
         /// </summary>
-        /// <param name="entityTakesArticle">Whether an entity's name takes "the" (a monster's); picks the "[The /]" of the table's lines.</param>
+        /// <param name="entityTakesArticle">Whether an entity's name takes "the" (a monster's or a player's pet's without NamedFlag); picks the "[The /]" of the table's lines.</param>
         public static string FormatBattleMessage(
             CombatMessageRecord record,
             Func<uint, string?> resolveEntityName,

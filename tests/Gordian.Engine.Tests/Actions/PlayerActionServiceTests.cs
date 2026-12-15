@@ -91,6 +91,8 @@ namespace Gordian.Engine.Tests.Actions
         [InlineData("/acmd")]
         [InlineData("/acmd foo")]
         [InlineData("/acmd add")]
+        [InlineData("/refa all")] // no Trust out (#1262)
+        [InlineData("/dismount")] // not mounted (#1249)
         public async Task ExecuteCommand_RetailSilence_PrintsAndSendsNothing(string line)
         {
             var silent = await _actionService.ExecuteCommandAsync(line);
@@ -107,6 +109,10 @@ namespace Gordian.Engine.Tests.Actions
         [InlineData("/tell")]
         [InlineData("/equipset x")]
         [InlineData("/refa foo")]
+        [InlineData("/refa")] // no Trust out (#1262)
+        [InlineData("/ra")] // nothing targeted (#1262)
+        [InlineData("/ra <t>")]
+        [InlineData("/mount Foo")] // no mount of that name (#1249)
         [InlineData("/logout foo")]
         public async Task ExecuteCommand_Malformed_IsTheCommandError(string line)
         {
@@ -115,7 +121,7 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Empty(_sentChunks);
         }
 
-        /// <summary>#1062: <c>/clock</c> prints retail's three lines through the action service, as system text.</summary>
+        /// <summary>#1062: <c>/clock</c> prints retail's three lines through the action service, in the echo yellow (#1173).</summary>
         [Fact]
         public async Task ExecuteCommand_Clock_PrintsThreeLines()
         {
@@ -126,7 +132,7 @@ namespace Gordian.Engine.Tests.Actions
             Assert.StartsWith("Vana'diel: ", lines[0]);
             Assert.EndsWith("%)", lines[1]);
             Assert.StartsWith("Earth: ", lines[2]);
-            Assert.True(StockUiChat.IsSystemReply(clock.CommandKind));
+            Assert.False(StockUiChat.IsSystemReply(clock.CommandKind));
         }
 
         /// <summary>#1064: <c>/help</c> calls for help, as retail's does, and prints nothing of its own (the server answers).</summary>
@@ -570,6 +576,7 @@ namespace Gordian.Engine.Tests.Actions
 
             var res = await _actionService.ExecuteCommandAsync("/refa kupipi");
             Assert.True(res.Success);
+            Assert.Equal(string.Empty, res.Message); // only the server's lines print (#1262)
             byte[] one = Assert.Single(_sentChunks);
             Assert.Equal((ushort)CliActionId.Talk, ActionIdOf(one));
             Assert.Equal(0x01A00701u, System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(one.AsSpan(4, 4)));
@@ -578,6 +585,7 @@ namespace Gordian.Engine.Tests.Actions
             _sentChunks.Clear();
             res = await _actionService.ExecuteCommandAsync("/refa all");
             Assert.True(res.Success);
+            Assert.Equal(string.Empty, res.Message);
             Assert.Equal(2, _sentChunks.Count);
             Assert.Equal(0x01A00700u, System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(_sentChunks[0].AsSpan(4, 4)));
             Assert.Equal(0u, System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(_sentChunks[0].AsSpan(12, 4)));

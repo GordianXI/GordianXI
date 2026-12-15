@@ -23,6 +23,7 @@ namespace Gordian.Core.World
         private readonly List<CombatActionRecord> _actionHistory = new(MaxLogHistory);
         private readonly List<CombatMessageRecord> _messageHistory = new(MaxLogHistory);
         private readonly ushort[] _abilityRecasts = new ushort[256];
+        private readonly (byte Calc1, short Calc2)[] _abilityRecastCalcs = new (byte, short)[256];
         private long _abilityRecastStamp;
 
         /// <summary>When an S2C 0x119 last cleared a running ability timer early (<see cref="IsSpellRecastStale"/>), if one has.</summary>
@@ -211,6 +212,7 @@ namespace Gordian.Core.World
                 _abilityRecasts.CopyTo(previous);
                 var elapsed = Elapsed(_abilityRecastStamp);
                 Array.Clear(_abilityRecasts, 0, _abilityRecasts.Length);
+                Array.Clear(_abilityRecastCalcs, 0, _abilityRecastCalcs.Length);
                 for (int i = 0; i < 31; i++)
                 {
                     var timer = recastPacket.GetTimer(i);
@@ -218,6 +220,7 @@ namespace Gordian.Core.World
                     if (timer.TimerId < _abilityRecasts.Length)
                     {
                         _abilityRecasts[timer.TimerId] = timer.TimerSeconds;
+                        _abilityRecastCalcs[timer.TimerId] = (timer.Calc1, timer.Calc2Signed);
                     }
                 }
                 for (int id = 0; id < previous.Length; id++)
@@ -234,6 +237,18 @@ namespace Gordian.Core.World
             }
 
             RecastsUpdated?.Invoke();
+        }
+
+        /// <summary>
+        /// The <c>Calc1</c> / <c>Calc2</c> (signed) S2C 0x119 last sent with a recast id: the server's cut to a charged
+        /// recast's full time (Ready, Quick Draw, Stratagems; <c>AbilityCharges</c> in the engine). Zero when it sent none.
+        /// </summary>
+        public (byte Calc1, short Calc2) GetAbilityRecastCalc(int recastId)
+        {
+            lock (_lock)
+            {
+                return recastId >= 0 && recastId < _abilityRecastCalcs.Length ? _abilityRecastCalcs[recastId] : default;
+            }
         }
 
         /// <summary>The seconds S2C 0x119 last reported for a recast id (not counted down).</summary>

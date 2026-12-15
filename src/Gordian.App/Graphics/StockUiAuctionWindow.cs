@@ -133,7 +133,7 @@ namespace Gordian.App.Graphics
                     if (right.Length > 0) DrawSmallRight(renderer, font, right, rightEdge - ListingsInset * s, ry, firstRow.Height, s);
                 }
                 renderer.ClearClip();
-                if (menu.CanScroll) StockUiMenuWindow.DrawScrollbar(renderer, placement, frame, first, menu.Rows.Count, menu.VisibleRows);
+                if (menu.CanScroll) StockUiMenuWindow.DrawScrollbar(renderer, library, placement, frame, first, menu.Rows.Count, menu.VisibleRows);
             }
             if (!menu.ShowsQuantity)
             {
@@ -237,7 +237,7 @@ namespace Gordian.App.Graphics
                 renderer.DrawText(font, price, placement.X + (frame.Width - HistoryPriceInset) * s - font.MeasureWidth(price) * ts, ry, ts);
             }
             renderer.ClearClip();
-            if (menu.CanScroll) StockUiMenuWindow.DrawScrollbar(renderer, placement, frame, first, menu.Rows.Count, menu.VisibleRows);
+            if (menu.CanScroll) StockUiMenuWindow.DrawScrollbar(renderer, library, placement, frame, first, menu.Rows.Count, menu.VisibleRows);
         }
 
         /// <summary>A seller's or buyer's name as the history shows it: its first <see cref="HistoryNameChars"/> characters and "..." when longer.</summary>

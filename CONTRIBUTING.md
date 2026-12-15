@@ -15,8 +15,9 @@ under [docs/](docs/README.md).
 
 ## Sending a change
 
-1. **Start from an issue.** Open work is in [Issues](https://github.com/GordianXI/GordianXI/issues), grouped by milestone and
-   `area:*` label; `next-up` marks what comes next. For anything not already an issue, open one first, so the approach
+1. **Start from an issue.** Open work is in [Issues](https://github.com/GordianXI/GordianXI/issues), grouped by release milestone
+   (Alpha, Beta, 1.0; see [docs/release-targets.md](docs/release-targets.md)) and `area:*` label; `next-up` marks what
+   comes next. For anything not already an issue, open one first, so the approach
    can be agreed before you write the code. Current status is in [ROADMAP.md](ROADMAP.md). When you start on an issue,
    assign it to yourself so others can see it is taken; if you cannot assign issues yet, comment on the issue to claim
    it and a maintainer will assign it to you. Do not start on an issue already assigned to someone else; ask on the

@@ -11,6 +11,8 @@ namespace Gordian.Core.Resources.Vfs
     /// <summary>
     /// Thread-safe, debounced filesystem watcher for runtime hot-reloading of VFS assets and mod packs.
     /// Safely suppresses intermediate write events and verifies file readability before notifying consumers.
+    /// A watcher that reports an error (its event queue overflowed, a folder's watch could not be added) raises a
+    /// structural change, so the packs are re-mounted (#1263).
     /// </summary>
     public sealed class VfsHotReloadWatcher : IDisposable
     {
@@ -73,6 +75,7 @@ namespace Gordian.Core.Resources.Vfs
                     watcher.Created += OnFileSystemEvent;
                     watcher.Deleted += OnFileSystemEvent;
                     watcher.Renamed += OnFileSystemRenamed;
+                    watcher.Error += OnWatcherError;
 
                     watcher.EnableRaisingEvents = true;
                     _watchers.Add(watcher);
@@ -111,6 +114,7 @@ namespace Gordian.Core.Resources.Vfs
                     watcher.Created += OnFileSystemEvent;
                     watcher.Deleted += OnFileSystemEvent;
                     watcher.Renamed += OnFileSystemRenamed;
+                    watcher.Error += OnWatcherError;
 
                     watcher.EnableRaisingEvents = true;
                     _watchers.Add(watcher);
@@ -135,15 +139,25 @@ namespace Gordian.Core.Resources.Vfs
             EnqueueChange(e.FullPath);
         }
 
+        /// <summary>
+        /// A watcher's error: its event queue overflowed, or the watch on a new folder could not be added. Changes may have
+        /// been missed, so what it watches goes in as a change: its folder, which makes the next burst a structural one and
+        /// the VFS re-mounts every pack, or its one file (<c>vfs.json</c>), which re-mounts them unless the file is still the
+        /// VFS's own save (#1263).
+        /// </summary>
+        internal void OnWatcherError(object sender, ErrorEventArgs e)
+        {
+            if (sender is not FileSystemWatcher watcher) return;
+            string path = watcher.IncludeSubdirectories ? watcher.Path : Path.Combine(watcher.Path, watcher.Filter);
+            GordianLog.Warn(LogCategories.Vfs, $"Hot-reload watcher on '{path}' reported an error ({e.GetException().Message}): re-mounting the packs.");
+            EnqueueChange(path);
+        }
+
         private void EnqueueChange(string path)
         {
             if (_disposed || string.IsNullOrWhiteSpace(path)) return;
 
-            string fileName = Path.GetFileName(path);
-            if (fileName.StartsWith('.') || fileName.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase))
-            {
-                return;
-            }
+            if (IsIgnored(path)) return;
 
             _pendingChanges[path] = 0;
 
@@ -155,12 +169,24 @@ namespace Gordian.Core.Resources.Vfs
             catch (ObjectDisposedException) { }
         }
 
+        /// <summary>Hidden files and <c>desktop.ini</c>, which are never assets.</summary>
+        private static bool IsIgnored(string path)
+        {
+            string fileName = Path.GetFileName(path);
+            return fileName.StartsWith('.') || fileName.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase);
+        }
+
         private void OnDebounceElapsed(object? state)
         {
             if (_disposed) return;
 
-            var changedPaths = new List<string>(_pendingChanges.Keys);
-            _pendingChanges.Clear();
+            // Taken out one by one, so a change that comes in meanwhile stays for the next burst rather than being cleared
+            // unseen (its own event re-armed the timer).
+            var changedPaths = new List<string>();
+            foreach (var path in _pendingChanges.Keys)
+            {
+                if (_pendingChanges.TryRemove(path, out _)) changedPaths.Add(path);
+            }
 
             if (changedPaths.Count == 0) return;
 

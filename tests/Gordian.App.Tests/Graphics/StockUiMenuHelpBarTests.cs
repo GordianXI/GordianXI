@@ -54,6 +54,9 @@ namespace Gordian.App.Tests.Graphics
             // bottom on the log as the seven-row command menu's is, 114 px right of the log's left edge.
             var chatctrl = new Gordian.Core.Resources.Ui.UiMenuFrame { X = 130, Y = 192, Width = 252, Height = 120 };
             Assert.Equal((130f, 176f), StockUiWindowPlacement.OnLog(chatctrl, 16, 296, 1, 1280, 720));
+            // The HUD stands them, and the command menu, 2 px above the log's edge (#1173: retail's bottom border is 5 px
+            // above the log's).
+            Assert.Equal((130f, 174f), StockUiWindowPlacement.OnLog(chatctrl, 16, 296 - StockUiWindowPlacement.CommandMenuLogGap, 1, 1280, 720));
         }
 
         [Fact]

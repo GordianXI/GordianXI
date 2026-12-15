@@ -45,8 +45,10 @@ namespace Gordian.App.Tests.Graphics
             byte[] Shot(string name) => screen.Render(r => StockUiMenuWindow.Draw(r, screen.Library, screen.Font, menus.Top!, placement, 0, logFont: screen.LogFont, screen: layout), name);
 
             byte[] cats = Shot("gpu_key_item_categories.png");
-            // The second row (image-6: y 13 + 29): its name 35 px into the row.
-            Assert.True(screen.HasLightPixel(cats, px + 40 + 35, px + 250, py + 42 + 9), "no category name on the second row");
+            // The second row (image-6: y 13 + 29): its name 36 px into the row (#1162).
+            Assert.True(screen.HasLightPixel(cats, px + 40 + 36, px + 250, py + 42 + 9), "no category name on the second row");
+            // The scrollbar runs from the window's top, past where a title band would be: the thumb from y 4 (#1162).
+            Assert.True(screen.HasLightPixel(cats, px + frame.Width - 7, px + frame.Width - 1, py + 6), "no scrollbar thumb at the window's top");
 
             // The category holding the airship pass (a new key item, the big bullet), then Examine, then the description.
             int index = catalog!.Categories.ToList().FindIndex(c => c.Ids.Contains((ushort)8));
@@ -63,8 +65,9 @@ namespace Gordian.App.Tests.Graphics
             menus.Activate();
             Assert.True(menus.Top!.IsKeyItemDescription);
             byte[] description = Shot("gpu_key_item_description.png");
-            Assert.True(screen.HasLightPixel(description, px + 51, px + 200, py + 18 + 8), "no name on the description");
-            Assert.True(screen.HasLightPixel(description, px + 42, px + 340, py + 49 + 8), "no description text");
+            // The name from (50, 20), the text from (40, 66) (#1162's retail capture).
+            Assert.True(screen.HasLightPixel(description, px + 50, px + 200, py + 20 + 8), "no name on the description");
+            Assert.True(screen.HasLightPixel(description, px + 40, px + 340, py + 66 + 8), "no description text");
             Assert.Contains((ushort)8, seen);
         }
 

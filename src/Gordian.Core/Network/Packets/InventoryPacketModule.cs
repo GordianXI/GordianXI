@@ -127,7 +127,7 @@ namespace Gordian.Core.Network.Packets
             for (int i = 0; i < S2C_0x01C_ItemMax.ContainerCount; i++)
             {
                 var cid = (ContainerId)i;
-                _inventoryState.SetContainerSizes(cid, p.GetMaxSize(cid), p.GetUsableSize(cid));
+                _inventoryState.SetContainerSizes(cid, p.GetMaxSize(cid), p.GetUsableSize(cid), p.IsLocked(cid));
             }
         }
 

@@ -559,6 +559,22 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(ChatLogChannel.System, line.Channel);
         }
 
+        /// <summary>#1173: <c>/clock</c>'s three lines print in the echo yellow, as retail's do (local LSB, 2026-12-13).</summary>
+        [Fact]
+        public async Task Chat_Clock_PrintsInTheEchoColour()
+        {
+            var chat = new StockUiChat
+            {
+                Execute = (_, _) => Task.FromResult(PlayerActionResult.Info("Vana'diel: a\n  moon\nEarth: b", ChatCommandResultKind.Clock)),
+            };
+
+            await chat.SubmitAsync("/clock", ChatInputMode.Say);
+
+            var lines = GetLines(chat.Log);
+            Assert.Equal(3, lines.Count);
+            Assert.All(lines, l => Assert.Equal(ChatLogChannel.Echo, l.Channel));
+        }
+
         /// <summary>#1077: the invitee's line is retail's, with no /join hint.</summary>
         [Fact]
         public void InviteLine_IsRetailsWithoutAHint()
@@ -925,10 +941,14 @@ namespace Gordian.Engine.Tests.Ui
             log.CopyVisible(1, 100, lines);
             return lines;
         }
+        /// <summary>
+        /// #1115: a chat mode picked in the list opens an empty line in it; Shout too, which lasts until a line is sent, not
+        /// past Escape (retail on local LSB, 2026-12-13).
+        /// </summary>
         [Fact]
-        public void OpenInputInMode_OpensTheLineInThatMode_ShoutOnlyTypesTheCommand()
+        public async Task OpenInputInMode_OpensAnEmptyLineInThatMode_ShoutUntilALineIsSent()
         {
-            var chat = new StockUiChat();
+            var chat = new StockUiChat { Execute = (_, _) => Task.FromResult(PlayerActionResult.Ok("sent")) };
             chat.Input.TellTarget = "Cybin";
             chat.OpenInputInMode(ChatInputMode.Tell);
             Assert.True(chat.Input.IsOpen);
@@ -942,13 +962,21 @@ namespace Gordian.Engine.Tests.Ui
 
             chat.OpenInputInMode(ChatInputMode.Shout);
             Assert.True(chat.Input.IsOpen);
-            Assert.Equal(ChatInputMode.Say, chat.Input.Mode); // the default mode is left alone
-            Assert.Equal("/sh ", chat.Input.Text);
+            Assert.Equal(string.Empty, chat.Input.Text);
+            Assert.Equal(ChatInputMode.Shout, chat.Input.TabMode);
+            chat.Input.Cancel();
+            Assert.Equal(ChatInputMode.Shout, chat.Input.Mode);
+
+            await chat.SubmitAsync("hello", ChatInputMode.Shout);
+            Assert.Equal(ChatInputMode.Say, chat.Input.Mode);
         }
 
-        /// <summary>#1066: the command menu's Chat types "/tell name " and leaves the default chat mode alone (retail, 2026-12-11).</summary>
+        /// <summary>
+        /// #1066 and #1115: the command menu's Chat types "/tell name ", which shows a Tell tab as a typed "/tell " does; the
+        /// default chat mode stays, and erasing back past "/tell " drops the tab (the maintainer's retail recording, 2026-12-14).
+        /// </summary>
         [Fact]
-        public void OpenTell_TypesTheTell_DefaultModeUnchanged()
+        public void OpenTell_TypesTheTellUnderATellTab()
         {
             var chat = new StockUiChat();
             chat.Input.SetMode(ChatInputMode.Party);
@@ -956,6 +984,70 @@ namespace Gordian.Engine.Tests.Ui
             Assert.True(chat.Input.IsOpen);
             Assert.Equal("/tell Bevel ", chat.Input.Text);
             Assert.Equal(ChatInputMode.Party, chat.Input.Mode);
+            Assert.Equal(ChatInputMode.Tell, chat.Input.TabMode);
+
+            for (int i = 0; i < 7; i++) chat.Input.HandleKey(GordianKey.Backspace, InputModifiers.None);
+            Assert.Equal("/tell", chat.Input.Text);
+            Assert.Null(chat.Input.TabMode);
+            for (int i = 0; i < 5; i++) chat.Input.HandleKey(GordianKey.Backspace, InputModifiers.None);
+            Assert.Equal(ChatInputMode.Party, chat.Input.TabMode);
+            chat.Input.Cancel();
+
+            chat.Input.Open();
+            Assert.Equal(ChatInputMode.Party, chat.Input.TabMode);
+        }
+
+        /// <summary>
+        /// #1115: an empty or plain-text line shows the default mode's tab; a slash line shows one only while it starts with
+        /// a chat-mode command and its space (the maintainer's retail recording on local LSB, 2026-12-14).
+        /// </summary>
+        [Theory]
+        [InlineData("", ChatInputMode.Say)]
+        [InlineData("hello", ChatInputMode.Say)]
+        [InlineData(" /p test", ChatInputMode.Say)]
+        [InlineData("/s ", ChatInputMode.Say)]
+        [InlineData("/p test", ChatInputMode.Party)]
+        [InlineData("/P test", ChatInputMode.Party)]
+        [InlineData("/sh ", ChatInputMode.Shout)]
+        [InlineData("/tell Bevel hi", ChatInputMode.Tell)]
+        [InlineData("/t Bevel hi", ChatInputMode.Tell)]
+        [InlineData("/l2 hi", ChatInputMode.Linkshell2)]
+        [InlineData("/l ", ChatInputMode.Linkshell)]
+        [InlineData("/linkshell ", ChatInputMode.Linkshell)]
+        [InlineData("/linkshell2 ", ChatInputMode.Linkshell2)]
+        [InlineData("/u ", ChatInputMode.Unity)]
+        [InlineData("/unity ", ChatInputMode.Unity)]
+        [InlineData("/assistj ", ChatInputMode.AssistJ)]
+        [InlineData("/assiste ", ChatInputMode.AssistE)]
+        [InlineData("/l1 ", null)]
+        [InlineData("/linkshell1 ", null)]
+        [InlineData("/l", null)]
+        [InlineData("/u", null)]
+        [InlineData("/t", null)]
+        [InlineData("/assistj", null)]
+        [InlineData("/", null)]
+        [InlineData("/s", null)]
+        [InlineData("/tell", null)]
+        [InlineData("/echo hi", null)]
+        [InlineData("/clock", null)]
+        public void TypedLine_TabFollowsItsChatModeCommand(string text, ChatInputMode? expected)
+        {
+            var chat = new StockUiChat();
+            chat.Input.Open();
+            chat.Input.InsertText(text);
+            Assert.Equal(expected, chat.Input.TabMode);
+        }
+
+        /// <summary>#1115: "/sh " then its space erased shows no tab again (retail).</summary>
+        [Fact]
+        public void ErasingTheCommandsSpace_DropsTheTab()
+        {
+            var chat = new StockUiChat();
+            chat.Input.Open();
+            chat.Input.InsertText("/sh ");
+            Assert.Equal(ChatInputMode.Shout, chat.Input.TabMode);
+            chat.Input.HandleKey(GordianKey.Backspace, InputModifiers.None);
+            Assert.Null(chat.Input.TabMode);
         }
     }
 }
