@@ -72,7 +72,31 @@ namespace Gordian.App.Graphics
             new(0x58, 0x10, 0x14, 0x80), new(0x14, 0x28, 0x60, 0x80), new(0x18, 0x48, 0x18, 0x80),
         };
 
+        /// <summary>
+        /// The search bar's text and triangle, near-white whether the cursor is on the bar or not, never the selection's orange
+        /// (retail client on local LSB, 2026-12-14, 1:1, #1260: "Search Results", "[0]" / "[2]" and "▶more..." peak at
+        /// (255, 255, 242) under the cursor and (229, 229, 234) while it is on a person; half scale).
+        /// </summary>
+        private static readonly UiColor SearchHeaderSelectedTint = new(0x80, 0x80, 0x79, 0x80), SearchHeaderTint = new(0x72, 0x72, 0x75, 0x80);
+
+        /// <summary>The message list's column bar text (PROVISIONAL: not compared with retail).</summary>
         private static readonly UiColor HeaderTint = new(0x80, 0x70, 0x60, 0x80);
+
+        /// <summary>
+        /// The search bar's own bars, top to bottom, as drawn over the window: under the cursor a red one brighter than the
+        /// other rows' (<see cref="StockUiMenuWindow.DrawMapRowBar"/>), and a grey-lavender one while the cursor is on a
+        /// person (retail client on local LSB, 2026-12-14, 1:1, #1260: sampled down x 230 of a "Search Results [0]" and a
+        /// "[2]" list, rows 52-67).
+        /// </summary>
+        private static readonly (byte R, byte G, byte B)[] HeaderSelectedBarShades =
+        [
+            (96, 83, 98), (101, 83, 94), (103, 79, 87), (111, 83, 88), (133, 93, 98), (141, 96, 98), (159, 91, 92), (169, 94, 93),
+            (174, 104, 100), (166, 102, 100), (153, 92, 92), (147, 91, 95), (134, 92, 99), (125, 87, 97), (98, 68, 82), (89, 62, 80),
+        ], HeaderIdleBarShades =
+        [
+            (74, 74, 97), (71, 70, 93), (64, 61, 85), (64, 61, 85), (76, 68, 92), (75, 68, 91), (83, 60, 84), (83, 60, 84),
+            (82, 67, 91), (82, 68, 92), (78, 61, 85), (80, 63, 89), (77, 67, 93), (76, 66, 92), (58, 51, 78), (57, 50, 77),
+        ];
 
         /// <summary>The friend list's empty text: pink (image-39, about FF96C8), 35, 30 into the frame.</summary>
         private static readonly UiColor EmptyTint = new(0x80, 0x4B, 0x64, 0x80);
@@ -113,7 +137,7 @@ namespace Gordian.App.Graphics
             {
                 // PlayOnline's message list: only its column bar (GordianXI has no PlayOnline messages).
                 StockUiMenuWindow.DrawMapRowBar(renderer, placement.X + StockUiMenuWindow.ListClipInset * s, areaY,
-                    placement.X + (frame.Width - StockUiMenuWindow.ScrollbarInset) * s, firstRow.Height * s);
+                    placement.X + (frame.Width - StockUiMenuWindow.ScrollbarWidth) * s, firstRow.Height * s);
                 foreach (var (text, x) in StockUiSearch.MessageColumns)
                     renderer.DrawText(font, text, areaX + x * s, areaY + (firstRow.Height * s - font.LineHeight * s) * 0.5f, s, HeaderTint);
                 return;
@@ -131,20 +155,20 @@ namespace Gordian.App.Graphics
             for (int i = from; i <= to; i++)
             {
                 float ry = areaY + (i - first) * pitch * s;
-                if (i == selected || (i == 0 && menu.PeopleOffset > 0))
-                    StockUiMenuWindow.DrawMapRowBar(renderer, placement.X + StockUiMenuWindow.ListClipInset * s, ry,
-                        placement.X + (frame.Width - StockUiMenuWindow.ScrollbarInset) * s, firstRow.Height * s);
+                float barLeft = placement.X + StockUiMenuWindow.ListClipInset * s, barRight = placement.X + (frame.Width - StockUiMenuWindow.ScrollbarWidth) * s;
                 if (i < menu.PeopleOffset)
                 {
-                    // The search's bar: its title, the count and "more...".
+                    // The search's bar: its own bar, then its title, the count and "more...".
+                    StockUiMenuWindow.DrawShades(renderer, i == selected ? HeaderSelectedBarShades : HeaderIdleBarShades, barLeft, ry, barRight, firstRow.Height * s);
                     var header = menu.Rows[i];
-                    UiColor tint = i == selected ? StockUiMenuWindow.SelectedGlyphTint : HeaderTint;
+                    UiColor tint = i == selected ? SearchHeaderSelectedTint : SearchHeaderTint;
                     renderer.DrawText(font, header.Text, areaX + HeaderTitleX * s, ry + fontY, s, tint);
                     if (header.Value is { Length: > 0 } count) renderer.DrawText(font, count, areaX + HeaderCountX * s, ry + fontY, s, tint);
                     DrawHeaderArrow(renderer, library, areaX + HeaderArrowX * s, ry, firstRow.Height, s, tint);
                     renderer.DrawText(font, "more...", areaX + HeaderMoreX * s, ry + fontY, s, tint);
                     continue;
                 }
+                if (i == selected) StockUiMenuWindow.DrawMapRowBar(renderer, barLeft, ry, barRight, firstRow.Height * s);
                 int p = i - menu.PeopleOffset;
                 if (p >= menu.People.Count) continue;
                 var person = menu.People[p];
@@ -212,7 +236,7 @@ namespace Gordian.App.Graphics
                 }
             }
             renderer.ClearClip();
-            if (menu.CanScroll) StockUiMenuWindow.DrawScrollbar(renderer, placement, frame, first, menu.Rows.Count, menu.VisibleRows);
+            if (menu.CanScroll) StockUiMenuWindow.DrawScrollbar(renderer, library, placement, frame, first, menu.Rows.Count, menu.VisibleRows);
         }
 
         /// <summary>The search bar's "▶", centred on the row, in <paramref name="color"/> (<see cref="HeaderArrowGroup"/>).</summary>

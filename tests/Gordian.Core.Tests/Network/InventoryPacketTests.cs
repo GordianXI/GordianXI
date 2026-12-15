@@ -36,6 +36,41 @@ namespace Gordian.Core.Tests.Network
             Assert.Equal(60, p.GetUsableSize(ContainerId.Wardrobe));
         }
 
+        /// <summary>
+        /// #1200: a Mog Locker usable size of 0 is the server's "no access" (an expired lease, LSB <c>hasMogLockerAccess</c>;
+        /// XiPackets 0x001C); 1 is a locker with access and no slots. Both decode to 0 usable slots, so the state keeps the lock.
+        /// </summary>
+        [Fact]
+        public void S2C_0x01C_ItemMax_LocksTheMogLockerOnAUsableSizeOfZero()
+        {
+            var inventoryState = new InventoryState();
+            var dispatcher = new PacketDispatcher();
+            new InventoryPacketModule(inventoryState, new LocalPlayerState(), (mem, _) => Task.CompletedTask).Register(dispatcher);
+
+            byte[] payload = new byte[68];
+            payload[(int)ContainerId.MogLocker] = 81; // 80 slots, usable 0: no lease
+            payload[(int)ContainerId.Storage] = 1;    // no slots, usable 1: open
+            BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(32 + (int)ContainerId.Storage * 2, 2), 1);
+
+            var p = new S2C_0x01C_ItemMax(payload);
+            Assert.True(p.IsLocked(ContainerId.MogLocker));
+            Assert.False(p.IsLocked(ContainerId.Storage));
+            Assert.Equal(0, p.GetUsableSize(ContainerId.MogLocker));
+            Assert.Equal(0, p.GetUsableSize(ContainerId.Storage));
+
+            dispatcher.Dispatch(new PacketHeader(0x01C, 72, 1), payload);
+            var locker = inventoryState.GetContainer(ContainerId.MogLocker);
+            Assert.True(locker.Locked);
+            Assert.Equal(80, locker.MaxSize);
+            Assert.False(inventoryState.GetContainer(ContainerId.Storage).Locked);
+
+            // The lease renewed: LSB sends the size again with 1 + the slots.
+            BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(32 + (int)ContainerId.MogLocker * 2, 2), 81);
+            dispatcher.Dispatch(new PacketHeader(0x01C, 72, 2), payload);
+            Assert.False(locker.Locked);
+            Assert.Equal(80, locker.UsableSize);
+        }
+
         [Fact]
         public void S2C_0x01D_ItemSame_DecodesSyncState()
         {

@@ -8,6 +8,7 @@ using Gordian.Core.Config;
 using Gordian.Core.Network;
 using Gordian.Core.Network.Packets;
 using Gordian.Core.Resources.Models;
+using Gordian.Core.Resources.Ui;
 using Gordian.Engine.Ui;
 using Gordian.Core.World;
 using Xunit;
@@ -70,6 +71,7 @@ namespace Gordian.Engine.Tests.Actions
         {
             var result = await _actions.ExecuteCommandAsync("/item \"Echo Drops\" <me>");
             Assert.True(result.Success, result.Message);
+            Assert.Equal(string.Empty, result.Message); // the server's "... uses a flask of echo drops." answers it (#1089)
             byte[] p = SentPacket(0x037);
             Assert.Equal(SelfId, BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(4)));
             Assert.Equal(0u, BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(8))); // LandSandBoat rejects a non-zero ItemNum
@@ -78,24 +80,49 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Equal((uint)ContainerId.Inventory, BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(16)));
         }
 
+        /// <summary>
+        /// #1089: retail sends 0x037 for an item on a target it cannot reach (Echo Drops on another player) and the server
+        /// refuses it; the client prints nothing of its own.
+        /// </summary>
         [Fact]
-        public async Task Item_OnTheTarget_AndRefusedWhenTheItemCannotReachIt()
+        public async Task Item_OnTheTarget_SentEvenWhenTheItemCannotReachIt()
         {
             _world.TryGetByServerId(HareId, out var hare); _actions.SetTarget(hare);
-            var refused = await _actions.ExecuteCommandAsync("/item Potion <t>");
-            Assert.Equal(PlayerActionResultKind.Warning, refused.Kind);
-            Assert.Empty(_sent);
-
-            var thrown = await _actions.ExecuteCommandAsync("/item Grenade <t>");
-            Assert.True(thrown.Success, thrown.Message);
+            var result = await _actions.ExecuteCommandAsync("/item Potion <t>");
+            Assert.True(result.Success, result.Message);
+            Assert.Equal(string.Empty, result.Message);
             Assert.Equal(HareId, BinaryPrimitives.ReadUInt32LittleEndian(SentPacket(0x037).AsSpan(4)));
         }
 
+        /// <summary>#1089: an item that cannot be used goes out too ("Unable to use item." is the server's), unless it is worn.</summary>
         [Fact]
-        public async Task Item_UnknownItemSendsNothing()
+        public async Task Item_ThatCannotBeUsed_SentUnlessWorn()
         {
-            var result = await _actions.ExecuteCommandAsync("/item \"Elixir\"");
-            Assert.Equal(PlayerActionResultKind.CommandError, result.Kind); // retail: /item "Fooxyz" (#1064)
+            var sent = await _actions.ExecuteCommandAsync("/item \"Bronze Cap\" <me>");
+            Assert.Equal(string.Empty, sent.Message);
+            Assert.Equal(SelfId, BinaryPrimitives.ReadUInt32LittleEndian(SentPacket(0x037).AsSpan(4)));
+
+            _sent.Clear();
+            _inventory.SetEquip(EquipSlotId.Head, ContainerId.Wardrobe, 7);
+            var worn = await _actions.ExecuteCommandAsync("/item \"Bronze Cap\" <me>");
+            Assert.Equal(PlayerActionResultKind.CommandError, worn.Kind);
+            Assert.Empty(_sent);
+        }
+
+        /// <summary>
+        /// Retail's command error and nothing sent: no such item (<c>/item "Fooxyz"</c>, #1064), no target given even with one
+        /// selected, <c>&lt;t&gt;</c> with nothing targeted, a name no one near has (#1089).
+        /// </summary>
+        [Theory]
+        [InlineData("/item \"Elixir\" <me>", false)]
+        [InlineData("/item \"Echo Drops\"", true)]
+        [InlineData("/item \"Echo Drops\" <t>", false)]
+        [InlineData("/item \"Echo Drops\" Zaccc", true)]
+        public async Task Item_ThatCannotBeSent_IsACommandError(string input, bool targeted)
+        {
+            if (targeted && _world.TryGetByServerId(HareId, out var hare)) _actions.SetTarget(hare);
+            var result = await _actions.ExecuteCommandAsync(input);
+            Assert.Equal(PlayerActionResultKind.CommandError, result.Kind);
             Assert.Empty(_sent);
         }
 
@@ -119,8 +146,28 @@ namespace Gordian.Engine.Tests.Actions
         {
             var result = await _actions.ExecuteCommandAsync("/equip head \"Bronze Cap\"");
             Assert.True(result.Success, result.Message);
+            // Retail's own line, white (#1089); the table is not loaded here, so it is the typed fallback of row 67.
+            Assert.Equal("Equipment changed.", result.Message);
+            Assert.Equal(PlayerActionResultKind.System, result.Kind);
             byte[] p = SentPacket(0x050);
             Assert.Equal((7, (byte)EquipSlotId.Head, (byte)ContainerId.Wardrobe), (p[4], p[5], p[6]));
+        }
+
+        /// <summary>
+        /// #1089: a name with no item that is not worn sends and prints nothing, as retail's: not held at all, or only the
+        /// piece already on, asked for its own slot or another.
+        /// </summary>
+        [Theory]
+        [InlineData("/equip head \"Bronze Cap\"", true)]
+        [InlineData("/equip body \"Bronze Cap\"", true)]
+        [InlineData("/equip head \"Fooxyz\"", false)]
+        public async Task Equip_NoItemThatIsNotWorn_DoesNothing(string input, bool capWorn)
+        {
+            if (capWorn) _inventory.SetEquip(EquipSlotId.Head, ContainerId.Wardrobe, 7);
+            var result = await _actions.ExecuteCommandAsync(input);
+            Assert.True(result.Success);
+            Assert.Equal(string.Empty, result.Message);
+            Assert.Empty(_sent);
         }
 
         [Fact]
@@ -146,15 +193,67 @@ namespace Gordian.Engine.Tests.Actions
             Assert.DoesNotContain(_sent, p => (BinaryPrimitives.ReadUInt16LittleEndian(p) & 0x1FF) == 0x050);
         }
 
-        /// <summary>A slot that is no slot is retail's command error (<c>/equip foo</c>, #1064); an item that does not fit the slot is GordianXI's warning.</summary>
+        /// <summary>
+        /// #1089: with a window open past the main menu, retail refuses <c>/equip</c>, removing a piece too, and sends nothing;
+        /// with the main menu alone it equips.
+        /// </summary>
+        [Fact]
+        public async Task Equip_WithAWindowOpen_IsRefused()
+        {
+            const string StatusList = "statcom2";
+            _actions.Menus.Library = UiResourceLibrary.FromDefinitions(new[] { Menu(StockUiMenuEntries.MainMenu), Menu(StatusList) });
+            _inventory.SetEquip(EquipSlotId.Head, ContainerId.Wardrobe, 7);
+            Assert.True(_actions.Menus.OpenMainMenu());
+            Assert.True(_actions.Menus.Open(StatusList));
+            foreach (string line in new[] { "/equip head \"Bronze Cap\"", "/equip head" })
+            {
+                var refused = await _actions.ExecuteCommandAsync(line);
+                Assert.Equal(PlayerActionResultKind.Warning, refused.Kind);
+                Assert.Equal(PlayerActionService.CloseWindowFirstMessage, refused.Message);
+            }
+            Assert.Empty(_sent);
+
+            _actions.Menus.CloseMenu(_actions.Menus.Top!); // the main menu alone
+            var removed = await _actions.ExecuteCommandAsync("/equip head");
+            Assert.Equal("Equipment removed.", removed.Message);
+            SentPacket(0x050);
+        }
+
+        /// <summary>#1089: an item the job or level cannot wear is retail's refusal too (a Bronze sword on a Monk).</summary>
+        [Fact]
+        public async Task Equip_AnItemTheJobCannotWear_IsRefused()
+        {
+            var job = new byte[92];
+            job[4] = (byte)JobId.Monk;
+            job[68 + (int)JobId.Monk] = 5; // the Bronze Cap is level 7
+            _localPlayer.UpdateFromJobInfo(new S2C_0x01B_JobInfo(job));
+            var result = await _actions.ExecuteCommandAsync("/equip head \"Bronze Cap\"");
+            Assert.Equal(PlayerActionResultKind.Warning, result.Kind);
+            Assert.Equal(PlayerActionService.EquipRefusedMessage, result.Message);
+            Assert.Empty(_sent);
+        }
+
+        private static UiMenuDefinition Menu(string name) => new()
+        {
+            Name = name,
+            Frame = new UiMenuFrame { X = 384, Y = 48, Width = 112, Height = 26 },
+            Buttons = new List<UiMenuButton> { new() { ButtonId = 1, X = 16, Y = 6, Width = 88, Height = 16, NavUp = 1, NavDown = 1, NavLeft = 1, NavRight = 1 } },
+        };
+
+        /// <summary>
+        /// A slot that is no slot is retail's command error (<c>/equip foo</c>, #1064); an item that does not fit the slot is
+        /// retail's "You were unable to change your equipped items." in the error pink (#1089).
+        /// </summary>
         [Theory]
         [InlineData("/equip hat \"Bronze Cap\"", PlayerActionResultKind.CommandError)]
         [InlineData("/equip", PlayerActionResultKind.CommandError)]
         [InlineData("/equip body \"Bronze Cap\"", PlayerActionResultKind.Warning)]
+        [InlineData("/equip head \"Echo Drops\"", PlayerActionResultKind.Warning)]
         public async Task Equip_WrongSlotSendsNothing(string input, PlayerActionResultKind kind)
         {
             var result = await _actions.ExecuteCommandAsync(input);
             Assert.Equal(kind, result.Kind);
+            if (kind == PlayerActionResultKind.Warning) Assert.Equal(PlayerActionService.EquipRefusedMessage, result.Message);
             Assert.Empty(_sent);
         }
     }

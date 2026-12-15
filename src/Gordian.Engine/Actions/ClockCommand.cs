@@ -40,14 +40,15 @@ namespace Gordian.Engine.Actions
 
         /// <summary>
         /// The moon phase's name for its percent and direction (1 waning, 2 waxing). Retail called 60% waning "Last Quarter
-        /// Moon" (2026-12-11, day 17 of LandSandBoat's 84-day cycle). PROVISIONAL, the rest: the community ranges (New 0-10%,
-        /// Waxing Crescent 12-38%, First Quarter 40-55%, Waxing Gibbous 57-88%, Full 90-100%, Waning Gibbous 88-62%, Last
-        /// Quarter 60-45%, Waning Crescent 43-12%), which split the cycle 9/12/7/14 days each way and agree with that capture.
+        /// Moon" (2026-12-11, day 17 of LandSandBoat's 84-day cycle) and 10% waxing "Waxing Crescent" (2026-12-13, #1173).
+        /// PROVISIONAL, the rest: the community ranges (New 10% waning to 7% waxing, Waxing Crescent 10-38%, First Quarter
+        /// 40-55%, Waxing Gibbous 57-88%, Full 90-100%, Waning Gibbous 88-62%, Last Quarter 60-45%, Waning Crescent 43-12%),
+        /// which agree with both captures.
         /// </summary>
         public static string MoonPhaseName(int percent, int direction)
         {
             if (percent >= 90) return "Full Moon";
-            if (percent <= 10) return "New Moon";
+            if (percent < 10 || (percent == 10 && direction != 2)) return "New Moon";
             if (direction == 1) return percent >= 61 ? "Waning Gibbous" : percent >= 44 ? "Last Quarter Moon" : "Waning Crescent";
             return percent >= 56 ? "Waxing Gibbous" : percent >= 39 ? "First Quarter Moon" : "Waxing Crescent";
         }

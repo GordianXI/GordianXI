@@ -1007,7 +1007,11 @@ namespace Gordian.Core.World
         /// </summary>
         public bool HasPlayerMaster { get; set; }
 
-        /// <summary>The raw <c>NameFlags</c> of the last S2C 0x067 / 0x068 for this entity (Campaign, Pankration, Level Sync icon bits); 0 until one arrives.</summary>
+        /// <summary>
+        /// The raw <c>NameFlags</c> of the last S2C 0x067 / 0x068 player sync (mode 2) for this player (Campaign, Pankration,
+        /// Level Sync icon bits); 0 until one arrives, and always 0 for an NPC or Trust, whose mode 3 sync sets bit 2 too
+        /// without being level synced (#1253).
+        /// </summary>
         public uint SyncNameFlags { get; set; }
 
         private int _jumpCount;
@@ -1339,10 +1343,12 @@ namespace Gordian.Core.World
             !IsHidden && !IsInvisible && !IsSleeping && !IsTargetOff && !IsAutoTargetOnly && !IsDeadBattleEntity;
 
         /// <summary>
-        /// Whether a message names the entity with "the": a monster without NamedFlag (<see cref="HasProperName"/>).
+        /// Whether a message names the entity with "the": a monster or a player's pet without NamedFlag
+        /// (<see cref="HasProperName"/>). A charmed monster keeps its "the" ("The Savanna Rarab is now under Bevel's
+        /// control."), while LandSandBoat gives avatars, named jug pets, wyverns and automatons the flag (#1252).
         /// PROVISIONAL: retail's rule for NPCs is not checked, so NPCs take none.
         /// </summary>
-        public bool TakesArticle => Type == EntityType.Monster && !HasProperName;
+        public bool TakesArticle => Type is EntityType.Monster or EntityType.Pet && !HasProperName;
 
         private volatile bool _isInEvent;
 

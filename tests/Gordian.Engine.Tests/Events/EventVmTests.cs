@@ -48,6 +48,10 @@ namespace Gordian.Engine.Tests.Events
 
         public int Closed { get; private set; }
 
+        /// <summary>The event's strings (S2C 0x033 / 0x05D) opcode 0xB4 sub 0x01 copies.</summary>
+        public string[] EventStrings { get; set; } = Array.Empty<string>();
+        public string? GetEventString(int index) => index >= 0 && index < EventStrings.Length ? EventStrings[index] : null;
+
         /// <summary>The digit counts the VM opened the number input window with (opcode 0x71).</summary>
         public List<int> NumberInputs { get; } = new();
         /// <summary>The number the window answers with (0 = cancelled).</summary>

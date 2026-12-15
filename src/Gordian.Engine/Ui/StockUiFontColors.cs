@@ -254,7 +254,8 @@ namespace Gordian.Engine.Ui
             // /echo and /recast: pale yellow, the timestamps' colour (#362). No Font Colors row has it, so it is fixed. Retail
             // draws "/echo" lines (255, 255, 223-246) over a log backdrop of B 57-72, (255, 255, 166) of its own, a little
             // above the Basic system messages row's 160 measured beside it (local LSB 2026-12-11, #849). Shop and guild
-            // purchases and sales take it too: (255, 255, 225-228) over the log in retail, local LSB 2026-12-10 (#1016).
+            // purchases and sales take it too: (255, 255, 225-228) over the log in retail, local LSB 2026-12-10 (#1016), and
+            // /clock's lines: (255, 255, 213-247), local LSB 2026-12-13 (#1173).
             ChatLogChannel.Echo => EchoColor,
             ChatLogChannel.Error => new UiColor(0x80, 0x31, 0x42, 0x80),
             _ => new UiColor(0x80, 0x80, 0x80, 0x80),

@@ -228,8 +228,9 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// Confirm on an action list's row: a refused one posts why (<see cref="ActionRefusal"/>), a trait does nothing;
-        /// otherwise the action service opens the sub-target cursor and the menus step aside until it ends.
+        /// Confirm on an action list's row: a refused one posts why (<see cref="RowRefusal"/>), a trait does nothing, a
+        /// mount is called and closes the Mount list; otherwise the action service opens the sub-target cursor and the menus
+        /// step aside until it ends.
         /// </summary>
         private void ActivateActionRow(StockUiOpenMenu list)
         {
@@ -245,7 +246,7 @@ namespace Gordian.Engine.Ui
                 OpenActionList(StockUiActionList.PetAbilities, row.OpensPetList, list);
                 return;
             }
-            if (ActionRefusal(row, Stopwatch.GetTimestamp()) is { } refusal)
+            if (RowRefusal(row, Stopwatch.GetTimestamp()) is { } refusal)
             {
                 GordianLog.Info(LogCategories.Ui, $"{row.Name} refused in the list: {refusal.Message}");
                 (refusal.Channel switch
@@ -256,8 +257,21 @@ namespace Gordian.Engine.Ui
                 })?.Invoke(refusal.Message);
                 return;
             }
-            _ = RequestActionAsync(new StockUiActionRequest(row.Type, row.Id, row.Name, row.TargetFlags, list.ActionTarget));
+            // A mount that goes out closes the Mount list, back on the window it was opened from with Mount still selected; a
+            // refused one (already mounted) leaves it open (retail on local LSB, 2026-12-13 and 2026-12-14, #1249).
+            _ = RequestActionAsync(new StockUiActionRequest(row.Type, row.Id, row.Name, row.TargetFlags, list.ActionTarget),
+                row.Type == StockUiActionType.Mount ? list : null);
         }
+
+        /// <summary>
+        /// <see cref="ActionRefusal"/> with the character's state: a mount while riding one is refused first with retail's
+        /// "You cannot use that command while mounted." in red, nothing sent and the list left open, even while the mount
+        /// recast runs (retail on local LSB, 2026-12-14; the maintainer's review of #1249).
+        /// </summary>
+        private (string Message, ChatLogChannel Channel)? RowRefusal(in StockUiActionRow row, long now) =>
+            row.Type == StockUiActionType.Mount && Mounted?.Invoke() == true
+                ? (PlayerActionService.MountedRefusalMessage, ChatLogChannel.Error)
+                : ActionRefusal(row, now);
 
         /// <summary>
         /// Why the list refuses Confirm on an action row at <paramref name="now"/>, and the log channel its line goes to; null when
@@ -300,7 +314,8 @@ namespace Gordian.Engine.Ui
             return null;
         }
 
-        private async Task RequestActionAsync(StockUiActionRequest request)
+        /// <summary>Runs an action chosen in a list; <paramref name="closeOnSuccess"/> closes when the action went out.</summary>
+        private async Task RequestActionAsync(StockUiActionRequest request, StockUiOpenMenu? closeOnSuccess = null)
         {
             var run = ActionRequested;
             if (run == null)
@@ -315,6 +330,7 @@ namespace Gordian.Engine.Ui
                 {
                     NoticePosted?.Invoke(result.Message);
                 }
+                if (result.Success && closeOnSuccess != null) CloseMenu(closeOnSuccess);
             }
             catch (Exception ex)
             {

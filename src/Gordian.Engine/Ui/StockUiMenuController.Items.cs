@@ -104,13 +104,14 @@ namespace Gordian.Engine.Ui
         /// pointer, and on the list no slot box or highlight bar either (retail on local LSB, 2026-12-11, #1090). The
         /// Equipment window's list under its storage choice shows none either (#1091, same day), nor do the synthesis material
         /// list under its "No. of Items", that count prompt, and the History grid while the History list has the cursor
-        /// (retail on local LSB, 2026-12-12, #1156).
+        /// (retail on local LSB, 2026-12-12, #1156). The synthesis grid shows none under its material list or count prompt
+        /// either: only the slot's orange marks it (retail on local LSB, 2026-12-14, #1255).
         /// </summary>
         public bool HidesItemCursor =>
             ((ItemListKind == StockUiItemListKind.Items || (IsItemOptions || ItemAction != null) && Parent is { ItemListKind: StockUiItemListKind.Items }
-                    || ItemListKind == StockUiItemListKind.Equipment && EquipSetNumber == 0)
+                    || ItemListKind == StockUiItemListKind.Equipment && EquipSetNumber == 0 || IsSynthesisGrid)
                 && ItemOwner is { } owner && !ReferenceEquals(owner.Top, this))
-            || (ItemListKind == StockUiItemListKind.SynthesisMaterials && ShowsQuantity) || SynthesisPickRow != null || ShowsHistoryList;
+            || (ItemListKind == StockUiItemListKind.SynthesisMaterials && ShowsQuantity) || SynthesisPickRow != null;
 
         /// <summary>A History grid with the History list beside it taking the cursor.</summary>
         private bool ShowsHistoryList => IsSynthesisHistory && ItemOwner?.HasChild(this, m => m.ItemListKind == StockUiItemListKind.SynthesisHistory) == true;
@@ -187,10 +188,11 @@ namespace Gordian.Engine.Ui
             }
             if (IsSynthesisGrid)
             {
-                // A slot's material, or (History, on OK / Cancel) the recipe's result.
+                // A slot's material. OK and Cancel describe nothing, a chosen History recipe's too: retail empties the item info
+                // under the grid once a recipe is chosen (local LSB, 2026-12-12, #1255).
                 return button is >= 1 and <= StockUiSynthesis.SlotCount && SynthesisSlots[button - 1] is { } s
                     ? new(s.ItemId, DescribedOrigin.Own, ContainerId.Inventory, s.InventorySlot)
-                    : IsSynthesisHistory && SynthesisRecipe is { } recipe ? new(recipe.ResultItemId) : default;
+                    : default;
             }
             if (IsTradeWindow)
             {
@@ -703,6 +705,13 @@ namespace Gordian.Engine.Ui
                 _ => OrderedRows(menu.ItemContainer),
             };
             if (menu.ItemListKind == StockUiItemListKind.RecycleBin) menu.CompanionRows = OrderedRows(ContainerId.Inventory);
+            // A Mog Locker with no access shows its items greyed (retail on local LSB, 2026-12-14, #1200).
+            if (menu.ItemListKind == StockUiItemListKind.Storage && IsLockedLocker(menu.StorageContainer))
+            {
+                var greyed = new List<StockUiItemRow>(rows.Count);
+                foreach (var row in rows) greyed.Add(row with { Greyed = true });
+                rows = greyed;
+            }
             if (menu.ItemListKind == StockUiItemListKind.Storage && menu.StoragePartner is { } partner)
             {
                 // A Mog Wardrobe takes equipment only: the inventory's other items are greyed (round 2).
@@ -976,8 +985,10 @@ namespace Gordian.Engine.Ui
                 // View House (#23): "Move an item to your inventory." / "... to your Mog Wardrobe." where it can be, else the
                 // storage's own line ("View content of Mog Safe ..."). With no item under the cursor (an empty Mog Safe or
                 // inventory) retail shows the title and count alone (local LSB, 2026-12-12, #1150).
+                // A locked Mog Locker shows no help line at all (#1200).
                 else if (menu.ItemListKind == StockUiItemListKind.Storage)
-                    help = !CanMoveFromStorage(menu.StorageContainer) ? menu.Parent?.SelectedButton?.HelpTextId ?? -1
+                    help = IsLockedLocker(menu.StorageContainer) ? -1
+                        : !CanMoveFromStorage(menu.StorageContainer) ? menu.Parent?.SelectedButton?.HelpTextId ?? -1
                         : menu.SelectedItemRow == null ? -1
                         : menu.StorageInventorySide ? StockUiViewHouse.HelpMoveTo(menu.StorageContainer) : StockUiViewHouse.HelpMoveToInventory;
                 else if (menu.SelectedButton is { HelpTextId: >= 0 } button) help = button.HelpTextId;
@@ -1003,7 +1014,7 @@ namespace Gordian.Engine.Ui
             }
             var library = _library;
             if (top is not { ItemListKind: StockUiItemListKind.Items or StockUiItemListKind.Storage, IsManualSort: false } || library == null
-                || !library.TryGetMenu(OptionsMenuOf(top), out var definition)) return false;
+                || !HasStorageOptions(top) || !library.TryGetMenu(OptionsMenuOf(top), out var definition)) return false;
             var options = new StockUiOpenMenu(definition, top, Array.Empty<string>(), null) { IsItemOptions = true, ItemOwner = this };
             // The Items options open where their cursor last was (retail, #1090).
             options.SelectedButtonId = top.ItemListKind == StockUiItemListKind.Items ? _lastItemOptionsButton : StockUiItems.AutoSortButton;
@@ -1100,18 +1111,12 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Use: as <see cref="UseItem"/>. Drop: the yes/no prompt for the whole stack, with no count box (the maintainer on
-        /// the official retail server, round 5 of the 2026-11-03 test).
+        /// the official retail server, round 5 of the 2026-11-03 test). A greyed Use or Drop does nothing and prints nothing
+        /// (retail on local LSB, 2026-12-13, #1089: Use on a Pebble, Drop on a worn Bronze cap).
         /// </summary>
         private void ActivateItemAction(StockUiOpenMenu menu, UiMenuButton button, StockUiItemRow row)
         {
-            var record = StockUiShop.Lookup(ItemLookup, row.ItemId);
-            if (menu.IsGreyed(button.ButtonId))
-            {
-                NoticePosted?.Invoke(button.ButtonId == StockUiItems.UseButton
-                    ? $"{record.Name} cannot be used."
-                    : row.Equipped ? $"{record.Name} is equipped and cannot be dropped." : $"{record.Name} cannot be dropped.");
-                return;
-            }
+            if (menu.IsGreyed(button.ButtonId)) return;
             if (button.ButtonId == StockUiItems.UseButton)
             {
                 UseItem(row, (menu.Parent ?? menu).ItemTarget, menu.Parent ?? menu);
@@ -1140,11 +1145,7 @@ namespace Gordian.Engine.Ui
                 OpenSynthesisGrid(list, row);
                 return;
             }
-            if (!StockUiItems.IsUsable(known, row.Equipped))
-            {
-                NoticePosted?.Invoke($"{record.Name} cannot be used.");
-                return;
-            }
+            if (!StockUiItems.IsUsable(known, row.Equipped)) return; // retail prints nothing (#1089)
             CloseItemAction(list);
             if (ItemSubTarget is { } subTarget)
             {

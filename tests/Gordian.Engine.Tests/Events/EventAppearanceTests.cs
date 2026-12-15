@@ -307,10 +307,14 @@ namespace Gordian.Engine.Tests.Events
             // B6 0B ; B6 0A ; B6 0F ; wait 30 ; 00: the stand-in arrives after its script has run the three.
             var code = StandInDress().Concat(new byte[] { 0xB6, 0x0F }).Concat(Ref(5)).Concat(new byte[] { 0x1C }).Concat(Ref(6))
                 .Concat(new byte[] { 0x00 }).ToArray();
-            var (controller, parser) = Attached(Script((StandIn, StandInReferences.Concat(new uint[] { 87, 30 }).ToArray(), code)));
-            parser.Progression.StartEvent(StandIn, 0x60, 0, 155, 0);
-            // The controller waits up to EntityWaitSeconds for the missing stand-in, then starts without it.
-            for (int i = 0; i < 600 && !controller.IsActive; i++) controller.Tick(Frame);
+            // The start waits for every NPC whose block carries the event (#1037), so a late participant is one whose block
+            // runs it as the 0xFFFE catch-all; Jourdenaux carries it and holds it open for 60 frames.
+            var script = EventDatBuilder.Build(
+                (Jourdenaux, new ushort[] { 155 }, new ushort[] { 0 }, new uint[] { 60 }, new byte[] { 0x1C, 0x00, 0x80, 0x00 }),
+                (StandIn, new ushort[] { 0xFFFE }, new ushort[] { 0 }, StandInReferences.Concat(new uint[] { 87, 30 }).ToArray(), code));
+            var (controller, parser) = Attached(script);
+            Add(parser, Jourdenaux, EntityType.Npc);
+            parser.Progression.StartEvent(Jourdenaux, 0x5E, 0, 155, 0);
             for (int i = 0; i < 5; i++) controller.Tick(Frame);
             Assert.True(controller.IsActive);
 

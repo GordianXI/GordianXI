@@ -1,6 +1,7 @@
 // src/Gordian.Engine/Ui/StockUiCombatLog.cs
 using System.Collections.Generic;
 using Gordian.Core.Network.Packets;
+using Gordian.Core.Resources.Ui;
 
 namespace Gordian.Engine.Ui
 {
@@ -38,6 +39,12 @@ namespace Gordian.Engine.Ui
         /// PROVISIONAL for a monster's kill: only your own and a party member's were compared with retail.
         /// </summary>
         Defeat,
+        /// <summary>
+        /// "X falls to the ground." (battle message 20, a KO): your own in the error pink (the fixed colour of code
+        /// <c>1F 7B</c>), anyone else's white (#1218). PROVISIONAL for a monster's, pet's or Trust's KO: only characters were
+        /// compared with retail.
+        /// </summary>
+        KnockedOut,
     }
 
     /// <summary>
@@ -55,6 +62,9 @@ namespace Gordian.Engine.Ui
     {
         /// <summary>Battle message 6, "X defeats Y." (LandSandBoat <c>MsgBasic::DefeatsTarget</c>).</summary>
         public const ushort DefeatMessageId = 6;
+
+        /// <summary>Battle message 20, "X falls to the ground.": a KO (LandSandBoat sends it to the KO'd character and those around).</summary>
+        public const ushort KnockedOutMessageId = 20;
 
         /// <summary>Battle message 249, "The X's strength is impossible to gauge!": a check of a notorious monster.</summary>
         public const ushort CheckImpossibleMessageId = 249;
@@ -87,6 +97,7 @@ namespace Gordian.Engine.Ui
             Add(CombatLogEffect.Experience, 8, 9, 11, 50, 253, 371, 372);
             Add(CombatLogEffect.Check, 170, 171, 172, 173, 174, 175, 176, 177, 178, CheckImpossibleMessageId);
             Add(CombatLogEffect.Defeat, DefeatMessageId);
+            Add(CombatLogEffect.KnockedOut, KnockedOutMessageId);
             return d;
         }
 
@@ -112,7 +123,7 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// The Font Colors row for an effect on yourself or on someone else (for a defeat, whether you are the one who
-        /// defeats); null for check and ability lines (white).
+        /// defeats); null for check, ability and KO lines (white, or a KO's fixed pink: <see cref="TintOf"/>).
         /// </summary>
         public static StockUiFontColorId? FontColorOf(CombatLogEffect effect, bool self) => effect switch
         {
@@ -124,7 +135,7 @@ namespace Gordian.Engine.Ui
             CombatLogEffect.Evade => self ? StockUiFontColorId.SelfMiss : StockUiFontColorId.OthersMiss,
             CombatLogEffect.CallForHelp => StockUiFontColorId.CallForHelp,
             CombatLogEffect.SkillUp or CombatLogEffect.Experience => StockUiFontColorId.BasicSystem,
-            CombatLogEffect.Check or CombatLogEffect.Ability => null,
+            CombatLogEffect.Check or CombatLogEffect.Ability or CombatLogEffect.KnockedOut => null,
             // Retail on local LSB (2026-12-10, #1016, default Font Colors, a party of two): your own kill is the standard
             // battle yellow, a party member's paler, (255, 255, 210) against (255, 255, 120) over the same log. With the
             // backdrop added (#849), that is the Effects others resist row's (255, 255, 128), not Basic system's 160.
@@ -132,6 +143,16 @@ namespace Gordian.Engine.Ui
             // Casting starts and every other battle message: the Standard battle messages row (its sample is a cast).
             _ => StockUiFontColorId.StandardBattle,
         };
+
+        /// <summary>
+        /// A colour of its own for an effect on yourself or on someone else, or null for the Font Colors row's. Your own KO is
+        /// the error pink: retail on local LSB (2026-12-14, #1218, default Font Colors, Southern San d'Oria) drew "Tally
+        /// falls to the ground." on Tally's client at (208+, 75, 88) with the backdrop taken off, green below blue as in the
+        /// <c>1F 7B</c> pink, which no default row has (HP/MP you lose is (255, 128, 128)); another character's KO white.
+        /// PROVISIONAL: that the pink is fixed, not a row's, is read from its hue at the default Font Colors only.
+        /// </summary>
+        public static UiColor? TintOf(CombatLogEffect effect, bool self) =>
+            effect == CombatLogEffect.KnockedOut && self ? StockUiTextColors.ForCode(StandardMessages.ErrorPinkCode) : null;
 
         /// <summary>The Log page type for an effect on yourself or on someone else.</summary>
         public static ChatLogType TypeOf(CombatLogEffect effect, bool self) => effect switch
@@ -189,7 +210,7 @@ namespace Gordian.Engine.Ui
             var effect = EffectOf(messageId);
             uint subject = effect == CombatLogEffect.Defeat ? actorId : targetId;
             bool self = localPlayerId != 0 && subject == localPlayerId;
-            return new ChatLogLine(ChatLogChannel.Combat, text, timestamp, FontColorOf(effect, self), TypeOf(effect, self));
+            return new ChatLogLine(ChatLogChannel.Combat, text, timestamp, FontColorOf(effect, self), TypeOf(effect, self)) { Tint = TintOf(effect, self) };
         }
     }
 }

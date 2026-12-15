@@ -78,6 +78,12 @@ namespace Gordian.Engine.Ui
         public static bool MovableAnywhere(ContainerId container) =>
             container is ContainerId.MogSatchel or ContainerId.MogSack or ContainerId.MogCase || IsWardrobe(container);
 
+        /// <summary>
+        /// What retail prints in the error colour when a Mog Locker the server gives no access opens (S2C 0x01C usable size 0;
+        /// retail on local LSB, 2026-12-12 and 2026-12-14, #1200).
+        /// </summary>
+        public const string LockerNoAccessMessage = "You do not currently have access to a Mog Locker.";
+
         /// <summary>Whether a storage is one of the Mog Wardrobes, which take equipment only.</summary>
         public static bool IsWardrobe(ContainerId container) =>
             container == ContainerId.Wardrobe || container is >= ContainerId.Wardrobe2 and <= ContainerId.Wardrobe8;
@@ -133,8 +139,23 @@ namespace Gordian.Engine.Ui
         /// <summary>Whether the character is in its Mog House (S2C 0x00A); set by the session.</summary>
         public Func<bool>? InMogHouse { get; set; }
 
-        /// <summary>Whether a storage's items can be moved to the inventory here.</summary>
-        public bool CanMoveFromStorage(ContainerId container) => StockUiViewHouse.MovableAnywhere(container) || InMogHouse?.Invoke() == true;
+        /// <summary>Whether a storage's items can be moved to the inventory here: never from a Mog Locker the server locked.</summary>
+        public bool CanMoveFromStorage(ContainerId container) =>
+            !IsLockedLocker(container) && (StockUiViewHouse.MovableAnywhere(container) || InMogHouse?.Invoke() == true);
+
+        /// <summary>
+        /// Whether a storage is the Mog Locker with no access (an expired lease; S2C 0x01C usable size 0). Retail still opens it, even
+        /// in the Mog House: its list alone with the items greyed, no help line, and <see cref="StockUiViewHouse.LockerNoAccessMessage"/>
+        /// (XiPackets 0x001C; retail on local LSB, 2026-12-14, #1200).
+        /// </summary>
+        private bool IsLockedLocker(ContainerId container) => container == ContainerId.MogLocker && Inventory?.GetContainer(container).Locked == true;
+
+        /// <summary>
+        /// Whether a list has its storage options (<c>itmsortw</c>) beside it: every storage list but a locked Mog Locker's, which
+        /// retail shows without them (local LSB, 2026-12-14, #1200). True for any other list.
+        /// </summary>
+        public bool HasStorageOptions(StockUiOpenMenu list) =>
+            list.ItemListKind != StockUiItemListKind.Storage || !IsLockedLocker(list.StorageContainer);
 
         /// <summary>Opens the View House list over the main menu, the storages the server has not given greyed. Call under the lock.</summary>
         private StockUiOpenMenu? OpenViewHouse(StockUiOpenMenu from)
@@ -144,6 +165,8 @@ namespace Gordian.Engine.Ui
             var greyed = new HashSet<int>();
             foreach (var (button, container) in StockUiViewHouse.Storages)
             {
+                // The Mog Locker is never greyed: retail opens it with no slots or no lease ("Locker 0/0", #1200; XiPackets 0x001C).
+                if (container == ContainerId.MogLocker) continue;
                 if (!StockUiItems.IsAvailable(Inventory, container) || (container == ContainerId.MogSafe2 && Safe2Locked)) greyed.Add(button);
             }
             menu.SetGreyed(greyed.Count > 0 ? greyed : null);
@@ -170,6 +193,7 @@ namespace Gordian.Engine.Ui
                 menu.SelectedButtonId = 1;
                 PushOpen(menu);
             }
+            if (IsLockedLocker(container)) ErrorPosted?.Invoke(StockUiViewHouse.LockerNoAccessMessage);
             Changed?.Invoke();
             return menu;
         }
@@ -178,10 +202,12 @@ namespace Gordian.Engine.Ui
         /// Confirm on a View House item: C2S 0x029 moves it to the other list's first free slot (the storage's item to the
         /// inventory, the inventory's to the storage), a stack after the quantity prompt asks how many. A full destination
         /// prints the error, a storage that can only be viewed here says so, a greyed row says why, and a worn item stays
-        /// (LandSandBoat refuses to move equipped items).
+        /// (LandSandBoat refuses to move equipped items). A locked Mog Locker's items do nothing.
         /// </summary>
         private void MoveFromStorage(StockUiOpenMenu list, StockUiItemRow row)
         {
+            // A locked Mog Locker's greyed items: retail does nothing on Confirm (local LSB, 2026-12-14, #1200).
+            if (IsLockedLocker(list.StorageContainer)) return;
             if (row.Greyed)
             {
                 NoticePosted?.Invoke(row.GreyedReason ?? $"{row.Name} cannot be moved.");

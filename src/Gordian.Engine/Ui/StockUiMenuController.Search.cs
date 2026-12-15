@@ -28,6 +28,13 @@ namespace Gordian.Engine.Ui
         /// <summary>A search list over the chat (Search by Area, a region's zones, the Unities); None for other lists.</summary>
         public StockUiSearchList SearchList { get; init; }
 
+        /// <summary>
+        /// Whether this window leaves its pointer out while a window opened over it has the cursor: the main menu under the
+        /// Linkshell window and the Search menu under its lists and results keep their selected row orange but show no
+        /// pointer (retail client on local LSB, 2026-12-14, #1260).
+        /// </summary>
+        public bool HidesPointerUnderChild => PageRing.Count > 0 || Name.Equals(StockUiSearch.SearchMenu, StringComparison.OrdinalIgnoreCase);
+
         /// <summary>Search by Level's range (<c>scchar</c>), drawn in its two fields.</summary>
         public byte LevelMin { get; internal set; }
         public byte LevelMax { get; internal set; }
@@ -250,7 +257,8 @@ namespace Gordian.Engine.Ui
         /// <summary>
         /// Search by Area (image-45): the list over the chat, "Current Area (Area)", "Current Region (Region)", "All Areas
         /// (World)", then each region the character has been to with the number of its zones visited (#1147: retail with
-        /// Southern San d'Oria and Port Bastok visited lists "San d'Oria [1]", "Bastok [1]" and nothing more). Call under the lock.
+        /// Southern San d'Oria and Port Bastok visited lists "San d'Oria [1]", "Bastok [1]" and nothing more), in
+        /// <see cref="SearchAreas"/>' order and grouping (#1260). Call under the lock.
         /// </summary>
         private void OpenAreaList(StockUiOpenMenu from, IStockUiSocial social)
         {
@@ -263,9 +271,9 @@ namespace Gordian.Engine.Ui
             {
                 new(1, "Current Area", false, Value: "(Area)"), new(2, "Current Region", false, Value: "(Region)"), new(3, "All Areas", false, Value: "(World)"),
             };
-            foreach (int region in ZoneRegions.Regions)
+            foreach (int region in SearchAreas.Regions)
             {
-                int zones = ZoneRegions.ZonesIn(region).Count(social.HasVisitedZone);
+                int zones = SearchAreas.ZonesIn(region).Count(social.HasVisitedZone);
                 if (zones == 0) continue;
                 entries.Add(new StockUiMapListEntry(StockUiMapListLevel.Area, region, 0, 0));
                 rows.Add(new StockUiListRow(rows.Count + 1, RegionName?.Invoke(region) ?? string.Empty, false, Value: "[" + zones.ToString(CultureInfo.InvariantCulture) + "]"));
@@ -333,9 +341,9 @@ namespace Gordian.Engine.Ui
                     Search(list, new SearchQuery { AllAreas = true });
                     return;
                 case CurrentRegionRow:
-                    int region = ZoneRegions.RegionOf(social.CurrentZone);
+                    int region = SearchAreas.RegionOf(social.CurrentZone);
                     var query = new SearchQuery();
-                    foreach (int zone in ZoneRegions.ZonesIn(region).Take(SearchRequestBuilder.MaxAreas)) query.Areas.Add((ushort)zone);
+                    foreach (int zone in SearchAreas.ZonesIn(region).Take(SearchRequestBuilder.MaxAreas)) query.Areas.Add((ushort)zone);
                     if (query.Areas.Count == 0) query.AllAreas = true;
                     Search(list, query);
                     return;
@@ -344,7 +352,7 @@ namespace Gordian.Engine.Ui
             {
                 var rows = new List<StockUiListRow>();
                 var entries = new List<StockUiMapListEntry>();
-                foreach (int zone in ZoneRegions.ZonesIn(entry.Region).Where(social.HasVisitedZone))
+                foreach (int zone in SearchAreas.ZonesIn(entry.Region).Where(social.HasVisitedZone))
                 {
                     entries.Add(new StockUiMapListEntry(StockUiMapListLevel.Zone, entry.Region, zone, 0));
                     string? compact = ZoneCompactName?.Invoke(zone);

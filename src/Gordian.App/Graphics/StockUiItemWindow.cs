@@ -18,7 +18,7 @@ namespace Gordian.App.Graphics
     /// (peak (255, 255, 220)); the scrollbar at the right;</item>
     /// <item>the help bar at the top of the screen (<c>titlewin</c> "Items" with the fraction "29/30" after it, <c>helpwind</c>
     /// the help of the window taking input), as the check window's;</item>
-    /// <item>the description window: at the bottom left (on Window 1's top edge, or the screen's bottom while the log is
+    /// <item>the description window: at the bottom left (on the log's top edge, or the screen's bottom while the log is
     /// hidden) while the list or Use / Drop takes input (retail, #1090), beside the count box at the bottom while a count
     /// is chosen; under the grid at x 130 in the Equipment window; under a storage's list and the inventory beside it, the
     /// empty box on an empty slot (#1150), but at the bottom left for a storage only viewed (its list alone);</item>
@@ -76,8 +76,12 @@ namespace Gordian.App.Graphics
         /// <summary>A set slot list's description: under the set's grid at x 16 (image-13).</summary>
         private const float EquipSetDescriptionX = 16;
 
-        /// <summary>A material already in the synthesis grid (the video, 2026-10-16: the seashells' name turned red; PROVISIONAL shade).</summary>
-        private static readonly UiColor SynthesisPlacedTint = new(0x80, 0x34, 0x34, 0x80);
+        /// <summary>
+        /// A material already in the synthesis grid: salmon, sampled peak (255, 161, 108) on the retail client on local LSB
+        /// (2026-12-14, #1255; the sample includes the window's backdrop, #849), scaled from GordianXI's own render of the old
+        /// red tint (0x80, 0x34, 0x34), which peaked at (255, 104, 104) on the same row.
+        /// </summary>
+        private static readonly UiColor SynthesisPlacedTint = new(0x80, 0x50, 0x36, 0x80);
 
         /// <summary>
         /// A stack already in a trade slot (#913): orange, sampled peak (255, 180, 123) on the retail client on local LSB
@@ -199,8 +203,8 @@ namespace Gordian.App.Graphics
                 // ready, light blue in both (round 3 of the 2026-11-22 test).
                 bool commandList = menu.ItemListKind == StockUiItemListKind.Usable;
                 bool grey = row.Greyed || (commandList && row.IsGreyedAt(now));
-                // A stack in a trade slot is orange though Confirm refuses it; in the synthesis grid, red unless greyed, under the
-                // cursor too (retail on local LSB, 2026-12-12, #1156).
+                // A stack in a trade slot is orange though Confirm refuses it; in the synthesis grid, salmon unless greyed, under
+                // the cursor too (retail on local LSB, 2026-12-12, #1156).
                 bool selectedTint = i == selected && row.PlacedIn != StockUiRowPlacedIn.SynthesisGrid;
                 UiColor? tint = i == picked ? PickedTint : selectedTint ? SelectedRowTint : row.PlacedIn == StockUiRowPlacedIn.TradeSlot ? TradePlacedTint
                     : grey ? GreyTint : row.PlacedIn == StockUiRowPlacedIn.SynthesisGrid ? SynthesisPlacedTint
@@ -220,7 +224,7 @@ namespace Gordian.App.Graphics
                     row.ShowsCount ? (int)row.Count : null, iconTint: iconTint, logFont: logFont);
             }
             renderer.ClearClip();
-            if (rows.Count > visible) StockUiMenuWindow.DrawScrollbar(renderer, placement, frame, first, rows.Count, visible);
+            if (rows.Count > visible) StockUiMenuWindow.DrawScrollbar(renderer, library, placement, frame, first, rows.Count, visible);
         }
 
         /// <summary>
@@ -490,7 +494,7 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// The described item's page in the item info window (<see cref="StockUiItemInfoWindow"/>) at layout x
-        /// <paramref name="layoutX"/>: at <paramref name="top"/> (screen px) when given, else with its bottom on Window 1's top
+        /// <paramref name="layoutX"/>: at <paramref name="top"/> (screen px) when given, else with its bottom on the log's top
         /// edge or the screen's bottom (<see cref="StockUiWindowPlacement.TopOnLog"/>). <paramref name="emptyWhenNone"/> draws
         /// the empty window off an item.
         /// </summary>

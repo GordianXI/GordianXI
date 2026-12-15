@@ -156,7 +156,10 @@ namespace Gordian.Engine.Tests.Actions
         [Fact]
         public async Task ActionsGivenAnIdAndIndex_NameTheTarget()
         {
-            Assert.Equal("Fired ranged attack at Forest_Hare.", (await _service.ShootAsync(HareId, HareIndex)).Message);
+            Assert.Equal(string.Empty, (await _service.ShootAsync(HareId, HareIndex)).Message); // retail prints only the server's lines (#1262)
+            Assert.Equal((HareId, HareIndex), (LastAction().Target, LastAction().Index));
+            Assert.Equal(string.Empty, (await _service.MonsterSkillAsync(5, HareId, HareIndex)).Message); // #1262
+            Assert.Equal(string.Empty, (await _service.CancelBuffAsync(33)).Message); // the server's "wears off" answers it (#1262)
             Assert.Equal(string.Empty, (await _service.CheckAsync(HareId, HareIndex)).Message); // retail prints only the result (#1015)
             Assert.Equal(string.Empty, (await _service.AssistAsync(FriendId, FriendIndex)).Message); // retail prints nothing (#1063)
             Assert.Equal(string.Empty, (await _service.AssistAsync()).Message); // nothing targeted: nothing either

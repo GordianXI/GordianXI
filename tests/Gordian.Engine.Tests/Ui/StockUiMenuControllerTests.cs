@@ -361,14 +361,41 @@ namespace Gordian.Engine.Tests.Ui
             Assert.True(modes.IsGreyed(StockUiMenuEntries.ChatModeUnityButton));
             Assert.Equal(StockUiMenuController.NoUnityText, modes.SideTexts[StockUiMenuEntries.ChatModeUnityButton].Text);
             Assert.Equal(StockUiMenuController.NoUnityTint, modes.SideTexts[StockUiMenuEntries.ChatModeUnityButton].Tint); // red (#1066)
-            Assert.Null(modes.SideTexts[StockUiMenuEntries.ChatModeLinkshell2Button].Tint); // white
+            Assert.Equal(StockUiMenuController.NoLinkshellTint, modes.SideTexts[StockUiMenuEntries.ChatModeLinkshell2Button].Tint); // white
             Assert.Equal(StockUiMenuController.TellNameTint, modes.SideTexts[StockUiMenuEntries.ChatModeTellButton].Tint); // pale gold
+            Assert.All(modes.SideTexts.Values, t => Assert.True(t.Added)); // no outline, as retail's (#1173)
 
             menus.Move(InputAction.MenuDown);
             menus.Move(InputAction.MenuDown); // Party
             menus.Activate();
             Assert.Equal(ChatInputMode.Party, picked);
             Assert.False(menus.IsOpen);
+        }
+
+        [Fact]
+        public void CommandMenu_ChatModes_ShowTheWornShellAndTheUnityLeader()
+        {
+            // #1267, retail on local LSB 2026-12-14: a pearlsack of "Chatmodes" in slot 2 and Maat's Unity.
+            var social = new StockUiPartyActionsTests.FakeSocial();
+            social.Linkshells.Add(new StockUiLinkshellItem("Chatmodes", StockUiLinkshellKind.Pearlsack, 0, 1, 3, 2, 0x00F));
+            var menus = Controller();
+            menus.Social = social;
+            menus.HasLinkshell = slot => slot == 2;
+            menus.UnityLeader = () => 5;
+            menus.MenuStringText = id => id == StockUiProgression.FirstUnityName + 4 ? "Maat" : null;
+            menus.OpenCommandMenu(Target(StockUiTargetKind.Self));
+            menus.Move(InputAction.MenuRight); // Chat ▶
+            var modes = menus.Top!;
+
+            Assert.True(modes.IsGreyed(StockUiMenuEntries.ChatModeLinkshellButton));
+            Assert.Equal(StockUiMenuController.NoLinkshellText, modes.SideTexts[StockUiMenuEntries.ChatModeLinkshellButton].Text);
+            Assert.False(modes.IsGreyed(StockUiMenuEntries.ChatModeLinkshell2Button));
+            var shell = modes.SideTexts[StockUiMenuEntries.ChatModeLinkshell2Button];
+            Assert.Equal(("Chatmodes", StockUiLinkshellKind.Pearlsack, (ushort)0x00F), (shell.Text, shell.Shell!.Value, shell.ShellColor));
+            Assert.Equal(StockUiMenuController.LinkshellNameTint, shell.Tint);
+            Assert.False(modes.IsGreyed(StockUiMenuEntries.ChatModeUnityButton));
+            Assert.Equal("Maat", modes.SideTexts[StockUiMenuEntries.ChatModeUnityButton].Text);
+            Assert.All(modes.SideTexts.Values, t => Assert.True(t.Added));
         }
 
         [Fact]
@@ -405,6 +432,55 @@ namespace Gordian.Engine.Tests.Ui
             menus.OpenCommandMenu(Target(StockUiTargetKind.Monster));
             menus.Move(InputAction.MenuRight);
             Assert.Single(menus.OpenMenus);
+        }
+
+        /// <summary>#1173 (retail on local LSB, 2026-12-13): Left in the chat modes goes back to the command menu, on Chat.</summary>
+        [Fact]
+        public void ChatModes_LeftGoesBackToTheCommandMenu()
+        {
+            var menus = Controller();
+            menus.TellTarget = () => "Ayame";
+            menus.OpenCommandMenu(Target(StockUiTargetKind.Self));
+            var command = menus.Top!;
+            menus.Move(InputAction.MenuRight);
+            Assert.Equal(StockUiMenuEntries.ChatModeMenu, menus.Top!.Name);
+            menus.Move(InputAction.MenuLeft);
+            Assert.Same(command, menus.Top);
+            Assert.Single(menus.OpenMenus);
+        }
+
+        /// <summary>
+        /// #1173 review: Left out of the chat modes plays no sound (retail recorded on local LSB, 2026-12-14: no cursor or
+        /// cancel sound there, where Escape out of them played the cancel sound).
+        /// </summary>
+        [Fact]
+        public void ChatModes_LeftBackPlaysNoSound()
+        {
+            var menus = Controller();
+            menus.TellTarget = () => "Ayame";
+            menus.OpenCommandMenu(Target(StockUiTargetKind.Self));
+            var command = menus.Top!;
+            var cues = new List<StockUiSoundCue>();
+            menus.SoundCue += cues.Add;
+            var profile = InputProfile.CreateCompact();
+            var input = new InputState();
+            var dt = TimeSpan.FromMilliseconds(16);
+            void Press(GordianKey key)
+            {
+                input.SetKeyDown(key);
+                input.MenuContext = menus.IsOpen;
+                input.Update(profile, dt);
+                menus.ProcessInput(input, dt);
+                input.SetKeyUp(key);
+                input.Update(profile, dt);
+            }
+
+            Press(GordianKey.Right);
+            Assert.Equal(StockUiMenuEntries.ChatModeMenu, menus.Top!.Name);
+            cues.Clear();
+            Press(GordianKey.Left);
+            Assert.Same(command, menus.Top);
+            Assert.Empty(cues);
         }
 
         /// <summary>

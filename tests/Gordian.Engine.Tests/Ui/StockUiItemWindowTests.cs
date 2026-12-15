@@ -339,7 +339,27 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(StockUiItems.UseButton, action.SelectedButtonId);
             h.Menus.Activate();
             Assert.Empty(h.Uses);
-            Assert.Contains("Bronze Cap cannot be used.", h.Notices);
+            // Retail prints nothing and keeps Use / Drop open (#1089: Use on a Pebble).
+            Assert.Empty(h.Notices);
+            Assert.Same(action, h.Menus.Top);
+        }
+
+        /// <summary>
+        /// #1089: retail refuses <c>/equip</c> while a window past the main menu (or the target command menu) is open: the
+        /// Items list and its Use / Drop window count, the main menu alone does not.
+        /// </summary>
+        [Fact]
+        public void HasWindowOpen_PastTheMainMenu()
+        {
+            var h = new Harness();
+            Assert.False(h.Menus.HasWindowOpen);
+            Assert.True(h.Menus.OpenMainMenu());
+            Assert.False(h.Menus.HasWindowOpen);
+            h.Menus.Top!.SelectedButtonId = 4;
+            h.Menus.Activate();
+            Assert.True(h.Menus.HasWindowOpen);
+            h.Menus.CloseAll();
+            Assert.False(h.Menus.HasWindowOpen);
         }
 
         [Fact]
@@ -467,7 +487,9 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal((StockUiItems.TitleItems, (int?)null), (list.ItemHelpBar!.Value.Title, list.ItemHelpBar!.Value.Numerator));
             action.SelectedButtonId = StockUiItems.DropButton;
             h.Menus.Activate();
-            Assert.Contains("Bronze Cap is equipped and cannot be dropped.", h.Notices);
+            // Retail prints nothing and asks nothing (#1089: Drop on a worn Bronze cap).
+            Assert.Empty(h.Notices);
+            Assert.Same(action, h.Menus.Top);
         }
 
         [Fact]
@@ -1426,6 +1448,67 @@ namespace Gordian.Engine.Tests.Ui
             Assert.True(safe.StorageInventorySide);
             Assert.NotNull(safe.SelectedItemRow);
             Assert.Equal(StockUiViewHouse.HelpMoveTo(ContainerId.MogSafe), safe.ItemHelpBar!.Value.HelpTextId);
+        }
+
+        /// <summary>
+        /// #1200: a Mog Locker the server locked (an expired lease, S2C 0x01C usable size 0) still opens from View House inside the
+        /// Mog House, as retail does: its list alone with its items greyed, "Locker 1/80", no help line, no Options window, retail's
+        /// error line, and Confirm moves nothing. A locker with no slots is not greyed in View House either ("Locker 0/0").
+        /// </summary>
+        [Fact]
+        public void ViewHouse_LockedMogLocker_OpensAloneAndGreyed()
+        {
+            var h = new Harness();
+            h.Inventory.SetContainerSizes(ContainerId.MogLocker, 80, 0, locked: true);
+            h.Inventory.SetItem(ContainerId.MogLocker, 1, Chestnut, 7, ItemLockFlag.Normal);
+            h.Menus.InMogHouse = () => true;
+            var storages = OpenViewHouse(h);
+            Assert.False(storages.IsGreyed(3)); // Mog Locker
+            Assert.False(h.Menus.CanMoveFromStorage(ContainerId.MogLocker));
+
+            storages.SelectedButtonId = 3;
+            h.Menus.Activate();
+            var locker = h.Menus.Top!;
+            Assert.Equal(ContainerId.MogLocker, locker.ItemContainer);
+            Assert.Null(locker.StoragePartner);
+            Assert.True(Assert.Single(locker.ItemRows).Greyed);
+            Assert.Equal(new StockUiItemHelpBar("Locker", 1, 80, -1), locker.ItemHelpBar);
+            Assert.Equal(StockUiViewHouse.LockerNoAccessMessage, Assert.Single(h.Errors));
+
+            h.Menus.Activate();
+            Assert.Same(locker, h.Menus.Top);
+            Assert.Empty(h.Moves);
+            Assert.Empty(h.Notices);
+            h.Menus.Move(InputAction.MenuRight);
+            Assert.False(locker.StorageInventorySide);
+            Assert.False(h.Menus.HasStorageOptions(locker)); // no Options window, and + / Y opens none
+            Assert.False(h.Menus.ToggleItemOptions());
+            Assert.Same(locker, h.Menus.Top);
+
+            // The lease renewed: the inventory comes back beside it.
+            h.Inventory.SetContainerSizes(ContainerId.MogLocker, 80, 80);
+            h.Menus.CloseAll();
+            storages = OpenViewHouse(h);
+            storages.SelectedButtonId = 3;
+            h.Menus.Activate();
+            locker = h.Menus.Top!;
+            Assert.Equal(ContainerId.Inventory, locker.StoragePartner);
+            Assert.False(Assert.Single(locker.ItemRows).Greyed);
+            Assert.True(h.Menus.HasStorageOptions(locker));
+            Assert.Single(h.Errors);
+
+            // No slots but not locked: not greyed either ("Locker 0/0").
+            h.Inventory.SetContainerSizes(ContainerId.MogLocker, 0, 0);
+            h.Menus.CloseAll();
+            Assert.False(OpenViewHouse(h).IsGreyed(3));
+
+            static StockUiOpenMenu OpenViewHouse(Harness h)
+            {
+                Assert.True(h.Menus.Open(StockUiMenuEntries.MainMenuPage2));
+                h.Menus.Top!.SelectedButtonId = 4; // View House
+                h.Menus.Activate();
+                return h.Menus.Top!;
+            }
         }
 
         /// <summary>The tests that set the process-wide augment sources: run on their own (<see cref="Gordian.Engine.Tests.Ui.AugmentSourcesCollection"/>).</summary>

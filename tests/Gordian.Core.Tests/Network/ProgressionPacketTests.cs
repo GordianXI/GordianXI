@@ -607,6 +607,45 @@ namespace Gordian.Core.Tests.Network
             Assert.Equal(3, partyReq.Race);
         }
 
+        /// <summary>
+        /// The client's end for an event ends it only while it is still the active one: a newer event the server started
+        /// meanwhile stays active (#1037).
+        /// </summary>
+        [Fact]
+        public void ProgressionState_EndOfAnOlderEvent_LeavesTheNewerOneActive()
+        {
+            var state = new ProgressionState();
+            int ended = 0;
+            state.EventEnded += () => ended++;
+            state.StartEvent(0x010E6001, 1, 0, 155, 0);
+            state.StartEvent(0x010E6001, 1, 0, 156, 0);
+
+            state.EndEvent(0x010E6001, 155);
+            Assert.Equal((ushort)156, state.ActiveEvent?.EventPara);
+            Assert.Equal(0, ended);
+
+            state.EndEvent(0x010E6001, 156);
+            Assert.False(state.IsInEvent);
+            Assert.Equal(1, ended);
+        }
+
+        /// <summary>
+        /// The client's own end of the running event (C2S 0x05B / 0x05C) stops it running, so the position updates the
+        /// retail send cycle holds back during an event go out again (#991, #1037).
+        /// </summary>
+        [Fact]
+        public void ProgressionState_ClientEnd_StopsTheRunningEvent()
+        {
+            var state = new ProgressionState();
+            state.StartEvent(0x010E6001, 1, 0, 155, 0);
+            state.MarkEventRunning(state.ActiveEvent!);
+            Assert.True(state.IsEventRunning);
+
+            state.EndEvent(0x010E6001, 155);
+            Assert.False(state.IsEventRunning);
+            Assert.False(state.IsInEvent);
+        }
+
         [Fact]
         public void ProgressionState_ManagesKeyItemsAndEvents()
         {
@@ -667,8 +706,9 @@ namespace Gordian.Core.Tests.Network
             Assert.True(state.IsInEvent);
             Assert.Equal(222, state.ActiveEvent!.EventNum);
 
-            // Send EventEnd
-            await module.SendEventEndAsync(1, 0, 10, 0, 222, 0);
+            // Send EventEnd for the event the server started
+            var started = state.ActiveEvent!;
+            await module.SendEventEndAsync(started.UniqueNo, 0, started.ActIndex, 0, started.EventNum, started.EventPara);
             Assert.NotNull(sentChunk);
             Assert.False(state.IsInEvent);
         }

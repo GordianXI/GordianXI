@@ -42,11 +42,12 @@ namespace Gordian.App.Graphics
         /// selected entry tinted orange, glyphs and capsule, as retail does), the red bar under the
         /// option in effect, a prompt's message, and the animated DAT cursor (the frame's kind-6 reference, "anc_s" on
         /// list menus) at the selected button's origin plus the cursor offsets. <paramref name="treasureActionOpen"/> says a
-        /// Cast Lot / Pass window stands over the Treasure Pool list (<see cref="StockUiTreasureWindow.Draw"/>).
+        /// Cast Lot / Pass window stands over the Treasure Pool list (<see cref="StockUiTreasureWindow.Draw"/>);
+        /// <paramref name="hideCursor"/> leaves the cursor out (the selected entry keeps its orange).
         /// </summary>
         public static void Draw(StockUiRenderer renderer, UiResourceLibrary library, UiFont? font, StockUiOpenMenu menu, StockUiPlacement placement,
             long timestamp, (float X, float Y) companionShift = default, StockUiLogFont? logFont = null, StockUiScreen? screen = null,
-            bool border = true, bool treasureActionOpen = false)
+            bool border = true, bool treasureActionOpen = false, bool hideCursor = false)
         {
             if (font != null && menu.AuctionBidConfirm)
             {
@@ -137,9 +138,15 @@ namespace Gordian.App.Graphics
 
                 if (font != null && menu.SideTexts.TryGetValue(button.ButtonId, out var side) && side.Text.Length > 0)
                 {
-                    // Client text beside a label (the chat-mode list: the tell partner after Tell's red arrow, "No
-                    // Linkshell" / "No Unity" beside greyed modes), centred on the row.
-                    renderer.DrawText(font, side.Text, placement.X + side.X * s, by + (button.Height * s - font.LineHeight * s) * 0.5f + side.Y * s, s, side.Tint);
+                    // Client text beside a label (the chat-mode list: the tell partner after Tell's red arrow, the worn
+                    // shell after its icon, the Unity leader, "No Linkshell" / "No Unity" beside greyed modes), centred on the
+                    // row; added to the window where the side text says so (StockUiSideText.Added), at the smaller text scale
+                    // there (retail's "No Linkshell" is 80 px wide, local LSB 2026-12-13, #1173).
+                    float ts = side.Added ? s * StockUiPartyWindow.TextScale : s;
+                    float sx = placement.X + side.X * s;
+                    if (side.Shell is { } shell) sx = StockUiChatWindow.DrawShellIcon(renderer, menu.ItemLookup, shell, side.ShellColor, sx, by, button.Height, s);
+                    renderer.DrawText(font, side.Text, sx, by + (button.Height * s - font.LineHeight * ts) * 0.5f + side.Y * s, ts, side.Tint,
+                        blend: side.Added ? UiBlendMode.Add : null);
                 }
 
                 if (menu.SliderFractions.TryGetValue(button.ButtonId, out float fraction) && fraction > 0)
@@ -210,7 +217,7 @@ namespace Gordian.App.Graphics
             }
             else if (font != null && menu.IsQuery && definition.FindButton(1) is { } firstQueryRow)
             {
-                DrawQuery(renderer, font, logFont, menu, placement, firstQueryRow, timestamp);
+                DrawQuery(renderer, library, font, logFont, menu, placement, firstQueryRow, timestamp);
             }
             else if (font != null && menu.IsActionList && definition.FindButton(1) is { } firstActionRow)
             {
@@ -301,9 +308,10 @@ namespace Gordian.App.Graphics
                         UiColor? tint = i == selectedEntry ? (uprightRow ? StockUiProgression.SelectedPink : SelectedGlyphTint) : row.Color;
                         // Unity Lists draws as the Change Map lists do (retail client, 2026-11-07): upright names, a red bar under the cursor.
                         bool mapRow = menu.ListKind is StockUiListKind.MapAreas or StockUiListKind.People || menu.ProgressionList == StockUiProgressionList.UnityLeaders;
+                        // The bar stops where the scrollbar starts (retail's Change Map list, local LSB, 2026-12-13, #1162).
                         if (mapRow && i == selectedEntry)
                             DrawMapRowBar(renderer, placement.X + ListClipInset * s, ry,
-                                placement.X + (frame.Width - ScrollbarInset) * s, firstRow.Height * s);
+                                placement.X + (frame.Width - ScrollbarWidth) * s, firstRow.Height * s);
                         if (mapRow && logFont != null)
                         {
                             logFont.Draw(renderer, row.Text, areaX + MapRowTextInset * s, ry + (firstRow.Height - StockUiLogFont.CellHeight) * 0.5f * s, s, White);
@@ -331,7 +339,8 @@ namespace Gordian.App.Graphics
                     else renderer.DrawText(font, row.Text, areaX + ListRowTextInset * s, textY, s);
                 }
                 renderer.ClearClip();
-                if (menu.CanScroll) DrawScrollbar(renderer, placement, frame, first, menu.Rows.Count, menu.VisibleRows);
+                // Search's area, zone and Unity lists show no scrollbar (retail at UI 1:1, local LSB, 2026-12-14, #1260).
+                if (menu.CanScroll && menu.SearchList == StockUiSearchList.None) DrawScrollbar(renderer, library, placement, frame, first, menu.Rows.Count, menu.VisibleRows);
                 if (colorRows) DrawFontColorBox(renderer, library, font, logFont, menu, placement);
             }
 
@@ -398,7 +407,7 @@ namespace Gordian.App.Graphics
             // A trade window's cursor only while it has the cursor: under the picker or a prompt, only the tint marks the
             // selection; the picker and its count prompt hide theirs under the prompt (#913 follow-up).
             // The Items list, its options and Use / Drop show none while a window over them takes input (#1090).
-            bool hidden = (menu.IsTradeWindow && menu.TradeActiveSide == StockUiTradeSide.None) || menu.HidesTradeCursor || menu.HidesAuctionCursor || menu.HidesItemCursor
+            bool hidden = hideCursor || (menu.IsTradeWindow && menu.TradeActiveSide == StockUiTradeSide.None) || menu.HidesTradeCursor || menu.HidesAuctionCursor || menu.HidesItemCursor
                 // A shop list draws its cursor under its rows (DrawShopList); the shop's count shows none (retail, #1010).
                 || (font != null && menu.IsShopList) || (menu.IsQuantity && menu.ShopSide != null)
                 // The macro editor shows no cursor while a line or the title is typed in (retail on local LSB 2026-12-11, #1081).
@@ -476,7 +485,7 @@ namespace Gordian.App.Graphics
         /// 2026-09-28). The text is upright (the log font) and white, the cursor row too, only the arrow marking it; an item's
         /// name keeps its green (#1013, #1033). The item info window above it is the HUD's (<c>StockUiHud.DrawEventWindows</c>).
         /// </summary>
-        private static void DrawQuery(StockUiRenderer renderer, UiFont font, StockUiLogFont? logFont, StockUiOpenMenu menu,
+        private static void DrawQuery(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont, StockUiOpenMenu menu,
             StockUiPlacement placement, UiMenuButton firstRow, long timestamp)
         {
             float s = placement.Scale;
@@ -514,7 +523,7 @@ namespace Gordian.App.Graphics
                 }
             }
             renderer.ClearClip();
-            if (menu.CanScroll) DrawScrollbar(renderer, placement, definition.Frame, first, menu.Rows.Count, menu.VisibleRows);
+            if (menu.CanScroll) DrawScrollbar(renderer, library, placement, definition.Frame, first, menu.Rows.Count, menu.VisibleRows);
         }
 
         /// <summary>The pieces of the row <see cref="DrawRunText"/> draws (the render thread's own list).</summary>
@@ -603,7 +612,7 @@ namespace Gordian.App.Graphics
                 else renderer.DrawText(font, row.Name, textX, ry + (firstRow.Height * s - font.LineHeight * s) * 0.5f, s, tint);
             }
             renderer.ClearClip();
-            if (menu.CanScroll) DrawScrollbar(renderer, placement, frame, first, rows.Count, menu.VisibleRows);
+            if (menu.CanScroll) DrawScrollbar(renderer, library, placement, frame, first, rows.Count, menu.VisibleRows);
         }
 
         /// <summary>
@@ -820,7 +829,7 @@ namespace Gordian.App.Graphics
                         rightSuffix: price != null ? StockUiShop.GilSuffix : null, suffixTint: ShopGilMarkTint, logFont: logFont);
                 }
                 renderer.ClearClip();
-                if (menu.CanScroll) DrawScrollbar(renderer, placement, frame, first, menu.ShopRows.Count, menu.VisibleRows, ShopListFrameWidth);
+                if (menu.CanScroll) DrawScrollbar(renderer, library, placement, frame, first, menu.ShopRows.Count, menu.VisibleRows, ShopListFrameWidth);
             }
 
             // The gil window and the item info sit right under the list (companionShift is the HUD's displacement of
@@ -960,13 +969,20 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// Retail's list scrollbar (captures, 2026-09-26): a 6 px track straddling the window's right edge from the
-        /// title band's bottom to the window's bottom, the translucent gauge strip; the thumb is pale pink-white
-        /// (255, 221, 228), as long as the visible share of the list and placed at the first entry's share.
+        /// Retail's list scrollbar, the menu DAT's <c>scroll</c> group (#1162; the retail client on local LandSandBoat beside
+        /// GordianXI, 2026-12-13, UI scale 1, Key Items and Chat Filters): the 8 px column at the window's right edge, top to
+        /// bottom whether the window has a title band or not, the cap ball's top half (#0) at the top, the pale blue track (#1)
+        /// between, the bottom half (#2) at the bottom, as the DAT authors them, but for the track's opacity: retail's track
+        /// over the Key Items window reads 0.49, 0.46 and 0.59 of the way from the window's colour to the texture's
+        /// (R, G, B), where the DAT's 0x20 would give 0.25, so it is drawn at 0x40.
+        /// The thumb is not the group's #3 (a 4 px red strip): retail's is 6 px wide, 1 px inside the track, pale pink-white
+        /// (255, 221, 228), as long as the visible share of the track between the caps and placed at the first entry's share.
         /// </summary>
-        private const float ScrollbarWidth = 6;
-        internal const float ScrollbarInset = 4;
-        private static readonly UiColor ScrollTrackTint = new(0x80, 0x80, 0x80, 0x30);
+        private const string ScrollbarGroup = "scroll";
+        private const int ScrollbarTopCap = 0, ScrollbarTrack = 1, ScrollbarBottomCap = 2;
+        internal const float ScrollbarWidth = 8;
+        private const float ScrollbarCapHeight = 4, ScrollThumbInset = 1, ScrollThumbWidth = 6;
+        private const byte ScrollTrackAlpha = 0x40;
         private static readonly UiColor ScrollThumbTint = new(0x93, 0x6E, 0x73, 0x80);
 
         /// <summary>
@@ -1007,18 +1023,35 @@ namespace Gordian.App.Graphics
         internal static float RowPitch(UiMenuButton firstRow, UiMenuButton? secondRow) =>
             secondRow != null && secondRow.Y > firstRow.Y ? secondRow.Y - firstRow.Y : firstRow.Height;
 
-        internal static void DrawScrollbar(StockUiRenderer renderer, StockUiPlacement placement, UiMenuFrame frame, float first, int total, int visible,
-            float? frameWidth = null)
+        internal static void DrawScrollbar(StockUiRenderer renderer, UiResourceLibrary library, StockUiPlacement placement, UiMenuFrame frame, float first,
+            int total, int visible, float? frameWidth = null) =>
+            DrawScrollbar(renderer, library, placement.X + ((frameWidth ?? frame.Width) - ScrollbarWidth) * placement.Scale, placement.Y,
+                placement.Y + frame.Height * placement.Scale, placement.Scale, first, total, visible);
+
+        /// <summary>
+        /// The scrollbar in the column from <paramref name="x"/> (its left edge, screen px) between <paramref name="top"/> and
+        /// <paramref name="bottom"/>: the caps, the track between them and the thumb for <paramref name="visible"/> of
+        /// <paramref name="total"/> entries from <paramref name="first"/>.
+        /// </summary>
+        internal static void DrawScrollbar(StockUiRenderer renderer, UiResourceLibrary library, float x, float top, float bottom, float s, float first,
+            int total, int visible)
         {
-            float s = placement.Scale;
-            float x = placement.X + ((frameWidth ?? frame.Width) - ScrollbarInset) * s;
-            float y = placement.Y + StockUiRenderer.MenuBandHeight * s;
-            float trackHeight = (frame.Height - StockUiRenderer.MenuBandHeight) * s;
+            float trackTop = top + ScrollbarCapHeight * s, trackHeight = bottom - top - 2 * ScrollbarCapHeight * s;
             if (trackHeight <= 0 || total <= 0) return;
-            renderer.DrawTextureRect(SliderTexture, 30, 3, 1, 1, x, y, ScrollbarWidth * s, trackHeight, ScrollTrackTint);
+            if (library.TryGetGroup(ScrollbarGroup, out var group) && group.Images.Count > ScrollbarBottomCap)
+            {
+                renderer.DrawImage(group.Images[ScrollbarTopCap], x, top, s);
+                // The track is authored 8 x 64 and stretched to the window's height.
+                foreach (var part in group.Images[ScrollbarTrack].Parts)
+                {
+                    renderer.DrawTextureRect(part.TrimmedTextureName, part.SourceX, part.SourceY, part.SourceWidth, part.SourceHeight,
+                        x + part.TopLeft.X * s, trackTop, (part.TopRight.X - part.TopLeft.X) * s, trackHeight, part.ColorTopLeft with { A = ScrollTrackAlpha });
+                }
+                renderer.DrawImage(group.Images[ScrollbarBottomCap], x, bottom - ScrollbarCapHeight * s, s);
+            }
             float thumbHeight = trackHeight * Math.Min(visible, total) / total;
-            float thumbY = y + trackHeight * Math.Clamp(first, 0, total) / total;
-            renderer.DrawTextureRect(SliderTexture, 30, 12, 1, 1, x, thumbY, ScrollbarWidth * s, thumbHeight, ScrollThumbTint);
+            float thumbY = trackTop + trackHeight * Math.Clamp(first, 0, total) / total;
+            renderer.DrawTextureRect(SliderTexture, 30, 12, 1, 1, x + ScrollThumbInset * s, thumbY, ScrollThumbWidth * s, thumbHeight, ScrollThumbTint);
         }
 
         /// <summary>The Chat Filters state balls live in the frames group ("frames" resolves to "framesus").</summary>

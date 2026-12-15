@@ -1391,7 +1391,7 @@ namespace Gordian.App.Tests.Graphics
 
                 using var renderer = new StockUiRenderer(gd, framebuffer.OutputDescription);
                 renderer.Begin(library);
-                float frameHeight = log.Frame.Height + StockUiChatWindow.TitleBand;
+                float frameHeight = log.Frame.Height;
                 const float width1 = 420, width2 = 660;
                 var window1 = new StockUiPlacement(4, height - 4 - frameHeight, 1, false);
                 var window2 = new StockUiPlacement(4 + width1 + 2, window1.Y, 1, false);
@@ -1478,7 +1478,7 @@ namespace Gordian.App.Tests.Graphics
 
                 using var renderer = new StockUiRenderer(gd, framebuffer.OutputDescription);
                 renderer.Begin(library);
-                float frameHeight = log.Frame.Height + StockUiChatWindow.TitleBand;
+                float frameHeight = log.Frame.Height;
                 const float width1 = 520;
                 var window1 = new StockUiPlacement(4, height - 4 - frameHeight, 1, false);
                 float strip = inline.Frame.Height;
@@ -1491,7 +1491,7 @@ namespace Gordian.App.Tests.Graphics
                 StockUiHelpBar.DrawOnScreen(renderer, library, font, logFont, "Equipment", "Shows the equipment you have on.", 1, width, height);
 
                 // The unlocked overlay's outline and resize handle on the log (anchored bottom-left: handle top-right).
-                var region = new StockUiDragRegion(StockUiWindowIds.Log, log.Frame, window1.X, window1.Y + StockUiChatWindow.TitleBand, 1,
+                var region = new StockUiDragRegion(StockUiWindowIds.Log, log.Frame, window1.X, window1.Y, 1,
                     window1.X, window1.Y, width1, frameHeight, false, UiAnchor.BottomLeft, StockUiDragController.HandleUnits);
                 StockUiDragOverlay.Draw(renderer, font, new[] { region }, StockUiWindowIds.Log, StockUiWindowIds.Log,
                     StockUiWindowIds.Log, StockUiWindowIds.Log, 1.5f);
@@ -1628,8 +1628,11 @@ namespace Gordian.App.Tests.Graphics
             Assert.Equal("Luopan|(Inclinometer)", Lines("Luopan", "Inclinometer", true));
             Assert.Equal("Luopan", Lines("Luopan", null, true));
             Assert.Equal("Luopan", Lines("Luopan", " ", true));
-            // With the gauge a two-line name keeps one line and the owner the other.
-            Assert.Equal("Generous Arthur..|(Tally)", Lines("Generous Arthur Bbbb", "Tally", true));
+            // With the gauge a two-line name keeps one line, cut at OwnedNameWidth (90 px, 15 characters here) with
+            // "..." as retail's "Savanna Rara..." (#1252), and the owner the other.
+            Assert.Equal("Generous Arthur...|(Tally)", Lines("Generous Arthur Bbbb", "Tally", true));
+            Assert.Equal("Abcdefghijklmno|(Tally)", Lines("Abcdefghijklmno", "Tally", true));
+            Assert.Equal("Abcdefghijklmno...|(Tally)", Lines("Abcdefghijklmnop", "Tally", true));
             Assert.Equal("Generous|Arthur Bbbb|(Tally)", Lines("Generous Arthur Bbbb", "Tally", false));
             // The owner's line is the name's next line, LineIndent narrower: 98 - 4 = 94 px is 15 characters here.
             Assert.Equal("Azure|(Abcdefghijklmn..", Lines("Azure", "Abcdefghijklmnopq", true));
@@ -1646,9 +1649,9 @@ namespace Gordian.App.Tests.Graphics
             Assert.Equal(new Vector2(100 + 176, 200 - 16), StockUiTargetWindow.IconPosition(new StockUiPlacement(100, 200, 2f, false)));
         }
 
-        /// <summary>#902: the owner line names a pet's owner when the owner is in the world with a name, and nothing else.</summary>
+        /// <summary>#902, #1253: the owner line names a pet's or Trust's owner when the owner is in the world with a name, and nothing else.</summary>
         [Fact]
-        public void OwnerOf_NamesAPetsOwnerOnly()
+        public void OwnerOf_NamesAPetsOrTrustsOwnerOnly()
         {
             var world = new WorldState();
             world.UpsertEntity(new PlayerEntity(0x19, 0x401) { Name = "Inclinometer" });
@@ -1660,8 +1663,11 @@ namespace Gordian.App.Tests.Graphics
             Assert.Null(StockUiTargetWindow.OwnerOf(world, luopan));
             luopan.OwnerTargetIndex = 0;
             Assert.Null(StockUiTargetWindow.OwnerOf(world, luopan));
-            var trust = new WorldEntity(0x01000700, 0x700, EntityType.Trust) { Name = "Volker", OwnerTargetIndex = 0x401 };
-            Assert.Null(StockUiTargetWindow.OwnerOf(world, trust));
+            // #1253: a Trust names its caller as a pet does; an NPC with an owner index does not.
+            var trust = new WorldEntity(0x01000700, 0x700, EntityType.Trust) { Name = "Naji", OwnerTargetIndex = 0x401 };
+            Assert.Equal("Inclinometer", StockUiTargetWindow.OwnerOf(world, trust));
+            var npc = new WorldEntity(0x01000701, 0x701, EntityType.Npc) { Name = "Volker", OwnerTargetIndex = 0x401 };
+            Assert.Null(StockUiTargetWindow.OwnerOf(world, npc));
         }
 
         /// <summary>
@@ -1707,6 +1713,27 @@ namespace Gordian.App.Tests.Graphics
             var font = library != null ? UiFont.FromLibrary(library) : null;
             if (font == null) return;
             Assert.Equal(expected, string.Join("|", StockUiTargetWindow.TargetLines(font, name, null, gauge)));
+        }
+
+        /// <summary>
+        /// #1252: a pet's or Trust's name over its owner, in the retail font, as the retail client cut them (local
+        /// LandSandBoat, West Sarutabaruta, 2026-12-14).
+        /// </summary>
+        [Theory]
+        [InlineData("Savanna Rarab", "Savanna Rara...")]
+        [InlineData("AmbusherAllie", "AmbusherAlli...")]
+        [InlineData("SheepFamiliar", "SheepFamiliar")]
+        [InlineData("NajaSalaheem", "NajaSalaheem")]
+        [InlineData("SemihLafihna", "SemihLafihna")]
+        public void TargetLines_CutAnOwnedNameAsRetail(string name, string expected)
+        {
+            RetailData.SkipIfMissing();
+            var rm = new Gordian.Core.Resources.ResourceManager(GameDirectory);
+            rm.InitializeFileTable();
+            var library = UiResourceLibrary.Load(rm);
+            var font = library != null ? UiFont.FromLibrary(library) : null;
+            if (font == null) return;
+            Assert.Equal(expected + "|(Bevel)", string.Join("|", StockUiTargetWindow.TargetLines(font, name, "Bevel", true)));
         }
 
         /// <summary>

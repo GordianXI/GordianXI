@@ -271,31 +271,11 @@ namespace Gordian.Core.Resources.Graphics
         /// <summary>
         /// Interpolates lighting, fog, and sky dome slices for the given time of day (in hours, e.g. 14.5 for 2:30 PM), from
         /// the keyframes of <see cref="ResolveWeather"/>'s directory for <paramref name="weather"/>.
-        /// An indoor zone (see <see cref="IsIndoorOnly"/>) ignores the weather and keeps its fair-weather keyframes.
+        /// Dungeons take the weather's keyframes too: vanilla retail draws Garlaige Citadel's and The Eldieme Necropolis'
+        /// <c>dust</c> keyframes (an olive-brown 0-39.5 yalm fog) in a dust storm (#653; #612 round 2 had kept them on fine).
         /// </summary>
         public EnvironmentKeyframe? Interpolate(float timeOfDayHours, string? weather = null) =>
-            Interpolate(_weatherKeyframes, timeOfDayHours, IsIndoorOnly ? null : ResolveWeather(weather), null);
-
-        /// <summary>
-        /// True when every weather keyframe carries the indoor flag (a dungeon, a Mog House room, a stage zone). Such a
-        /// zone shows no weather (#612 round 2): Eldieme authors a <c>dust</c> keyframe with a brown 0-39.5 yalm fog that
-        /// retail does not show inside, so its own fair-weather lighting and fog stay whatever the server's weather.
-        /// </summary>
-        public bool IsIndoorOnly
-        {
-            get
-            {
-                if (_weatherKeyframes.Count == 0) return false;
-                foreach (var frames in _weatherKeyframes.Values)
-                {
-                    foreach (var frame in frames)
-                    {
-                        if (!frame.Indoors) return false;
-                    }
-                }
-                return true;
-            }
-        }
+            Interpolate(_weatherKeyframes, timeOfDayHours, ResolveWeather(weather), null);
 
         /// <summary>The sets a weather the zone does not author falls back to, in order (#1024).</summary>
         private static readonly string[] FairFallback = ["fine", "suny", "clod", "mist", "weat", "default"];

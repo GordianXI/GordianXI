@@ -41,6 +41,13 @@ namespace Gordian.Engine.Events
         /// <summary>String parameter n of a 0x1C n code (an event's S2C 0x033 strings), or null.</summary>
         string? GetEventString(int index) => null;
 
+        /// <summary>
+        /// Event name slot <paramref name="index"/> (<see cref="EventWorkZone.NameSlots"/>, which opcode 0xC3 fills), or null
+        /// when the message has no event behind it, the index is not a slot or no 0xC3 has filled the slot. Read by the 0x01 kinds 0x84 (its name) and
+        /// 0x85 (a pick by its value).
+        /// </summary>
+        EventNameSlot? GetNameSlot(int index) => null;
+
         /// <summary>The name of the entity with this server id (a 0x18 n code reads the id from number n), or null.</summary>
         string? GetEntityNameById(uint serverId) => null;
 
@@ -142,13 +149,14 @@ namespace Gordian.Engine.Events
         public const byte TrustMessageKind = 0x88;
 
         /// <summary>
-        /// The raised chocobo's name in the chocobo raising lines (0x01 kind 0x84, "Lately, {84} has been making an awful fuss
-        /// at night.", Bastok Mines 13187): the event's string parameter the value names (#1009). LandSandBoat sends the
-        /// chocobo's full name as string 0 (S2C 0x05D, <c>updateEventString(fullName, firstName, lastName, ...)</c> in
-        /// <c>scripts/globals/hobbies/chocobo_raising/event_vm.lua</c>; "Chocobo" while it is unnamed), and every one of
-        /// Bastok Mines' tags names parameter 0. <b>Beyond xi-tools:</b> its kind list does not name 0x84.
+        /// The name in an event name slot (0x01 kind 0x84, <see cref="IEventMessageContext.GetNameSlot"/>): the raised
+        /// chocobo's name in the chocobo raising lines ("Lately, {84} has been making an awful fuss at night.", Bastok Mines
+        /// 13187; #1009, #1042). The trainers' events copy event string 0 (LandSandBoat sends the chocobo's full name there,
+        /// <c>startEventString(509, fullName, ...)</c> in <c>xi.chocoboRaising.onTrigger</c>, <c>scripts/globals/hobbies/chocobo_raising/event_playout.lua</c>;
+        /// "Chocobo" while it is unnamed) into slot 0 with opcode 0xC3 when they start, and the tags name slot 0; later
+        /// slots hold other names (a rival's). <b>Beyond xi-tools:</b> its kind list does not name 0x84.
         /// </summary>
-        public const byte ChocoboNameKind = 0x84;
+        public const byte NameSlotKind = 0x84;
 
         /// <summary>A merit's name by number (0x7F 0xB0: the merit id / 2, as LandSandBoat's S2C 0x029 carries it).</summary>
         public const byte MeritKind = 0xB0;
@@ -330,6 +338,13 @@ namespace Gordian.Engine.Events
                         }
                         break;
                     }
+                    case EventMessageSegmentKind.NameSlotSelector when segment.Alternatives is { Count: > 0 } slotWords:
+                        // 0x01 kind 0x85 "[male/female]": by the name slot's value, as 0x0C picks (#1042); the list as written
+                        // when the slot is not filled.
+                        Substitute(context.GetNameSlot(segment.Argument) is { } nameSlot
+                            ? slotWords[Math.Clamp(nameSlot.Value, 0, slotWords.Count - 1)]
+                            : $"[{string.Join('/', slotWords)}]");
+                        break;
                     case EventMessageSegmentKind.GenderSelector when segment.Alternatives is { Count: >= 2 } words:
                         Substitute(context.PlayerIsFemale is bool female ? words[female ? 1 : 0] : $"[{string.Join('/', words)}]");
                         break;
@@ -485,11 +500,12 @@ namespace Gordian.Engine.Events
         }
 
         /// <summary>
-        /// The text of a 0x01 tag. Item kinds 0x23-0x2A (xi-tools docs/dialog/format.md): 0x23, 0x24 and 0x26-0x28 the item's
-        /// singular log name (0x23 too, as retail prints it, #1033; xi-tools calls 0x23 the name), 0x25 its plural log name, 0x29 / 0x2A (two values: count parameter, item
+        /// The text of a 0x01 tag. Item kinds 0x23-0x2A (xi-tools docs/dialog/format.md): 0x23, 0x24, 0x26 and 0x27 the item's
+        /// singular log name (0x23 too, as retail prints it, #1033; xi-tools calls 0x23 the name), 0x25 and 0x28 its plural log
+        /// name (0x28 as retail prints it, #1249), 0x29 / 0x2A (two values: count parameter, item
         /// parameter) the singular or plural log name by the count; 0x03 / 0x04 a number; 0x33 / 0x36 a key item's name,
         /// 0x35 its plural; 0x37 / 0x38 a zone's name; 0x17 a weather's adjective, 0x18 its noun; 0x40 / 0x41 a Records of
-        /// Eminence objective's name; 0x84 the event string the value names (the raised chocobo's name); 0x88 a Trust's
+        /// Eminence objective's name; 0x84 the name in the event name slot the value names (the raised chocobo's name); 0x88 a Trust's
         /// line. Others, and names the context cannot resolve, print as &lt;kind id&gt;.
         /// </summary>
         private static string FormatName(EventMessageSegment segment, IEventMessageContext context)
@@ -501,10 +517,11 @@ namespace Gordian.Engine.Events
             {
                 return context.GetMessageEntity(kind - MessageEntityKind)?.Name ?? string.Empty;
             }
-            if (kind == ChocoboNameKind)
+            if (kind == NameSlotKind)
             {
                 int index = values is { Count: > 0 } ? values[0] : 0;
-                return context.GetEventString(index) ?? $"<{kind:X2}:{index}>";
+                // A slot no 0xC3 filled: the event string of that number, the chocobo's name in LandSandBoat's trainer events.
+                return context.GetNameSlot(index)?.Name ?? context.GetEventString(index) ?? $"<{kind:X2}:{index}>";
             }
             int first = values is { Count: > 0 } ? context.GetNumber(values[0]) : 0;
             int id = values is { Count: > 0 } ? context.GetNumber(values[IdValueIndex(segment)]) : 0;
@@ -516,8 +533,11 @@ namespace Gordian.Engine.Events
                     return first.ToString(CultureInfo.InvariantCulture);
                 case 0x26:
                 case 0x27:
-                case 0x28:
                     resolveAs = ItemLogNameKind;
+                    break;
+                case 0x28:
+                    // "You don't have any 0x28." (system message 39): retail prints the plural there (#1249).
+                    resolveAs = ItemPluralKind;
                     break;
                 case 0x29:
                 case 0x2A:
@@ -580,6 +600,12 @@ namespace Gordian.Engine.Events
 
         /// <summary>The compass direction of the 0x1D code, or null.</summary>
         public string? HeadingText { get; init; }
+
+        /// <summary>The event name slots the 0x01 kinds 0x84 / 0x85 read, or null.</summary>
+        public IReadOnlyList<EventNameSlot>? NameSlots { get; init; }
+
+        public EventNameSlot? GetNameSlot(int index) =>
+            NameSlots != null && index >= 0 && index < NameSlots.Count && NameSlots[index].IsFilled ? NameSlots[index] : null;
 
         public string? GetEventString(int index) =>
             Strings != null && index >= 0 && index < Strings.Count && !string.IsNullOrEmpty(Strings[index]) ? Strings[index] : null;

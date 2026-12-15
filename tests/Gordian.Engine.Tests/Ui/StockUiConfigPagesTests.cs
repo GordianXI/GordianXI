@@ -522,6 +522,39 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         /// <summary>
+        /// #1233: the Party menu's Seek Party, Autogroup and Request send their 0x0DC flag and print nothing, on or off, as
+        /// in retail (the label and the name plate icon change, nothing goes to the log).
+        /// </summary>
+        [Theory]
+        [InlineData(StockUiSocialCommand.SetSeekParty, PlayerConfigFlags.Invite, 1)]
+        [InlineData(StockUiSocialCommand.SetSeekParty, PlayerConfigFlags.Invite, 0)]
+        [InlineData(StockUiSocialCommand.SetAutogroup, PlayerConfigFlags.AutoParty, 1)]
+        [InlineData(StockUiSocialCommand.SetAutogroup, PlayerConfigFlags.AutoParty, 0)]
+        [InlineData(StockUiSocialCommand.SetRecruit, PlayerConfigFlags.Recruit, 1)]
+        [InlineData(StockUiSocialCommand.SetRecruit, PlayerConfigFlags.Recruit, 0)]
+        public async Task PartyMenuToggles_SendTheFlag_AndPrintNothing(StockUiSocialCommand command, PlayerConfigFlags flag, int on)
+        {
+            var profile = new SessionProfile();
+            var world = new WorldState();
+            var localPlayer = new LocalPlayerState { ServerId = 0x01020304 };
+            var sent = new List<byte[]>();
+            Task Send(ReadOnlyMemory<byte> chunk, bool urgent) { sent.Add(chunk.ToArray()); return Task.CompletedTask; }
+            var partyModule = new PartyPacketModule(new PartyState(), Send);
+            var chatModule = new ChatPacketModule(Send);
+            var service = new PlayerActionService(profile, world, localPlayer,
+                new CombatPacketModule(new CombatState(), localPlayer, Send), chatModule, partyModule,
+                new EntityPacketModule(world, localPlayer, Send), new LifecyclePacketModule(profile, Send), Send);
+            service.ConfigModule = new ConfigPacketModule(new PlayerConfigState(), Send);
+            var social = new StockUiSocialActions(service, partyModule.State, partyModule, chatModule, () => localPlayer.ServerId, () => "Cybin", () => 235);
+
+            Assert.Null(await social.RunAsync(command, default, on));
+
+            var packet = Assert.Single(sent);
+            Assert.Equal(0x0DC, BitConverter.ToUInt16(packet, 0) & 0x1FF);
+            Assert.Equal((uint)flag, BitConverter.ToUInt32(packet, 4));
+        }
+
+        /// <summary>
         /// #557: <c>/mentor [on|off]</c> sets 0x0DC MentorFlg (bit 25), toggling without a mode, and leaves it to the server:
         /// sent with 0x0B4's <c>MentorUnlocked</c> clear too (LandSandBoat never sets it; the retail client sent the 0x0DC and
         /// LandSandBoat took it), printing nothing (#1063).

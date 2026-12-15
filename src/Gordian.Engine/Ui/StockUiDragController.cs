@@ -8,8 +8,8 @@ namespace Gordian.Engine.Ui
     /// <summary>
     /// A persistent stock window's on-screen extent for one frame, as the HUD drew it: the hit rectangle the player
     /// can grab (screen pixels) and the placement origin (the DAT frame's top-left) that a move writes back through
-    /// <see cref="StockUiLayout.MoveTo"/>. The two differ when the client draws more than the frame (a log window's
-    /// title band sits above its frame). The overlay's own controls (the default-layout button) are regions too,
+    /// <see cref="StockUiLayout.MoveTo"/>. The two differ when the client draws the window other than its frame (a log
+    /// window is placed by its eight-line frame and drawn at its line count). The overlay's own controls (the default-layout button) are regions too,
     /// with <see cref="IsButton"/> set; they are clicked, not dragged. <see cref="Anchor"/> is the screen corner the window
     /// hugs; its resize handle (#621) sits on the opposite corner (<see cref="HandleRect"/>). A region that is not
     /// <see cref="Movable"/> (a window with a size of its own but no place of its own, <see cref="StockUiWindowIds.IsScaleOnly"/>)

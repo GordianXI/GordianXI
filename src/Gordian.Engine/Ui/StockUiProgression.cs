@@ -456,6 +456,14 @@ namespace Gordian.Engine.Ui
         public const int UnityLeaderCount = 11, FirstUnityName = 403, NoUnityName = 402;
 
         /// <summary>
+        /// Unity leader <paramref name="leader"/>'s name from the menu strings (<see cref="FirstUnityName"/> on), "Unity n" when
+        /// <paramref name="text"/> has none; null outside 1-<see cref="UnityLeaderCount"/>.
+        /// </summary>
+        public static string? UnityLeaderName(int leader, Func<int, string?>? text) =>
+            leader is < 1 or > UnityLeaderCount ? null
+            : text?.Invoke(FirstUnityName + leader - 1) is { Length: > 0 } name ? name : "Unity " + leader;
+
+        /// <summary>
         /// Unity Info's labels (ROM/165/77): 397 "Current Unity:", 398 / 399 the rankings, 452 / 453 the evaluations, 439 "Unity chat
         /// settings:", 440 / 441 Active / Inactive, 434 "--"; the titles 395 "Unity Information", 396 "Ranking Information" and the
         /// rankings' 400 "Ranking Results" / 401 "Partial Ranking Results"; 442 "Unity".
@@ -503,7 +511,7 @@ namespace Gordian.Engine.Ui
             var inv = CultureInfo.InvariantCulture;
             string none = T(NoValueText, "--");
             int leader = info?.Leader ?? 0;
-            string unity = leader is >= 1 and <= UnityLeaderCount ? T(FirstUnityName + leader - 1, "Unity " + leader) : T(NoUnityName, "None");
+            string unity = UnityLeaderName(leader, text) ?? T(NoUnityName, "None");
             string Rank(IReadOnlyList<uint>? points) => info != null && points != null && UnityRank(points, leader) is > 0 and var r ? r.ToString(inv) : none;
             string Points(int value) => leader > 0 ? value.ToString(inv) : string.Empty;
             return new[]
@@ -544,7 +552,7 @@ namespace Gordian.Engine.Ui
             {
                 int rank = 1;
                 for (int o = 1; o <= UnityLeaderCount; o++) if (P(o) > P(l)) rank++;
-                rows.Add(new StockUiListRow(rows.Count + 1, text?.Invoke(FirstUnityName + l - 1) ?? "Unity " + l, l == info?.Leader,
+                rows.Add(new StockUiListRow(rows.Count + 1, UnityLeaderName(l, text)!, l == info?.Leader,
                     Value: P(l).ToString(inv) + "pt", Note: rank.ToString(inv)));
             }
             return rows;

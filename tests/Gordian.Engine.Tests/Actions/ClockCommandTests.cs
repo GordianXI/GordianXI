@@ -52,6 +52,8 @@ namespace Gordian.Engine.Tests.Actions
         [InlineData(11, 1, "Waning Crescent")]
         [InlineData(10, 1, "New Moon")]
         [InlineData(0, 0, "New Moon")]
+        [InlineData(7, 2, "New Moon")]
+        [InlineData(10, 2, "Waxing Crescent")] // retail, 2026-12-13 (#1173)
         [InlineData(12, 2, "Waxing Crescent")]
         [InlineData(38, 2, "Waxing Crescent")]
         [InlineData(39, 2, "First Quarter Moon")]
