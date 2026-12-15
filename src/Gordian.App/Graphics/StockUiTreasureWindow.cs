@@ -62,7 +62,7 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// The selected item's description in the item info window (<see cref="StockUiItemInfoWindow"/>, the same pages as the
-        /// Items window's, turned with X), its bottom on Window 1's top edge (retail screenshots; while the log is hidden, the
+        /// Items window's, turned with X), its bottom on the log's top edge (retail screenshots; while the log is hidden, the
         /// list's own bottom-left place, 152 px above the screen's bottom).
         /// </summary>
         private static void DrawDescription(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont,

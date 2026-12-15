@@ -404,6 +404,23 @@ namespace Gordian.Engine.Tests.Network
             Assert.Equal("A bronze ingot was lost.", lines[1]);
         }
 
+        /// <summary>
+        /// #1255: the result's lines wait for the end of their datagram, so the skill-up LandSandBoat sends behind the result
+        /// prints first, as on retail.
+        /// </summary>
+        [Fact]
+        public void SynthesisResultLines_WaitForTheDatagramsEnd()
+        {
+            var printed = new List<string>();
+            var lines = new SynthesisResultLines(line => printed.Add(line.Text));
+            var ok = new SynthesisOutcome(SynthesisAnswer.Success, 0, 0, 1, 650, 4096, new ushort[8], new ushort[8], Array.Empty<SynthesisSkillUp>());
+            lines.Add(CraftingLog.FormatOwnRich(ok, Item));
+            printed.Add("Gemini's smithing skill rises 0.1 points.");
+            lines.Flush();
+            lines.Flush();
+            Assert.Equal(new[] { "Gemini's smithing skill rises 0.1 points.", "You synthesized a bronze ingot." }, printed);
+        }
+
         [Fact]
         public void CraftingLog_UnknownResultIsAFailureThatLostTheCrystal()
         {

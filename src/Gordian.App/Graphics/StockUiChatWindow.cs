@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using Gordian.Core.Resources.Models;
 using Gordian.Core.Resources.Ui;
 using Gordian.Engine.Ui;
 
@@ -12,20 +13,18 @@ namespace Gordian.App.Graphics
     /// input line (<c>inline</c>) with the chat mode's tab above it. Frames are DAT menus; the text is composed by
     /// the client in the log font (<see cref="StockUiLogFont"/>).
     /// <para>
-    /// Layout measured from a retail capture at 1:1 (2026-09-27, 2560 x 1440, two log windows side by side): a log
-    /// window is its DAT frame ("log1".."log8": 22 px + 16 per extra line) plus a 16-px band at the top, so eight
-    /// lines make a 150-px window; rows are 16 px from 18 px below the frame top, text 6 px in; the title ends 45 px
-    /// from the right edge, centred on the top border, which breaks around it. The input line takes the bottom 22 px
+    /// Layout measured from retail at 1:1: a log window is its DAT frame ("log1".."log8": 22 px + 16 per extra line,
+    /// so 6 + 16 a line) from its border's outer row to the bottom border's (local LSB, 2026-12-14, #1207: 898 to 1063 at
+    /// ten lines, the bright middle rows 16 + 3 px a line apart: 163, 147 and 131 at ten, nine and eight); rows
+    /// are 16 px from 2 px below the frame top, text 6 px in; the title ends 45 px from the right edge, centred on the
+    /// top border, which breaks around it (capture of 2026-09-27, 2560 x 1440). The input line takes the bottom 22 px
     /// of Window 1 and the rows that no longer fit above it are not shown (the log keeps its top).
     /// </para>
     /// </summary>
     public static class StockUiChatWindow
     {
-        /// <summary>Extra height over the DAT log frame (the title band), layout pixels.</summary>
-        public const float TitleBand = 16;
-
         /// <summary>First row's top below the frame top, row pitch, and the text's side insets (layout pixels).</summary>
-        public const float RowTop = 18, RowPitch = 16, TextLeft = 6, TextRight = 6, BottomPadding = 3;
+        public const float RowTop = 2, RowPitch = 16, TextLeft = 6, TextRight = 6, BottomPadding = 3;
 
         /// <summary>The title's right end (from the frame's right edge), its top (from the frame top), and the border break around it.</summary>
         public const float TitleRightInset = 45, TitleTop = -3, TitleGap = 4;
@@ -36,6 +35,12 @@ namespace Gordian.App.Graphics
         /// 10 px above the line's top, overlapping its edge.
         /// </summary>
         public const float TabLeft = 0, TabTop = -10, TabHeight = 12;
+
+        /// <summary>
+        /// The input line's text inset from its left edge: retail's "/tell Bevel" starts 4 px left of where the log's inset put
+        /// it (local LSB, 2026-12-13, #1115).
+        /// </summary>
+        public const float InputTextLeft = 2;
 
         // The caret is a 1-px bar from the pale texel of the "gauge" strip (the chat filter scrollbar's thumb colour).
         private const string CaretTexture = "gauge";
@@ -118,10 +123,10 @@ namespace Gordian.App.Graphics
         public static readonly UiColor TimestampColor = StockUiFontColors.EchoColor;
 
         /// <summary>
-        /// A log window's height (layout px, title band included) for a fractional line count: the frame "logN" is 22 px
-        /// + 16 per line after the first, plus the 16-px band; below one line it shrinks to nothing.
+        /// A log window's height (layout px) for a fractional line count: the frame "logN", 22 px + 16 per line after the
+        /// first; below one line it shrinks to nothing.
         /// </summary>
-        public static float WindowHeight(float lines) => lines >= 1 ? 22 + 16 * (lines - 1) + TitleBand : Math.Max(0, lines) * (22 + TitleBand);
+        public static float WindowHeight(float lines) => lines >= 1 ? 22 + RowPitch * (lines - 1) : Math.Max(0, lines) * 22;
 
         /// <summary>Rows that fit in a window of <paramref name="textBottom"/> layout pixels (from its top) of text area.</summary>
         public static int RowsThatFit(float textBottom, int maxRows)
@@ -342,6 +347,13 @@ namespace Gordian.App.Graphics
         public const int FullLogMaxRows = 50;
 
         /// <summary>
+        /// The full-screen log's first row top below its top edge (layout px): the page is counted from here down to the
+        /// bottom room, its rows held against the bottom, so the last row ends 3 px above the bottom border at 1920 x 1080,
+        /// within 2 px of retail's (local LSB, 2026-12-14).
+        /// </summary>
+        public const float FullLogRowTop = 18;
+
+        /// <summary>
         /// The full-screen log's body: the <c>fulllog</c> gradient twice over its authored 384 px and opaque below
         /// (<see cref="StockUiRenderer.DrawMenu"/>'s <c>bodyLayers</c>), which fits retail's opacity at 1920 x 1080 within
         /// 0.03 row by row (2026-12-11, #1083): see-through at the top, the scene gone a third of the way down.
@@ -401,7 +413,7 @@ namespace Gordian.App.Graphics
         {
             if (!library.TryGetMenu(FullLogMenu, out var frame)) return 0;
             float s = scale;
-            float height = Math.Max(RowTop + RowPitch, (bottom - top) / s);
+            float height = Math.Max(FullLogRowTop + RowPitch, (bottom - top) / s);
             var placement = new StockUiPlacement(x, top, s, false);
             renderer.DrawMenu(frame, placement, includeButtons: false, width, frameHeight: height, bodyLayers: FullLogBodyLayers);
 
@@ -420,7 +432,7 @@ namespace Gordian.App.Graphics
             }
 
             var (fit, rows) = FullLogPage(height, bottomRoom);
-            float rowsTop = top + (RowTop + (fit - rows) * RowPitch) * s;
+            float rowsTop = top + (FullLogRowTop + (fit - rows) * RowPitch) * s;
             float textWidth = width - TextLeft - TextRight - ScrollbarRoom;
             int total = chat.Log.CopyTab(chat.FullLogTab, chat.FullLogScroll, rows, FullLogLines);
             var visible = new List<(ChatLogRow Row, ChatLogLine Line)>(rows);
@@ -437,18 +449,14 @@ namespace Gordian.App.Graphics
                 DrawRow(renderer, library, logFont, visible[k].Line, visible[k].Row, timestampMode, rx, ry, s, settings);
             }
 
-            // The scrollbar (retail: a pale pink thumb at the right edge): the track over the text area, the thumb as
-            // long as the rows' share of the tab's lines, at the scroll position. None while every line is in view (#1083).
+            // The lists' scrollbar (#1222): the menu DAT's caps and pale blue track in the 8 px column at the window's right
+            // edge, from its top to its bottom border, as retail draws it (y 48 to 1063 at 1920 x 1080, local LSB,
+            // 2026-12-14); the thumb as long as the page's share of the tab's lines, at the bottom at the newest lines and
+            // rising by the share scrolled back. None while every line is in view (#1083).
             if (ShowsFullLogScrollbar(total, wholeLines, chat.FullLogScroll))
             {
-                float trackX = x + (width - ScrollbarInset) * s, trackY = top + RowTop * s, trackH = fit * RowPitch * s;
-                renderer.DrawTextureRect(CaretTexture, 30, 3, 1, 1, trackX, trackY, ScrollbarWidth * s, trackH, ScrollTrackTint);
-                float share = Math.Min(1f, rows / (float)total);
-                float thumbH = Math.Max(4 * s, trackH * share);
-                float back = Math.Clamp(chat.FullLogScroll / (float)total, 0f, 1f);
-                // At the newest lines the thumb sits at the bottom; scrolled back it rises by the share scrolled.
-                float thumbY = Math.Clamp(trackY + (trackH - thumbH) - trackH * back, trackY, trackY + trackH - thumbH);
-                renderer.DrawTextureRect(CaretTexture, 30, 12, 1, 1, trackX, thumbY, ScrollbarWidth * s, thumbH, ScrollThumbTint);
+                StockUiMenuWindow.DrawScrollbar(renderer, library, x + (width - StockUiMenuWindow.ScrollbarWidth) * s, top, top + height * s, s,
+                    FullLogFirstLine(total, rows, chat.FullLogScroll), total, Math.Min(rows, total));
             }
             return rows;
         }
@@ -460,7 +468,7 @@ namespace Gordian.App.Graphics
         /// </summary>
         internal static (int Fit, int Rows) FullLogPage(float height, float bottomRoom)
         {
-            int fit = Math.Max(1, (int)Math.Floor((height - RowTop - bottomRoom) / RowPitch));
+            int fit = Math.Max(1, (int)Math.Floor((height - FullLogRowTop - bottomRoom) / RowPitch));
             return (fit, Math.Min(fit, FullLogMaxRows));
         }
 
@@ -470,9 +478,13 @@ namespace Gordian.App.Graphics
         /// </summary>
         internal static bool ShowsFullLogScrollbar(int total, int wholeLines, int scroll) => total > wholeLines || scroll > 0;
 
-        private const float ScrollbarWidth = 6, ScrollbarInset = 4, ScrollbarRoom = 8;
-        private static readonly UiColor ScrollTrackTint = new(0x80, 0x80, 0x80, 0x30);
-        private static readonly UiColor ScrollThumbTint = new(0x93, 0x6E, 0x73, 0x80);
+        /// <summary>
+        /// The scrollbar's first entry for a page of <paramref name="rows"/> of the tab's <paramref name="total"/> lines,
+        /// <paramref name="scroll"/> lines back from the newest: the thumb sits at the track's bottom at the newest lines.
+        /// </summary>
+        internal static int FullLogFirstLine(int total, int rows, int scroll) => Math.Clamp(total - Math.Min(rows, total) - scroll, 0, total);
+
+        private const float ScrollbarRoom = StockUiMenuWindow.ScrollbarWidth;
 
         /// <summary>
         /// A chosen auto-translate phrase on the input line: pale blue, no braces (retail client on local LSB, 2026-12-08,
@@ -485,32 +497,37 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// Draws the chat input line: the <c>inline</c> strip opaque (as menus are) and stretched to
-        /// <paramref name="frameWidth"/>, the chat mode's tab on its top edge (while the line is not a slash
-        /// command), the text in the log font (scrolled left so the caret stays in view) and a blinking caret; chosen
+        /// <paramref name="frameWidth"/>, the tab of the line's chat mode on its top edge (<see cref="StockUiChatInput.TabMode"/>;
+        /// none on a slash line that is not a chat-mode command, #1115), the text in the log font added to the line as the log's is, with no outline (retail on
+        /// local LSB, 2026-12-13, #1115; scrolled left so the caret stays in view) and a blinking caret; chosen
         /// auto-translate phrases in pale blue and the menu's highlighted row in green where the word it completes was
         /// typed, then the menu above the line (<see cref="DrawCompletion"/>).
         /// </summary>
         public static void DrawInput(StockUiRenderer renderer, UiResourceLibrary library, StockUiLogFont logFont, UiMenuDefinition inline,
-            StockUiPlacement placement, float frameWidth, StockUiChatInput input, long timestamp)
+            StockUiPlacement placement, float frameWidth, StockUiChatInput input, long timestamp, UiFont? font = null,
+            StockUiMenuController? menus = null)
         {
             float s = placement.Scale;
             renderer.DrawMenu(inline, placement, includeButtons: false, frameWidth, opaqueBody: true);
 
             var view = input.View;
             string text = view.Text;
-            if (!text.StartsWith('/') && library.TryGetGroup("fep", out var fep) && (int)input.Mode < fep.Images.Count)
+            var tab = StockUiChatInput.TabModeFor(text, input.Mode);
+            if (tab is { } shown && library.TryGetGroup("fep", out var fep) && (int)shown < fep.Images.Count)
             {
-                renderer.DrawImage(fep.Images[(int)input.Mode], placement.X + TabLeft * s, placement.Y + TabTop * s, s);
+                renderer.DrawImage(fep.Images[(int)shown], placement.X + TabLeft * s, placement.Y + TabTop * s, s);
             }
+            if (font != null && menus?.ChatInputTarget(tab) is { } target)
+                DrawTarget(renderer, font, menus.ItemLookup, target, placement.X + TabLeft * s, placement.Y + TabTop * s, s);
 
             int caret = Math.Clamp(view.Caret, 0, text.Length);
-            float available = frameWidth - TextLeft - TextRight;
+            float available = frameWidth - InputTextLeft - TextRight;
             int start = VisibleStart(logFont, text, caret, available);
             int end = start;
             float width = 0;
             while (end < text.Length && width + logFont.GetAdvance(text[end]) <= available) width += logFont.GetAdvance(text[end++]);
 
-            float textX = placement.X + TextLeft * s;
+            float textX = placement.X + InputTextLeft * s;
             float rowY = placement.Y + (inline.Frame.Height - StockUiLogFont.CellHeight) * 0.5f * s;
             UiColor plain = StockUiFontColors.FixedColor(ChatLogChannel.Say);
             float x = textX;
@@ -530,7 +547,7 @@ namespace Gordian.App.Graphics
                     }
                 }
                 next = Math.Min(next, end);
-                x = logFont.Draw(renderer, text.AsSpan(i, next - i), x, rowY, s, color);
+                x = logFont.Draw(renderer, text.AsSpan(i, next - i), x, rowY, s, color, blend: UiBlendMode.Add);
                 i = next;
             }
 
@@ -547,6 +564,44 @@ namespace Gordian.App.Graphics
                 float caretY = rowY + (StockUiLogFont.CellHeight - CaretHeight) * 0.5f * s;
                 renderer.DrawTextureRect(CaretTexture, CaretSourceX, CaretSourceY, 1, 1, caretX, caretY, Math.Max(1, s), CaretHeight * s, Neutral);
             }
+        }
+
+        /// <summary>
+        /// Where the text beside the tab goes (#1267): <see cref="TargetTextLeft"/> from the tab's left edge. A linkshell's item
+        /// icon (<see cref="ShellIconSize"/> square, centred on the row, from <see cref="ShellIconLeft"/> px left of where the
+        /// text would start) goes there first and its name <see cref="ShellNameLeft"/> px further right; the chat-mode list
+        /// draws its shell the same way. Retail on local LSB, 2026-12-14, UI 1:1: the tab's 64 px from x 16, "No Linkshell",
+        /// "No Unity" and "Maat" from x 83, a pearlsack's icon over x 83-97 and y 1029-1042 under a tab from y 1030 to 1041,
+        /// "Chatmodes" from x 99 (its "C" starts a column into the glyph cell).
+        /// </summary>
+        public const float TargetTextLeft = 67, ShellIconLeft = 1, ShellNameLeft = 15, ShellIconSize = 16;
+
+        /// <summary>
+        /// Draws the text beside the tab (<see cref="StockUiMenuController.ChatInputTarget"/>) with the tab's top left at
+        /// (<paramref name="tabX"/>, <paramref name="tabY"/>): at the chat-mode list's smaller text scale, added to what is
+        /// behind it as that list draws it, a linkshell's name after its item's icon (<see cref="DrawShellIcon"/>).
+        /// </summary>
+        private static void DrawTarget(StockUiRenderer renderer, UiFont font, Func<ushort, ItemRecord?>? itemLookup, StockUiSideText target,
+            float tabX, float tabY, float s)
+        {
+            float x = tabX + TargetTextLeft * s;
+            if (target.Shell is { } shell) x = DrawShellIcon(renderer, itemLookup, shell, target.ShellColor, x, tabY, TabHeight, s);
+            float ts = s * StockUiPartyWindow.TextScale;
+            renderer.DrawText(font, target.Text, x, tabY + (TabHeight * s - font.LineHeight * ts) * 0.5f, ts, target.Tint, blend: UiBlendMode.Add);
+        }
+
+        /// <summary>
+        /// Draws a linkshell item's icon in the shell's <paramref name="color"/> where a name beside a row would start
+        /// (<paramref name="x"/>, screen px), centred on the row (<paramref name="rowTop"/>, <paramref name="rowHeight"/> layout
+        /// px tall), and returns where the shell's name goes.
+        /// </summary>
+        public static float DrawShellIcon(StockUiRenderer renderer, Func<ushort, ItemRecord?>? itemLookup, StockUiLinkshellKind shell, ushort color,
+            float x, float rowTop, float rowHeight, float s)
+        {
+            var (r, g, b) = StockUiLinkshellColors.Rgb(color);
+            StockUiMenuWindow.DrawItemIcon(renderer, itemLookup, (ushort)shell, x - ShellIconLeft * s, rowTop + (rowHeight - ShellIconSize) * 0.5f * s,
+                ShellIconSize * s, StockUiNamePlates.PearlTint(r, g, b));
+            return x + ShellNameLeft * s;
         }
 
         /// <summary>

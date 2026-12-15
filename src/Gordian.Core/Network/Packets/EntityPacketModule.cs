@@ -724,7 +724,7 @@ namespace Gordian.Core.Network.Packets
         }
 
         /// <summary>
-        /// Applies S2C 0x067 / 0x068 (<see cref="EntitySyncPacket"/>). Mode 2 is a player's name flags and, for the local
+        /// Applies S2C 0x067 / 0x068 (<see cref="EntitySyncPacket"/>). Mode 2 is a player's name flags (<see cref="WorldEntity.SyncNameFlags"/>) and, for the local
         /// player, <see cref="LocalPlayerState.CharSync"/> (Level Sync, mount, Mog House). Mode 3 renames an NPC and links
         /// a Trust to its owner. Mode 4 is the local player's pet, kept in <see cref="Pet"/> and linked to its entity.
         /// </summary>
@@ -755,18 +755,15 @@ namespace Gordian.Core.Network.Packets
                         break;
                     }
 
-                    entity.SyncNameFlags = sync.NameFlags;
+                    // A Trust's sync carries name flags too, with bit 2 set: they are not a player's Level Sync and
+                    // retail draws no icon for them (#1253), so only a player's sync (mode 2) fills SyncNameFlags.
                     if (sync.SecondIndex != 0)
                     {
                         entity.OwnerTargetIndex = sync.SecondIndex;
                         // LandSandBoat sends this packet for a Trust "to make the client aware that this pet is a trust".
                         if (entity.Type is EntityType.Monster or EntityType.Npc) entity.Type = EntityType.Trust;
                     }
-                    if (sync.Name.Length > 0)
-                    {
-                        // LandSandBoat sends database names ("Island_Rarab"); the client shows them with spaces.
-                        entity.Name = sync.Name.Replace('_', ' ');
-                    }
+                    if (sync.Name.Length > 0) entity.Name = DisplayNameOf(sync.Name);
                     GordianLog.Debug(LogCategories.Entity, $"0x{packetId:X3} entity update: id=0x{sync.UniqueNo:X8} index={sync.ActIndex} owner={sync.SecondIndex} name='{entity.Name}' type={entity.Type}");
                     _world.UpsertEntity(entity);
                     break;
@@ -811,7 +808,7 @@ namespace Gordian.Core.Network.Packets
             }
 
             uint petId = ownerFirst ? 0 : sync.UniqueNo;
-            string name = sync.Name;
+            string name = DisplayNameOf(sync.Name);
             if (_world.TryGetByTargetIndex(petIndex, out var petEntity) && petEntity != null)
             {
                 petId = petEntity.ServerId;
@@ -822,14 +819,30 @@ namespace Gordian.Core.Network.Packets
                     petEntity.Type = EntityType.Pet;
                 }
                 petEntity.Hpp = sync.Hpp;
-                if (string.IsNullOrEmpty(petEntity.Name) && name.Length > 0) petEntity.Name = name;
-                if (name.Length == 0) name = petEntity.Name;
+                // The entity's own name is the one retail shows: the sync's is the database name (#1252).
+                if (string.IsNullOrEmpty(petEntity.Name)) petEntity.Name = name;
+                else name = petEntity.Name;
                 _world.UpsertEntity(petEntity);
             }
 
             GordianLog.Debug(LogCategories.Entity, $"0x{packetId:X3} pet sync: pet index={petIndex} id=0x{petId:X8} owner index={ownerIndex} hp={sync.Hpp}% mp={sync.Mpp}% tp={sync.Tp} " +
                 $"target=0x{sync.TargetId:X8} name='{name}'");
             Pet.Set(new LocalPet(petId, petIndex, ownerIndex, sync.Hpp, sync.Mpp, sync.Tp, sync.TargetId, name));
+        }
+
+        /// <summary>
+        /// The name the client shows for a database name from an entity sync (a mode 3 rename, or a pet sync whose pet's
+        /// S2C 0x00E name is not known yet, #1252): LandSandBoat sends database names ("Island_Rarab", "Savanna_Rarab"),
+        /// and a dynamic entity's carries a "DE_" prefix ("DE_RigDummy") that its 0x00E name lacks. Retail shows
+        /// "Savanna Rarab" and "RigDummy".
+        /// Referenced from LandSandBoat (https://github.com/LandSandBoat/server) src/map/packets/entity_update.cpp (the
+        /// mob's <c>packetName</c>).
+        /// </summary>
+        internal static string DisplayNameOf(string databaseName)
+        {
+            const string DynamicPrefix = "DE_";
+            string name = databaseName.StartsWith(DynamicPrefix, StringComparison.Ordinal) ? databaseName[DynamicPrefix.Length..] : databaseName;
+            return name.Replace('_', ' ');
         }
 
         private void HandleCharStatus(PacketHeader header, ReadOnlySpan<byte> payload)

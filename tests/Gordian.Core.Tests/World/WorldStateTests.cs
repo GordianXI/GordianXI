@@ -14,6 +14,24 @@ namespace Gordian.Core.Tests.World
 {
     public class WorldStateTests
     {
+        /// <summary>
+        /// #1252: "the" goes with a monster or a player's pet without NamedFlag (a charmed monster stays "the Savanna
+        /// Rarab"); a pet with the flag (an avatar, a named jug pet), a Trust, an NPC and a player take none.
+        /// </summary>
+        [Theory]
+        [InlineData(EntityType.Monster, false, true)]
+        [InlineData(EntityType.Monster, true, false)]
+        [InlineData(EntityType.Pet, false, true)]
+        [InlineData(EntityType.Pet, true, false)]
+        [InlineData(EntityType.Trust, false, false)]
+        [InlineData(EntityType.Npc, false, false)]
+        [InlineData(EntityType.Player, false, false)]
+        public void TakesArticle_FollowsTypeAndNamedFlag(EntityType type, bool properName, bool expected)
+        {
+            var entity = new WorldEntity(0x01000001, 0x20, type) { HasProperName = properName };
+            Assert.Equal(expected, entity.TakesArticle);
+        }
+
         [Fact]
         public void WorldState_TracksEntitiesAndSupportsDualIndexing()
         {

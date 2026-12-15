@@ -105,9 +105,8 @@ namespace Gordian.Engine.Events
         /// when no event runs. Replaced as a whole, so other threads can read it.
         /// </summary>
         private volatile EventScene? _scene;
-        /// <summary>An event whose start waits for the entities it names to arrive (<see cref="EntityWaitSeconds"/>).</summary>
+        /// <summary>An event whose start waits for the entities it names to arrive (<see cref="BeginStart"/>).</summary>
         private CutsceneEventInfo? _waitingStart;
-        private double _waitingSeconds;
         /// <summary>The world entities taking part in the running event (game tick thread only), released when it ends.</summary>
         private readonly List<WorldEntity> _participants = new();
         /// <summary>The entities the running event placed or hid (game tick thread only), reset when it ends.</summary>
@@ -179,25 +178,6 @@ namespace Gordian.Engine.Events
             }
         }
 
-        /// <summary>
-        /// How long an event's start waits for the entities it names that are not in the zone yet, after asking the
-        /// server for them (C2S 0x016). Retail waits for every one (XiEvents InitEvent2); the limit keeps an event
-        /// whose NPC the server never sends from holding the start forever.
-        /// </summary>
-        public const double EntityWaitSeconds = 1.5;
-
-        /// <summary>
-        /// How long a zone-in event's start waits for the first of its NPCs: they arrive only once the zone is entered
-        /// (the maintainer's Southern San d'Oria intro, 2026-09-30: the event came with the zone, its 35 NPCs 7 s later).
-        /// Once any has arrived the start waits <see cref="EntityWaitSeconds"/> after the last arrival.
-        /// </summary>
-        public const double ZoneInEntityWaitSeconds = 15.0;
-
-        /// <summary>The entities still missing at the last check of a waiting start, and the seconds since one arrived.</summary>
-        private int _waitingMissing;
-        private double _waitingIdleSeconds;
-        private bool _waitingAnyArrived;
-
         /// <summary>The target index of the NPC a waiting start asked for last (C2S 0x016); 0 before the first.</summary>
         private ushort _waitingRequested;
 
@@ -205,14 +185,13 @@ namespace Gordian.Engine.Events
         private double _waitingRequestSeconds;
 
         /// <summary>
-        /// How long a waiting start waits for the NPC it asked for before asking again: two of PacketFlow's 250 ms datagrams,
-        /// so an answer to the first request has come before a second goes; at retail's 0.4 s send cycle, the default since
-        /// #991, the repeat goes one or two datagrams after the ask. Retail asks again in each outgoing datagram
-        /// while the NPC is still missing, and does not move on to the next (#986: the Bastok Markets intro's zone-in asked
-        /// for 0x010EB001 in its datagrams at 15.60, 16.83 and 18.88 s after the zone change, while the zone loaded, and asked
-        /// for the next once it came at 19.73 s).
+        /// How long a waiting start waits for the NPC it asked for before asking again. Retail asks for the same NPC about
+        /// every 2 s of frame time while it is still missing, never moves on to the next and never gives up (#1037: the
+        /// Bastok Markets intro's event 7 with one NPC's 0x00E dropped on the client asked for it 156 times over 5.4 min,
+        /// 155 gaps of mean 2.04 s, most of them 5 of its 0.408 s datagrams; the gaps followed frame hitches, not a datagram
+        /// count).
         /// </summary>
-        public const double EntityRequestRepeatSeconds = 0.5;
+        public const double EntityRequestRepeatSeconds = 2.0;
 
         /// <summary>
         /// Poses and hide flags the running event gave entities that were not in the zone yet (game tick thread only);
@@ -516,7 +495,7 @@ namespace Gordian.Engine.Events
             if (_zoneChanged)
             {
                 _zoneChanged = false;
-                _waitingStart = null;
+                ReleaseWaitingStart();
                 DropEvent();
                 _script = null;
                 _dialog = null;
@@ -529,7 +508,7 @@ namespace Gordian.Engine.Events
             if (_cancelRequested)
             {
                 _cancelRequested = false;
-                _waitingStart = null;
+                ReleaseWaitingStart();
                 if (_scene != null)
                 {
                     GordianLog.Info(LogCategories.Event, $"Event {_info?.EventPara} cancelled by the server.");
@@ -539,28 +518,14 @@ namespace Gordian.Engine.Events
             if (start != null) BeginStart(start);
             else if (_waitingStart != null)
             {
-                _waitingSeconds += elapsed.TotalSeconds;
-                _waitingIdleSeconds += elapsed.TotalSeconds;
                 _waitingRequestSeconds += elapsed.TotalSeconds;
-                int missing = MissingEntities(_waitingStart);
-                if (missing < _waitingMissing)
-                {
-                    _waitingMissing = missing;
-                    _waitingIdleSeconds = 0;
-                    _waitingAnyArrived = true;
-                }
-                bool timedOut = _waitingAnyArrived || !_waitingStart.FromZoneIn
-                    ? _waitingIdleSeconds >= EntityWaitSeconds
-                    : _waitingSeconds >= ZoneInEntityWaitSeconds;
-                if (missing == 0 || timedOut)
+                if (MissingEntities(_waitingStart) == 0)
                 {
                     var waiting = _waitingStart;
                     _waitingStart = null;
-                    // Those still missing are asked for together, so they can join the running event when they come.
-                    if (missing > 0) RequestMissing(waiting, all: true);
                     StartEvent(waiting);
                 }
-                else RequestMissing(_waitingStart, all: false);
+                else RequestMissing(_waitingStart);
             }
             // After a start (whose 0x034 numbers a later 0x05C replaces) and before the script runs on.
             ApplyPendingParameters();
@@ -621,10 +586,13 @@ namespace Gordian.Engine.Events
         /// <summary>
         /// Starts an event, or holds it until the NPCs whose blocks carry it are in the zone: retail asks the server
         /// for the first one missing (C2S 0x016), one at a time, and starts once all are there (XiEvents InitEvent2).
+        /// It waits for every one however long it takes, and holds the character meanwhile (#1037: retail, one NPC
+        /// withheld for 5.4 min, never started without it and refused <c>/ja</c> the whole time). A zone change or the
+        /// server's cancel ends the wait.
         /// </summary>
         private void BeginStart(CutsceneEventInfo info)
         {
-            _waitingStart = null;
+            ReleaseWaitingStart();
             EnsureZoneData(_world?.CurrentZoneId ?? 0);
             int missing = MissingEntities(info);
             if (missing == 0)
@@ -634,12 +602,17 @@ namespace Gordian.Engine.Events
             }
             GordianLog.Info(LogCategories.Event, $"Event {info.EventPara} waits for {missing} entities it names{(info.FromZoneIn ? " (zone-in)" : string.Empty)}.");
             _waitingStart = info;
-            _waitingSeconds = 0;
-            _waitingIdleSeconds = 0;
-            _waitingMissing = missing;
-            _waitingAnyArrived = false;
             _waitingRequested = 0;
-            RequestMissing(info, all: false);
+            if (_player != null) _player.IsMovementLocked = true;
+            RequestMissing(info);
+        }
+
+        /// <summary>Drops a waiting start, if any, and lets the character move again unless an event still runs.</summary>
+        private void ReleaseWaitingStart()
+        {
+            if (_waitingStart == null) return;
+            _waitingStart = null;
+            if (_scene == null && _player != null) _player.IsMovementLocked = false;
         }
 
         /// <summary>Counts the NPCs whose blocks carry the event but that are not in the zone.</summary>
@@ -651,26 +624,23 @@ namespace Gordian.Engine.Events
         }
 
         /// <summary>
-        /// Asks the server for missing NPCs of the event (C2S 0x016, by target index), in its block order. With
-        /// <paramref name="all"/> unset, only for the first one, again every <see cref="EntityRequestRepeatSeconds"/> until
-        /// it comes, and then for the next: retail's InitEvent2 stops at the first entity that is not there and asks for it
-        /// (XiEvents, Event VM Functions), and the request goes in the client's next outgoing datagram, so the NPCs come
-        /// one per datagram (#986: the Bastok
-        /// Markets intro's event 7 asked for its four NPCs one after another, 0.41 s apart, and started on the frame the
-        /// last arrived, 44-49 frames after its 0x032 at 30 fps; event 0's zone-in start asked for 14 the same way).
+        /// Asks the server for the first missing NPC of the event (C2S 0x016, by target index), in its block order, again
+        /// every <see cref="EntityRequestRepeatSeconds"/> until it comes, and then for the next: retail's InitEvent2 stops
+        /// at the first entity that is not there and asks for it (XiEvents, Event VM Functions), and the request goes in
+        /// the client's next outgoing datagram, so the NPCs come one per datagram (#986: the Bastok Markets intro's event 7
+        /// asked for its four NPCs one after another, 0.41 s apart, and started on the frame the last arrived, 44-49 frames
+        /// after its 0x032 at 30 fps; event 0's zone-in start asked for 14 the same way).
         /// </summary>
-        private void RequestMissing(CutsceneEventInfo info, bool all)
+        private void RequestMissing(CutsceneEventInfo info)
         {
             foreach (ushort index in MissingEntityIndices(info))
             {
-                if (!all && index == _waitingRequested && _waitingRequestSeconds < EntityRequestRepeatSeconds) return;
+                if (index == _waitingRequested && _waitingRequestSeconds < EntityRequestRepeatSeconds) return;
+                GordianLog.Debug(LogCategories.Event, $"Event {info.EventPara} asks for NPC index 0x{index:X3} (C2S 0x016{(index == _waitingRequested ? ", again" : string.Empty)}).");
                 _requestEntity?.Invoke(index);
-                if (!all)
-                {
-                    _waitingRequested = index;
-                    _waitingRequestSeconds = 0;
-                    return;
-                }
+                _waitingRequested = index;
+                _waitingRequestSeconds = 0;
+                return;
             }
         }
 
@@ -684,7 +654,7 @@ namespace Gordian.Engine.Events
             {
                 if ((block.ActorId & 0xFF000000) == 0 || block.ActorId >= 0x7F000000 || block.IndexOf(info.EventPara) < 0) continue;
                 if (world.TryGetByServerId(block.ActorId, out _)) continue;
-                yield return (ushort)(block.ActorId & 0x3FF);
+                yield return (ushort)(block.ActorId & 0xFFF);
             }
         }
 
@@ -1003,7 +973,7 @@ namespace Gordian.Engine.Events
                 return TryGetPartyMember(party, slot, out serverId, out index);
             }
             serverId = actor;
-            index = (ushort)(actor & 0x3FF);
+            index = (ushort)(actor & 0xFFF);
             return true;
         }
 
@@ -1074,7 +1044,8 @@ namespace Gordian.Engine.Events
             KeepPlayerEventPlacement();
             ClearStaging();
             EndEventSound();
-            if (_player != null) _player.IsMovementLocked = false;
+            // A start that waits for its NPCs keeps the character held (#1037).
+            if (_waitingStart == null && _player != null) _player.IsMovementLocked = false;
             // The end value is the shared work zone's, unless a query was cancelled.
             if (info != null) SendEnd(info, scene.EndParameter);
             Changed?.Invoke();
@@ -1478,6 +1449,9 @@ namespace Gordian.Engine.Events
 
         int IEventVmHost.EventTimerFrames => EventTimerFrames ?? 0;
 
+        string? IEventVmHost.GetEventString(int index) =>
+            _info?.StringParams is { } strings && index >= 0 && index < strings.Length ? strings[index] : null;
+
         private void CloseEventTimer()
         {
             if (!_timerOpen) return;
@@ -1566,7 +1540,7 @@ namespace Gordian.Engine.Events
         void IEventVmHost.SetControlLock(bool locked)
         {
             // The character is held for the whole event (see the class notes); the opcode's release is honoured.
-            if (!locked && _player != null) _player.IsMovementLocked = false;
+            if (!locked && _waitingStart == null && _player != null) _player.IsMovementLocked = false;
         }
 
         bool IEventVmHost.EntityExists(uint serverId) => serverId != 0 && (_world?.TryGetByServerId(serverId, out _) ?? false);
@@ -2515,6 +2489,10 @@ namespace Gordian.Engine.Events
             public string? ResolveName(byte kind, int id) => EventDialogController.ResolveName(kind, id);
 
             public string? ResolveActionName(byte code, int id) => _owner.DialogActionName(code, id);
+
+            /// <summary>Name slot n of the work zone (opcode 0xC3, #1042), or null outside 0-7 or when no 0xC3 has filled it.</summary>
+            public EventNameSlot? GetNameSlot(int index) =>
+                index >= 0 && index < _zone.NameSlots.Length && _zone.NameSlots[index].IsFilled ? _zone.NameSlots[index] : null;
         }
     }
 }

@@ -15,7 +15,9 @@ namespace Gordian.Core.Resources.Tables
     /// "Empire of Aht Urhgan" (28) and the two Adoulin cities in "The Sacred City of Adoulin" (49), which LandSandBoat
     /// folds into West Aht Urhgan and the Adoulin Islands; Yorcia Weald, Marjami Ravine and Kamihr Drifts (Adoulin Islands),
     /// Dho and Woh Gates (East Ulbuka), Outer Ra'Kaznar and its Inner Court (Ra'Kaznar) and Escha / Reisenjima (Escha), which
-    /// LandSandBoat leaves without a region, are placed by name. PROVISIONAL until checked against retail's list. The
+    /// LandSandBoat leaves without a region, are placed by name. PROVISIONAL until checked against retail's Change Map list:
+    /// retail's Search list groups zones its own way (<see cref="SearchAreas"/>, #1260), with Al Zahbi and Whitegate in West
+    /// Aht Urhgan and both Adoulin cities in The Adoulin Islands, so these two placements may be wrong for the Map too. The
     /// ships, airships, the Chocobo Circuit and Leafallia have no region here: their maps open from "Current Area" only, as do
     /// Heaven's Tower's (retail counts Windurst's zones as 4 in the list, round 1 image-6: Windurst Waters, Walls, Port and
     /// Woods).

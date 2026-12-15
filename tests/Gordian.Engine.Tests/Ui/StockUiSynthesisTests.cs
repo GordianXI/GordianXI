@@ -310,26 +310,70 @@ namespace Gordian.Engine.Tests.Ui
             var h = new Harness();
             var grid = h.OpenGrid(FireCrystal);
             h.Place(grid, 1, ZincOre, 6);
-            h.Place(grid, 2, ZincOre, 2);
-            Assert.Equal(new StockUiSynthesisSlot(ZincOre, 2, 4), grid.SynthesisSlots[1]);
+            h.Place(grid, 2, Seashell, 2);
+            Assert.Equal(new StockUiSynthesisSlot(Seashell, 2, 5), grid.SynthesisSlots[1]);
             // Eight placed: nothing more fits.
             grid.SelectedButtonId = 3;
             h.Menus.Activate();
-            Harness.Select(h.Menus.Top!, Seashell);
+            Harness.Select(h.Menus.Top!, LightningCrystal);
             h.Menus.Activate();
             Assert.Contains("No more materials can be added.", h.Notices);
+            // An item already in the grid moves: its own count does not count against the eight (retail's "1 /12", #1255).
+            Harness.Select(h.Menus.Top!, Seashell);
+            h.Menus.Activate();
+            Assert.Equal(2u, h.Menus.Top!.QuantityMax);
         }
 
+        /// <summary>
+        /// #1255: Confirm on a filled slot opens the list on its item's row and keeps the item; the same item picked again
+        /// empties the slot, and an item in another slot moves (retail on local LSB, 2026-12-14).
+        /// </summary>
         [Fact]
-        public void ConfirmOnAFilledSlot_EmptiesIt()
+        public void ConfirmOnAFilledSlot_ReopensTheListOnItsItem_AndAnItemHoldsOneSlot()
         {
             var h = new Harness();
             var grid = h.OpenGrid(FireCrystal);
             h.Place(grid, 1, ZincOre, 3);
+            h.Place(grid, 2, Seashell, 2);
             grid.SelectedButtonId = 1;
             h.Menus.Activate();
-            Assert.Null(grid.SynthesisSlots[0]);
+            var list = h.Menus.Top!;
+            Assert.Equal(StockUiItemListKind.SynthesisMaterials, list.ItemListKind);
+            Assert.Equal(ZincOre, list.SelectedItemRow!.Value.ItemId);
+            Assert.Equal(new StockUiSynthesisSlot(ZincOre, 3, 4), grid.SynthesisSlots[0]);
+
+            // The slot's own item again: the slot empties.
+            h.Menus.Activate();
+            var prompt = h.Menus.Top!;
+            Assert.True(prompt.IsQuantity);
+            Assert.Equal(6u, prompt.QuantityMax); // 9 held, the 2 seashells in slot 2 left out of the eight
+            h.Menus.Activate();
             Assert.Same(grid, h.Menus.Top);
+            Assert.Null(grid.SynthesisSlots[0]);
+            Assert.Equal(1, grid.SelectedButtonId);
+
+            // An item in another slot moves to this one with the count chosen.
+            h.Place(grid, 1, Seashell, 4);
+            Assert.Equal(new StockUiSynthesisSlot(Seashell, 4, 5), grid.SynthesisSlots[0]);
+            Assert.Null(grid.SynthesisSlots[1]);
+            Assert.Equal(StockUiRowPlacedIn.None, grid.CompanionRows.Single(r => r.ItemId == ZincOre).PlacedIn);
+        }
+
+        /// <summary>#1255: the material list stops at its first and last rows (retail on local LSB, 2026-12-14).</summary>
+        [Fact]
+        public void MaterialList_StopsAtItsEnds()
+        {
+            var h = new Harness();
+            var grid = h.OpenGrid(FireCrystal);
+            grid.SelectedButtonId = 1;
+            h.Menus.Activate();
+            var list = h.Menus.Top!;
+            Assert.Equal(0, list.EntryIndex(list.SelectedButtonId));
+            h.Menus.Move(Gordian.Engine.Input.InputAction.MenuUp);
+            Assert.Equal(0, list.EntryIndex(list.SelectedButtonId));
+            int last = list.Rows.Count - 1;
+            for (int i = 0; i < last + 3; i++) h.Menus.Move(Gordian.Engine.Input.InputAction.MenuDown);
+            Assert.Equal(last, list.EntryIndex(list.SelectedButtonId));
         }
 
         [Fact]
@@ -432,7 +476,8 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Same(grid, h.Menus.Top);
             Assert.Equal(StockUiSynthesis.OkButton, grid.SelectedButtonId);
             Assert.False(grid.HidesItemSelection || grid.HidesItemCursor);
-            Assert.Equal(ZincOxide, grid.DescribedItem);
+            // The item info under the grid empties once the recipe is chosen (#1255).
+            Assert.Equal((ushort)0, grid.DescribedItem);
             // The cancel key moves the cursor to Cancel (#1156); Confirm there brings the list back; OK synthesizes.
             h.Menus.CloseTop();
             Assert.Same(grid, h.Menus.Top);
@@ -477,13 +522,18 @@ namespace Gordian.Engine.Tests.Ui
             h.Menus.Activate();
             var list = h.Menus.Top!;
             Assert.False(list.HidesItemCursor);
+            // The grid's slot keeps only its orange under the list and the prompt (#1255).
+            Assert.True(grid.HidesItemCursor);
+            Assert.False(grid.HidesItemSelection);
             Harness.Select(list, Seashell);
             h.Menus.Activate();
             var prompt = h.Menus.Top!;
             Assert.True(prompt.IsQuantity);
             Assert.True(list.HidesItemCursor);
             Assert.True(prompt.HidesItemCursor);
+            Assert.True(grid.HidesItemCursor);
             h.Menus.Activate();
+            Assert.False(grid.HidesItemCursor);
 
             grid.SelectedButtonId = 2;
             h.Menus.Activate();

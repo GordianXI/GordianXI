@@ -61,8 +61,9 @@ namespace Gordian.Engine.Tests.Graphics
         [Theory]
         [InlineData(false, 1.0f, 1.0f, 0.0f, 500.0f)] // Retail: authored start to 1.25 x the end, past the 300-yalm cut as retail's (#606 round 5)
         [InlineData(false, 3.0f, 3.0f, 0.0f, 1500.0f)] // Extended: x3
-        [InlineData(true, 1.0f, 1.0f, 0.0f, 1200.0f)]   // dungeons keep their x3 fog and authored start (#612 round 2)
-        public void ApplyKeyframe_ScalesTheOutdoorFogByItsOwnMultiplier(bool indoors, float large, float fog, float fogStart, float fogEnd)
+        [InlineData(true, 1.0f, 1.0f, 0.0f, 400.0f)]    // Retail dungeon: the authored fog, as vanilla retail (#653)
+        [InlineData(true, 3.0f, 3.0f, 0.0f, 1200.0f)]   // Extended dungeon: x3, no outdoor end scale (#653)
+        public void ApplyKeyframe_ScalesTheFogByItsOwnMultiplier(bool indoors, float large, float fog, float fogStart, float fogEnd)
         {
             var env = new ZoneEnvironmentSettings { DrawDistanceMultiplier = large, FogDistanceMultiplier = fog };
             env.ApplyKeyframe(new EnvironmentKeyframe { Indoors = indoors, TerrainFogStart = 0.0f, TerrainFogEnd = 400.0f, DrawDistance = 300.0f });
@@ -90,6 +91,7 @@ namespace Gordian.Engine.Tests.Graphics
             Assert.Equal(ZoneDrawPolicy.Retail.LargeMultiplier, env.DrawDistanceMultiplier);
             Assert.Equal(ZoneDrawPolicy.Retail.SmallMultiplier, env.SmallDrawDistanceMultiplier);
             Assert.Equal(ZoneDrawPolicy.Retail.FogMultiplier, env.FogDistanceMultiplier);
+            Assert.Equal(ZoneDrawPolicy.Retail.GeneratorMultiplier, env.GeneratorDistanceMultiplier);
             Assert.Equal(1.0f, ZoneDrawPolicy.Retail.LargeMultiplier);
             Assert.Equal(1.0f, ZoneDrawPolicy.Retail.SmallMultiplier);
             Assert.True(float.IsPositiveInfinity(ZoneDrawPolicy.Retail.SwayRange));
@@ -105,6 +107,19 @@ namespace Gordian.Engine.Tests.Graphics
                 Assert.True(policy.SubPixelCull);
             }
             Assert.True(ZoneDrawPolicy.Low.SwayRange > ZoneDrawPolicy.Minimum.SwayRange);
+        }
+
+        [Fact]
+        public void GeneratorDistances_AreAuthoredAtRetail_AndScaledAtExtended()
+        {
+            // Vanilla retail fades Eldieme's torch pools at the authored 5-22 yalms; Extended pushes them out with the
+            // rest of the draw distance, as Windower's draw distance setting does (#653).
+            var env = new ZoneEnvironmentSettings();
+            Assert.Equal(1.0f, env.GeneratorDistanceMultiplier);
+            ZoneDrawPolicy.Extended.ApplyTo(env);
+            Assert.Equal(3.0f, env.GeneratorDistanceMultiplier);
+            ZoneDrawPolicy.Retail.ApplyTo(env);
+            Assert.Equal(1.0f, env.GeneratorDistanceMultiplier);
         }
 
         [Fact]

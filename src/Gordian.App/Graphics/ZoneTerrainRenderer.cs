@@ -3908,8 +3908,8 @@ namespace Gordian.App.Graphics
                 ToDisplay(forward), CurrentDayOfWeek(), CurrentMoonPhaseIndex(),
                 // An indoor zone (a dungeon, #612) keeps camera-attached weather out, as a sub-environment does.
                 environment.Indoors || IsViewerInSubEnvironment(camera.Position),
-                // Generators' own cull distances keep #612's scale at every preset (#606 round 4; PROVISIONAL).
-                EmitDistanceScale: ZoneEnvironmentSettings.GeneratorDistanceMultiplier);
+                // Generators' own cull and fade distances scale with the draw-distance preset (authored at Retail, #653).
+                EmitDistanceScale: environment.GeneratorDistanceMultiplier);
             // The vessel's own emitters (its wake, lamps, the sea around it) see the eye where it is.
             var vesselFrame = _sceneryTransform.IsIdentity ? frame : frame with { CameraRawPosition = ToDisplay(camera.Position), CameraRawForward = ToDisplay(camera.Forward) };
             float emitterFrames = _emittersWarm ? Math.Clamp(deltaSeconds, 0.0f, 0.25f) * 60.0f : EmitterWarmupFrames;

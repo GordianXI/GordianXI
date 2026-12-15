@@ -312,7 +312,9 @@ namespace Gordian.Core.Network.Packets
 
     /// <summary>
     /// S2C 0x01C: Container sizes and usable capacity.
-    /// Protocol specification referenced from LandSandBoat (https://github.com/LandSandBoat/server/blob/base/src/map/packets/s2c/0x01c_item_max.h).
+    /// Protocol specification referenced from LandSandBoat (https://github.com/LandSandBoat/server/blob/base/src/map/packets/s2c/0x01c_item_max.h)
+    /// and XiPackets (https://github.com/atom0s/XiPackets/tree/main/world/server/0x001C): a usable size (<c>ItemNum2</c>) of 0
+    /// locks the Mog Locker (no lease, or none here), which LandSandBoat sends from <c>charutils::hasMogLockerAccess</c>.
     /// </summary>
     public readonly ref struct S2C_0x01C_ItemMax
     {
@@ -352,6 +354,17 @@ namespace Gordian.Core.Network.Packets
             if (index < 0 || index >= ContainerCount || !IsValid) return 0;
             ushort val = BinaryPrimitives.ReadUInt16LittleEndian(UsableSizesPayload.Slice(index * 2, 2));
             return val > 0 ? (ushort)(val - 1) : (ushort)0;
+        }
+
+        /// <summary>
+        /// Whether the server sent a usable size of 0, before the slot-0 adjustment: no access (XiPackets: the client reads it
+        /// only for the Mog Locker). A locker with access but no slots sends 1, so <see cref="GetUsableSize"/> alone can't tell them apart.
+        /// </summary>
+        public bool IsLocked(ContainerId container)
+        {
+            int index = (int)container;
+            if (index < 0 || index >= ContainerCount || !IsValid) return false;
+            return BinaryPrimitives.ReadUInt16LittleEndian(UsableSizesPayload.Slice(index * 2, 2)) == 0;
         }
     }
 

@@ -104,6 +104,41 @@ namespace Gordian.Core.Tests.Resources
             Assert.Equal("framesus", frames.Name);
         }
 
+        /// <summary>
+        /// The retail images the App's list scrollbar and Key Items window draw (#1162), as the App reads them: the
+        /// <c>scroll</c> group's cap halves and track, 8 px wide on <c>hnf999</c>; the 8 x 8 ball <c>frames</c> #35; the
+        /// unread key items' ball <c>keytops3</c> #170 (the <c>ustats</c> goblet ball under the <c>colorbal</c> yellow ball).
+        /// </summary>
+        [Fact]
+        public void RetailImages_ScrollbarAndKeyItemBalls()
+        {
+            var ui = LoadLibrary();
+            if (ui == null) return;
+
+            Assert.True(ui.TryGetGroup("scroll", out var scroll));
+            Assert.True(scroll.Images.Count >= 3);
+            void Part(UiImage image, string texture, int srcX, int srcY, int width, int height)
+            {
+                var part = Assert.Single(image.Parts);
+                Assert.Equal(texture, part.TrimmedTextureName);
+                Assert.Equal((srcX, srcY, width, height), ((int)part.SourceX, (int)part.SourceY, part.TopRight.X - part.TopLeft.X, part.BottomLeft.Y - part.TopLeft.Y));
+                Assert.Equal((0, 0), ((int)part.TopLeft.X, (int)part.TopLeft.Y));
+            }
+            Part(scroll.Images[0], "hnf999", 48, 0, 8, 4);
+            Part(scroll.Images[1], "hnf999", 56, 0, 8, 64);
+            Part(scroll.Images[2], "hnf999", 48, 4, 8, 4);
+
+            Assert.True(ui.TryGetGroup("frames", out var frames));
+            Part(frames.Images[35], "gauge", 0, 8, 8, 8);
+
+            Assert.True(ui.TryGetGroup("keytops3", out var keytops));
+            var unread = keytops.Images[170].Parts;
+            Assert.Equal(2, unread.Length);
+            Assert.Equal(("ustats", 49, 1), (unread[0].TrimmedTextureName, (int)unread[0].SourceX, (int)unread[0].SourceY));
+            Assert.Equal(("colorbal", 16, 16), (unread[1].TrimmedTextureName, (int)unread[1].SourceX, (int)unread[1].SourceY));
+            Assert.All(unread, p => Assert.Equal((14, 14), (p.BottomRight.X - p.TopLeft.X, p.BottomRight.Y - p.TopLeft.Y)));
+        }
+
         [Fact]
         public void DumpMenuComposites()
         {

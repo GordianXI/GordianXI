@@ -131,6 +131,42 @@ namespace Gordian.Engine.Ui
                 }
             }
         }
+    }
 
+    /// <summary>
+    /// The character's own synthesis result lines, held until the datagram that brought them has been read. LandSandBoat
+    /// sends the result (S2C 0x06F) ahead of the skill-up message (S2C 0x029) in one datagram, and retail prints the skill-up
+    /// first: "Bevel's cooking skill rises 0.2 points." then "You synthesized an ear of roasted corn." (packet log and chat
+    /// log of the retail client on local LSB, 2026-12-14, #1255).
+    /// </summary>
+    public sealed class SynthesisResultLines
+    {
+        private readonly object _gate = new();
+        private readonly List<ChatLogText> _pending = new();
+        private readonly Action<ChatLogText> _print;
+
+        public SynthesisResultLines(Action<ChatLogText> print)
+        {
+            _print = print ?? throw new ArgumentNullException(nameof(print));
+        }
+
+        /// <summary>Holds a result's lines.</summary>
+        public void Add(IEnumerable<ChatLogText> lines)
+        {
+            lock (_gate) _pending.AddRange(lines);
+        }
+
+        /// <summary>The datagram has been read: prints the lines held, in order.</summary>
+        public void Flush()
+        {
+            ChatLogText[] lines;
+            lock (_gate)
+            {
+                if (_pending.Count == 0) return;
+                lines = _pending.ToArray();
+                _pending.Clear();
+            }
+            foreach (var line in lines) _print(line);
+        }
     }
 }

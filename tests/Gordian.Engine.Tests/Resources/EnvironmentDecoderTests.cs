@@ -285,7 +285,7 @@ namespace Gordian.Engine.Tests.Resources
             Assert.Equal(320f * 1.25f, outdoorSettings.FogEnd, 3);
             Assert.Equal(40f, outdoorSettings.FogStart, 3);
 
-            // Indoor keyframe keeps its authored near fog, both ends scaled by the dungeon fog multiplier (#612 round 2)
+            // Indoor keyframe keeps its authored near fog, at the Retail preset unscaled as vanilla retail (#653)
             var indoorKeyframe = new EnvironmentKeyframe
             {
                 Hour = 10,
@@ -296,8 +296,8 @@ namespace Gordian.Engine.Tests.Resources
             indoorSettings.ApplyKeyframe(indoorKeyframe);
 
             Assert.True(indoorSettings.FogEnabled);
-            Assert.Equal(40f * Gordian.Engine.Graphics.ZoneEnvironmentSettings.IndoorFogMultiplier, indoorSettings.FogStart, 3);
-            Assert.Equal(320f * Gordian.Engine.Graphics.ZoneEnvironmentSettings.IndoorFogMultiplier, indoorSettings.FogEnd, 3);
+            Assert.Equal(40f, indoorSettings.FogStart, 3);
+            Assert.Equal(320f, indoorSettings.FogEnd, 3);
         }
 
         [Fact]

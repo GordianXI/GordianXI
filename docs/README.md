@@ -31,6 +31,7 @@ All formats described here were researched clean-room from public sources (LandS
 | Design | [design/audio.md](design/audio.md) | Phase 5H: backend recommendation, `.bgw` / `.spw` formats, music slots, ambience, footsteps, zone sound generators, event music |
 | Audio | [audio/atrac3.md](audio/atrac3.md) | ATRAC3 decoding spec (clean-room): FFXI's frame obfuscation and loop points, bitstream, tables, IMDCT, gain control, QMF, reference harness |
 | Design | [design/post-mvp.md](design/post-mvp.md) | Phases 6-10 |
+| Project | [release-targets.md](release-targets.md) | Alpha, Beta, 1.0: what each release takes, impact labels, triage |
 | Design | [design/distribution.md](design/distribution.md) | Docs site, client updater, addon registry, patch diffs (preliminary) |
 | Perf | [PERFORMANCE_TELEMETRY.md](PERFORMANCE_TELEMETRY.md) | Runtime performance counters |
 
@@ -50,6 +51,7 @@ Lookup tables of the ids, codes and values the subsystems share: what each one i
 | [reference/enums.md](reference/enums.md) | Wire enums shared across subsystems (emotes, action kinds, cutscene flags...) |
 | [reference/conventions.md](reference/conventions.md) | Axes, headings, units, clocks, offsets |
 | [reference/calibrations.md](reference/calibrations.md) | Tuned and guessed constants, and whether retail has confirmed them |
+| [reference/parity.md](reference/parity.md) | Parity inventory: every retail feature, window and text command, with its GordianXI status and issue |
 | [reference/dependencies.md](reference/dependencies.md) | Every third-party package: version, latest stable, licence, maintenance, decision; the ImGui and HUD UI choice; security scanning and the licence allowlist |
 
 ## Keeping these docs useful

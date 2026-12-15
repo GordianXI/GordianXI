@@ -156,7 +156,10 @@ namespace Gordian.Engine.Tests.Actions
         [Fact]
         public async Task ActionsGivenAnIdAndIndex_NameTheTarget()
         {
-            Assert.Equal("Fired ranged attack at Forest_Hare.", (await _service.ShootAsync(HareId, HareIndex)).Message);
+            Assert.Equal(string.Empty, (await _service.ShootAsync(HareId, HareIndex)).Message); // retail prints only the server's lines (#1262)
+            Assert.Equal((HareId, HareIndex), (LastAction().Target, LastAction().Index));
+            Assert.Equal(string.Empty, (await _service.MonsterSkillAsync(5, HareId, HareIndex)).Message); // #1262
+            Assert.Equal(string.Empty, (await _service.CancelBuffAsync(33)).Message); // the server's "wears off" answers it (#1262)
             Assert.Equal(string.Empty, (await _service.CheckAsync(HareId, HareIndex)).Message); // retail prints only the result (#1015)
             Assert.Equal(string.Empty, (await _service.AssistAsync(FriendId, FriendIndex)).Message); // retail prints nothing (#1063)
             Assert.Equal(string.Empty, (await _service.AssistAsync()).Message); // nothing targeted: nothing either
@@ -642,7 +645,8 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Equal((StockUiActionType.Trait, "Magic Def. Bonus", 46), (traits[0].Type, Assert.Single(traits).Name, traits[0].Icon));
             var pets = StockUiActionMenu.PetCommandRows(catalog, state, null);
             Assert.Equal(new[] { "Fight" }, pets.Select(r => r.Name)); // pet commands are the type-2 abilities (retail image-40)
-            Assert.Equal((3, 2, 0), (StockUiActionMenu.ReadyCharges(TimeSpan.Zero), StockUiActionMenu.ReadyCharges(TimeSpan.FromSeconds(12)), StockUiActionMenu.ReadyCharges(TimeSpan.FromSeconds(90))));
+            var ready = AbilityCharges.ReadyBase;
+            Assert.Equal((3, 2, 0), (ready.Charges(TimeSpan.Zero), ready.Charges(TimeSpan.FromSeconds(12)), ready.Charges(TimeSpan.FromSeconds(90))));
             var pacts = StockUiActionMenu.PetAbilityRows(catalog, state, 10); // Blood Pact: Ward's list
             Assert.Equal(("Healing Ruby", (ushort)512), (Assert.Single(pacts).Name, pacts[0].Id)); // used as job ability 512 + bit
             Assert.Empty(StockUiActionMenu.PetAbilityRows(catalog, state, 6));

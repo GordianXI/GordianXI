@@ -128,7 +128,8 @@ namespace Gordian.Engine.Tests.Ui
             dispatcher.Dispatch(new PacketHeader(S2C_0x037_CharStatus.PacketId, (ushort)(payload.Length + 4), 1), payload);
             Assert.True(world.TryGetByServerId(0x01000001, out var self));
             var flags = local.NamePlate | self!.NamePlate;
-            Assert.Equal(NamePlateIcon.NewPlayer, NamePlateStyle.Icon(flags, 0));
+            Assert.Equal(NamePlateFlags.NewPlayer | NamePlateFlags.Mentor, flags & (NamePlateFlags.NewPlayer | NamePlateFlags.Mentor));
+            Assert.Equal(NamePlateIcon.Mentor, NamePlateStyle.Icon(flags, 0)); // retail shows the "M" over the "?" (#557)
 
             BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(52, 4), 1u << 4);
             dispatcher.Dispatch(new PacketHeader(S2C_0x037_CharStatus.PacketId, (ushort)(payload.Length + 4), 2), payload);
@@ -243,6 +244,19 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(NamePlateIcon.NewPlayer, NamePlateStyle.Icon(NamePlateFlags.Linkshell | NamePlateFlags.NewPlayer, 0));
             Assert.Equal(NamePlateIcon.Info, NamePlateStyle.Icon(NamePlateFlags.InfoNpc, 0));
             Assert.Equal(NamePlateIcon.None, NamePlateStyle.Icon(NamePlateFlags.JobMaster, 0));
+        }
+
+        /// <summary>
+        /// The orders checked against retail on local LandSandBoat: mentor "M" over the new adventurer "?" (#557), the "?"
+        /// over the bazaar bag, and Seek Party over the bazaar bag (#1231).
+        /// </summary>
+        [Fact]
+        public void Icon_MentorOverNewPlayerOverBazaar_AsRetail()
+        {
+            Assert.Equal(NamePlateIcon.Mentor, NamePlateStyle.Icon(NamePlateFlags.NewPlayer | NamePlateFlags.Mentor, 0));
+            Assert.Equal(NamePlateIcon.NewPlayer, NamePlateStyle.Icon(NamePlateFlags.NewPlayer | NamePlateFlags.Bazaar, 0));
+            Assert.Equal(NamePlateIcon.Bazaar, NamePlateStyle.Icon(NamePlateFlags.Bazaar, 0));
+            Assert.Equal(NamePlateIcon.SeekingParty, NamePlateStyle.Icon(NamePlateFlags.SeekingParty | NamePlateFlags.Bazaar, 0));
         }
 
         [Fact]

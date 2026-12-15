@@ -38,11 +38,24 @@ namespace Gordian.App.Tests.Graphics
         [Fact]
         public void ThePage_IsAtMostFiftyRows_HeldAtTheBottom()
         {
-            float RowsHeight(int rows) => StockUiChatWindow.RowTop + rows * StockUiChatWindow.RowPitch + StockUiChatWindow.BottomPadding;
+            float RowsHeight(int rows) => StockUiChatWindow.FullLogRowTop + rows * StockUiChatWindow.RowPitch + StockUiChatWindow.BottomPadding;
             Assert.Equal((63, 50), StockUiChatWindow.FullLogPage(RowsHeight(63), StockUiChatWindow.BottomPadding));
             Assert.Equal((50, 50), StockUiChatWindow.FullLogPage(RowsHeight(50), StockUiChatWindow.BottomPadding));
             Assert.Equal((20, 20), StockUiChatWindow.FullLogPage(RowsHeight(20), StockUiChatWindow.BottomPadding));
             Assert.Equal((1, 1), StockUiChatWindow.FullLogPage(0, StockUiChatWindow.BottomPadding));
+        }
+
+        /// <summary>
+        /// The scrollbar's thumb (#1222): at the newest lines it covers the page's share at the track's bottom; scrolled back it
+        /// rises by the lines scrolled, and stops at the top.
+        /// </summary>
+        [Fact]
+        public void TheScrollbarThumb_SitsAtTheBottomAtTheNewestLines()
+        {
+            Assert.Equal(20, StockUiChatWindow.FullLogFirstLine(total: 70, rows: 50, scroll: 0));
+            Assert.Equal(15, StockUiChatWindow.FullLogFirstLine(total: 70, rows: 50, scroll: 5));
+            Assert.Equal(0, StockUiChatWindow.FullLogFirstLine(total: 70, rows: 50, scroll: 40));
+            Assert.Equal(0, StockUiChatWindow.FullLogFirstLine(total: 12, rows: 50, scroll: 0));
         }
 
         /// <summary>

@@ -122,9 +122,6 @@ namespace Gordian.Engine.Ui
         /// <summary>The window title (ROM/165/76 #59).</summary>
         public const string Title = "Key Items";
 
-        /// <summary>Main menu page 2's Key Items help (ROM/165/75 #470): "View list of key items. ..."</summary>
-        public const int HelpKeyItems = 470;
-
         /// <summary>The rows <c>evitem</c> shows at once.</summary>
         public const int VisibleRows = 8;
 

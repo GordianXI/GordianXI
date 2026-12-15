@@ -7,6 +7,8 @@ using Gordian.Core.Config;
 using Gordian.Core.Network;
 using Gordian.Core.Network.Compression;
 using Gordian.Core.Network.Crypto;
+using Gordian.Core.Network.Packets;
+using Gordian.Core.World;
 using Xunit;
 
 namespace Gordian.Core.Tests.Network
@@ -162,6 +164,37 @@ namespace Gordian.Core.Tests.Network
             var snapshot = tracker.GetSnapshot();
             Assert.Equal(1, snapshot.PacketsReceivedTotal);
             Assert.True(snapshot.LastDispatchLatencyMicroseconds >= 0);
+        }
+
+        /// <summary>#1255: <see cref="PacketParser.DatagramDispatched"/> follows every sub-packet of the datagram.</summary>
+        [Fact]
+        public void PacketParser_DatagramDispatched_FollowsTheDatagramsSubPackets()
+        {
+            using var suite = new LegacyBlowfishCryptoSuite();
+            suite.InitializeKey(new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 });
+            var parser = new PacketParser(new SessionProfile(), (m, h) => Task.CompletedTask, suite, FfxiCodec.Default, dispatcher: null, world: new WorldState());
+            var seen = new List<string>();
+            parser.WeatherReceived += w => seen.Add($"weather {w}");
+            parser.DatagramDispatched += () => seen.Add("end");
+
+            byte[] subPackets = new byte[24];
+            for (int i = 0; i < 2; i++)
+            {
+                var sub = subPackets.AsSpan(12 * i, 12);
+                PacketHeader.Write(sub, 0x057, 3, 0);
+                BinaryPrimitives.WriteUInt32LittleEndian(sub.Slice(4, 4), 1600000000);
+                BinaryPrimitives.WriteUInt16LittleEndian(sub.Slice(8, 2), (ushort)(i + 1));
+            }
+            byte[] compressed = new byte[96];
+            int compLen = FfxiCodec.Default.Compress(subPackets, compressed);
+            const int headerSize = 28;
+            byte[] datagram = new byte[headerSize + compLen + 32];
+            compressed.AsSpan(0, compLen).CopyTo(datagram.AsSpan(headerSize));
+            int totalDatagramSize = suite.EncryptAndSign(datagram, headerSize, compLen);
+
+            parser.ProcessIncomingChunk(datagram.AsSpan(0, totalDatagramSize));
+
+            Assert.Equal(new[] { "weather 1", "weather 2", "end" }, seen);
         }
     }
 }

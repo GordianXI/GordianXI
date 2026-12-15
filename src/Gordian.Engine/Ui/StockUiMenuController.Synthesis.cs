@@ -256,8 +256,9 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// Confirm on the grid: a slot opens the material list (a filled one empties, PROVISIONAL), OK synthesizes, Cancel goes
-        /// back to the crystal list or the History list (retail on local LSB, 2026-12-12, #1156).
+        /// Confirm on the grid: a slot opens the material list, OK synthesizes, Cancel goes back to the crystal list or the
+        /// History list (retail on local LSB, 2026-12-12, #1156). A filled slot keeps its item and the list opens on that
+        /// item's row (retail on local LSB, 2026-12-14, #1255).
         /// </summary>
         private void ActivateSynthesisGrid(StockUiOpenMenu grid, UiMenuButton button)
         {
@@ -277,16 +278,6 @@ namespace Gordian.Engine.Ui
             }
             if (id < 1 || id > StockUiSynthesis.SlotCount || grid.IsSynthesisHistory) return;
             int index = id - 1;
-            if (grid.SynthesisSlots[index] != null)
-            {
-                lock (_sync)
-                {
-                    grid.SynthesisSlots[index] = null;
-                    RefreshSynthesisRows(grid);
-                }
-                Changed?.Invoke();
-                return;
-            }
             var library = _library;
             if (library == null || !library.TryGetMenu(StockUiItems.ListMenu, out var template)) return;
             var definition = Placed(template, StockUiSynthesis.ListX, template.Frame.Y);
@@ -301,12 +292,26 @@ namespace Gordian.Engine.Ui
             lock (_sync)
             {
                 FillItemRows(list);
-                if (grid.SynthesisMaterialList is { } last) ResumeMaterialList(list, last);
+                if (grid.SynthesisSlots[index] is { } held && FindMaterialRow(list, held) is int row and >= 0) SelectEntry(list, row);
+                else if (grid.SynthesisMaterialList is { } last) ResumeMaterialList(list, last);
                 else list.SelectedButtonId = 1;
                 grid.SynthesisMaterialList = list;
                 PushOpen(list);
             }
             Changed?.Invoke();
+        }
+
+        /// <summary>The material list's row of a slot's item: its own stack's row, else the item's first; -1 when none is listed.</summary>
+        private static int FindMaterialRow(StockUiOpenMenu list, StockUiSynthesisSlot slot)
+        {
+            int first = -1;
+            for (int i = 0; i < list.Rows.Count; i++)
+            {
+                if (list.ItemRows[i].ItemId != slot.ItemId) continue;
+                if (list.ItemRows[i].Slot == slot.InventorySlot) return i;
+                if (first < 0) first = i;
+            }
+            return first;
         }
 
         /// <summary>A material list opens where the last one was left: the same first row and the cursor on the same entry, within its rows.</summary>
@@ -321,8 +326,8 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Confirm on a material: a greyed row says why; a stack of which more than one can go in asks the count ("No. of
-        /// Items", from 1, at most what is held and not yet in the grid and what the eight-item limit leaves); otherwise one
-        /// goes in at once.
+        /// Items", from 1, at most what is held and what the eight-item limit leaves); otherwise one goes in at once. An item
+        /// holds one slot: picked for another slot it moves there (<see cref="PlaceMaterial"/>).
         /// </summary>
         private void PickMaterial(StockUiOpenMenu list, StockUiItemRow row)
         {
@@ -367,14 +372,19 @@ namespace Gordian.Engine.Ui
             Changed?.Invoke();
         }
 
-        /// <summary>How many of an item can still go into a slot: held, less what the other slots (and the crystal) take, within the eight items.</summary>
+        /// <summary>
+        /// How many of an item can go into a slot: all that is held (the crystal in use left out), within the eight items less
+        /// what the other slots hold. The item's own slot does not count, wherever it is: placing it moves it (retail's "1 /12"
+        /// with one of the twelve already in another slot, local LSB, 2026-12-14, #1255).
+        /// </summary>
         private uint MaterialRoom(StockUiOpenMenu grid, int slot, ushort itemId)
         {
             uint held = StockUiSynthesis.HeldCount(Inventory, itemId);
             if (itemId == grid.SynthesisCrystal.ItemId && held > 0) held--;
-            uint placed = StockUiSynthesis.PlacedCount(grid.SynthesisSlots, itemId, slot);
-            uint room = (uint)StockUiSynthesis.MaxIngredients - Math.Min((uint)StockUiSynthesis.MaxIngredients, StockUiSynthesis.TotalPlaced(grid.SynthesisSlots, slot));
-            return Math.Min(held > placed ? held - placed : 0, room);
+            int from = StockUiSynthesis.SlotOf(grid.SynthesisSlots, itemId);
+            uint others = StockUiSynthesis.TotalPlaced(grid.SynthesisSlots, slot) - (from >= 0 && from != slot ? grid.SynthesisSlots[from]!.Value.Count : 0);
+            uint room = (uint)StockUiSynthesis.MaxIngredients - Math.Min((uint)StockUiSynthesis.MaxIngredients, others);
+            return Math.Min(held, room);
         }
 
         /// <summary>Confirm on the material count: the items go in.</summary>
@@ -384,7 +394,11 @@ namespace Gordian.Engine.Ui
             PlaceMaterial(grid, prompt.SynthesisTargetSlot, row, prompt.Quantity);
         }
 
-        /// <summary>Puts <paramref name="count"/> of a material in a slot; the list (and count prompt) close and the cursor stays on the slot.</summary>
+        /// <summary>
+        /// Puts <paramref name="count"/> of a material in a slot; the list (and count prompt) close and the cursor stays on the
+        /// slot. An item already in the grid leaves its slot first: picked for its own slot, the slot empties; for another, it
+        /// moves (retail on local LSB, 2026-12-14, #1255).
+        /// </summary>
         private void PlaceMaterial(StockUiOpenMenu grid, int slot, StockUiItemRow row, uint count)
         {
             if (slot < 0 || slot >= StockUiSynthesis.SlotCount || count == 0) return;
@@ -396,14 +410,20 @@ namespace Gordian.Engine.Ui
                     break;
                 }
             }
+            bool removed;
             lock (_sync)
             {
-                grid.SynthesisSlots[slot] = new StockUiSynthesisSlot(row.ItemId, count, row.Slot);
+                int from = StockUiSynthesis.SlotOf(grid.SynthesisSlots, row.ItemId);
+                removed = from == slot;
+                if (from >= 0) grid.SynthesisSlots[from] = null;
+                if (!removed) grid.SynthesisSlots[slot] = new StockUiSynthesisSlot(row.ItemId, count, row.Slot);
                 // Retail keeps the cursor on the slot just filled (local LSB, 2026-12-12, #1156).
                 grid.SelectedButtonId = slot + 1;
                 RefreshSynthesisRows(grid);
             }
-            GordianLog.Debug(LogCategories.Craft, $"Synthesis slot {slot + 1}: {count} x {row.Name} (item {row.ItemId}, inventory slot {row.Slot}).");
+            GordianLog.Debug(LogCategories.Craft, removed
+                ? $"Synthesis slot {slot + 1}: {row.Name} taken out."
+                : $"Synthesis slot {slot + 1}: {count} x {row.Name} (item {row.ItemId}, inventory slot {row.Slot}).");
             Changed?.Invoke();
         }
 
@@ -492,7 +512,10 @@ namespace Gordian.Engine.Ui
             return true;
         }
 
-        /// <summary>Confirm on a History recipe: the cursor goes to the grid's OK (retail on local LSB, 2026-12-12, #1156).</summary>
+        /// <summary>
+        /// Confirm on a History recipe: the cursor goes to the grid's OK (retail on local LSB, 2026-12-12, #1156) and the item
+        /// info under the grid empties (#1255).
+        /// </summary>
         private void ChooseHistoryRecipe(StockUiOpenMenu list)
         {
             if (list.Parent is not { IsSynthesisGrid: true } grid) return;

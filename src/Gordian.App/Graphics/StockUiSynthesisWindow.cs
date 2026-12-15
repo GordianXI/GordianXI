@@ -10,14 +10,20 @@ namespace Gordian.App.Graphics
     /// retail capture <c>Synthesis_History.png</c> and the video <c>Synth_Wind_Fire_Lightning_Breaks.mp4</c> (2026-10-16, UI
     /// 1:1): the crystal's icon and its element word ("Heat") in the frame's top band, each slot's item icon with the count
     /// over its bottom right ("3" of three zinc ore), the inventory (or the History recipes) in the list beside the grid at
-    /// x 198 while the grid has the cursor, the help bar, and the slot's item (History: the recipe's result) described under
-    /// the grid at (16, 240); an empty slot shows the empty description window. Measured on 2x crops: the icon's left edge
-    /// about 20 px into the frame, the word from about 36 px; the icon 5 px and the word 6 px below the frame's top, under its white border
+    /// x 198 while the grid has the cursor, the help bar, and the slot's item described under the grid at (16, 240); an empty
+    /// slot, OK and Cancel show the empty description window, a chosen History recipe too (#1255). Measured on 2x crops: the
+    /// icon's left edge about 20 px into the frame, the word from about 36 px; the icon 5 px and the word 6 px below the frame's top, under its white border
     /// line (round 1, 2026-10-18: 2 and 3 px overlapped the line).
     /// </summary>
     public static class StockUiSynthesisWindow
     {
         private const float CrystalIconX = 20, CrystalIconY = 5, CrystalIconSize = 14, WordX = 37, WordY = 6;
+
+        /// <summary>
+        /// The element word's light grey: retail's peaks at (212, 211, 212) where GordianXI's white peaked at 253 (local LSB,
+        /// 2026-12-14, "Heat" at UI 1:1, #1255).
+        /// </summary>
+        private static readonly UiColor WordTint = new(0x6B, 0x6B, 0x6B, 0x80);
         private const float CountRight = 31, CountBottom = 33;
 
         public static void Draw(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont, StockUiOpenMenu menu,
@@ -32,7 +38,7 @@ namespace Gordian.App.Graphics
             {
                 StockUiMenuWindow.DrawItemIcon(renderer, menu, crystal.ItemId, placement.X + CrystalIconX * s, placement.Y + CrystalIconY * s, CrystalIconSize * s);
                 var titles = StockUiTitleText.For(library);
-                titles.Draw(renderer, StockUiSynthesis.ElementWord(element), placement.X + WordX * s, placement.Y + WordY * s, s, font);
+                titles.Draw(renderer, StockUiSynthesis.ElementWord(element), placement.X + WordX * s, placement.Y + WordY * s, s, font, WordTint);
             }
 
             // Each slot's item, with the count of a stack over its bottom right: "1" too for an item that stacks (retail on local

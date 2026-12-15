@@ -191,7 +191,7 @@ namespace Gordian.Engine.Tests.Ui
             menus.Move(InputAction.MenuDown);
             menus.Activate(); // Current Region: the zones of 243's region
             await Until(() => menus.Top?.ListKind == StockUiListKind.People);
-            Assert.Equal(ZoneRegions.ZonesIn(ZoneRegions.RegionOf(243)).Select(z => (ushort)z).Take(15), social.LastQuery!.Areas);
+            Assert.Equal(SearchAreas.ZonesIn(SearchAreas.RegionOf(243)).Select(z => (ushort)z).Take(15), social.LastQuery!.Areas);
 
             menus.CloseTop();
             menus.Move(InputAction.MenuDown);
@@ -204,10 +204,70 @@ namespace Gordian.Engine.Tests.Ui
             menus.Activate(); // the first region: its zones
             var zones = menus.Top!;
             Assert.Equal(StockUiSearchList.Zones, zones.SearchList);
-            int firstZone = ZoneRegions.ZonesIn(ZoneRegions.Regions[0])[0];
+            int firstZone = SearchAreas.ZonesIn(SearchAreas.Regions[0])[0];
             menus.Activate();
             await Until(() => menus.Top?.ListKind == StockUiListKind.People);
             Assert.Equal(new[] { (ushort)firstZone }, social.LastQuery!.Areas);
+        }
+
+        [Fact]
+        public void Area_ListsAhtUrhganAndAdoulinAfterTheCities()
+        {
+            // Retail lists West Aht Urhgan and The Adoulin Islands right after Jeuno, both Adoulin cities and the Mog Garden
+            // under the Islands, and no "The Sacred City of Adoulin" (local LSB, 2026-12-14, #1260).
+            var social = new FakeSocial { VisitedZones = new HashSet<int> { 100, 243, 50, 256, 257, 280 } };
+            var menus = Controller(social);
+            var names = new Dictionary<int, string> { [3] = "Jeuno", [4] = "Ronfaure", [29] = "West Aht Urhgan", [50] = "The Adoulin Islands" };
+            menus.RegionName = region => names.GetValueOrDefault(region, "?");
+            menus.Open(StockUiSearch.SearchMenu);
+            Choose(menus, 1);
+            var areas = menus.Top!;
+            Assert.Equal(new[] { "Jeuno", "West Aht Urhgan", "The Adoulin Islands", "Ronfaure" }, areas.Rows.Skip(3).Select(r => r.Text));
+            Assert.Equal(new[] { "[1]", "[1]", "[3]", "[1]" }, areas.Rows.Skip(3).Select(r => r.Value));
+
+            for (int i = 0; i < 5; i++) menus.Move(InputAction.MenuDown);
+            menus.Activate(); // The Adoulin Islands
+            Assert.Equal(new[] { 256, 257, 280 }, menus.Top!.MapEntries.Select(e => e.Zone));
+        }
+
+        [Fact]
+        public void SearchLists_StopAtTheirEnds()
+        {
+            // Retail's area, zone and Unity lists stop at their first and last rows (local LSB, 2026-12-14, #1260).
+            var menus = Controller(new FakeSocial());
+            menus.Open(StockUiSearch.SearchMenu);
+            Choose(menus, 1);
+            var areas = menus.Top!;
+            Assert.True(areas.StopsAtEnds);
+            menus.Move(InputAction.MenuUp);
+            Assert.Equal((1, 0), (areas.SelectedButtonId, areas.FirstRow));
+
+            for (int i = 0; i < areas.Rows.Count + 5; i++) menus.Move(InputAction.MenuDown);
+            Assert.Equal(areas.Rows.Count - 1, areas.EntryIndex(areas.SelectedButtonId));
+            menus.Move(InputAction.MenuDown);
+            Assert.Equal(areas.Rows.Count - 1, areas.EntryIndex(areas.SelectedButtonId));
+
+            menus.Activate(); // Far East, the last region: its zones
+            var zones = menus.Top!;
+            Assert.Equal(StockUiSearchList.Zones, zones.SearchList);
+            Assert.True(zones.StopsAtEnds);
+            menus.Move(InputAction.MenuUp);
+            Assert.Equal(0, zones.EntryIndex(zones.SelectedButtonId));
+        }
+
+        [Fact]
+        public void SearchMenu_HidesItsPointerUnderItsLists()
+        {
+            var menus = Controller(new FakeSocial());
+            menus.Open(StockUiSearch.SearchMenu);
+            Assert.True(menus.Top!.HidesPointerUnderChild);
+            Choose(menus, 1);
+            Assert.False(menus.Top!.HidesPointerUnderChild);
+
+            // The main menu under the Linkshell window (retail, 2026-12-14): the main menu is the one with a page ring.
+            menus.CloseAll();
+            Assert.True(menus.OpenMainMenu());
+            Assert.True(menus.Top!.HidesPointerUnderChild);
         }
 
         [Fact]
@@ -216,7 +276,7 @@ namespace Gordian.Engine.Tests.Ui
             // Retail with Southern San d'Oria (230) and Port Bastok (236) visited: "San d'Oria [1]", "Bastok [1]" (#1147).
             var social = new FakeSocial { VisitedZones = new HashSet<int> { 230, 236 } };
             var menus = Controller(social);
-            menus.RegionName = region => region == ZoneRegions.RegionOf(230) ? "San d'Oria" : region == ZoneRegions.RegionOf(236) ? "Bastok" : "?";
+            menus.RegionName = region => region == SearchAreas.RegionOf(230) ? "San d'Oria" : region == SearchAreas.RegionOf(236) ? "Bastok" : "?";
             menus.Open(StockUiSearch.SearchMenu);
             Choose(menus, 1);
             var areas = menus.Top!;

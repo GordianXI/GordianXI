@@ -119,16 +119,10 @@ namespace Gordian.Engine.Graphics
         public float SmallDrawDistanceMultiplier { get; set; } = ZoneVisibility.DefaultSmallDrawDistanceMultiplier;
 
         /// <summary>
-        /// Scale on the authored outdoor fog distances (#606 round 4): 1 at the Retail preset, as vanilla retail. Set by
-        /// the draw-distance preset (<see cref="ZoneDrawPolicy"/>); read by <see cref="ApplyKeyframe"/>.
+        /// Scale on the authored fog distances, outdoors and in dungeons (#606 round 4, #653): 1 at the Retail preset, as
+        /// vanilla retail. Set by the draw-distance preset (<see cref="ZoneDrawPolicy"/>); read by <see cref="ApplyKeyframe"/>.
         /// </summary>
         public float FogDistanceMultiplier { get; set; } = 1.0f;
-
-        /// <summary>
-        /// Scale on dungeons' authored fog (#612 round 2, calibrated against a capture with Windower's DrawDistance plugin
-        /// on; PROVISIONAL until a vanilla retail check). The same at every preset.
-        /// </summary>
-        public const float IndoorFogMultiplier = 3.0f;
 
         /// <summary>
         /// Where vanilla retail's outdoor fog closes, as a multiple of the authored fog end (#606 round 5, PROVISIONAL):
@@ -143,11 +137,12 @@ namespace Gordian.Engine.Graphics
         public const float OutdoorFogEndScale = 1.25f;
 
         /// <summary>
-        /// Scale on zone particle generators' own distances (Section 1 op 0x0A cull, op 0x2E fade): #612 calibrated it at 3
-        /// (The Eldieme Necropolis' torch light pools ahead of the camera), against a capture with Windower's DrawDistance
-        /// plugin on, so it stays 3 at every preset until a vanilla retail check (PROVISIONAL, #606 round 4).
+        /// Scale on zone particle generators' own distances (Section 1 op 0x0A cull, op 0x2E fade), set by the draw-distance
+        /// preset (<see cref="ZoneDrawPolicy"/>). 1 at the Retail preset: vanilla retail fades The Eldieme Necropolis' torch
+        /// pools from the camera exactly as authored, full to 5 yalms, about a third at 16, gone by 20-22 (#653, a dolly on
+        /// torch <c>d02</c>). #612's x3 had been matched to a capture with Windower's DrawDistance plugin on.
         /// </summary>
-        public const float GeneratorDistanceMultiplier = 3.0f;
+        public float GeneratorDistanceMultiplier { get; set; } = 1.0f;
 
         /// <summary>
         /// Scale on the placements' detail thresholds (#70); see <see cref="ZoneVisibility.DefaultLodDistanceScale"/>.
@@ -249,11 +244,11 @@ namespace Gordian.Engine.Graphics
             // Windower's DrawDistance plugin, which raised both.
             if (dungeonLight)
             {
-                // Dungeon fog keeps the scale #612 round 2 calibrated it at (Garlaige's far corridor at about 45 yalms
-                // against retail's 53; black with the authored 0-61.7 yalm fog). That capture also had Windower's
-                // DrawDistance plugin on, so vanilla's indoor fog is still to be checked (PROVISIONAL).
-                FogStart *= IndoorFogMultiplier;
-                FogEnd *= IndoorFogMultiplier;
+                // Dungeon fog takes the same multiplier, without the outdoor end scale (#653): vanilla retail closes it at
+                // the authored distances (Garlaige's far corridor near black under its 0-61.7 yalm fog), and the draw
+                // distance pushes it out indoors as outdoors. #612's fixed x3 had been matched to a plugin-on capture.
+                FogStart *= FogDistanceMultiplier;
+                FogEnd *= FogDistanceMultiplier;
             }
             else if (!keyframe.Indoors)
             {

@@ -1269,7 +1269,7 @@ namespace Gordian.App.Graphics
                         _renderer.SoftTerrainHighlights = ViewportRenderSettings.SoftTerrainHighlights;
                         _renderer.DisableZoneBackFaceCulling = !ViewportRenderSettings.ZoneBackFaceCulling;
                         // The draw-distance preset (#606 round 4): distances, sub-pixel cull and sway range. A change
-                        // re-applies the environment keyframe, whose outdoor fog scales with the large-asset distance.
+                        // re-applies the environment keyframe, whose fog (outdoors and in dungeons) scales with the preset (#653).
                         var drawPolicy = ZoneDrawPolicy.For(ViewportRenderSettings.DrawDistancePreset);
                         if (Environment.DrawDistanceMultiplier != drawPolicy.LargeMultiplier || Environment.FogDistanceMultiplier != drawPolicy.FogMultiplier) _lastVanaHour = -1f;
                         drawPolicy.ApplyTo(Environment);

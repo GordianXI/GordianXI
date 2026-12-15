@@ -115,6 +115,13 @@ namespace Gordian.Core.Tests.Resources
             Assert.Equal((3, AreaOfEffectShape.AroundTarget), (tables.GetCommand(38)!.AoeRadius, tables.GetCommand(38)!.AoeShape)); // Circle Blade
             Assert.Equal(3, tables.GetCommand(1)!.Type);   // weapon skill Combo
             Assert.Equal(1, tables.GetCommand(528)!.Type); // job ability (512 + 16)
+            // Charges (+0x06) and their recasts (#365): Quick Draw itself takes none, its shots and the Stratagems one; Sic
+            // shares Ready's recast and takes none.
+            (int, int) Charged(int ability) => (tables.GetCommand(512 + ability)!.RecastId, tables.GetCommand(512 + ability)!.Charges);
+            Assert.Equal((199, 0), Charged(124));
+            Assert.All(Enumerable.Range(125, 8), shot => Assert.Equal((195, 1), Charged(shot)));
+            Assert.All(Enumerable.Range(215, 8), stratagem => Assert.Equal((231, 1), Charged(stratagem)));
+            Assert.Equal((102, 0), Charged(72));
         }
     }
 }

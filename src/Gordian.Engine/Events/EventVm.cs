@@ -5,6 +5,7 @@ using System.Numerics;
 using Gordian.Core.Animation;
 using Gordian.Core.Resources;
 using Gordian.Core.Resources.Events;
+using Gordian.Core.Resources.Tables;
 using Gordian.Core.World;
 
 namespace Gordian.Engine.Events
@@ -877,7 +878,8 @@ namespace Gordian.Engine.Events
                 return index < references.Length ? references[index] : 0;
             }
             if (key < 2048) return key < _local.Length ? _local[key] : 0;
-            if (key < 4352) return key - 4096 < _zone.Zone.Length ? _zone.Zone[key - 4096] : 0;
+            // 2048-4095 name nothing (XiEvents getworkofs): 0, as retail reads it.
+            if (key < 4352) return key >= 4096 && key - 4096 < _zone.Zone.Length ? _zone.Zone[key - 4096] : 0;
             if (key < 4608) return key - 4352 < _zone.Memorize.Length ? _zone.Memorize[key - 4352] : 0;
             if (key < 6144) return key - 5888 >= 0 && key - 5888 < _zone.Zone1700.Length ? _zone.Zone1700[key - 5888] : 0;
             if (key < 0x7F80)
@@ -954,7 +956,7 @@ namespace Gordian.Engine.Events
             }
             else if (key < 4352)
             {
-                if (key - 4096 < _zone.Zone.Length) _zone.Zone[key - 4096] = value;
+                if (key >= 4096 && key - 4096 < _zone.Zone.Length) _zone.Zone[key - 4096] = value;
             }
             else if (key < 4608)
             {
@@ -997,7 +999,7 @@ namespace Gordian.Engine.Events
             {
                 return _host.TryGetPartyMember(party, slot, out uint serverId, out ushort index) ? (serverId, index) : (uint.MaxValue, (ushort)0);
             }
-            if ((value & 0xFF000000) != 0) return (value, (ushort)(value & 0x3FF));
+            if ((value & 0xFF000000) != 0) return (value, (ushort)(value & 0xFFF));
             return (EntityServerId, EntityIndex);
         }
 
@@ -1441,6 +1443,12 @@ namespace Gordian.Engine.Events
                     return;
                 case 0xB4 when Code8(1) is 0x06 or 0x0A or 0x0B or 0x0C:
                     ExecEventTimer();
+                    return;
+                case 0xB4 when Code8(1) is 0x00 or 0x01 or 0x13:
+                    ExecWorkStringCopy();
+                    return;
+                case 0xC3:
+                    ExecNameSlot();
                     return;
                 case 0x93:
                     // 0x93 (XiEvents OpCodes/0x0093, 93 item:work): opens the item window on the item, closes it for 0 (#1033).
@@ -2058,6 +2066,97 @@ namespace Gordian.Engine.Events
                     _pc += 4;
                     return;
             }
+        }
+
+        /// <summary>The bytes of a work string: 15 characters and the NUL the client puts after them.</summary>
+        private const int WorkStringBytes = 16;
+
+        /// <summary>
+        /// 0xB4's string subs (XiEvents OpCodes/0x00B4, #1042): sub 0x00 (<c>B4 00 dest:work text:16</c>) copies the
+        /// opcode's own 16 bytes into the work string at <c>dest</c>, sub 0x13 the same with every <c>@</c> made a space; sub
+        /// 0x01 (<c>B4 01 dest:work index:work</c>) copies event string <c>index</c> (0-3, any other reads 0: the S2C
+        /// 0x033 / 0x05D strings) there. The copy keeps 15 characters and a NUL. Each yields a frame (RetFlag).
+        /// </summary>
+        private void ExecWorkStringCopy()
+        {
+            _retFlag = true;
+            Span<byte> text = stackalloc byte[WorkStringBytes];
+            text.Clear();
+            byte sub = Code8(1);
+            if (sub == 0x01)
+            {
+                int index = GetWork(4);
+                if (index is < 0 or >= 4) index = 0;
+                byte[] bytes = EventMessageDecoder.EncodeText(_host.GetEventString(index) ?? string.Empty);
+                bytes.AsSpan(0, Math.Min(bytes.Length, WorkStringBytes - 1)).CopyTo(text);
+                SetWorkString(2, text);
+                _pc += 6;
+                return;
+            }
+            for (int i = 0; i < WorkStringBytes - 1; i++)
+            {
+                byte b = Code8(4 + i);
+                text[i] = sub == 0x13 && b == (byte)'@' ? (byte)' ' : b;
+            }
+            SetWorkString(2, text);
+            _pc += 20;
+        }
+
+        /// <summary>
+        /// 0xC3 (XiEvents OpCodes/0x00C3, <c>C3 slot:work text:work value:work</c>, #1042): fills name slot <c>slot</c>
+        /// (0-7, <see cref="EventWorkZone.NameSlots"/>) with the work string at <c>text</c> and the value at <c>value</c>.
+        /// A slot outside 0-7 is left alone. The chocobo trainers' condition report (Bastok Mines' Zopago, event 509, pc
+        /// 0x0672: <c>C3 01 80 3F 10 43 10</c>) puts the chocobo's name and its sex there, which the line "Your chocobo
+        /// seems to be a [male/female]!" reads (0x01 kind 0x85).
+        /// XiEvents' pseudo code moves on only for a slot in range; here a slot out of range moves on too, rather than
+        /// stall the event.
+        /// </summary>
+        private void ExecNameSlot()
+        {
+            int slot = GetWork(1);
+            if (slot is >= 0 and < EventWorkZone.NameSlotCount)
+            {
+                Span<byte> text = stackalloc byte[WorkStringBytes];
+                GetWorkString(3, text);
+                _zone.NameSlots[slot] = new EventNameSlot(EventMessageDecoder.DecodeText(text), GetWork(5));
+            }
+            _pc += 7;
+        }
+
+        /// <summary>
+        /// The work values a work string at <paramref name="key"/> covers: four 32-bit values, the string's bytes in order
+        /// (XiEvents' <c>getworkstrofs</c> / <c>setworkstrofs</c>, which copy 16 bytes from or to the work value). The
+        /// limits are retail's: a string can be read from locals 0-79, zone values 0-95, memorized values 0-63 and 1700
+        /// values 0-31, and written from locals 0-63, zone values 0-79, memorized values 0-47 and 1700 values 0-15, so a
+        /// written string always fits. Empty for immediate data and the entity keys.
+        /// </summary>
+        private Span<int> WorkStringValues(int key, bool write)
+        {
+            if ((key & 0x8000) != 0) return Span<int>.Empty;
+            if (key < 2048) return Window(_local, key, write ? 64 : 80);
+            if (key < 4352) return Window(_zone.Zone, key - 4096, write ? 80 : 96);
+            if (key < 4608) return Window(_zone.Memorize, key - 4352, write ? 48 : 64);
+            if (key < 6144) return Window(_zone.Zone1700, key - 5888, write ? 16 : 32);
+            return Span<int>.Empty;
+
+            static Span<int> Window(int[] values, int index, int limit) =>
+                index >= 0 && index < limit && index < values.Length ? values.AsSpan(index, Math.Min(4, values.Length - index)) : Span<int>.Empty;
+        }
+
+        /// <summary>Reads the work string named at <paramref name="offset"/> into <paramref name="text"/> (16 bytes, the last a NUL).</summary>
+        private void GetWorkString(int offset, Span<byte> text)
+        {
+            text.Clear();
+            var values = WorkStringValues(Code16(offset), write: false);
+            for (int i = 0; i < values.Length; i++) BinaryPrimitives.WriteInt32LittleEndian(text.Slice(4 * i, 4), values[i]);
+            text[WorkStringBytes - 1] = 0;
+        }
+
+        /// <summary>Writes <paramref name="text"/> (16 bytes) to the work string named at <paramref name="offset"/>.</summary>
+        private void SetWorkString(int offset, ReadOnlySpan<byte> text)
+        {
+            var values = WorkStringValues(Code16(offset), write: true);
+            for (int i = 0; i < values.Length; i++) values[i] = BinaryPrimitives.ReadInt32LittleEndian(text.Slice(4 * i, 4));
         }
 
         /// <summary>

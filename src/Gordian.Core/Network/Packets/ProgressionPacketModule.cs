@@ -459,7 +459,7 @@ namespace Gordian.Core.Network.Packets
         {
             byte[] packet = ProgressionPacketBuilder.BuildEventEnd(uniqueNo, endPara, actIndex, mode, eventNum, eventPara, NextSequence());
             LogOutbound(0x05B, packet);
-            _progressionState.EndEvent();
+            _progressionState.EndEvent(uniqueNo, eventPara);
             return _sendChunkCallback(packet, true);
         }
 
@@ -483,7 +483,7 @@ namespace Gordian.Core.Network.Packets
         {
             byte[] packet = ProgressionPacketBuilder.BuildEventEndXzy(position, uniqueNo, endPara, eventNum, eventPara, actIndex, mode, dir, NextSequence());
             LogOutbound(0x05C, packet);
-            _progressionState.EndEvent();
+            _progressionState.EndEvent(uniqueNo, eventPara);
             return _sendChunkCallback(packet, true);
         }
 

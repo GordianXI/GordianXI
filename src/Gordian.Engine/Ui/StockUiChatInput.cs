@@ -95,6 +95,62 @@ namespace Gordian.Engine.Ui
 
         public ChatInputMode Mode { get; private set; } = ChatInputMode.Say;
 
+        /// <summary>
+        /// The mode the line's tab shows (<c>fep</c>), or null for no tab (<see cref="TabModeFor"/>).
+        /// </summary>
+        public ChatInputMode? TabMode
+        {
+            get { lock (_sync) return TabModeFor(_line.Text, Mode); }
+        }
+
+        /// <summary>
+        /// The tab for a line reading <paramref name="text"/> in default mode <paramref name="mode"/>: an empty or plain-text
+        /// line shows the default mode; a slash line shows a tab only while it starts with a chat-mode command and its space
+        /// ("/s " Say, "/p " Party, "/sh " Shout, "/tell " Tell), and none otherwise ("/", "/s" or "/tell" before the space,
+        /// "/sh" again once its space is erased, "/echo hi"). The maintainer's recording of retail on local LSB, 2026-12-14
+        /// (#1115). A line starting with a space is plain text, so it keeps the default mode's tab. The other chat-mode
+        /// commands follow the same rule ("/l ", "/linkshell ", "/l2 ", "/linkshell2 ", "/u ", "/unity ", "/t ", "/assistj ",
+        /// "/assiste "), except "/l1 " and "/linkshell1 ", which show no tab (retail side by side on local LSB, 2026-12-14).
+        /// </summary>
+        public static ChatInputMode? TabModeFor(ReadOnlySpan<char> text, ChatInputMode mode)
+        {
+            if (text.Length == 0 || text[0] != '/') return mode;
+            int space = text.IndexOf(' ');
+            if (space <= 1) return null;
+            var word = text[1..space];
+            // Retail shows no tab for "/l1 " and "/linkshell1 " (retail on local LSB, 2026-12-14), though both name a mode.
+            return word.Equals("l1", StringComparison.OrdinalIgnoreCase) || word.Equals("linkshell1", StringComparison.OrdinalIgnoreCase)
+                ? null
+                : CommandMode(word);
+        }
+
+        /// <summary>
+        /// The chat mode a command word names, without its slash ("p", "party", "l2"...), or null: the speech commands
+        /// with a mode of their own, also the words <c>/chatmode</c> takes. Case is ignored; nothing is allocated (the tab
+        /// reads it every frame).
+        /// </summary>
+        public static ChatInputMode? CommandMode(ReadOnlySpan<char> word)
+        {
+            foreach (var (name, mode) in CommandModes)
+            {
+                if (word.Equals(name, StringComparison.OrdinalIgnoreCase)) return mode;
+            }
+            return null;
+        }
+
+        private static readonly (string Name, ChatInputMode Mode)[] CommandModes =
+        [
+            ("say", ChatInputMode.Say), ("s", ChatInputMode.Say),
+            ("shout", ChatInputMode.Shout), ("sh", ChatInputMode.Shout),
+            ("tell", ChatInputMode.Tell), ("t", ChatInputMode.Tell),
+            ("party", ChatInputMode.Party), ("p", ChatInputMode.Party),
+            ("linkshell", ChatInputMode.Linkshell), ("linkshell1", ChatInputMode.Linkshell), ("l", ChatInputMode.Linkshell), ("l1", ChatInputMode.Linkshell),
+            ("linkshell2", ChatInputMode.Linkshell2), ("l2", ChatInputMode.Linkshell2),
+            ("unity", ChatInputMode.Unity), ("u", ChatInputMode.Unity),
+            ("assistj", ChatInputMode.AssistJ),
+            ("assiste", ChatInputMode.AssistE),
+        ];
+
 
         /// <summary>Last tell partner (who you told or who told you): Tell mode sends to them.</summary>
         public string TellTarget { get; set; } = string.Empty;
@@ -124,9 +180,10 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Opens the line. <paramref name="swallowText"/> is the text the opening key is about to type (Space), which
-        /// is dropped when it arrives next rather than starting the line with it.
+        /// is dropped when it arrives next rather than starting the line with it. <paramref name="text"/> starts the line
+        /// typed (the command menu's Chat opens "/tell name ", under a Tell tab by <see cref="TabModeFor"/>).
         /// </summary>
-        public void Open(string swallowText = "")
+        public void Open(string swallowText = "", string text = "")
         {
             lock (_sync)
             {
@@ -135,6 +192,7 @@ namespace Gordian.Engine.Ui
                 _line.Clear();
                 _historyIndex = _history.Count;
                 _swallowText = swallowText ?? string.Empty;
+                if (!string.IsNullOrEmpty(text)) InsertUnlocked(text);
             }
             OpenChanged?.Invoke(true);
         }
