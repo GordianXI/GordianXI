@@ -48,7 +48,7 @@ Each source below can be listed in full, so a pass over it finds every gap, not 
 | Magic > White, Black, Songs, Ninjutsu, Summoning, Blue, Geomancy | done | | | Sort order wrong (#1174, Beta) | `StockUiActionMenu.cs` CategoryKinds; #240 |
 | Magic > Trust (incl. Options Auto / Manual sort) | done | | | | `StockUiActionMenu.cs` TrustKind; #240, #476 |
 | Magic > Blue Magic > Set Spells | done | | | Set spells' stat bonuses not shown | stock-ui.md "Blue Magic Set Spells window"; #363 |
-| Magic / Abilities: AoE range guide, Magic Skills (`mgcskill`) window, ability charges | missing | Beta | #1297 | Listed as not done | stock-ui.md "Magic and Abilities windows" Not done |
+| Magic / Abilities: AoE range guide, Magic Skills (`mgcskill`) window | missing | Beta | #1297 | Listed as not done. Ability charges (Ready, Quick Draw's shots, Stratagems) are done (#365); Quick Draw's own list is #1340 | stock-ui.md "Magic and Abilities windows" Not done |
 | Items window (use, drop, sort, item info, temporary items) | done | | | Temp items listed wrongly (#1212, Beta) | `StockUiMenuController.Items.cs`; #351, #1090 |
 | Synthesis > Crystal Synthesis / History | done | | | Retail look gaps #1255 (1.0) | `StockUiSynthesis.cs`; #330 |
 | Synthesis / Party / Gamepad greyed main-menu labels | partial | Alpha | #24 | When retail greys them is not captured | stock-ui.md config section; #24 |
