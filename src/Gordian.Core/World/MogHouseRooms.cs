@@ -164,12 +164,14 @@ namespace Gordian.Core.World
             ExitAreas(exitBit).Count > 0 && (progression.HasKeyItem(PioneersBadgeKeyItem) || nationRank >= MogGardenNationRank);
 
         /// <summary>
-        /// Whether the exit menu offers "Change floors.": the client keeps <c>(MyroomSubMapNumber &gt;&gt; 1) &amp; 3</c> of
-        /// S2C 0x00A and picks the exit menu by it (XiPackets world/server/0x000A). LandSandBoat sends 2 on the second floor
-        /// ("ensure full exit menu appears") and 0 elsewhere, so on the first floor the row stays greyed as in retail's
-        /// image-23 (round 1, 2026-10-24); what retail sends on a first floor with the second floor unlocked is not known.
+        /// Whether the exit menu offers "Change floors.": on the second floor, or with it unlocked. On the second floor S2C
+        /// 0x00A says so: the client keeps <c>(MyroomSubMapNumber &gt;&gt; 1) &amp; 3</c> and picks the exit menu by it
+        /// (XiPackets world/server/0x000A), and LandSandBoat sends 2 there and 0 elsewhere. On the first floor the unlock is
+        /// S2C 0x067 mode 2 <c>MogExpansionFlag</c> (<see cref="LocalCharSync.MogExpansionUnlocked"/>; XiPackets
+        /// world/server/0x0067, LandSandBoat char_sync.cpp, which sends the host's while visiting).
         /// </summary>
-        public static bool CanChangeFloors(byte myroomSubMapNumber) => ((myroomSubMapNumber >> 1) & 3) != 0;
+        public static bool CanChangeFloors(byte myroomSubMapNumber, bool mogExpansionUnlocked) =>
+            mogExpansionUnlocked || ((myroomSubMapNumber >> 1) & 3) != 0;
 
         /// <summary>
         /// The exit mode that changes floors: <see cref="MogHouseExitMode.Mog1F"/> (126) from a second-floor room (0x267-0x26A,

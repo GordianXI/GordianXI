@@ -11,7 +11,7 @@ namespace Gordian.Engine.Ui
     /// asks <see cref="MogHouseRooms.ExitQuestion"/>, Yes / No, and Yes leaves to the area entered from
     /// (<c>Retail Captures/Mog_House.mp4</c>, Aht Urhgan Whitegate, 2026-10-17). With one unlocked it is retail's exit
     /// menu (image-23 of round 1, 2026-10-24): "Which area do you want to exit to?" over "Stay in your room.", "Area you
-    /// entered from.", "Change floors." (greyed unless <see cref="MogHouseRooms.CanChangeFloors"/>) and "Select an area to
+    /// entered from.", "Change floors." (greyed until the second floor is unlocked, <see cref="MogHouseRooms.CanChangeFloors"/>) and "Select an area to
     /// exit to.", the cursor on the first row. The last opens the area list: the city's areas
     /// (<see cref="MogHouseRooms.ExitAreas"/>, named from the zone name table) and, once it is open to the character, the Mog Garden. The texts are the menus'
     /// own messages (ROM/165/72, <c>DMsgCategory.MenuMessages</c>).

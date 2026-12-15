@@ -13,7 +13,7 @@ namespace Gordian.Engine.Tests.Ui
     public class StockUiQueryMenuTests
     {
         /// <summary>The retail "query" window: three invisible 132 x 16 rows at (28, 28/48/68) in a 366 x 88 bottom-left frame.</summary>
-        private static UiMenuDefinition QueryTemplate() => new()
+        internal static UiMenuDefinition QueryTemplate() => new()
         {
             Name = StockUiMenuController.QueryMenu,
             Frame = new UiMenuFrame { X = 16, Y = 208, Width = 366, Height = 88, Anchor = UiAnchor.BottomLeft },

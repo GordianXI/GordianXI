@@ -25,7 +25,7 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
-        public void MainMenu_HasRetailsRows_ChangeFloorsGreyedOnTheFirstFloor()
+        public void MainMenu_HasRetailsRows_ChangeFloorsGreyedWithoutASecondFloor()
         {
             var rows = MogHouseExitMenu.MainOptions(null, canChangeFloors: false);
             Assert.Equal(new[] { "Stay in your room.", "Area you entered from.", "Change floors.", "Select an area to exit to." }, rows.Select(o => o.Text));
@@ -39,8 +39,10 @@ namespace Gordian.Engine.Tests.Ui
         public void Floors_FollowTheLoginPacket()
         {
             // LandSandBoat sends MyroomSubMapNumber 2 on the second floor; the client keeps (n >> 1) & 3.
-            Assert.False(MogHouseRooms.CanChangeFloors(0));
-            Assert.True(MogHouseRooms.CanChangeFloors(2));
+            // On the first floor it sends 0, and S2C 0x067's MogExpansionFlag says whether the second is unlocked.
+            Assert.False(MogHouseRooms.CanChangeFloors(0, mogExpansionUnlocked: false));
+            Assert.True(MogHouseRooms.CanChangeFloors(0, mogExpansionUnlocked: true));
+            Assert.True(MogHouseRooms.CanChangeFloors(2, mogExpansionUnlocked: false));
             Assert.Equal(MogHouseExitMode.Mog2F, MogHouseRooms.FloorChangeMode(0x124));
             Assert.Equal(MogHouseExitMode.Mog1F, MogHouseRooms.FloorChangeMode(0x268));
         }

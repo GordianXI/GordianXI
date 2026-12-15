@@ -7,6 +7,7 @@ using Gordian.Core.Network;
 using Gordian.Core.Network.Packets;
 using Gordian.Core.Resources.Models;
 using Gordian.Core.Resources.Tables;
+using Gordian.Core.Resources.Ui;
 using Gordian.Core.World;
 using Gordian.Core.World.Collision;
 using Gordian.Engine.Input;
@@ -123,6 +124,49 @@ namespace Gordian.Engine.Tests.Ui
                 Assert.True(house.Visiting);
                 Assert.True(house.ShowsFurniture);
                 Assert.False(house.ShowsOwnFurniture);
+            }
+            finally { CameraConfigSessionTests.DeleteSettings(path); }
+        }
+
+        /// <summary>
+        /// Confirm on the room's door: "Change floors." is offered on the first floor once S2C 0x067's <c>MogExpansionFlag</c>
+        /// says the second is unlocked, and always on the second (S2C 0x00A <c>MyroomSubMapNumber</c> 2, #509 C1).
+        /// </summary>
+        [Theory]
+        [InlineData(0x121, 0, false, true)]
+        [InlineData(0x121, 0, true, false)]
+        [InlineData(0x267, 2, false, false)]
+        [InlineData(0x267, 2, true, false)]
+        public async System.Threading.Tasks.Task Door_OffersChangeFloors_WhenTheSecondFloorIsUnlocked(int room, int subMap, bool unlocked, bool greyed)
+        {
+            string name = "MogHouseFloors_" + Guid.NewGuid().ToString("N");
+            string path = CameraConfigSessionTests.SettingsPath(name);
+            try
+            {
+                using var session = new CharacterSession(name, 1001, "fixture", new SessionNetworkManager("127.0.0.1", 54230), new InputProfileHub(new InputProfile()));
+                session.LocalPlayer.ServerId = 1001;
+                var menus = session.ActionService.Menus;
+                menus.Library = UiResourceLibrary.FromDefinitions(new[] { StockUiQueryMenuTests.QueryTemplate() });
+                session.World.UpdateZoneLoginInfo(Login(true, (ushort)room) with { MyroomSubMapNumber = (byte)subMap, MyRoomExitBit = (byte)MogHouseExitBit.SandOria });
+                session.World.CurrentZoneId = 230;
+                session.World.RefreshMapZone();
+
+                // S2C 0x067 mode 2 for the player, with MogExpansionFlag at packet 0x27 (payload +35).
+                byte[] sync = new byte[40];
+                BinaryPrimitives.WriteUInt16LittleEndian(sync, (ushort)((int)EntitySyncMode.Player | (40 << 6)));
+                BinaryPrimitives.WriteUInt32LittleEndian(sync.AsSpan(4, 4), 1001);
+                sync[35] = unlocked ? (byte)1 : (byte)0;
+                session.LocalPlayer.ApplyCharSync(new EntitySyncPacket(sync));
+                Assert.Equal(unlocked, session.LocalPlayer.CharSync.MogExpansionUnlocked);
+
+                session.ActionService.SetTarget(new WorldEntity(MogHouseRooms.ExitDoorServerId, 1, EntityType.Door) { Name = "Door", IsSpawned = true });
+                await session.ActionService.TalkToTargetAsync();
+
+                var menu = menus.Top;
+                Assert.NotNull(menu);
+                Assert.True(menu!.IsQuery);
+                Assert.Equal(4, menu.QueryOptions.Count);
+                Assert.Equal(greyed, menu.QueryOptions[MogHouseExitMenu.ChangeFloors - 1].Greyed);
             }
             finally { CameraConfigSessionTests.DeleteSettings(path); }
         }

@@ -808,7 +808,7 @@ namespace Gordian.Engine.Sessions
         {
             var menus = ActionService.Menus;
             var login = World.ZoneLoginInfo;
-            bool canChangeFloors = login != null && MogHouseRooms.CanChangeFloors(login.Value.MyroomSubMapNumber);
+            bool canChangeFloors = MogHouseRooms.CanChangeFloors(login?.MyroomSubMapNumber ?? 0, LocalPlayer.CharSync.MogExpansionUnlocked);
             var options = Ui.MogHouseExitMenu.MainOptions(menus.MenuMessageText, canChangeFloors);
             return menus.OpenQuery(new[] { Ui.MogHouseExitMenu.Question(menus.MenuMessageText) }, options, cursorIndex, answer =>
             {
