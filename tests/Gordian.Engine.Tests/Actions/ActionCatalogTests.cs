@@ -124,13 +124,14 @@ namespace Gordian.Engine.Tests.Actions
             SpellCommandTables.Scramble(r);
         }
 
-        private static void Command(byte[] table, int id, int type, int flags, int recastId, int tp, int icon = 46, int icon2 = -1, int range = 0)
+        internal static void Command(byte[] table, int id, int type, int flags, int recastId, int tp, int icon = 46, int icon2 = -1, int range = 0, int charges = 0)
         {
             var r = table.AsSpan(id * SpellCommandTables.CommandRecordSize, SpellCommandTables.CommandRecordSize);
             BinaryPrimitives.WriteUInt16LittleEndian(r, (ushort)id);
             r[0x02] = (byte)type;
             r[0x03] = (byte)icon;
             BinaryPrimitives.WriteInt16LittleEndian(r.Slice(0x04), (short)icon2);
+            BinaryPrimitives.WriteInt16LittleEndian(r.Slice(0x06), (short)charges);
             BinaryPrimitives.WriteUInt16LittleEndian(r.Slice(0x08), (ushort)recastId);
             BinaryPrimitives.WriteUInt16LittleEndian(r.Slice(0x0A), (ushort)flags);
             BinaryPrimitives.WriteInt16LittleEndian(r.Slice(0x0C), (short)tp);

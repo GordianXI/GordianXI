@@ -1,5 +1,11 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using Gordian.Core.Network.Packets;
+using Gordian.Core.Resources.Containers;
+using Gordian.Core.Resources.Tables;
+using Gordian.Engine.Actions;
+using Gordian.Engine.Tests.Actions;
 using Gordian.Engine.Ui;
 using Xunit;
 
@@ -67,6 +73,48 @@ namespace Gordian.Engine.Tests.Ui
 
             Assert.False(AbilityCharges.IsCharged(1));
             Assert.Equal(default, AbilityCharges.For(1, JobId.Warrior, 99, JobId.None, 0, 0, 0));
+        }
+
+        /// <summary>
+        /// The rows as the retail command table has them: the shots (recast 195) and Stratagems (231) take a charge; Quick
+        /// Draw itself is on recast 199 and Sic takes no charge though it shares Ready's recast, so neither shows charges.
+        /// </summary>
+        [Fact]
+        public void Rows_HoldChargesOnlyForTheCommandsThatTakeThem()
+        {
+            const int QuickDraw = 124, FireShot = 125, Penury = 215, Sic = 72;
+            var names = new Dictionary<int, string> { [QuickDraw] = "Quick Draw", [FireShot] = "Fire Shot", [Penury] = "Penury", [Sic] = "Sic" };
+            var commands = new byte[SpellCommandTables.CommandRecordSize * 2816];
+            TestCatalog.Command(commands, 512 + QuickDraw, type: 1, flags: 0x01, recastId: 199, tp: -1);
+            TestCatalog.Command(commands, 512 + FireShot, type: 9, flags: 0x20, recastId: 195, tp: -1, charges: 1);
+            TestCatalog.Command(commands, 512 + Penury, type: 15, flags: 0x01, recastId: 231, tp: -1, charges: 1);
+            TestCatalog.Command(commands, 512 + Sic, type: 2, flags: 0x03, recastId: 102, tp: -1);
+            var file = TestCatalog.Section("mgc_", DatSectionType.SpellList, new byte[SpellCommandTables.SpellRecordSize * 1024])
+                .Concat(TestCatalog.Section("comm", DatSectionType.AbilityList, commands)).ToArray();
+            var catalog = new ActionCatalog(SpellCommandTables.Parse(file)!, _ => null, id => names.GetValueOrDefault(id - 512));
+
+            long now = 1000 * Second;
+            StockUiActionState State(JobId main, JobId sub, int recast, int left) => new()
+            {
+                HasJobAbility = id => names.ContainsKey(id),
+                MainJob = main, MainJobLevel = 99, SubJob = sub, SubJobLevel = 49,
+                AbilityRecast = id => id == recast ? TimeSpan.FromSeconds(left) : TimeSpan.Zero,
+                Now = now,
+            };
+
+            var cor = StockUiActionMenu.JobAbilityRows(catalog, State(JobId.Corsair, JobId.Scholar, 195, 100), null);
+            var shot = cor.Single(r => r.Id == FireShot);
+            Assert.Equal((0, TimeSpan.FromSeconds(40)), (shot.Charges.Charges(shot.RecastLeft(now)), shot.Charges.NextCharge(shot.RecastLeft(now))));
+            Assert.True(shot.IsGreyedAt(now));
+            Assert.False(cor.Single(r => r.Id == QuickDraw).Charges.HasCharges);
+            Assert.Equal(2, cor.Single(r => r.Id == Penury).Charges.MaxCharges); // a level 49 Scholar support job
+
+            var sch = StockUiActionMenu.JobAbilityRows(catalog, State(JobId.Scholar, JobId.None, 231, 90), null).Single(r => r.Id == Penury);
+            Assert.Equal((3, TimeSpan.FromSeconds(42)), (sch.Charges.Charges(sch.RecastLeft(now)), sch.Charges.NextCharge(sch.RecastLeft(now))));
+
+            var sic = Assert.Single(StockUiActionMenu.PetCommandRows(catalog, State(JobId.Beastmaster, JobId.None, 102, 30), null));
+            Assert.False(sic.Charges.HasCharges);
+            Assert.True(sic.IsGreyedAt(now)); // the whole recast holds Sic back
         }
 
         [Fact]

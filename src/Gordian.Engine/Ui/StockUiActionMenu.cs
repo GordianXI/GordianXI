@@ -480,7 +480,7 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// A recast's charge times for the character's jobs and levels and the cut S2C 0x119 sent with it (#365): Ready's
-        /// "Charge 3" (retail image-47), Quick Draw and Stratagems. <c>default</c> for a recast without charges.
+        /// "Charge 3" (retail image-47), the Quick Draw shots and Stratagems. <c>default</c> for a recast without charges.
         /// </summary>
         public static AbilityChargeTimes ChargesFor(StockUiActionState state, int recastId)
         {
@@ -491,13 +491,18 @@ namespace Gordian.Engine.Ui
 
         public const int ReadyCommandType = 18;
 
+        /// <summary>
+        /// One ability's row. Only a command that takes charges (+0x06, <see cref="CommandRecord.Charges"/>) gets charge times:
+        /// Sic shares Ready's recast (102) but takes none, so its whole recast holds it back (as LandSandBoat's
+        /// <c>char_entity.cpp</c>), and Quick Draw itself (124) is on recast 199, its shots (125-132) on the charged 195.
+        /// </summary>
         private static StockUiActionRow AbilityRow(ActionCatalog catalog, StockUiActionState state, CommandRecord record, ushort id, string name)
         {
             var flags = TableTargetFlags.From(record.TargetFlags);
             string? reason = record.TpCost > 0 && state.CurrentTp < record.TpCost ? $"You do not have enough TP to use {name}." : null;
             return new StockUiActionRow(StockUiActionType.JobAbility, id, name, flags, CommandIcon(record), -1,
                 EndsAt(state, state.AbilityRecast(record.RecastId)), reason, SmallIcon: record.Icon, GreyedInRecast: true,
-                Help: catalog.CommandHelp(record.Id), Charges: ChargesFor(state, record.RecastId));
+                Help: catalog.CommandHelp(record.Id), Charges: record.Charges > 0 ? ChargesFor(state, record.RecastId) : default);
         }
 
         /// <summary>
