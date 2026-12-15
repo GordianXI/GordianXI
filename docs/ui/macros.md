@@ -26,7 +26,7 @@ A macro's auto-translate phrases (#388) are listed beside its lines: the line (1
 
 Why not write the retail files: GordianXI never modifies the game folder (AGENTS.md), and a retail client running beside GordianXI would overwrite or be overwritten. The JSON is readable and diffable. The retail files are imported on request instead.
 
-**Import:** `/importretail` lists the `USER` folders, marking those with macro files "(macros)"; `/importretail <folder> macros` replaces this character's macros with that folder's: every set file, both title files and the current set (`RetailMacroFiles.Import`). A set without a file is cleared, as retail shows it empty. The lines' auto-translate phrases are kept with their codes (#388), named from the installed dictionary (`ROM/168/25`; "Unknown phrase" for a code it lacks); only a phrase that is not an English fixed phrase is left out, and the notice counts those. `/importretail <folder>` alone still imports only `cnf.dat` ([retail-user-files.md](retail-user-files.md)).
+**Import:** `/importretail` lists the `USER` folders, marking those with macro files "(macros)"; `/importretail <folder> macros` replaces this character's macros with that folder's: every set file, both title files and the current set (`RetailMacroFiles.Import`). A set without a file is cleared, as retail shows it empty. The lines' auto-translate phrases are kept with their codes (#388), named from the installed dictionary (`ROM/168/25`; "Unknown phrase" for a code it lacks); only a phrase that is not an English fixed phrase is left out, and the notice counts those. `/importretail <folder>` alone leaves the macros as they are ([retail-user-files.md](retail-user-files.md)).
 
 ## Retail macro files (`RetailMacroFiles`)
 

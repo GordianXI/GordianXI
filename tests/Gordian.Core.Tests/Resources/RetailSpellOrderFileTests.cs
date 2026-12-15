@@ -30,7 +30,7 @@ namespace Gordian.Core.Tests.Resources
         }
 
         [Fact]
-        public void Parse_AFileThatNeverSorted_HasNoOrder()
+        public void Parse_AFileOfZeros_HasNoOrder()
         {
             var file = RetailSpellOrderFile.Parse(Build(Array.Empty<ushort>()));
             Assert.NotNull(file);
@@ -48,29 +48,23 @@ namespace Gordian.Core.Tests.Resources
         }
 
         [Fact]
-        public void PathFor_IsTheCharactersLowerCaseHexFolderUnderUser()
+        public void TryRead_ReadsTheFoldersFile_AndIgnoresAMissingOrBadOne()
         {
-            Assert.Equal(Path.Combine("G", "USER", "134c818", "mix.dat"), RetailSpellOrderFile.PathFor("G", 0x134C818));
-            Assert.Equal("2", RetailSpellOrderFile.FolderName(2));
-        }
-
-        [Fact]
-        public void TryRead_ReadsTheCharactersFile_AndIgnoresAMissingOrBadOne()
-        {
-            string game = Path.Combine(Path.GetTempPath(), "gordian-mix-" + Guid.NewGuid().ToString("N"));
+            string folder = Path.Combine(Path.GetTempPath(), "gordian-mix-" + Guid.NewGuid().ToString("N"));
             try
             {
-                Assert.Null(RetailSpellOrderFile.TryRead(game, 2)); // no USER folder at all
-                Directory.CreateDirectory(Path.Combine(game, "USER", "2"));
-                File.WriteAllBytes(RetailSpellOrderFile.PathFor(game, 2), Build(new ushort[] { 12, 13 }));
-                Assert.Equal(new ushort[] { 12, 13 }, RetailSpellOrderFile.TryRead(game, 2)!.Order);
+                Assert.Null(RetailSpellOrderFile.TryRead(folder)); // no such folder
+                Directory.CreateDirectory(folder);
+                string path = Path.Combine(folder, RetailSpellOrderFile.FileName);
+                File.WriteAllBytes(path, Build(new ushort[] { 12, 13 }));
+                Assert.Equal(new ushort[] { 12, 13 }, RetailSpellOrderFile.TryRead(folder)!.Order);
 
-                File.WriteAllBytes(RetailSpellOrderFile.PathFor(game, 2), new byte[10]);
-                Assert.Null(RetailSpellOrderFile.TryRead(game, 2));
+                File.WriteAllBytes(path, new byte[10]);
+                Assert.Null(RetailSpellOrderFile.TryRead(folder));
             }
             finally
             {
-                if (Directory.Exists(game)) Directory.Delete(game, recursive: true);
+                if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
             }
         }
     }

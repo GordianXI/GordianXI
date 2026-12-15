@@ -1008,8 +1008,7 @@ namespace Gordian.Engine.Tests.Actions
 
             // The server's answer to a set (a new S2C 0x044) reaches the open list.
             SetSpells(Sandspin - 512, VenomShell - 512);
-            // In Auto (menu index) order: the catalog gives Sandspin menu index 2, Venom Shell 4 (#1174).
-            Assert.Equal(new[] { "Sandspin", "Venom Shell", "Thunderbolt" }, magic.ActionRows.Select(r => r.Name));
+            Assert.Equal(new[] { "Venom Shell", "Sandspin", "Thunderbolt" }, magic.ActionRows.Select(r => r.Name));
 
             // Unbridled Learning (485: low byte 0xE5 in slot 0, its high bits 1) makes Thunderbolt castable.
             var status = new byte[0x60];
@@ -1017,7 +1016,7 @@ namespace Gordian.Engine.Tests.Actions
             status[0] = 0xE5;
             status[72] = 1;
             _localPlayer.UpdateFromCharStatus(new S2C_0x037_CharStatus(status));
-            Assert.Equal(new[] { "Sandspin", "Venom Shell", "Thunderbolt" }, magic.ActionRows.Select(r => r.Name));
+            Assert.Equal(new[] { "Venom Shell", "Sandspin", "Thunderbolt" }, magic.ActionRows.Select(r => r.Name));
             Assert.Null(magic.ActionRows[2].GreyedReason);
         }
 

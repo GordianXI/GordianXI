@@ -127,10 +127,64 @@ namespace Gordian.Engine.Tests.Ui
                 Assert.True(chat.TryImportRetailCommand("/importretail 2a"));
                 chat.Log.CopyVisible(1, 1, lines);
                 Assert.Equal("Imported 28 font colors and log window routing from USER/2a.", lines[0].Text);
+                chat.Log.CopyVisible(1, 10, lines);
+                Assert.Contains(lines, l => l.Text == "Spell order not imported: USER/2a has no mix.dat.");
                 Assert.Equal(0x10, settings.GetFontColor(StockUiFontColorId.Tell).B);
                 Assert.Equal(before, File.GetLastWriteTimeUtc(cnfPath));  // never written
 
                 Assert.Equal("2a", RetailUserSettings.FolderNameFor(42));
+            }
+            finally
+            {
+                if (Directory.Exists(game)) Directory.Delete(game, recursive: true);
+            }
+        }
+
+        /// <summary>The spell order (mix.dat, #24): marked in the list, imported alone or with the settings, refused plainly.</summary>
+        [Fact]
+        public void ImportCommand_BringsTheSpellOrder_OrSaysWhyNot()
+        {
+            string game = Path.Combine(Path.GetTempPath(), "gordian_retail_" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                string folder = Path.Combine(game, RetailUserSettings.UserFolderName, "2a");
+                Directory.CreateDirectory(folder);
+                File.WriteAllBytes(Path.Combine(folder, RetailUserSettings.ConfigFileName), FreshCnf());
+                string mix = Path.Combine(folder, "mix.dat");
+                File.WriteAllBytes(mix, RetailSpellOrderBytes.Build(new ushort[] { 2, 3, 1 }));
+                IReadOnlyList<ushort>? imported = null;
+                var settings = new StockUiSettings();
+                var chat = new StockUiChat
+                {
+                    GameDirectory = () => game,
+                    Settings = () => settings,
+                    ImportSpellOrder = retail => { imported = retail.Order; return retail.Order.Count; },
+                };
+                var lines = new List<ChatLogLine>();
+                string Last(string command)
+                {
+                    imported = null;
+                    Assert.True(chat.TryImportRetailCommand(command));
+                    chat.Log.CopyVisible(1, 1, lines);
+                    return lines[0].Text;
+                }
+
+                Last("/importretail");
+                chat.Log.CopyVisible(1, 10, lines);
+                Assert.Contains(lines, l => l.Text.Contains("2a") && l.Text.Contains("(spell order)"));
+
+                Assert.Equal("Imported the spell order (3 spells) from USER/2a.", Last("/importretail 2a spells"));
+                Assert.Equal(new ushort[] { 2, 3, 1 }, imported);
+                Assert.EndsWith("the spell order (3 spells) from USER/2a.", Last("/importretail 2a"));
+                Assert.NotNull(imported);
+
+                File.WriteAllBytes(mix, RetailSpellOrderBytes.Build(Array.Empty<ushort>()));
+                Assert.Equal("Spell order not imported: USER/2a's mix.dat holds no spell order.", Last("/importretail 2a spells"));
+                File.WriteAllBytes(mix, new byte[10]);
+                Assert.Equal("Spell order not imported: USER/2a's mix.dat could not be read.", Last("/importretail 2a spells"));
+                File.Delete(mix);
+                Assert.Equal("Spell order not imported: USER/2a has no mix.dat.", Last("/importretail 2a spells"));
+                Assert.Null(imported);
             }
             finally
             {

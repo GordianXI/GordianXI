@@ -365,7 +365,7 @@ namespace Gordian.Engine.Ui
         /// target can take (retail note C5, 2026-10-12: the cursor then picks a valid target), so only the set blue spells
         /// and the Unbridled ones your level reaches: castable under the effect (#686: retail on local LandSandBoat,
         /// 2026-12-05), greyed without it (#852). The rows come in spell id order; the list shows them in the character's spell order
-        /// (<see cref="StockUiActionOrder"/>: Auto sorts by type and menu index, #1174). The icon is the
+        /// (<see cref="StockUiActionOrder"/>: by id until Auto sorts by menu index, #1174). The icon is the
         /// spell's picture (+0x42) when it has one (retail image-39, the Cures), else its small icon (+0x40: the songs' notes,
         /// image-14).
         /// </summary>

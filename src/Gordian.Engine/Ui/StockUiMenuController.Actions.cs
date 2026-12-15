@@ -375,7 +375,7 @@ namespace Gordian.Engine.Ui
             options.Name.Equals(StockUiActionMenu.AbilityOptionsMenu, StringComparison.OrdinalIgnoreCase) ? StockUiActionMenu.AbilityOptionsManualButton : StockUiActionMenu.OptionsManualButton;
 
         /// <summary>
-        /// The Options window: Auto puts the list's spells back in their Auto places (<see cref="StockUiActionOrder"/>) and
+        /// The Options window: Auto sorts the list's spells by menu index (<see cref="StockUiActionOrder"/>) and
         /// returns to it; Manual returns to the list to move spells, as the item list's Manual (#476; the maintainer: every
         /// Manual sort works the same).
         /// </summary>
@@ -408,8 +408,8 @@ namespace Gordian.Engine.Ui
             // Auto is the spell lists' alone: the ability lists' window has only Manual (#1071).
             if (options.Parent is { ActionList: StockUiActionList.Spells } list)
             {
-                // Auto in a type's list puts only that type back; in the list of all magic, every spell (#897).
-                OrderOf(StockUiActionList.Spells)!.ResetKind(list.ActionCategory);
+                // Auto in a type's list sorts only that type; in the list of all magic, every type (#897, #1174).
+                OrderOf(StockUiActionList.Spells)!.SortAuto(list.ActionCategory);
                 lock (_sync)
                 {
                     list.FirstRow = 0;
@@ -426,7 +426,7 @@ namespace Gordian.Engine.Ui
         /// The order <paramref name="list"/> shows its rows in (<see cref="StockUiActionOrder.Files"/>): the character's one spell
         /// order (#897), which every spell list shows filtered to its magic type (the command menu's list of all magic
         /// unfiltered), and one each for Job Abil., Weapon Skl. and Mount (#1071). The session sets them from its per-character
-        /// store (<see cref="SetOrder"/>); a fresh Auto order until then. Null for a list without Manual sort (composed order).
+        /// store (<see cref="SetOrder"/>); a fresh default order until then. Null for a list without Manual sort (composed order).
         /// </summary>
         public StockUiActionOrder? OrderOf(StockUiActionList list) =>
             StockUiActionOrder.Files.ContainsKey(list) ? _orders.GetOrAdd(list, _ => new StockUiActionOrder()) : null;
@@ -445,7 +445,7 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// A row's place key: a spell's magic type, or the list's when the row does not carry one; one group for the other lists,
-        /// which the provider composes in id order (as Auto places them).
+        /// which the provider composes in id order (as the default places them).
         /// </summary>
         private static StockUiActionOrderEntry OrderEntry(StockUiActionRow row, StockUiActionList list, int category) =>
             list != StockUiActionList.Spells ? new(row.Id, StockUiActionOrder.SingleKind) : new(row.Id, row.SpellKind != 0 ? row.SpellKind : category, row.MenuIndex);

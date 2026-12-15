@@ -2,7 +2,6 @@
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Security.Cryptography;
 using Gordian.Core.Diagnostics;
@@ -21,13 +20,12 @@ namespace Gordian.Core.Resources
     /// shows its kind's spells in this order.</item>
     /// <item>0x898 u32: the number of bits set at 0x18.</item>
     /// </list>
-    /// The client writes the file at the next zone change after a Manual move or an Auto sort. A character that never
-    /// sorted holds the header and zeros (no order). **Beyond XiPackets:** <c>lobby/Notes.md</c> says only that the
+    /// The client writes the file at the next zone change after a Manual move or an Auto sort. A file with no order
+    /// yet holds the header and zeros; the one untouched order seen holds every spell in id order. **Beyond XiPackets:** <c>lobby/Notes.md</c> says only that the
     /// <c>USER</c> folder holds the sort orders; the layout above is our own reading.
     /// </summary>
     public sealed class RetailSpellOrderFile
     {
-        public const string UserFolderName = "USER";
         public const string FileName = "mix.dat";
         public const int Version = 2;
         public const int HeaderSize = 24;
@@ -50,7 +48,7 @@ namespace Gordian.Core.Resources
         /// <summary>The u32 at 0x04 (the same in the character's <c>aix.dat</c>; meaning not known).</summary>
         public uint CharacterValue { get; }
 
-        /// <summary>The spell ids in list order, without the zero padding (empty: the character never sorted).</summary>
+        /// <summary>The spell ids in list order, without the zero padding (empty: no order yet).</summary>
         public IReadOnlyList<ushort> Order { get; }
 
         /// <summary>The u32 at 0x898 (the bits set at 0x18 in every file seen).</summary>
@@ -87,21 +85,13 @@ namespace Gordian.Core.Resources
                 (int)BinaryPrimitives.ReadUInt32LittleEndian(data.Slice(CountOffset)));
         }
 
-        /// <summary>The character's <c>USER</c> folder name: its id in lower-case hex, as the client names it (<c>2</c>, <c>134c818</c>).</summary>
-        public static string FolderName(uint characterId) => characterId.ToString("x", CultureInfo.InvariantCulture);
-
-        /// <summary>The path of the character's <c>mix.dat</c> under <paramref name="gameDirectory"/>.</summary>
-        public static string PathFor(string gameDirectory, uint characterId) =>
-            Path.Combine(gameDirectory, UserFolderName, FolderName(characterId), FileName);
-
         /// <summary>
-        /// Reads the character's <c>mix.dat</c> from the install, read only. A missing, short, unreadable or bad-hash file is
+        /// Reads the <c>mix.dat</c> in a <c>USER</c> folder, read only. A missing, short, unreadable or bad-hash file is
         /// ignored (null) with a Debug line, never an error.
         /// </summary>
-        public static RetailSpellOrderFile? TryRead(string gameDirectory, uint characterId)
+        public static RetailSpellOrderFile? TryRead(string userFolder)
         {
-            if (string.IsNullOrEmpty(gameDirectory) || characterId == 0) return null;
-            string path = PathFor(gameDirectory, characterId);
+            string path = Path.Combine(userFolder, FileName);
             try
             {
                 if (!File.Exists(path))

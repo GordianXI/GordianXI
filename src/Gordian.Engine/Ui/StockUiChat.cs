@@ -916,13 +916,17 @@ namespace Gordian.Engine.Ui
         /// <summary>Imports a USER folder's equipment sets for <c>/importretail</c> (#92); returns what was imported.</summary>
         public Func<string, IReadOnlyList<string>>? ImportEquipmentSets { get; set; }
 
+        /// <summary>Replaces the character's spell order with a retail one for <c>/importretail</c> (#24); returns the spells taken.</summary>
+        public Func<Gordian.Core.Resources.RetailSpellOrderFile, int>? ImportSpellOrder { get; set; }
+
         /// <summary>The character's stock UI settings, which <c>/importretail</c> overwrites.</summary>
         public Func<StockUiSettings?> Settings { get; set; } = () => null;
 
         /// <summary>
         /// <c>/importretail [folder]</c> (#51): with no folder, lists the retail USER folders (newest first, the one
         /// named after this character marked); with one, imports its cnf.dat (the Font Colors and the Log page's
-        /// routing, which it overwrites). The game folder is only read. Returns false for any other line.
+        /// routing, which it overwrites), equipment sets (#92) and spell order (<c>mix.dat</c>, #24); <c>macros</c> or
+        /// <c>spells</c> after the folder imports only those. The game folder is only read. Returns false for any other line.
         /// </summary>
         public bool TryImportRetailCommand(string raw)
         {
@@ -951,9 +955,11 @@ namespace Gordian.Engine.Ui
                     string mark = folder.Name.Equals(guess, StringComparison.Ordinal) ? "  <- this character?" : string.Empty;
                     string config = folder.HasConfig ? string.Empty : " (no cnf.dat)";
                     string macros = Gordian.Engine.Macros.RetailMacroFiles.HasMacroFiles(folder.Path) ? " (macros)" : string.Empty;
-                    Log.Add(ChatLogChannel.Notice, $"  {folder.Name}  {folder.LastModifiedUtc.ToLocalTime():yyyy-MM-dd HH:mm}{config}{macros}{mark}");
+                    string spells = Gordian.Core.Resources.RetailSpellOrderFile.TryRead(folder.Path) is { Order.Count: > 0 } ? " (spell order)" : string.Empty;
+                    Log.Add(ChatLogChannel.Notice, $"  {folder.Name}  {folder.LastModifiedUtc.ToLocalTime():yyyy-MM-dd HH:mm}{config}{macros}{spells}{mark}");
                 }
                 Log.Add(ChatLogChannel.Notice, "Import a folder's macros (replacing this character's) with /importretail <folder> macros.");
+                Log.Add(ChatLogChannel.Notice, "Import only a folder's spell order with /importretail <folder> spells.");
                 return true;
             }
 
@@ -973,6 +979,13 @@ namespace Gordian.Engine.Ui
                 ImportRetailMacros(chosen);
                 return true;
             }
+            if (words.Length > 2 && words[2].Equals("spells", StringComparison.OrdinalIgnoreCase))
+            {
+                int taken = ImportRetailSpellOrder(chosen, out string refusal);
+                if (taken > 0) Log.Add(ChatLogChannel.Notice, $"Imported the spell order ({taken} spells) from USER/{chosen.Name}.");
+                else Log.Add(ChatLogChannel.Error, refusal);
+                return true;
+            }
             var settings = Settings();
             var cnf = RetailUserSettings.ReadConfig(chosen.Path);
             if (settings == null || cnf == null)
@@ -983,10 +996,35 @@ namespace Gordian.Engine.Ui
             var applied = new List<string>(RetailUserSettings.Apply(cnf, settings));
             // The folder's equipment set files (es<n>.dat, #92), when the session takes them.
             if (ImportEquipmentSets?.Invoke(chosen.Path) is { } sets) applied.AddRange(sets);
+            int spellCount = ImportRetailSpellOrder(chosen, out string spellProblem);
+            if (spellCount > 0) applied.Add($"the spell order ({spellCount} spells)");
+            else Log.Add(ChatLogChannel.Notice, spellProblem);
             Log.Add(ChatLogChannel.Notice, applied.Count == 0
                 ? $"Imported nothing from USER/{chosen.Name}."
                 : $"Imported {string.Join(" and ", applied)} from USER/{chosen.Name}.");
             return true;
+        }
+
+        /// <summary>
+        /// Replaces the character's spell order with the folder's <c>mix.dat</c> (only read; #24) and returns the spells taken;
+        /// 0 when there is none to take, with <paramref name="problem"/> saying why (the order is then left as it was).
+        /// </summary>
+        private int ImportRetailSpellOrder(RetailUserFolder folder, out string problem)
+        {
+            problem = string.Empty;
+            var retail = Gordian.Core.Resources.RetailSpellOrderFile.TryRead(folder.Path);
+            int count = retail is { Order.Count: > 0 } ? ImportSpellOrder?.Invoke(retail) ?? 0 : 0;
+            if (count > 0) return count;
+            string path = System.IO.Path.Combine(folder.Path, Gordian.Core.Resources.RetailSpellOrderFile.FileName);
+            string reason = retail switch
+            {
+                null when !System.IO.File.Exists(path) => $"USER/{folder.Name} has no mix.dat",
+                null => $"USER/{folder.Name}'s mix.dat could not be read",
+                { Order.Count: 0 } => $"USER/{folder.Name}'s mix.dat holds no spell order",
+                _ => "the spell table is not available",
+            };
+            problem = $"Spell order not imported: {reason}.";
+            return 0;
         }
 
         /// <summary>Replaces the character's macros with a retail USER folder's (the folder is only read; #339).</summary>
