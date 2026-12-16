@@ -276,6 +276,12 @@ namespace Gordian.Engine.Ui
             [StockUiActionList.Mounts] = new("mount_order.json", "mount_order"),
         };
 
+        /// <summary>
+        /// The list whose order <paramref name="list"/> shows: a job ability's own list (Quick Draw's shots, #1340) is a view of
+        /// the Job Abil. order. PROVISIONAL that they share one: retail sorts both, and where it keeps them is not checked.
+        /// </summary>
+        public static StockUiActionList KeptIn(StockUiActionList list) => list == StockUiActionList.AbilityGroup ? StockUiActionList.JobAbilities : list;
+
         private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = false };
 
         public void SaveToFile(string path)

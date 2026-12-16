@@ -665,9 +665,19 @@ namespace Gordian.App.Graphics
                     // Ready (retail image-47): "Charge" and the charges left, then "Next", the time to the next charge (#365).
                     Charges(row is { Charges.HasCharges: true } readyRow ? readyRow.Charges : AbilityCharges.ReadyBase);
                     break;
-                // The Corsair's shots and the Stratagems: as Ready (#365; the layout outside Ready's list is PROVISIONAL).
+                // The Corsair's shots and the Stratagems: as Ready (#365; retail on local LSB, 2026-12-15, #1340).
                 case not StockUiActionList.WeaponSkills when row is { Charges.HasCharges: true } charged:
                     Charges(charged.Charges);
+                    break;
+                case StockUiActionList.AbilityGroup when row == null && list.ActionCategory == StockUiActionMenu.StratagemCommandType:
+                    Charges(default); // no Arts up: "Charge 0", "Next 0:00" (retail, 2026-12-15)
+                    break;
+                // Dances: the TP cost over the recast, "0" for a Jig (retail, 2026-12-15).
+                case StockUiActionList.AbilityGroup when row is { TpCost: >= 0 } dance:
+                    renderer.DrawText(font, "TP Cost", left, line1, ts);
+                    Value(dance.TpCost.ToString(System.Globalization.CultureInfo.InvariantCulture), line1);
+                    renderer.DrawText(font, "Next", left, line2, ts);
+                    Value(StockUiActionMenu.FormatRecast(dance.RecastLeft(timestamp)), line2);
                     break;
                 case StockUiActionList.WeaponSkills:
                     renderer.DrawText(font, "TP", left, line1, ts);
