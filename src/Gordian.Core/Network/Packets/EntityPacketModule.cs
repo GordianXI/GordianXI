@@ -945,8 +945,16 @@ namespace Gordian.Core.Network.Packets
                 uint id = vis.GetUniqueNo(i);
                 if (id != 0) shown[count++] = id;
             }
-            _world.SetShownEntities(shown[..count]);
-            GordianLog.Debug(LogCategories.Entity, $"The server shows this client {count} otherwise hidden entities (0x077).");
+            // Only a changed list is logged: LandSandBoat repeats Full Speed Ahead!'s every 3 s.
+            if (_world.SetShownEntities(shown[..count]) && GordianLog.IsEnabled(LogLevel.Info, LogCategories.Entity))
+            {
+                var names = new List<string>(count);
+                foreach (uint id in shown[..count])
+                {
+                    names.Add(_world.TryGetByServerId(id, out var entity) ? $"0x{id:X8} ({entity.Name}{(entity.IsDrawn ? "" : ", not drawn")})" : $"0x{id:X8} (not received yet)");
+                }
+                GordianLog.Info(LogCategories.Entity, $"The server shows this client {count} otherwise hidden entities (0x077): {(count == 0 ? "none" : string.Join(", ", names))}.");
+            }
         }
 
         private void HandleJobInfo(PacketHeader header, ReadOnlySpan<byte> payload)

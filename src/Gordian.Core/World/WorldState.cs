@@ -629,16 +629,21 @@ namespace Gordian.Core.World
         /// Raises <see cref="EntityUpdated"/> for each known entity whose state changed, so a target that is hidden again is
         /// let go; a repeated list (LandSandBoat sends Full Speed Ahead!'s every 3 s) raises nothing. Zeros are blanked entries.
         /// </summary>
-        public void SetShownEntities(ReadOnlySpan<uint> serverIds)
+        /// <returns>True when the list differs from the one before.</returns>
+        public bool SetShownEntities(ReadOnlySpan<uint> serverIds)
         {
             List<WorldEntity>? changed = null;
             lock (_syncRoot)
             {
-                _shownToPlayer.Clear();
+                var listed = new HashSet<uint>();
                 foreach (uint id in serverIds)
                 {
-                    if (id != 0) _shownToPlayer.Add(id);
+                    if (id != 0) listed.Add(id);
                 }
+                // Every entity's flag follows the list, so a repeated one changes none.
+                if (_shownToPlayer.SetEquals(listed)) return false;
+                _shownToPlayer.Clear();
+                _shownToPlayer.UnionWith(listed);
                 foreach (var entity in _byServerId.Values)
                 {
                     bool shown = _shownToPlayer.Contains(entity.ServerId);
@@ -647,8 +652,11 @@ namespace Gordian.Core.World
                     (changed ??= new List<WorldEntity>()).Add(entity);
                 }
             }
-            if (changed == null) return;
-            foreach (var entity in changed) EntityUpdated?.Invoke(entity);
+            if (changed != null)
+            {
+                foreach (var entity in changed) EntityUpdated?.Invoke(entity);
+            }
+            return true;
         }
 
         /// <summary>

@@ -148,6 +148,18 @@ namespace Gordian.Engine.Tests.Network
             Assert.Empty(_updated);
         }
 
+        /// <summary>The 0x077 log line is written only when this says the list changed, not for each 3-second repeat.</summary>
+        [Fact]
+        public void SetShownEntities_ReportsOnlyAChangedList()
+        {
+            Assert.False(_world.SetShownEntities([]));
+            Assert.True(_world.SetShownEntities([Book, Beam]));
+            Assert.False(_world.SetShownEntities([Beam, 0, Book]));
+            Assert.True(_world.SetShownEntities([Book]));
+            Assert.True(_world.SetShownEntities([]));
+            Assert.False(_world.SetShownEntities([0]));
+        }
+
         [Fact]
         public void EmptyList_HidesThemAll()
         {
