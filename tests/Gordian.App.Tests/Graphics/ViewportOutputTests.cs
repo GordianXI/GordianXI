@@ -18,6 +18,7 @@ namespace Gordian.App.Tests.Graphics
     /// shows the same colours. The window is played by framebuffers of each format, so no game data or window is needed;
     /// <see cref="VulkanSwapchain_RecreatedAsSrgb_StillDrawsAndPresents"/> re-creates a real one. Skipped without the backend.
     /// </summary>
+    [Collection("ImGuiOverlayRegistry")] // ImGui has one current context per process: never draw it beside another ImGui test
     public class ViewportOutputTests
     {
         private const uint Width = 320, Height = 200;
