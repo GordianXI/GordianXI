@@ -7,7 +7,7 @@
 - **Storage and app settings (#567 #693 #676):** one data root with the same layout whether portable or installed (settings included), `app_settings.json` with the Application tab (Linux windowing backend), DevTools moved off F12; in review.
 - **Static light layers (#636):** Bastok Mines' misplaced stable building (empty-mesh link fallback) gone, light overlays take the fixed depth pull (West Ronfaure gates, the Auction House), and static zone layers honour their 0x48 distance band; in review.
 - **Auto-translate (#670 #388):** English fixed phrases in chat and macros (editor, storage, `/importretail`, running) done; the Items / Key Items categories are open (#1197).
-- **Chat log styled runs (#633 #650):** log lines carry coloured runs (item names green, key items lavender, as retail), auto-translate phrases keep their identity and draw retail's green/red markers. Code and highlight colours from retail, following Font Colors (#814); Chat Filters ON hides other players' chat lines (#24, battle rows in #1195); the audit's leftovers in #815-#818 #849.
+- **Chat log styled runs (#633 #650):** log lines carry coloured runs (item names green, key items lavender, as retail), auto-translate phrases keep their identity and draw retail's green/red markers. Code and highlight colours from retail, following Font Colors (#814); Chat Filters ON hides chat, emote and battle lines (#24 #1195; Campaign, System Lv. 3 and unread messages in #1366, spam rows in #1364); the audit's leftovers in #815-#818 #849.
 - **North Star Goal:** High-performance, clean-room 64-bit cross-platform client replacement for Final Fantasy XI.
 
 ## How This Repo Tracks Work
