@@ -577,7 +577,7 @@ namespace Gordian.Engine.Ui
         /// own say with Say ON (local LSB, 2026-12-12, <c>24-say-on-own-say-still-printed.png</c>). The battle
         /// rows are <see cref="StockUiBattleFilter"/>'s, the alter ego row is <see cref="StockUiChat"/>'s and System Lv.
         /// <see cref="SystemLevelHiding"/>. The lot and job emote rows hide nothing in the retail client (2026-12-16), so they
-        /// hide nothing here; the campaign row (#1195) and the two spam rows (#1364) are not applied.
+        /// hide nothing here; the campaign row (#1366) and the two spam rows (#1364) are not applied.
         /// </summary>
         public static bool HidesOthers(ChatLogChannel channel, uint filter1, uint filter2) => channel switch
         {
@@ -593,7 +593,7 @@ namespace Gordian.Engine.Ui
         /// <summary>
         /// The lowest System Lv. row that hides a system message (S2C 0x009), 0 when none does. Retail client on local LSB:
         /// "... examines you." (89) goes from Lv. 1 up (2026-12-16) and the two bazaar visitor lines, which GordianXI does not
-        /// print, from Lv. 2 up (2026-12-15). Lv. 3's countdowns have not been read, so no row hides them here (#1195).
+        /// print, from Lv. 2 up (2026-12-15). Lv. 3's countdowns have not been read, so no row hides them here (#1366).
         /// </summary>
         public static int SystemLevelHiding(ushort messageId) => messageId == StandardMessages.ExamineMessage ? 1 : 0;
 

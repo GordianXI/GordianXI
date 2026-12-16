@@ -109,7 +109,7 @@ namespace Gordian.Engine.Ui
         // The row of every battle message up to 695 that prints, read one by one on the retail client (local LandSandBoat,
         // 2026-12-16, #1195; a message from you to another player). Not listed, so never hidden: the 237 no row hides
         // (defeats 6, interruptions 16, KOs 20, skill-ups 38, checks 170 ...), those that printed no line, those not read
-        // (9, 11, 50, 105, 371, 372, 380, 381) and all from 696 on.
+        // (9, 11, 50, 105, 371, 372, 380, 381) and all from 696 on (#1366).
         private static readonly ushort[] Started =
         {
             3, 28, 43, 326, 327, 675,

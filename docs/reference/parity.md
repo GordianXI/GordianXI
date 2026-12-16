@@ -119,8 +119,8 @@ Each source below can be listed in full, so a pass over it finds every gap, not 
 | Windows (Shared): Window Effect | done | | | | `StockUiWindowEffect.cs`; #698 |
 | Windows (Window 1 / 2): Reactive sizing, Max / Min lines, Width, Resize Time | done | | | Log a line taller #1207 (1.0) | `StockUiHud.cs`; #48 |
 | Chat Filters: Say, Shout, Yell, Emotes, Assist, Tell (note), Party, LS, LS2, Unity | done | | | Hold stored, no effect, as in retail (idle, busy and scrolled-back log, #24) | stock-ui.md chunk 4c; #24, #1145 |
-| Chat Filters: battle rows | partial | Alpha | #1195 | Every battle message up to 695 sorted into its row as read on retail; pets and claims too. Messages from 696 up, and eight below, not read: they always print | stock-ui.md chunk 4c; `StockUiBattleFilter.cs` |
-| Chat Filters: lot, campaign, job emote, alter ego and System Lv. rows | partial | Alpha | #1195 | Alter ego and System Lv. 1 match retail; lot and job emote do nothing in the retail client either. Campaign data and the Lv. 3 countdowns not captured, no effect; GordianXI doesn't print Lv. 2's bazaar visitor lines | stock-ui.md chunk 4c |
+| Chat Filters: battle rows | partial | Beta | #1366 | Every battle message up to 695 sorted into its row as read on retail; pets and claims too. Messages from 696 up, and eight below, not read: they always print | stock-ui.md chunk 4c; `StockUiBattleFilter.cs` |
+| Chat Filters: lot, campaign, job emote, alter ego and System Lv. rows | partial | Beta | #1366 | Alter ego and System Lv. 1 match retail; lot and job emote do nothing in the retail client either. Campaign data and the Lv. 3 countdowns not captured, no effect; GordianXI doesn't print Lv. 2's bazaar visitor lines | stock-ui.md chunk 4c |
 | Chat Filters: "deemed spam" rows | partial | Beta | #1364 | Sent to server, hide nothing: retail's rule is unknown | stock-ui.md chunk 4c |
 | Font Colors (Chat, For Self, For Others, System, Default, R/G/B editor) | done | | | | stock-ui.md "Font Colors"; #53, #20 |
 | Log (Window 1 / 2 routing, Default) | done | | | | stock-ui.md "Log and Effects pages"; #49 |
