@@ -360,6 +360,7 @@ namespace Gordian.Engine.Sessions
             Chat.StatusIds = () => LocalPlayer.GetStatusEffectIds();
             Chat.CharacterId = () => CharacterId;
             Chat.Settings = () => ActionService.UiSettings;
+            Chat.BattleSideOf = BattleSideOf;
             Chat.CancelStatus = id => _ = ActionService.CancelBuffAsync(id);
             Chat.Log.Window1Types = () => (uint)ActionService.UiSettings.GetValue(Ui.StockUiSettingKey.LogWindow1Types);
             Chat.Log.Window2Types = () => (uint)ActionService.UiSettings.GetValue(Ui.StockUiSettingKey.LogWindow2Types);
@@ -695,6 +696,25 @@ namespace Gordian.Engine.Sessions
         {
             if (id == LocalPlayer.ServerId || id == CharacterId) return CharacterName;
             return World.TryGetByServerId(id, out var entity) && !string.IsNullOrEmpty(entity?.Name) ? entity.Name : null;
+        }
+
+        /// <summary>
+        /// Who an entity is to the player for the Chat Filters' battle rows (<see cref="Ui.StockUiBattleFilter"/>): the party
+        /// list first, so a Trust is the party's, then a monster's claim.
+        /// </summary>
+        internal Ui.BattleFilterSide BattleSideOf(uint id)
+        {
+            uint me = LocalPlayer.ServerId;
+            if (id == me || id == CharacterId) return Ui.BattleFilterSide.You;
+            var members = Party.Members;
+            foreach (var member in members)
+            {
+                if (member.ServerId != id) continue;
+                return member.PartyNumber == Ui.PartyWindowOrder.OwnPartyNumber(members, me) ? Ui.BattleFilterSide.Party : Ui.BattleFilterSide.Alliance;
+            }
+            if (!World.TryGetByServerId(id, out var entity) || entity == null) return Ui.BattleFilterSide.Npc;
+            if (entity.Type == EntityType.Player) return Ui.BattleFilterSide.Other;
+            return entity.Type == EntityType.Monster && entity.ClaimServerId == me && me != 0 ? Ui.BattleFilterSide.Foe : Ui.BattleFilterSide.Npc;
         }
 
         /// <summary>

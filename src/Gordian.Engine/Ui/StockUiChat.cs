@@ -619,11 +619,15 @@ namespace Gordian.Engine.Ui
                 uint me = LocalPlayerId();
                 foreach (var line in CombatLogFormatter.FormatActionLines(record, resolveEntityName, entityTakesArticle: entityTakesArticle, entityIsFemale: entityIsFemale))
                 {
+                    // A reaction's line is about the target; the filter takes the action's own actor and target.
+                    bool reaction = line.Part == CombatLogLinePart.Reaction;
+                    if (HidesBattleLine(line.MessageId, reaction ? line.TargetId : line.ActorId, reaction ? line.ActorId : line.TargetId)) continue;
                     Log.Add(StockUiCombatLog.LineFor(line, me, DateTime.Now));
                 }
             };
             _battleMessage = record =>
             {
+                if (HidesBattleLine(record.MessageId, record.CasterId, record.TargetId)) return;
                 // A message may span lines (a monster check prints its level, then its defense and evasion).
                 uint me = LocalPlayerId();
                 foreach (var line in CombatLogFormatter.FormatBattleMessageLines(record, resolveEntityName, entityTakesArticle: entityTakesArticle, entityIsFemale: entityIsFemale))
@@ -678,6 +682,17 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public bool HidesOthers(ChatLogChannel channel) =>
             Settings() is { } settings && StockUiConfigPages.HidesOthers(channel, settings.MessageFilter1, settings.MessageFilter2);
+
+        /// <summary>Who an entity is to the player, for the Chat Filters' battle rows (<see cref="StockUiBattleFilter"/>).</summary>
+        public Func<uint, BattleFilterSide>? BattleSideOf { get; set; }
+
+        /// <summary>
+        /// Whether the Chat Filters hide a battle message between these two. Only the log line goes: the action still plays,
+        /// sounds and changes state, as those follow the packet's own events.
+        /// </summary>
+        private bool HidesBattleLine(ushort messageId, uint actorId, uint targetId) =>
+            BattleSideOf is { } sideOf && Settings() is { } settings
+            && StockUiBattleFilter.Hides(messageId, sideOf(actorId), sideOf(targetId), settings.MessageFilter1, settings.MessageFilter2);
 
         /// <summary>True for the kinds retail heads with <see cref="SystemMessageBanner"/>.</summary>
         public static bool HasSystemBanner(ChatMessageType type) => type is ChatMessageType.System1 or ChatMessageType.System2;
