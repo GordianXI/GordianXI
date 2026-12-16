@@ -1827,6 +1827,13 @@ namespace Gordian.App.Graphics
                 camera.AspectRatio = aspect;
             }
 
+            // Mouse Control Type 2 runs from the character on screen toward the cursor (#1285).
+            if (view == _view && !IsThumbnail)
+            {
+                session?.ActionService.UiPointer.SetCharacterPoint(displayPlayerPos is { } me && camera.Mode == CameraMode.ThirdPersonOrbital
+                    ? camera.ScreenFraction(me + new Vector3(0.0f, Gordian.Engine.Input.PlayerLocomotionController.MouseReferenceHeight, 0.0f)) : null);
+            }
+
             view.LastUpdate = Stopwatch.GetTimestamp();
             return new CameraFrame(playerPos, hasPlayerPos, displayPlayerPos, displayHeading);
         }

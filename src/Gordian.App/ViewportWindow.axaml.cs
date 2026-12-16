@@ -1135,10 +1135,10 @@ namespace Gordian.App
             session.Chat.StatusSelectionHasKeys(session.ActionService.Menus, session.ActionService.SubTargeting != null);
 
         /// <summary>The pointer moved over the viewport: the stock pointer, the unlocked UI's drag and menu hover follow it.</summary>
-        private static void StockUiMove(CharacterSession session, Point point)
+        private void StockUiMove(CharacterSession session, Point point)
         {
             float x = (float)point.X, y = (float)point.Y;
-            session.ActionService.UiPointer.MoveTo(x, y);
+            session.ActionService.UiPointer.MoveTo(x, y, IsActive);
             session.ActionService.UiDrag.OnMouseMove(x, y);
             // Hovering a status icon moves the cursor to it, only while the icons are selected (#952).
             if (StatusSelectionHasKeys(session)) session.Chat.OnStatusMouseMove(x, y);

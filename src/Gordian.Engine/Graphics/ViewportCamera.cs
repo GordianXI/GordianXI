@@ -189,6 +189,16 @@ namespace Gordian.Engine.Graphics
         /// </summary>
         public const float MinViewDistance = 0.01f;
 
+        /// <summary>
+        /// Where a point (display space) is drawn, as a fraction of the picture from its top left; null when it is behind the
+        /// camera. Off the picture it runs past 0 or 1.
+        /// </summary>
+        public Vector2? ScreenFraction(Vector3 point)
+        {
+            var clip = Vector4.Transform(new Vector4(point, 1.0f), _viewProjectionMatrix);
+            return clip.W < _nearClip ? null : new Vector2((clip.X / clip.W + 1.0f) / 2.0f, (1.0f - (clip.Y / clip.W)) / 2.0f);
+        }
+
         public ViewportCamera()
         {
             UpdateMatrices();

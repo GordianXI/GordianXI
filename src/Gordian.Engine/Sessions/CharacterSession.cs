@@ -225,6 +225,9 @@ namespace Gordian.Engine.Sessions
         /// <summary>Points locomotion at the inversion this character's Mouse/Cam. rows select (#672).</summary>
         private void ApplyCameraInversion() => Locomotion.CameraInversion = Input.CameraInversion.FromSettings(ActionService.UiSettings);
 
+        /// <summary>Points locomotion at what this character's other Mouse/Cam. rows select (#1285).</summary>
+        private void ApplyMouseCameraOptions() => Locomotion.MouseCamera = Input.MouseCameraOptions.FromSettings(ActionService.UiSettings);
+
         /// <summary>
         /// When the input profile holds the keys a build before #672 saved, seeds the character's unchosen Mouse/Cam.
         /// rows once with what that build applied (<see cref="Input.CameraInversion.FromLegacyProfile"/>), so the camera
@@ -332,9 +335,11 @@ namespace Gordian.Engine.Sessions
             ActionService.UiSettings.Changed += (key, _) =>
             {
                 if (Input.CameraInversion.Rows.Contains(key)) ApplyCameraInversion();
+                if (Input.MouseCameraOptions.Rows.Contains(key)) ApplyMouseCameraOptions();
             };
             OnSharedInputProfileChanged(null);
             ApplyCameraInversion();
+            ApplyMouseCameraOptions();
             RestoreCameraZoom(seedCameraZoom);
             NetworkManager.StateChanged += (_, state) =>
             {
