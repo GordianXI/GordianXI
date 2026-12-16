@@ -44,8 +44,8 @@ namespace Gordian.Core.Network
         /// <summary>The session's send cycle length (<see cref="SessionProfile.SendCycle"/>).</summary>
         internal TimeSpan SendInterval => Profile.SendCycle == SendCycle.PacketFlow ? PacketFlowSendInterval : RetailSendInterval;
 
-        /// <summary>The cycle's start: the 0x011 of a zone-in restarts it, as retail's frame count does. Stopwatch ticks.</summary>
-        private long _cycleAnchor = System.Diagnostics.Stopwatch.GetTimestamp();
+        /// <summary>The cycle's start: the 0x011 of a zone-in restarts it, as retail's frame count does. On <see cref="_time"/>.</summary>
+        private long _cycleAnchor;
         private int _cycleRestarts;
 
         /// <summary>
@@ -461,6 +461,7 @@ namespace Gordian.Core.Network
         /// </summary>
         public static readonly TimeSpan DefaultServerSilenceTimeout = TimeSpan.FromSeconds(60);
 
+        /// <summary>The clock of the send cycle and the server-silence watchdog: the system's, or one a test moves by hand (#1363).</summary>
         private readonly TimeProvider _time;
         private long _lastServerTrafficTimestamp;
         private volatile bool _connectionLost;
@@ -563,6 +564,7 @@ namespace Gordian.Core.Network
             _serverAddress = serverAddress ?? throw new ArgumentNullException(nameof(serverAddress));
             _time = timeProvider ?? TimeProvider.System;
             _lastServerTrafficTimestamp = _time.GetTimestamp();
+            _cycleAnchor = _time.GetTimestamp();
             _serverPort = serverPort;
             _codec = codec ?? FfxiCodec.Default;
             _parser = new PacketParser(this.Profile, this.QueueChunkAsync, cryptoSuite, _codec)
@@ -1333,7 +1335,7 @@ namespace Gordian.Core.Network
         /// </summary>
         private void StartZoneInHoldLocked()
         {
-            Volatile.Write(ref _cycleAnchor, System.Diagnostics.Stopwatch.GetTimestamp());
+            Volatile.Write(ref _cycleAnchor, _time.GetTimestamp());
             Interlocked.Increment(ref _cycleRestarts);
             _zoneInHoldStage = 0;
             _holdUntilCycle = ZoneInHoldCycles[0];
@@ -1369,12 +1371,12 @@ namespace Gordian.Core.Network
             }
             long anchor = Volatile.Read(ref _cycleAnchor);
             double interval = SendInterval.TotalSeconds;
-            double elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(anchor).TotalSeconds;
+            double elapsed = _time.GetElapsedTime(anchor).TotalSeconds;
             // The next cycle after the last one sent and after now: a stall past several cycles sends once, not a burst, and
             // a timer that wakes a little early does not send the same cycle twice.
             long cycle = Math.Max(_loopCycle + 1, (long)Math.Floor(elapsed / interval) + 1);
             double wait = cycle * interval - elapsed;
-            if (wait > 0) await Task.Delay(TimeSpan.FromMilliseconds(Math.Ceiling(wait * 1000)), token).ConfigureAwait(false);
+            if (wait > 0) await Task.Delay(TimeSpan.FromMilliseconds(Math.Ceiling(wait * 1000)), _time, token).ConfigureAwait(false);
             if (Volatile.Read(ref _cycleRestarts) != restarts) return false;
             _loopCycle = cycle;
             return true;
