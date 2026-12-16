@@ -75,6 +75,9 @@ under [docs/](docs/README.md).
   tested automatically (for example, it only draws to the GPU), and how it was checked instead.
 - **Every bug fix comes with a regression test** that fails without the fix, where the bug can be reproduced in a test.
 - **`dotnet test` must pass** before you open the pull request, and CI must pass before it is merged.
+- **A crashed test host is a failed run.** When the host dies (a driver segfault, for example), the total still reads
+  "Passed!" but counts only the tests that finished. `dotnet test` exits with 1, and prints "THE TEST RUN FAILED" after it
+  (`tests/Directory.Build.targets`); CI names the crash in the job's annotations. Look for `[FATAL ERROR]` in the output.
 - **Tests follow the layers.** Each assembly has its own project under `tests/`. A test that touches any engine type goes in
   `tests/Gordian.Engine.Tests`, even when its subject is a Core type; `tests/Gordian.Core.Tests` never references the
   engine. Test-data builders and helpers that both projects need go in `tests/Gordian.Core.Tests/Shared`.
