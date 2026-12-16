@@ -156,11 +156,12 @@ namespace Gordian.Engine.Ui
         On,
         /// <summary>
         /// Retail's green "Hold" ball (<c>framesus</c> #83): "Will hold the message, so as to not scroll by" (retail's
-        /// description, from the maintainer, 2026-12-12). Its effect is not captured yet: with Say on Hold, your own say
+        /// description, from the maintainer, 2026-12-12). It changes nothing that could be found in retail: with Say on Hold, your own say
         /// printed, was pushed out by later lines and shrank away with the log like any other line (local LSB, 2026-12-12,
         /// <c>24-chat-filters-say-on-hold.txt</c>). Other players' lines on Hold printed exactly as with OFF: the same
         /// window, gone after the same ~30 s (local LSB, 2026-12-13, <c>24-say-hold-others-lines.txt</c>). GordianXI stores
-        /// it and changes nothing for it, which matches; a busy or scrolled-back log was not captured.
+        /// it and changes nothing for it. A busy log and a scrolled-back one make no difference either (Tell on Hold, 2026-12-15,
+        /// <c>24-tell-hold.txt</c>).
         /// </summary>
         Hold,
     }
@@ -569,9 +570,11 @@ namespace Gordian.Engine.Ui
         /// Whether the server filter words hide another player's line on <paramref name="channel"/>: the row is ON
         /// ("On - Filter is on, as in filter is active", the maintainer's description of retail, 2026-12-12). LandSandBoat
         /// applies only "Others' synthesis and fishing results" itself (<c>CCharEntity::pushPacket</c>) and sends every
-        /// chat line, so the client hides the rest, as retail's does. Your own lines always show: retail printed Gemini's
-        /// own say with Say ON (local LSB, 2026-12-12, <c>24-say-on-own-say-still-printed.png</c>). The battle, spam,
-        /// lot and System Lv. rows are not applied yet (#1195).
+        /// chat line, so the client hides the rest. <b>Differs from the retail client</b>, which still printed another player's
+        /// S2C 0x017 say, shout and emote lines with those rows ON (local LSB, 2026-12-15, #1195); it seems to leave them to its server. Your own lines always show: retail printed Gemini's
+        /// own say with Say ON (local LSB, 2026-12-12, <c>24-say-on-own-say-still-printed.png</c>). The battle
+        /// rows are <see cref="StockUiBattleFilter"/>'s; the lot, campaign, job emote, alter ego and System Lv. rows are not
+        /// applied yet (#1195), nor the two spam rows (#1364).
         /// </summary>
         public static bool HidesOthers(ChatLogChannel channel, uint filter1, uint filter2) => channel switch
         {

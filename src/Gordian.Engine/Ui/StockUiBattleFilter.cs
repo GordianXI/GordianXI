@@ -102,9 +102,26 @@ namespace Gordian.Engine.Ui
         /// <summary>The messages whose damage falls on the actor: a counter (33) and spikes (44).</summary>
         public static bool IsTurnedRound(ushort messageId) => messageId is 33 or 44;
 
+        /// <summary>
+        /// Only messages whose row was read on retail (2026-12-15) are listed. Message 6 (defeats), 16 (casting interrupted), 20
+        /// (KO), 38 (skill-up) and 170 (check) were read too, and no row hides them.
+        /// </summary>
         private static readonly Dictionary<ushort, BattleFilterKind> Kinds = new()
         {
-            [1] = BattleFilterKind.Damage,
+            [1] = BattleFilterKind.Damage,    // hits
+            [33] = BattleFilterKind.Damage,   // is countered, takes damage
+            [44] = BattleFilterKind.Damage,   // spikes
+            [185] = BattleFilterKind.Damage,  // weapon skill
+            [15] = BattleFilterKind.Miss,     // misses
+            [32] = BattleFilterKind.Miss,     // dodges
+            [75] = BattleFilterKind.Miss,     // the spell has no effect
+            [85] = BattleFilterKind.Miss,     // resists the spell
+            [43] = BattleFilterKind.Started,  // readies
+            [327] = BattleFilterKind.Started, // starts casting on
+            [7] = BattleFilterKind.Effect,    // casts, recovers HP
+            [100] = BattleFilterKind.Effect,  // uses an ability
+            [206] = BattleFilterKind.Effect,  // effect wears off
+            [236] = BattleFilterKind.Effect,  // casts, is (status)
         };
     }
 }
