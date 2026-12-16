@@ -813,6 +813,13 @@ namespace Gordian.Engine.Ui
                 SetTradeGil(window, price);
                 return;
             }
+            if (menu.PriceFor == StockUiAuctionPriceFor.DeliveryGil)
+            {
+                var window = menu.Parent;
+                ClosePriceSet(menu);
+                if (price > 0) SetDeliveryGil(window, price);
+                return;
+            }
             if (price == 0)
             {
                 // Nothing typed: the field opens again (the server takes 1 to 999,999,999).

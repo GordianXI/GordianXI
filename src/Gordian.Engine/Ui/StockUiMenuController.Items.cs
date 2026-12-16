@@ -131,7 +131,7 @@ namespace Gordian.Engine.Ui
 
         /// <summary>An Items or Equipment window: drawn at its own place rather than following the root.</summary>
         public bool IsItemWindow => IsItemList || ItemAction != null || ItemDropRow != null || IsItemOptions || IsSortConfirm || ItemDropConfirm != null || IsEquipStorageMenu || IsEquipment
-            || IsSynthesisGrid || IsSynthesisOptions || IsTradeWindow || IsMannequinWindow;
+            || IsSynthesisGrid || IsSynthesisOptions || IsTradeWindow || IsMannequinWindow || IsDeliveryWindow;
 
         /// <summary>The item worn in the slot a grid button shows (0 when empty or not the Equipment grid).</summary>
         public ushort EquippedItemIn(int buttonId) => IsEquipment ? WornPiece(buttonId).ItemId : (ushort)0;
@@ -170,6 +170,9 @@ namespace Gordian.Engine.Ui
 
             /// <summary>The trade partner's: trade slot <see cref="DescribedInstance.Slot"/> of their offer.</summary>
             Partner,
+
+            /// <summary>The delivery box's: slot <see cref="DescribedInstance.Slot"/> of the box shown.</summary>
+            Delivery,
         }
 
         /// <summary>The described item and where it is (<see cref="Described"/>).</summary>
@@ -205,6 +208,7 @@ namespace Gordian.Engine.Ui
                     ? new(theirs.ItemId, DescribedOrigin.Partner, Slot: (byte)(i + 1))
                     : default;
             }
+            if (IsDeliveryWindow) return DescribedDelivery is { } parcel ? new(parcel.ItemId, DescribedOrigin.Delivery, Slot: (byte)parcel.Slot) : default;
             if (IsEquipSetGrid) return EquipSetPiece(button);
             if (IsEquipment) return WornPiece(button);
             if (IsMannequinWindow) return MannequinPiece(button);
@@ -297,6 +301,8 @@ namespace Gordian.Engine.Ui
                         _partnerExtData = read = new PartnerExtDataRead(offer, described.Slot, extData);
                     }
                     return read.ExtData;
+                case DescribedOrigin.Delivery:
+                    return DescribedDelivery is { } parcel && parcel.ItemId == described.ItemId ? ItemExtData.From(parcel.ExtData) : default;
                 case DescribedOrigin.Own:
                     // The item must still be the one described (a slot can change under a window between refreshes).
                     return inventory != null && ItemAt(inventory, described.Container, described.Slot) is { } item && item.ItemId == described.ItemId
@@ -785,6 +791,11 @@ namespace Gordian.Engine.Ui
                         RefreshTrade(menu);
                         changed = true;
                     }
+                    else if (menu.IsDeliveryWindow)
+                    {
+                        RefreshDelivery(menu);
+                        changed = true;
+                    }
                     else if (menu.IsSynthesisGrid)
                     {
                         RefreshSynthesisRows(menu);
@@ -882,13 +893,14 @@ namespace Gordian.Engine.Ui
             StockUiOpenMenu? baseWindow = null;
             for (int i = open.Length - 1; i >= 0 && baseWindow == null; i--)
             {
-                if (open[i].IsItemList || open[i].IsEquipment || open[i].IsEquipSetGrid || open[i].IsSynthesisGrid || open[i].IsTradeWindow || open[i].IsMannequinWindow) baseWindow = open[i];
+                if (open[i].IsItemList || open[i].IsEquipment || open[i].IsEquipSetGrid || open[i].IsSynthesisGrid || open[i].IsTradeWindow || open[i].IsMannequinWindow || open[i].IsDeliveryWindow) baseWindow = open[i];
             }
             if (!ReferenceEquals(baseWindow, window) || open.Length == 0) return null;
             var top = open[^1];
             // A sale's Sell / Cancel window leaves the title box empty, and its fee and "Place ... ?" questions the whole bar
             // (retail on local LSB, 2026-12-10, #946).
             if (window.AuctionSaleConfirm) return new StockUiItemHelpBar(string.Empty, null, null, -1);
+            if (window.Delivery is { } delivery) return DeliveryHelpBar(delivery, window, top);
             var trade = window.IsTradeWindow ? window : window.Picker != null && window.Parent is { IsTradeWindow: true } owner ? owner : null;
             string title = window.ItemListKind == StockUiItemListKind.AuctionSell
                     ? top.AuctionView == StockUiAuctionView.Price ? StockUiAuction.PriceTitle

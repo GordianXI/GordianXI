@@ -40,6 +40,13 @@ namespace Gordian.Engine.Animation
         /// <summary>The level down effect file (<c>ROM/13/34</c>).</summary>
         public const int LevelDownFileId = 3309;
 
+        /// <summary>
+        /// The job change effect file (<c>ROM/16/100</c>, xi-tools <c>mv/lists/effects.json</c> "Job Change"): white light and
+        /// rings round the character, streaks and bubbles rising, about 4 s (retail on local LSB, 2026-12-15, #1284). No packet
+        /// carries it: retail plays it on the character after a change at the moogle.
+        /// </summary>
+        public const int JobChangeFileId = 5038;
+
         private WorldState? _world;
 
         /// <summary>
@@ -88,6 +95,19 @@ namespace Gordian.Engine.Animation
                 return;
             }
             GordianLog.Debug(LogCategories.Anim, $"Message {record.MessageId} on {entity.ServerId:X8}: {asset}.");
+            Play(entity, asset);
+        }
+
+        /// <summary>Plays the job change effect (<see cref="JobChangeFileId"/>) on the character whose job changed.</summary>
+        public void PlayJobChange(WorldEntity entity)
+        {
+            ArgumentNullException.ThrowIfNull(entity);
+            if (_world == null) return;
+            if (Library.ResolveEffectFile(JobChangeFileId) is not { } asset)
+            {
+                GordianLog.Debug(LogCategories.Anim, $"Job change effect file {JobChangeFileId} could not be read.");
+                return;
+            }
             Play(entity, asset);
         }
 

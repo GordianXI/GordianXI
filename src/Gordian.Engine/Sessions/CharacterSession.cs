@@ -669,6 +669,7 @@ namespace Gordian.Engine.Sessions
             AttachBlueMagic();
             AttachQuestLog();
             AttachMogHouse();
+            AttachJobsAndDelivery();
         }
 
         /// <summary>

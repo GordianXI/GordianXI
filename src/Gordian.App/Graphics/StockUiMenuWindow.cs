@@ -34,7 +34,7 @@ namespace Gordian.App.Graphics
         /// list and its Cast Lot / Pass window are see-through in retail (local LSB, 2026-12-11, #1080).
         /// </summary>
         public static bool HasOpaqueBody(StockUiOpenMenu menu) =>
-            (!menu.IsTradeWindow || menu.TradeActiveSide == StockUiTradeSide.Own) && !menu.ShowsChosenRow
+            (!menu.IsTradeWindow || menu.TradeActiveSide == StockUiTradeSide.Own) && (!menu.IsDeliveryWindow || (menu.DeliveryHasCursor && !menu.DeliveryPanelActive)) && !menu.ShowsChosenRow
             && !menu.IsTreasureList && menu.TreasureActionSlot == null;
 
         /// <summary>
@@ -101,7 +101,7 @@ namespace Gordian.App.Graphics
                 // A trade window tints each side's last selection, the cursor's or not (#913 follow-up).
                 // An Auction House list under auc3 / auc4 shows no highlight bar or cursor (retail on local LSB, 2026-12-10, #948).
                 // The Items options under Auto's question show no chosen option (#1090).
-                bool isSelected = button.ButtonId == (menu.IsTradeWindow ? menu.TradeOwnSelection : menu.SelectedButtonId) && !menu.HidesAuctionCursor && !menu.HidesItemSelection;
+                bool isSelected = button.ButtonId == menu.ShownSelection && !menu.HidesAuctionCursor && !menu.HidesItemSelection;
                 float bx = placement.X + button.X * s, by = placement.Y + button.Y * s;
                 // A label the controller swaps in (the Party lists' "Play Solo" while seeking, #489) stands for the button's own.
                 if ((menu.LabelImages.TryGetValue(button.ButtonId, out var swapped) && library.TryGetImage(swapped, out var label))
@@ -198,6 +198,10 @@ namespace Gordian.App.Graphics
             else if (font != null && menu.IsTradeWindow)
             {
                 StockUiTradeWindow.Draw(renderer, library, font, logFont, menu, placement, screen ?? default);
+            }
+            else if (font != null && menu.IsDeliveryWindow)
+            {
+                StockUiDeliveryWindow.Draw(renderer, library, font, logFont, menu, placement, screen ?? default, timestamp);
             }
             else if (font != null && menu.IsSynthesisGrid)
             {
@@ -358,7 +362,7 @@ namespace Gordian.App.Graphics
                 else renderer.DrawText(font, shown, placement.X + SampleTextX * s, sampleY, s, menu.SampleColor);
             }
 
-            if (font != null && menu.SocialField is { IsOpen: true } field)
+            if (font != null && menu.SocialField is { IsOpen: true } field && !menu.IsDeliveryWindow)
             {
                 // Search by Name's name and the search comment (#490): the shared text field over its button (scname's
                 // 96 x 14 field), or inside the frame's top left (the comment box).
@@ -403,11 +407,14 @@ namespace Gordian.App.Graphics
             // The check window's View Wares takes the plain arrow, not the grid's slot box (retail screenshot, 2026-10-07).
             // So does the trade window's gil field (round 1 of the 2026-10-31 test, image-25).
             string? cursorGroup = ((menu.IsCheck || menu.IsMannequinWindow) && selected?.ButtonId == StockUiCheck.ViewWaresButton) || (menu.IsTradeWindow && selected?.ButtonId == StockUiTrade.GilButton)
+                // A delivery window's lower part and its gil field (retail, 2026-12-15, #1153).
+                || (menu.IsDeliveryWindow && (menu.DeliveryPanelActive || selected?.ButtonId == StockUiDelivery.GilButton
+                    || (selected?.ButtonId == StockUiDelivery.ReceiveGilButton && menu.Delivery is { IsSend: false })))
                 ? DefaultCursorGroup : null;
             // A trade window's cursor only while it has the cursor: under the picker or a prompt, only the tint marks the
             // selection; the picker and its count prompt hide theirs under the prompt (#913 follow-up).
             // The Items list, its options and Use / Drop show none while a window over them takes input (#1090).
-            bool hidden = hideCursor || (menu.IsTradeWindow && menu.TradeActiveSide == StockUiTradeSide.None) || menu.HidesTradeCursor || menu.HidesAuctionCursor || menu.HidesItemCursor
+            bool hidden = hideCursor || (menu.IsTradeWindow && menu.TradeActiveSide == StockUiTradeSide.None) || (menu.IsDeliveryWindow && !menu.DeliveryHasCursor) || menu.HidesTradeCursor || menu.HidesAuctionCursor || menu.HidesItemCursor
                 // A shop list draws its cursor under its rows (DrawShopList); the shop's count shows none (retail, #1010).
                 || (font != null && menu.IsShopList) || (menu.IsQuantity && menu.ShopSide != null)
                 // The macro editor shows no cursor while a line or the title is typed in (retail on local LSB 2026-12-11, #1081).

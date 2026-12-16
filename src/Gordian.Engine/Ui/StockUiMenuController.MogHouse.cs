@@ -228,7 +228,18 @@ namespace Gordian.Engine.Ui
                 lock (_sync) OpenViewHouse(from);
                 return;
             }
-            if (action is StockUiMogHouseAction.Delivery or StockUiMogHouseAction.ChangeJobs or StockUiMogHouseAction.Gardening)
+            switch (action)
+            {
+                case StockUiMogHouseAction.ChangeJobs: OpenJobChange(from); return;
+                case StockUiMogHouseAction.MainJob: OpenJobList(from, StockUiJobChange.MainButton); return;
+                case StockUiMogHouseAction.SupportJob: OpenJobList(from, StockUiJobChange.SupportButton); return;
+                case StockUiMogHouseAction.Delivery:
+                    lock (_sync) Push(StockUiDelivery.Menu, from, Array.Empty<string>(), null, null);
+                    return;
+                case StockUiMogHouseAction.ReceiveDeliveries: RequestDeliveryBox(DeliveryBox.Incoming); return;
+                case StockUiMogHouseAction.SendDeliveries: RequestDeliveryBox(DeliveryBox.Outgoing); return;
+            }
+            if (action == StockUiMogHouseAction.Gardening)
             {
                 NoticePosted?.Invoke($"{entry.Label} is not available yet.");
                 return;

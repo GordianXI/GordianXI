@@ -42,6 +42,9 @@ namespace Gordian.Engine.Ui
 
         /// <summary>The gil a trade window offers (#486): capped at the gil held, 0 allowed.</summary>
         TradeGil,
+
+        /// <summary>The gil put into a delivery slot (#1153).</summary>
+        DeliveryGil,
     }
 
     /// <summary>
@@ -460,7 +463,7 @@ namespace Gordian.Engine.Ui
         /// prompt read the gil held).
         /// </summary>
         public static uint PriceCap(StockUiAuctionPriceFor purpose, uint gil) =>
-            purpose is StockUiAuctionPriceFor.Bid or StockUiAuctionPriceFor.TradeGil ? Math.Min(gil, MaxPrice) : MaxPrice;
+            purpose is StockUiAuctionPriceFor.Bid or StockUiAuctionPriceFor.TradeGil or StockUiAuctionPriceFor.DeliveryGil ? Math.Min(gil, MaxPrice) : MaxPrice;
 
         /// <summary>
         /// Price Set's arrows, as the maintainer described retail's (round 1, N4): the cursor sits on a digit (0 = ones); Up /
