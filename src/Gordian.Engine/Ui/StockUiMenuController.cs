@@ -3304,7 +3304,7 @@ namespace Gordian.Engine.Ui
                     edit = SliderValueAt(_sliderMenu, _sliderPlacement, _sliderButton, x);
                 }
                 over = TryHit(x, y, out var menu, out var button, out _);
-                if (_sliderMenu == null && over && button != null && ReferenceEquals(menu, Top) && !IsPageArrow(menu!, button) && !IsQuestLogArrow(menu!, button)
+                if (_sliderMenu == null && over && button != null && menu!.TakesDeliveryPointer(button.ButtonId, click: false) && ReferenceEquals(menu, Top) && !IsPageArrow(menu!, button) && !IsQuestLogArrow(menu!, button)
                     && !menu!.IsQuantity && menu.SelectedButtonId != button.ButtonId)
                 {
                     menu.SelectedButtonId = button.ButtonId;
@@ -3336,6 +3336,7 @@ namespace Gordian.Engine.Ui
             {
                 if (!TryHit(x, y, out var menu, out var button, out var placement)) return false;
                 _pressesTaken |= mouseButton;
+                if (button != null && !menu!.TakesDeliveryPointer(button.ButtonId, click: true)) button = null;
                 // A right press cancels (below, outside the lock); a left press on a window's body only stops there.
                 if (mouseButton == MouseButton.Left && button != null && menu != null)
                 {

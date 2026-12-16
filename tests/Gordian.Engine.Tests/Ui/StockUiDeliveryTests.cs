@@ -767,6 +767,67 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(Potion, h.View.Slots[0]!.ItemId);
         }
 
+        /// <summary>The middle of a button of the window, drawn at its layout place at scale 1.</summary>
+        private static (float X, float Y) Middle(Harness h, int button)
+        {
+            var b = h.Window.Menu.FindButton(button)!;
+            return (h.Window.Menu.Frame.X + b.X + b.Width / 2f, h.Window.Menu.Frame.Y + b.Y + b.Height / 2f);
+        }
+
+        [Fact]
+        public async Task ThePointer_OnItsWayToTheButtons_KeepsTheChosenSlot()
+        {
+            var h = new Harness();
+            h.Server.Incoming[0] = new Held(Potion, 1, "Claude");
+            h.Server.Incoming[5] = new Held(FireCrystal, 3, "Claude");
+            await h.Open(StockUiDelivery.ReceiveButton);
+            h.Menus.SetScreenPlacements(new[] { new StockUiMenuPlacement(h.Window, 16, 48, 1) });
+            void Move(int button) { var (x, y) = Middle(h, button); h.Menus.OnMouseMove(x, y); }
+            async Task Click(int button)
+            {
+                var (x, y) = Middle(h, button);
+                h.Menus.OnMouseDown(MouseButton.Left, x, y);
+                h.Menus.OnMouseUp(MouseButton.Left, x, y);
+                await h.Settle();
+            }
+
+            Move(StockUiDelivery.DropButton); // nothing chosen yet: the buttons do not take the cursor
+            Assert.Equal(1, h.Window.SelectedButtonId);
+            await Click(1);
+            Assert.Equal(StockUiDelivery.TakeButton, h.Window.SelectedButtonId);
+            Move(6);
+            Assert.Equal((StockUiDelivery.TakeButton, 1), (h.Window.SelectedButtonId, h.View.GridSelection));
+            Move(StockUiDelivery.TakeButton);
+            await Click(StockUiDelivery.TakeButton);
+            Assert.Null(h.View.Slots[0]);
+            Assert.NotNull(h.View.Slots[5]);
+
+            // A click on another slot chooses that one.
+            await Click(6);
+            Assert.Equal((StockUiDelivery.TakeButton, 6), (h.Window.SelectedButtonId, h.View.GridSelection));
+        }
+
+        [Fact]
+        public async Task ThePointer_CannotReachSendsSlots_BeforeTheRecipientIsKnown()
+        {
+            var h = new Harness();
+            await h.Open(StockUiDelivery.SendButton);
+            h.Menus.SetScreenPlacements(new[] { new StockUiMenuPlacement(h.Window, 16, 48, 1) });
+            var (x, y) = Middle(h, 1);
+            h.Menus.OnMouseMove(x, y);
+            h.Menus.OnMouseDown(MouseButton.Left, x, y);
+            await h.Settle();
+            Assert.Same(h.Window, h.Menus.Top);
+            Assert.Equal(StockUiDelivery.NameButton, h.Window.SelectedButtonId);
+
+            // OK with the name still being typed takes what was typed.
+            await h.Press(StockUiDelivery.NameButton);
+            h.Menus.MacroField.InsertText("Claude");
+            await h.Press(StockUiDelivery.NameOkButton);
+            Assert.False(h.Menus.MacroField.IsOpen);
+            Assert.True(h.View.RecipientConfirmed);
+        }
+
         [Fact]
         public async Task AZoneChange_ClosesTheWindow_WithNoPacket()
         {

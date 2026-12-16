@@ -26,6 +26,15 @@ namespace Gordian.Engine.Ui
         /// <summary>The button drawn selected: a trade side's or a delivery window's last one in the upper window, else the cursor's.</summary>
         public int ShownSelection => IsTradeWindow ? TradeOwnSelection : Delivery is { } delivery ? delivery.GridSelection : SelectedButtonId;
 
+        /// <summary>
+        /// Whether the pointer may take the cursor to a button here. In a delivery window it stays in the part the cursor is in, as
+        /// the client's two windows keep it: on its way from a slot to Take or Drop it would otherwise pick the slots it passes,
+        /// and the button would act on another item. A click on a slot goes back from the sender's buttons to that slot.
+        /// </summary>
+        internal bool TakesDeliveryPointer(int buttonId, bool click) =>
+            Delivery is not { } delivery || StockUiDelivery.IsPanelButton(buttonId) == DeliveryPanelActive
+            || (click && !delivery.IsSend && buttonId is >= 1 and <= StockUiDelivery.SlotCount);
+
         /// <summary>A menu message (ROM/165/72) by id; null when the table is not loaded.</summary>
         public string? MenuMessage(int id) => ItemOwner?.MenuMessageText?.Invoke(id) is { Length: > 0 } text ? text : null;
 
@@ -342,6 +351,8 @@ namespace Gordian.Engine.Ui
 
         private void ActivateSend(DeliveryBoxCommands commands, StockUiOpenMenu window, StockUiDeliveryView view, int button)
         {
+            // A click beside the name while it is typed keeps what was typed, as Enter does.
+            if (button != StockUiDelivery.NameButton && MacroField.IsOpen && ReferenceEquals(window.SocialField, MacroField)) MacroField.Commit();
             switch (button)
             {
                 case StockUiDelivery.NameButton:
