@@ -1,5 +1,4 @@
 // src/Gordian.Engine/Ui/StockUiBattleFilter.cs
-using System.Collections.Generic;
 using Gordian.Core.Network.Packets;
 
 namespace Gordian.Engine.Ui
@@ -26,11 +25,13 @@ namespace Gordian.Engine.Ui
         Npc,
         /// <summary>A player outside your party and alliance.</summary>
         Other,
-        /// <summary>A monster claimed by you.</summary>
+        /// <summary>A monster claimed by you (not one your party claimed).</summary>
         Foe,
+        /// <summary>A member of your alliance's other parties, or their pet.</summary>
         Alliance,
-        /// <summary>A member of your own party, Trusts included.</summary>
+        /// <summary>A member of your own party, Trusts and the members' pets included.</summary>
         Party,
+        /// <summary>You or your pet.</summary>
         You,
     }
 
@@ -97,31 +98,67 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>The kind of a battle message; <see cref="BattleFilterKind.None"/> for one no battle row hides.</summary>
-        public static BattleFilterKind KindOf(ushort messageId) => Kinds.TryGetValue(messageId, out var kind) ? kind : BattleFilterKind.None;
-
-        /// <summary>The messages whose damage falls on the actor: a counter (33) and spikes (44).</summary>
-        public static bool IsTurnedRound(ushort messageId) => messageId is 33 or 44;
+        public static BattleFilterKind KindOf(ushort messageId) => messageId < Kinds.Length ? Kinds[messageId] : BattleFilterKind.None;
 
         /// <summary>
-        /// Only messages whose row was read on retail (2026-12-15) are listed. Message 6 (defeats), 16 (casting interrupted), 20
-        /// (KO), 38 (skill-up) and 170 (check) were read too, and no row hides them.
+        /// The messages whose damage falls on the actor, such as a counter (33, 14) and spikes (44, 132): their row is the one
+        /// of a hit from the target on the actor.
         /// </summary>
-        private static readonly Dictionary<ushort, BattleFilterKind> Kinds = new()
+        public static bool IsTurnedRound(ushort messageId) => System.Array.BinarySearch(TurnedRound, messageId) >= 0;
+
+        // The row of every battle message up to 695 that prints, read one by one on the retail client (local LandSandBoat,
+        // 2026-12-16, #1195; a message from you to another player). Not listed, so never hidden: the 237 no row hides
+        // (defeats 6, interruptions 16, KOs 20, skill-ups 38, checks 170 ...), those that printed no line, those not read
+        // (9, 11, 50, 105, 371, 372, 380, 381) and all from 696 on.
+        private static readonly ushort[] Started =
         {
-            [1] = BattleFilterKind.Damage,    // hits
-            [33] = BattleFilterKind.Damage,   // is countered, takes damage
-            [44] = BattleFilterKind.Damage,   // spikes
-            [185] = BattleFilterKind.Damage,  // weapon skill
-            [15] = BattleFilterKind.Miss,     // misses
-            [32] = BattleFilterKind.Miss,     // dodges
-            [75] = BattleFilterKind.Miss,     // the spell has no effect
-            [85] = BattleFilterKind.Miss,     // resists the spell
-            [43] = BattleFilterKind.Started,  // readies
-            [327] = BattleFilterKind.Started, // starts casting on
-            [7] = BattleFilterKind.Effect,    // casts, recovers HP
-            [100] = BattleFilterKind.Effect,  // uses an ability
-            [206] = BattleFilterKind.Effect,  // effect wears off
-            [236] = BattleFilterKind.Effect,  // casts, is (status)
+            3, 28, 43, 326, 327, 675,
         };
+
+        private static readonly ushort[] Damage =
+        {
+            1, 2, 67, 77, 110, 152, 157, 160, 161, 162, 163, 164, 165, 167, 169, 185, 187, 196, 197, 223, 225, 226, 227,
+            228, 229, 252, 264, 265, 274, 275, 281, 288, 289, 290, 291, 292, 293, 294, 295, 296, 297, 298, 299, 300, 301,
+            302, 317, 329, 330, 331, 332, 333, 334, 335, 352, 353, 366, 369, 370, 379, 403, 404, 413, 417, 430, 454, 522,
+            533, 534, 576, 577, 603, 605, 641, 642, 648, 650, 652,
+        };
+
+        private static readonly ushort[] TurnedRound =
+        {
+            14, 33, 44, 132, 383, 535, 536, 592, 606,
+        };
+
+        private static readonly ushort[] Missed =
+        {
+            15, 30, 31, 32, 63, 69, 70, 75, 76, 85, 86, 114, 137, 139, 153, 156, 158, 188, 189, 221, 240, 244, 245, 248,
+            282, 283, 284, 312, 323, 324, 354, 355, 408, 422, 423, 425, 516, 653, 654, 655, 656, 658, 659,
+        };
+
+        private static readonly ushort[] Effects =
+        {
+            7, 23, 24, 25, 26, 64, 82, 83, 93, 100, 101, 102, 103, 108, 109, 113, 115, 116, 117, 118, 119, 120, 121, 122,
+            123, 125, 126, 127, 129, 131, 134, 135, 136, 138, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151,
+            159, 166, 168, 186, 194, 203, 204, 205, 206, 224, 230, 231, 236, 237, 238, 241, 242, 243, 263, 266, 267, 268,
+            269, 270, 271, 272, 273, 276, 277, 278, 279, 280, 285, 286, 287, 303, 304, 305, 306, 311, 318, 319, 320, 321,
+            322, 341, 342, 343, 344, 350, 351, 360, 361, 362, 363, 364, 365, 367, 373, 374, 375, 376, 377, 378, 382, 384,
+            385, 386, 387, 388, 389, 390, 391, 392, 393, 394, 395, 396, 397, 398, 399, 400, 401, 402, 405, 406, 407, 409,
+            412, 414, 415, 416, 418, 420, 421, 424, 426, 427, 431, 432, 433, 435, 436, 437, 438, 439, 440, 441, 442, 445,
+            446, 447, 450, 451, 452, 453, 459, 460, 515, 519, 520, 521, 526, 527, 528, 529, 531, 532, 539, 546, 557, 560,
+            567, 570, 571, 572, 585, 586, 587, 588, 589, 591, 593, 594, 595, 596, 597, 598, 599, 600, 602, 604, 607, 608,
+            644, 645, 646, 647, 651, 657, 663, 664, 667, 668, 669, 670, 671, 672, 674, 676, 679, 688,
+        };
+
+        private static readonly BattleFilterKind[] Kinds = BuildKinds();
+
+        private static BattleFilterKind[] BuildKinds()
+        {
+            var kinds = new BattleFilterKind[696];
+            foreach (ushort id in Started) kinds[id] = BattleFilterKind.Started;
+            foreach (ushort id in Damage) kinds[id] = BattleFilterKind.Damage;
+            foreach (ushort id in TurnedRound) kinds[id] = BattleFilterKind.Damage;
+            foreach (ushort id in Missed) kinds[id] = BattleFilterKind.Miss;
+            foreach (ushort id in Effects) kinds[id] = BattleFilterKind.Effect;
+            return kinds;
+        }
     }
 }

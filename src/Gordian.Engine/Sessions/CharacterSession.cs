@@ -700,7 +700,9 @@ namespace Gordian.Engine.Sessions
 
         /// <summary>
         /// Who an entity is to the player for the Chat Filters' battle rows (<see cref="Ui.StockUiBattleFilter"/>): the party
-        /// list first, so a Trust is the party's, then a monster's claim.
+        /// list first, so a Trust is the party's, then a pet's owner, then a monster's claim. Read on the retail client
+        /// (local LSB, 2026-12-15/16, #1195): a pet is on its owner's side (you, party, alliance), but a stranger's pet is an
+        /// NPC; only your own claim makes a monster a foe, one claimed by your party or anyone else is an NPC too.
         /// </summary>
         internal Ui.BattleFilterSide BattleSideOf(uint id)
         {
@@ -714,6 +716,12 @@ namespace Gordian.Engine.Sessions
             }
             if (!World.TryGetByServerId(id, out var entity) || entity == null) return Ui.BattleFilterSide.Npc;
             if (entity.Type == EntityType.Player) return Ui.BattleFilterSide.Other;
+            if (entity.OwnerTargetIndex != 0 && World.TryGetByTargetIndex(entity.OwnerTargetIndex, out var owner)
+                && owner is { Type: EntityType.Player } && owner.ServerId != id)
+            {
+                var side = BattleSideOf(owner.ServerId);
+                return side == Ui.BattleFilterSide.Other ? Ui.BattleFilterSide.Npc : side;
+            }
             return entity.Type == EntityType.Monster && entity.ClaimServerId == me && me != 0 ? Ui.BattleFilterSide.Foe : Ui.BattleFilterSide.Npc;
         }
 

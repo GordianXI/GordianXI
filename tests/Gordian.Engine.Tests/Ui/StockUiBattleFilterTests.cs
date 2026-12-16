@@ -13,7 +13,7 @@ using Side = Gordian.Engine.Ui.BattleFilterSide;
 
 namespace Gordian.Engine.Tests.Ui
 {
-    /// <summary>The Chat Filters' battle rows, as read on the retail client (local LandSandBoat, 2026-12-15, #1195).</summary>
+    /// <summary>The Chat Filters' battle rows, as read on the retail client (local LandSandBoat, 2026-12-15 and 2026-12-16, #1195).</summary>
     public class StockUiBattleFilterTests
     {
         private const ushort Hits = 1, Misses = 15, Cures = 7, StartsCasting = 327;
@@ -152,6 +152,84 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Single(CombatLines(session));
             session.Combat.RecordBattleMessage(new CombatMessageRecord { CasterId = Me, TargetId = Claimed, MessageId = 6 });
             Assert.Equal(2, CombatLines(session).Count);
+        }
+
+        [Theory]
+        [InlineData(67, BattleFilterKind.Damage)]     // critical hit
+        [InlineData(352, BattleFilterKind.Damage)]    // ranged attack
+        [InlineData(2, BattleFilterKind.Damage)]      // a spell's damage
+        [InlineData(163, BattleFilterKind.Damage)]    // added effect damage
+        [InlineData(132, BattleFilterKind.Damage)]    // spikes drain
+        [InlineData(31, BattleFilterKind.Miss)]       // shadows
+        [InlineData(86, BattleFilterKind.Miss)]       // outside the area of effect
+        [InlineData(3, BattleFilterKind.Started)]
+        [InlineData(230, BattleFilterKind.Effect)]
+        [InlineData(695, BattleFilterKind.None)]
+        [InlineData(696, BattleFilterKind.None)]      // not read
+        [InlineData(1023, BattleFilterKind.None)]
+        public void Messages_HaveTheKindReadOnRetail(ushort message, BattleFilterKind kind) => Assert.Equal(kind, StockUiBattleFilter.KindOf(message));
+
+        [Fact]
+        public void EveryMessageRead_IsInTheTable()
+        {
+            var kinds = Enumerable.Range(0, 1100).GroupBy(id => StockUiBattleFilter.KindOf((ushort)id)).ToDictionary(g => g.Key, g => g.Count());
+            Assert.Equal((6, 78 + 9, 43, 218),
+                (kinds[BattleFilterKind.Started], kinds[BattleFilterKind.Damage], kinds[BattleFilterKind.Miss], kinds[BattleFilterKind.Effect]));
+            Assert.Equal(new[] { 14, 33, 44, 132, 383, 535, 536, 592, 606 }, Enumerable.Range(0, 1100).Where(id => StockUiBattleFilter.IsTurnedRound((ushort)id)));
+        }
+
+        [Fact]
+        public void Session_PutsAPetOnItsOwnersSide_ButAStrangersPetAndOthersClaimsWithTheNpcs()
+        {
+            using var session = Session();
+            session.World.UpsertEntity(new WorldEntity(Me, 10, EntityType.Player) { Name = "Me" });
+            session.World.UpsertEntity(new WorldEntity(Friend, 11, EntityType.Player) { Name = "Friend" });
+            session.World.UpsertEntity(new WorldEntity(Ally, 13, EntityType.Player) { Name = "Ally" });
+            uint[] pets = { 0x01000701, 0x01000702, 0x01000703, 0x01000704 };
+            ushort[] owners = { 10, 11, 13, 12 };
+            for (int i = 0; i < pets.Length; i++)
+            {
+                session.World.UpsertEntity(new WorldEntity(pets[i], (ushort)(0x701 + i), EntityType.Pet) { Name = "Wyvern", OwnerTargetIndex = owners[i] });
+            }
+            Assert.Equal(new[] { Side.You, Side.Party, Side.Alliance, Side.Npc }, pets.Select(session.BattleSideOf));
+
+            session.World.UpsertEntity(new WorldEntity(0x01000024, 36, EntityType.Monster) { Name = "Theirs", ClaimServerId = Friend });
+            Assert.Equal(Side.Npc, session.BattleSideOf(0x01000024));
+        }
+
+        [Fact]
+        public void AlterEgoRow_HidesATrustsLines_AndOnlyThatRow()
+        {
+            using var session = Session();
+            var speech = new CombatMessageRecord { CasterId = Trust, TargetId = Me, MessageId = StockUiCombatLog.TrustPartyMessageId, Param = 1, Value = 1 };
+            int Count()
+            {
+                var lines = new List<ChatLogLine>();
+                session.Chat.Log.CopyVisible(1, 50, lines);
+                return lines.Count;
+            }
+
+            session.ActionService.UiSettings.ApplyServer(false, false, 0, uint.MaxValue, ~(uint)ChatFilter2.MessagesFromAlterEgos);
+            session.Combat.RecordBattleMessage(speech);
+            int shown = Count();
+            Assert.True(shown > 0);
+            session.ActionService.UiSettings.ApplyServer(false, false, 0, 0, (uint)ChatFilter2.MessagesFromAlterEgos);
+            session.Combat.RecordBattleMessage(speech);
+            Assert.Equal(shown, Count());
+        }
+
+        [Theory]
+        [InlineData(0, false)]
+        [InlineData(1, true)]
+        [InlineData(2, true)]
+        [InlineData(3, true)]
+        public void SystemLevel1AndUp_HidesTheExamineNotice(int level, bool hidden)
+        {
+            var settings = new StockUiSettings();
+            settings.ApplyServer(false, false, level, 0, 0);
+            var chat = new StockUiChat { Settings = () => settings };
+            Assert.Equal(hidden, chat.HidesSystemMessage(StandardMessages.ExamineMessage));
+            Assert.False(chat.HidesSystemMessage(StandardMessages.DiceRollMessage));
         }
     }
 }

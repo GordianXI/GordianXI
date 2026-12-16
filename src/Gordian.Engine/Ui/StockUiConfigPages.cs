@@ -571,10 +571,13 @@ namespace Gordian.Engine.Ui
         /// ("On - Filter is on, as in filter is active", the maintainer's description of retail, 2026-12-12). LandSandBoat
         /// applies only "Others' synthesis and fishing results" itself (<c>CCharEntity::pushPacket</c>) and sends every
         /// chat line, so the client hides the rest. <b>Differs from the retail client</b>, which still printed another player's
-        /// S2C 0x017 say, shout and emote lines with those rows ON (local LSB, 2026-12-15, #1195); it seems to leave them to its server. Your own lines always show: retail printed Gemini's
+        /// S2C 0x017 say, shout and emote lines with those rows ON (local LSB, 2026-12-15, #1195); it seems to
+        /// leave them to its server. The emotes' own lines (S2C 0x05A) it hides with Emotes ON, your own too (2026-12-16). Your
+        /// own chat always shows: retail printed Gemini's
         /// own say with Say ON (local LSB, 2026-12-12, <c>24-say-on-own-say-still-printed.png</c>). The battle
-        /// rows are <see cref="StockUiBattleFilter"/>'s; the lot, campaign, job emote, alter ego and System Lv. rows are not
-        /// applied yet (#1195), nor the two spam rows (#1364).
+        /// rows are <see cref="StockUiBattleFilter"/>'s, the alter ego row is <see cref="StockUiChat"/>'s and System Lv.
+        /// <see cref="SystemLevelHiding"/>. The lot and job emote rows hide nothing in the retail client (2026-12-16), so they
+        /// hide nothing here; the campaign row (#1195) and the two spam rows (#1364) are not applied.
         /// </summary>
         public static bool HidesOthers(ChatLogChannel channel, uint filter1, uint filter2) => channel switch
         {
@@ -586,6 +589,13 @@ namespace Gordian.Engine.Ui
             ChatLogChannel.AssistE => (filter2 & (uint)ChatFilter2.AssistE) != 0,
             _ => false,
         };
+
+        /// <summary>
+        /// The lowest System Lv. row that hides a system message (S2C 0x009), 0 when none does. Retail client on local LSB:
+        /// "... examines you." (89) goes from Lv. 1 up (2026-12-16) and the two bazaar visitor lines, which GordianXI does not
+        /// print, from Lv. 2 up (2026-12-15). Lv. 3's countdowns have not been read, so no row hides them here (#1195).
+        /// </summary>
+        public static int SystemLevelHiding(ushort messageId) => messageId == StandardMessages.ExamineMessage ? 1 : 0;
 
         /// <summary>
         /// The state after Confirm on <paramref name="entry"/>, as the new server words and client mask. Retail's cycles
