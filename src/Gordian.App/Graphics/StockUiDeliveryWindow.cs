@@ -21,7 +21,7 @@ namespace Gordian.App.Graphics
         private const float GilFieldY = 7, GilFieldHeight = 16, GilDigitsRight = 154, GilMarkX = 162;
 
         /// <summary>The lower window's label and name, from its frame's left and top; the name sits in Send's field.</summary>
-        private const float LabelX = 10, LabelY = 8, NameX = 20, NameY = 32, FieldInset = 2, FieldWidth = 140;
+        private const float LabelX = 10, LabelY = 8, NameX = 20, NameY = 32, FieldWidth = 140;
 
         /// <summary>A name that is not being typed: retail's yellow (#D2D22F).</summary>
         private static readonly UiColor NameTint = new(0x69, 0x69, 0x18, 0x80);
@@ -92,9 +92,14 @@ namespace Gordian.App.Graphics
                 foreach (var shape in button.Shapes)
                 {
                     if (shape.Kind != 0 || !library.TryGetImage(shape, out var image)) continue;
-                    // The name's field is its own blue under the cursor and black without it.
-                    UiColor? tint = field ? (lit ? null : FieldIdleTint) : menu.IsGreyed(id) ? GreyedTint : lit ? StockUiMenuWindow.SelectedCapsuleTint : null;
+                    UiColor? tint = field ? null : menu.IsGreyed(id) ? GreyedTint : lit ? StockUiMenuWindow.SelectedCapsuleTint : null;
                     renderer.DrawImage(image, at.X + button.X * s, at.Y + button.Y * s, s, tint);
+                }
+                // The name's field is black, and dark blue while it has the cursor, not the buttons' orange.
+                if (field)
+                {
+                    renderer.DrawTextureRect("colorbal", 7, 23, 1, 1, at.X + (button.X - 1) * s, at.Y + (button.Y - 1) * s, FieldFillWidth * s, FieldFillHeight * s,
+                        lit ? FieldActiveColor : FieldIdleColor);
                 }
             }
 
@@ -114,7 +119,9 @@ namespace Gordian.App.Graphics
             }
         }
 
-        private static readonly UiColor FieldIdleTint = new(0x10, 0x10, 0x10, 0x80);
+        /// <summary>The field's fill: #00094C under the cursor, black without, 143 x 24 from 1 px outside the button's corner.</summary>
+        private static readonly UiColor FieldActiveColor = new(0x00, 0x05, 0x26, 0x80), FieldIdleColor = new(0x00, 0x00, 0x03, 0x80);
+        private const float FieldFillWidth = 143, FieldFillHeight = 24;
 
         private static void DrawLog(StockUiRenderer renderer, UiFont font, StockUiLogFont? logFont, string text, float x, float y, float scale, UiColor? tint)
         {
