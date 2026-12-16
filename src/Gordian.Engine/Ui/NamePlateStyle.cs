@@ -104,7 +104,7 @@ namespace Gordian.Engine.Ui
         public static bool ShowsName(WorldEntity entity, NamePlateFlags flags, bool inStageZone = false)
         {
             if (inStageZone && entity is not PlayerEntity) return false;
-            if (!entity.IsSpawned || ((entity.IsHidden || entity.IsSleeping || entity.IsAutoTargetOnly) && !entity.IsInEvent)
+            if (!entity.IsSpawned || ((entity.IsHiddenByServer || entity.IsSleeping) && !entity.IsInEvent)
                 || entity.IsInvisible || string.IsNullOrWhiteSpace(entity.Name)) return false;
             if (entity.HidesEventName || (flags & NamePlateFlags.MonsterNameHidden) != 0
                 || GeomancyModels.IsLuopanModel(entity.DrawnAppearance.ModelId)) return false;

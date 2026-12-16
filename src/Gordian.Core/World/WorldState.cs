@@ -17,6 +17,7 @@ namespace Gordian.Core.World
         private readonly object _syncRoot = new object();
         private readonly Dictionary<uint, WorldEntity> _byServerId = new Dictionary<uint, WorldEntity>();
         private readonly Dictionary<ushort, WorldEntity> _byTargetIndex = new Dictionary<ushort, WorldEntity>();
+        private readonly HashSet<uint> _shownToPlayer = new HashSet<uint>();
         private readonly WorldPerformanceTracker _performance = new WorldPerformanceTracker();
         private readonly SpatialPartitionGrid _grid;
 
@@ -191,6 +192,8 @@ namespace Gordian.Core.World
                         _mapSchedulers.Clear();
                         _actorEffects.Clear();
                         _zoneSounds.Clear();
+                        _shownToPlayer.Clear();
+                        foreach (var entity in _byServerId.Values) entity.IsShownToPlayer = false;
                         changed = true;
                     }
                 }
@@ -587,6 +590,8 @@ namespace Gordian.Core.World
 
             lock (_syncRoot)
             {
+                // Before the spawn event, so an entity that arrives after the list naming it is shown from the start.
+                entity.IsShownToPlayer = _shownToPlayer.Contains(entity.ServerId);
                 if (_byServerId.TryGetValue(entity.ServerId, out var existing))
                 {
                     // Update indices in case TargetIndex shifted
@@ -615,6 +620,35 @@ namespace Gordian.Core.World
             {
                 EntityUpdated?.Invoke(entity);
             }
+        }
+
+        /// <summary>
+        /// Replaces the list of entities this client may see although their flags hide them (S2C 0x077; XiPackets
+        /// world/server/0x0077, #1287): an entity no longer listed is hidden again, an empty list hides them all. The list
+        /// outlives the entities it names, so one that arrives or comes back later is shown too, until the zone changes.
+        /// Raises <see cref="EntityUpdated"/> for each known entity whose state changed, so a target that is hidden again is
+        /// let go; a repeated list (LandSandBoat sends Full Speed Ahead!'s every 3 s) raises nothing. Zeros are blanked entries.
+        /// </summary>
+        public void SetShownEntities(ReadOnlySpan<uint> serverIds)
+        {
+            List<WorldEntity>? changed = null;
+            lock (_syncRoot)
+            {
+                _shownToPlayer.Clear();
+                foreach (uint id in serverIds)
+                {
+                    if (id != 0) _shownToPlayer.Add(id);
+                }
+                foreach (var entity in _byServerId.Values)
+                {
+                    bool shown = _shownToPlayer.Contains(entity.ServerId);
+                    if (entity.IsShownToPlayer == shown) continue;
+                    entity.IsShownToPlayer = shown;
+                    (changed ??= new List<WorldEntity>()).Add(entity);
+                }
+            }
+            if (changed == null) return;
+            foreach (var entity in changed) EntityUpdated?.Invoke(entity);
         }
 
         /// <summary>
@@ -791,6 +825,7 @@ namespace Gordian.Core.World
             {
                 _byServerId.Clear();
                 _byTargetIndex.Clear();
+                _shownToPlayer.Clear();
                 _grid.Clear();
             }
             WorldCleared?.Invoke();
