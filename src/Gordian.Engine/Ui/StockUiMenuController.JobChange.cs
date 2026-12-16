@@ -13,6 +13,9 @@ namespace Gordian.Engine.Ui
         public int JobListFor { get; init; }
 
         public bool IsJobList => JobListFor != 0;
+
+        /// <summary>Whether this is Change Jobs' Main Job / Support Job window.</summary>
+        public bool IsJobChangeMenu => Name.Equals(StockUiJobChange.Menu, StringComparison.OrdinalIgnoreCase);
     }
 
     public sealed partial class StockUiMenuController
@@ -45,14 +48,9 @@ namespace Gordian.Engine.Ui
         /// <summary>Main Job or Support Job: the job list, where the two rows stood.</summary>
         private void OpenJobList(StockUiOpenMenu from, int which)
         {
-            if (Jobs?.Invoke() is not { } jobs || JobChangeRequested == null)
+            if (Jobs == null || JobChangeRequested == null)
             {
                 NoticePosted?.Invoke("Change Jobs is not available in this session.");
-                return;
-            }
-            if (which == StockUiJobChange.SupportButton && !jobs.HasSupportJob)
-            {
-                NoticePosted?.Invoke(StockUiJobChange.NoSupportJobNotice);
                 return;
             }
             var library = _library;
@@ -73,6 +71,12 @@ namespace Gordian.Engine.Ui
             Changed?.Invoke();
         }
 
+        /// <summary>Greys Support Job while the character has none. Call under the lock.</summary>
+        private void RefreshJobChangeMenu(StockUiOpenMenu menu)
+        {
+            if (Jobs?.Invoke() is { } jobs) menu.SetGreyed(StockUiJobChange.GreyedRows(jobs));
+        }
+
         private void RefreshJobList(StockUiOpenMenu list)
         {
             if (Jobs?.Invoke() is not { } jobs) return;
@@ -80,7 +84,7 @@ namespace Gordian.Engine.Ui
             list.SetGreyed(StockUiJobChange.LockedJobs(list.Menu, jobs));
         }
 
-        /// <summary>The jobs or their levels changed (S2C 0x01B): an open job list shows them.</summary>
+        /// <summary>The jobs or their levels changed (S2C 0x01B): an open job list, or Main Job / Support Job, shows them.</summary>
         public void OnJobsChanged()
         {
             bool changed = false;
@@ -88,8 +92,9 @@ namespace Gordian.Engine.Ui
             {
                 foreach (var menu in _open)
                 {
-                    if (!menu.IsJobList) continue;
-                    RefreshJobList(menu);
+                    if (menu.IsJobList) RefreshJobList(menu);
+                    else if (menu.IsJobChangeMenu) RefreshJobChangeMenu(menu);
+                    else continue;
                     changed = true;
                 }
             }

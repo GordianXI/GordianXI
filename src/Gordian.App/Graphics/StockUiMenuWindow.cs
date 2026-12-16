@@ -122,6 +122,18 @@ namespace Gordian.App.Graphics
                         // chosen, under the cursor too (Software Keyboard's Compact, retail on local LSB 2026-12-12, #1146).
                         renderer.DrawImage(label, bx, by, s, DimLabel);
                     }
+                    else if (menu.IsJobChangeMenu && menu.IsGreyed(button.ButtonId))
+                    {
+                        // Support Job before the character has one: the DAT has no greyed image for it, so the client darkens
+                        // the label, under the cursor too (#1284).
+                        foreach (var part in label.Parts)
+                        {
+                            UiColor? tint = part.BlendMode != UiBlendMode.Alpha ? null
+                                : IsGlyph(part) ? (isSelected ? GreyedSelectedGlyphTint : GreyedGlyphTint)
+                                : isSelected ? GreyedSelectedCapsuleTint : GreyedCapsuleTint;
+                            renderer.DrawPart(part, bx, by, s, tint);
+                        }
+                    }
                     else if (!isSelected)
                     {
                         renderer.DrawImage(label, bx, by, s);
@@ -938,6 +950,14 @@ namespace Gordian.App.Graphics
         /// goes from (127, 133, 186) unselected to (133, 87, 48) selected, about (1.05, 0.65, 0.26).
         /// </summary>
         internal static readonly UiColor SelectedCapsuleTint = new(0x86, 0x53, 0x21, 0x80);
+
+        /// <summary>
+        /// Half-scale tints of a greyed label the DAT has no greyed image for (Support Job, #1284), measured from the
+        /// maintainer's retail screenshots (2026-12-16): the glyphs are about (120, 122, 149) and the capsule (50, 55, 79);
+        /// under the cursor (80, 51, 26) and (34, 23, 14).
+        /// </summary>
+        internal static readonly UiColor GreyedGlyphTint = new(0x3F, 0x41, 0x4E, 0x80), GreyedCapsuleTint = new(0x4B, 0x4A, 0x4A, 0x80),
+            GreyedSelectedGlyphTint = new(0x2B, 0x1C, 0x0F, 0x80), GreyedSelectedCapsuleTint = new(0x32, 0x1F, 0x0D, 0x80);
 
         /// <summary>
         /// The glyph parts of a label: alpha-blended parts sampling a font sheet ("font", "menu2fon", "mn6font"...)

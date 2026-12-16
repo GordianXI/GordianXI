@@ -447,7 +447,8 @@ namespace Gordian.Engine.Ui
             if (RefuseWhileSynthesizing()) return;
             var crystal = grid.SynthesisCrystal;
             var record = StockUiShop.Lookup(ItemLookup, crystal.ItemId);
-            if (crystal.ItemId == 0 || crystal.InventorySlot == 0 || Inventory?.TryGetItem(ContainerId.Inventory, crystal.InventorySlot, out var held) != true || held.ItemId != crystal.ItemId)
+            if (crystal.ItemId == 0 || crystal.InventorySlot == 0 || Inventory is not { } inventory ||
+                !inventory.TryGetItem(ContainerId.Inventory, crystal.InventorySlot, out var held) || held.ItemId != crystal.ItemId)
             {
                 NoticePosted?.Invoke(crystal.ItemId == 0 ? "Select a recipe." : $"You do not have {StockUiShop.DescribeCount(record, 1)}.");
                 return;

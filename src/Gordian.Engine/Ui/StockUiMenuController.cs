@@ -3046,6 +3046,8 @@ namespace Gordian.Engine.Ui
             if (top != null && top.Name.Equals(StockUiSearch.SearchMenu, StringComparison.OrdinalIgnoreCase))
                 return top.SelectedButton is { } entry && top.IsGreyed(entry.ButtonId);
             if (top is { IsJobList: true }) return RefusesJob(top);
+            // Support Job before the character has one (retail, maintainer's check 2026-12-16, #1284).
+            if (top is { IsJobChangeMenu: true }) return top.IsGreyed(top.SelectedButtonId);
             if (top is { IsDeliveryWindow: true }) return RefusesDelivery(top);
             return top is { IsActionList: true, IsManualSort: false } && top.SelectedActionRow is { } action
                 && RowRefusal(action, Stopwatch.GetTimestamp()) != null;

@@ -119,12 +119,14 @@ namespace Gordian.Engine.Ui
         /// <summary>
         /// A greyed Mog House row Confirm leaves silent, as retail does: the main menu's Mog House row on a visit (its help
         /// already says why; the retail visitor printed nothing, local LSB 2026-12-08, #951) and the moogle menu's Layout and
-        /// Remodel (Confirm there did nothing visible, retail 2026-11-07). Other greyed rows still name what is missing.
+        /// Remodel (Confirm there did nothing visible, retail 2026-11-07),
+        /// and Support Job before the character has one (only the buzz, retail 2026-12-16, #1284). Other greyed rows still name what is missing.
         /// </summary>
         private bool IsSilentMogHouseRow(StockUiOpenMenu menu, int buttonId)
         {
             if (menu.Name.Equals(StockUiMogHouse.MoogleMenu, StringComparison.OrdinalIgnoreCase))
                 return buttonId is StockUiMogHouse.LayoutButton or StockUiMogHouse.RemodelButton;
+            if (menu.IsJobChangeMenu) return true;
             return buttonId == StockUiMogHouse.MainMenuButton && InMogHouse?.Invoke() == true &&
                 menu.Name.Equals(StockUiMenuEntries.MainMenu, StringComparison.OrdinalIgnoreCase);
         }
@@ -164,6 +166,10 @@ namespace Gordian.Engine.Ui
                 if (open) { greyed.Add(StockUiMogHouse.LayoutButton); greyed.Add(StockUiMogHouse.RemodelButton); }
                 if (MogHouse is { ShowsOwnFurniture: false }) greyed.Add(StockUiMogHouse.LayoutButton);
                 menu.SetGreyed(greyed.Count > 0 ? greyed : null);
+            }
+            else if (menu.IsJobChangeMenu)
+            {
+                RefreshJobChangeMenu(menu);
             }
             else if (menu.Name.Equals(StockUiMogHouse.SafeMenu, StringComparison.OrdinalIgnoreCase))
             {

@@ -142,6 +142,48 @@ namespace Gordian.App.Tests.Graphics
         }
 
         [Fact]
+        public void SupportJob_IsDrawnGreyed_UntilTheCharacterMayHaveOne()
+        {
+            using var screen = StockUiOffscreen.TryCreate();
+            if (screen == null) return;
+            var menus = Menus(screen);
+            uint unlocked = 0x7E;
+            menus.Jobs = () => new StockUiJobs(1, 0, unlocked, new byte[24]);
+            menus.JobChangeRequested = (_, _) => Task.CompletedTask;
+            menus.OpenMoogleMenu();
+            menus.Top!.SelectedButtonId = 3;
+            menus.Activate();
+            var menu = menus.Top!;
+            Assert.Equal(StockUiJobChange.Menu, menu.Name);
+            var frame = menu.Menu.Frame;
+            var at = StockUiLayout.Place(frame.Anchor, frame.X, frame.Y, frame.Width, frame.Height, 1, screen.Width, screen.Height);
+            var row = menu.Menu.FindButton(StockUiJobChange.SupportButton)!;
+
+            // The label's brightest pixel: white when it can be chosen, dull while greyed, under the cursor too.
+            int Brightest(int selected, string dump)
+            {
+                menu.SelectedButtonId = selected;
+                var pixels = Draw(screen, menu, dump);
+                int best = 0;
+                for (int y = 0; y < row.Height; y++)
+                    for (int x = 0; x < row.Width; x++)
+                    {
+                        var (r, g, b) = At(screen, pixels, (int)at.X + row.X + x, (int)at.Y + row.Y + y);
+                        best = Math.Max(best, r + g + b);
+                    }
+                return best;
+            }
+            int greyed = Brightest(StockUiJobChange.MainButton, "gpu_job_change_no_support.png");
+            int greyedUnderCursor = Brightest(StockUiJobChange.SupportButton, "gpu_job_change_no_support_cursor.png");
+            unlocked |= 1;
+            menus.OnJobsChanged();
+            int normal = Brightest(StockUiJobChange.MainButton, "gpu_job_change.png");
+            int normalUnderCursor = Brightest(StockUiJobChange.SupportButton, "gpu_job_change_cursor.png");
+            Assert.True(greyed < normal - 100, $"greyed {greyed}, normal {normal}");
+            Assert.True(greyedUnderCursor < normalUnderCursor - 100, $"greyed {greyedUnderCursor}, normal {normalUnderCursor} under the cursor");
+        }
+
+        [Fact]
         public void JobList_DrawsLevels_AndTheLockedLabel()
         {
             using var screen = StockUiOffscreen.TryCreate();

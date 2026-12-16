@@ -34,7 +34,9 @@ namespace Gordian.Engine.Ui
     /// menu DAT (39542, ROM/119/51) and the retail client on local LSB, 2026-12-15:
     /// <list type="bullet">
     /// <item><c>jobchang</c> (16,256, 112 x 40, bottom left): Main Job (help 273, title 65) and Support Job (274, 66). Opening it
-    /// prints the moogle's "Chaaange...job! Kupopopooo!" (ROM/27/76 #50, the client's own line; no packet).</item>
+    /// prints the moogle's "Chaaange...job! Kupopopooo!" (ROM/27/76 #50, the client's own line; no packet). Before the character has a support job its
+    /// row is greyed (darkened: the DAT has no greyed label for it); the cursor still stands on it, and Confirm only buzzes (se4; maintainer's retail check,
+    /// 2026-12-16).</item>
     /// <item><c>jobcselu</c> (268 x 186, title 67 "Change Jobs", help 275 "Select the job you want to change to."): the 22 jobs in
     /// two columns, a button per job id, the level beside each. Its frame is authored at the top left (16,48); retail stands it
     /// where <c>jobchang</c> was, bottom edge on bottom edge. The main job's level is yellow and the support job's light blue in
@@ -58,11 +60,6 @@ namespace Gordian.Engine.Ui
 
         /// <summary>The colour code the line opens with, for when the table is not loaded.</summary>
         public const byte MoogleColourCode = 0x8D;
-
-        /// <summary>
-        /// Said for Support Job before the character has one. PROVISIONAL, GordianXI's wording: what retail does there is not captured.
-        /// </summary>
-        public const string NoSupportJobNotice = "You cannot have a support job yet.";
 
         /// <summary>The list's bottom edge in layout px: <c>jobchang</c>'s (256 + 40).</summary>
         public const int ListBottom = 296;
@@ -88,6 +85,9 @@ namespace Gordian.Engine.Ui
             }
             return texts;
         }
+
+        /// <summary>The rows of <c>jobchang</c> drawn greyed: Support Job until the character may have one.</summary>
+        public static HashSet<int>? GreyedRows(in StockUiJobs jobs) => jobs.HasSupportJob ? null : new HashSet<int> { SupportButton };
 
         /// <summary>The jobs drawn with their locked label.</summary>
         public static HashSet<int>? LockedJobs(UiMenuDefinition menu, in StockUiJobs jobs)

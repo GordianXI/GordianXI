@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Gordian.Core.Network.Packets;
 using Gordian.Core.Resources.Ui;
 using Gordian.Core.World;
+using Gordian.Engine.Input;
 using Gordian.Engine.Ui;
 using Xunit;
 
@@ -177,15 +178,36 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
-        public void WithoutASupportJob_SupportJobSaysSo()
+        public void WithoutASupportJob_ItsRowIsGreyed_AndOnlyBuzzes()
         {
             var h = new Harness();
+            var cues = new List<StockUiSoundCue>();
+            h.Menus.SoundCue += cues.Add;
             h.Jobs = new StockUiJobs(Warrior, 0, 0x7E, h.Jobs.Levels);
             h.Menus.OpenMoogleMenu();
             h.Press(3);
+            var menu = h.Menus.Top!;
+            Assert.True(menu.IsGreyed(StockUiJobChange.SupportButton));
+            Assert.False(menu.IsGreyed(StockUiJobChange.MainButton));
+            h.Notices.Clear();
+            cues.Clear();
+
+            // The cursor still goes to the row, and Confirm there only buzzes.
+            var keys = new MenuKeyboard(h.Menus);
+            keys.Press(GordianKey.Down);
+            Assert.Equal(StockUiJobChange.SupportButton, menu.SelectedButtonId);
+            cues.Clear();
+            keys.Press(GordianKey.Enter);
+            Assert.Same(menu, h.Menus.Top);
+            Assert.Equal(StockUiSoundCue.Unavailable, Assert.Single(cues));
+            Assert.Empty(h.Notices);
+
+            // The server unlocks it while the window is open.
+            h.Jobs = h.Jobs with { Unlocked = 0x7F };
+            h.Menus.OnJobsChanged();
+            Assert.False(menu.IsGreyed(StockUiJobChange.SupportButton));
             h.Press(StockUiJobChange.SupportButton);
-            Assert.Equal(StockUiJobChange.Menu, h.Menus.Top!.Name);
-            Assert.Equal(StockUiJobChange.NoSupportJobNotice, h.Notices[^1]);
+            Assert.Equal(StockUiJobChange.ListMenu, h.Menus.Top!.Name);
         }
 
         [Fact]

@@ -436,7 +436,7 @@ namespace Gordian.Engine.Ui
             RunDelivery(async () =>
             {
                 // The inventory may have changed while the list or the count was open: the slot must still hold the item.
-                if (inventorySlot != 0 && (Inventory?.TryGetItem(ContainerId.Inventory, inventorySlot, out var held) != true || held.ItemId != itemId || held.Count < count)) return;
+                if (inventorySlot != 0 && (Inventory is not { } inventory || !inventory.TryGetItem(ContainerId.Inventory, inventorySlot, out var held) || held.ItemId != itemId || held.Count < count)) return;
                 if (!IsDeliveryOpen(window) || commands.State.GetSlot(DeliveryBox.Outgoing, index) is { ItemId: not 0 }) return;
                 var answer = await commands.SetAsync(index, inventorySlot, (int)count, recipient).ConfigureAwait(false);
                 if (answer is { Succeeded: true }) return;

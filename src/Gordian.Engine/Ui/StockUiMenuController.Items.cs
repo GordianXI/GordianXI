@@ -808,7 +808,7 @@ namespace Gordian.Engine.Ui
                     }
                     else if (menu.ItemAction is { } action && closeFrom == null)
                     {
-                        if (Inventory?.TryGetItem(action.Container, action.Slot, out var item) != true || item.ItemId != action.ItemId)
+                        if (Inventory is not { } inventory || !inventory.TryGetItem(action.Container, action.Slot, out var item) || item.ItemId != action.ItemId)
                         {
                             closeFrom = menu;
                         }
