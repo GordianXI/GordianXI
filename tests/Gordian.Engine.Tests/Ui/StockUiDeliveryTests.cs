@@ -434,9 +434,9 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(2, h.Server.Total(Potion));
             Assert.Empty(h.Lines);
 
+            Assert.Equal((DeliveryCommand.Work, 1), (h.Server.Log[^1].Command, h.Window.SelectedButtonId)); // back on the slot, as retail
+
             // Gil needs no slot.
-            await h.Cancel();
-            Assert.Equal(1, h.Window.SelectedButtonId);
             await h.Press(2);
             await h.Press(StockUiDelivery.TakeButton);
             Assert.Null(h.View.Slots[1]);
@@ -577,6 +577,43 @@ namespace Gordian.Engine.Tests.Ui
             h.Menus.MacroField.Confirm();
             h.Server.Log.Clear();
             Assert.All(h.View.Slots, s => Assert.Null(s));
+        }
+
+        [Fact]
+        public async Task Send_OkWithNothingSet_OnlyGoesBackToTheName()
+        {
+            var h = new Harness();
+            await h.Open(StockUiDelivery.SendButton);
+            await h.Recipient("Claude");
+            h.Server.Log.Clear();
+            await h.Press(StockUiDelivery.OkButton);
+            Assert.Equal(new[] { DeliveryCommand.Work }, Commands(h.Server));
+            Assert.Equal(StockUiDelivery.NameButton, h.Window.SelectedButtonId);
+        }
+
+        [Fact]
+        public async Task Send_TheItemList_OpensWhereItWasLeft()
+        {
+            var h = new Harness();
+            for (byte i = 3; i < 6; i++) h.Inventory.SetItem(ContainerId.Inventory, i, Potion, 1, ItemLockFlag.Normal);
+            await h.Open(StockUiDelivery.SendButton);
+            await h.Recipient("Claude");
+            await h.Press(1);
+            await h.Press(4); // the fourth row
+            await h.Press(2);
+            Assert.True(h.Menus.Top!.IsItemList);
+            Assert.Equal(4, h.Menus.Top.SelectedButtonId);
+        }
+
+        [Fact]
+        public async Task Resting_OpensNothing()
+        {
+            var h = new Harness();
+            h.Menus.Resting = () => true;
+            await h.Open(StockUiDelivery.SendButton);
+            Assert.Null(h.Menus.DeliveryWindow);
+            Assert.Empty(h.Server.Log);
+            Assert.Equal(StockUiDelivery.RestingText, Assert.Single(h.Errors));
         }
 
         [Fact]

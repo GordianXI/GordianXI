@@ -35,6 +35,9 @@ namespace Gordian.Engine.Ui
     /// <item>Confirm on an item set: Get, back to the inventory. Cancel on the slots does that for every item set, and the
     /// Cancel button closes the window after it, so nothing is left in the box that was not sent.</item>
     /// <item>Closing: PostalClose.</item>
+    /// <item>Not sent: Cancel, which would recall an item already sent. The client has texts for it ("Cancel Delivery", ROM/165/76
+    /// #17, "You may be able to cancel deliveries ...", /75 #53), but no key or button tried in the retail client led there:
+    /// Confirm on a sent item sends Get, which LandSandBoat refuses.</item>
     /// </list>
     /// Packets referenced from XiPackets (https://github.com/atom0s/XiPackets), <c>world/client/0x004D</c>; the server's side
     /// from LandSandBoat (https://github.com/LandSandBoat/server), <c>src/map/utils/dboxutils.cpp</c>.
@@ -78,6 +81,9 @@ namespace Gordian.Engine.Ui
         public const int TakeGil = 190, DropGil = 191, ReturnGil = 192, TakeOne = 193, TakeMany = 194, DropOne = 195, DropMany = 196,
             ReturnOne = 197, ReturnMany = 198, SaleOne = 171, SaleMany = 199;
         public const string BoxWord = "delivery";
+
+        /// <summary>The refusal while resting (ROM/165/70 #81; retail on local LSB, 2026-12-15).</summary>
+        public const string RestingText = "You cannot use that command while healing.";
 
         /// <summary>Whether a button is the lower window's.</summary>
         public static bool IsPanelButton(int buttonId) => buttonId > PanelBase;
@@ -139,8 +145,8 @@ namespace Gordian.Engine.Ui
         public static bool IsUnsent(DeliverySlot? item) => item is { ItemId: not 0, Stat: DeliveryItemStat.Set or DeliveryItemStat.CancelDone };
 
         /// <summary>
-        /// The error row (ROM/165/70) an answer prints, or 0 for none. Retail prints 137 for 0xBA (local LSB, 2026-12-15); the
-        /// others are matched by meaning and PROVISIONAL, with XiPackets' texts for 0xFA and 0xF9. An unknown name (0xFB) prints nothing.
+        /// The error row (ROM/165/70) an answer prints, or 0 for none. Retail prints 137 for 0xBA and 136 for 0xB9 (local LSB,
+        /// 2026-12-15); the others are matched by meaning and PROVISIONAL, with XiPackets' texts for 0xFA and 0xF9. An unknown name (0xFB) prints nothing.
         /// </summary>
         public static int ErrorRow(DeliveryResultCode code) => code switch
         {
@@ -241,6 +247,9 @@ namespace Gordian.Engine.Ui
         /// <summary>The upper window's last selected button: tinted while the cursor is elsewhere, as a trade side's.</summary>
         public int GridSelection { get; internal set; } = 1;
 
+        /// <summary>Where Send's item list was left: its first row and the button under the cursor.</summary>
+        internal (int First, int Button) ListRow { get; set; } = (0, 1);
+
         /// <summary>The gil in the slots.</summary>
         public uint Gil
         {
@@ -300,7 +309,6 @@ namespace Gordian.Engine.Ui
         public Task<DeliveryResponse?> TakeAsync(DeliveryBox box, int slot) => RunAsync(DeliveryCommand.Get, slot, () => _module.TakeItemAsync(box, slot));
         public Task<DeliveryResponse?> DropAsync(int slot) => RunAsync(DeliveryCommand.Clear, slot, () => _module.ClearSlotAsync(DeliveryBox.Incoming, slot));
         public Task<DeliveryResponse?> SendAsync(int slot) => RunAsync(DeliveryCommand.Send, slot, () => _module.SendOutgoingAsync(slot));
-        public Task<DeliveryResponse?> CancelAsync(int slot) => RunAsync(DeliveryCommand.Cancel, slot, () => _module.CancelOutgoingAsync(slot));
         public Task<DeliveryResponse?> QueryAsync(string name) => RunAsync(DeliveryCommand.Query, -1, () => _module.QueryRecipientAsync(name));
 
         public Task<DeliveryResponse?> SetAsync(int slot, int inventoryIndex, int count, string recipient) =>

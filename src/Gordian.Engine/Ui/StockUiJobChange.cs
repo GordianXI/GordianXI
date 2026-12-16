@@ -71,8 +71,8 @@ namespace Gordian.Engine.Ui
         // label's left edge, a digit is 8.5 px and "L." 9.5.
         private const float LevelRight = 118, LevelDigitWidth = 8.5f, LevelPrefixWidth = 9.5f;
 
-        /// <summary>The level's colour for the main and the support job (half-scale): #FFE11E and #69C3F0 on screen.</summary>
-        public static readonly UiColor MainLevelTint = new(0x80, 0x71, 0x0F, 0x80), SupportLevelTint = new(0x35, 0x62, 0x78, 0x80);
+        /// <summary>The level's colour for the main and the support job (half-scale): #D4D444 and #6EBBDE on screen where the others peak at #D2D2D6.</summary>
+        public static readonly UiColor MainLevelTint = new(0x80, 0x80, 0x29, 0x80), SupportLevelTint = new(0x43, 0x72, 0x85, 0x80);
 
         /// <summary>The levels beside the labels; none for a job not unlocked (PROVISIONAL: a locked job's row is not captured).</summary>
         public static Dictionary<int, StockUiSideText> LevelTexts(UiMenuDefinition menu, in StockUiJobs jobs)

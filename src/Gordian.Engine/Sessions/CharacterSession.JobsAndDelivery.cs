@@ -30,6 +30,7 @@ namespace Gordian.Engine.Sessions
 
             menus.DeliveryBoxCommands = new DeliveryBoxCommands(SocialModule);
             menus.DeliveryLine = PostDeliveryLine;
+            menus.Resting = () => LocalPlayer.ServerStatus == Gordian.Core.Animation.RestPosture.StatusHealing;
             World.ZoneChanged += _ =>
             {
                 menus.OnDeliveryZoneChanged();

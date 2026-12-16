@@ -77,6 +77,9 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public Action<int, IReadOnlyList<int>>? DeliveryLine { get; set; }
 
+        /// <summary>Whether the character is resting (<c>/heal</c>): the delivery box does not open then.</summary>
+        public Func<bool>? Resting { get; set; }
+
         /// <summary>The steps started that have not finished (tests wait on it).</summary>
         internal Task DeliveryWork { get; private set; } = Task.CompletedTask;
 
@@ -89,6 +92,12 @@ namespace Gordian.Engine.Ui
             if (_delivery is not { } commands)
             {
                 NoticePosted?.Invoke("Delivery Box is not available in this session.");
+                return;
+            }
+            if (Resting?.Invoke() == true)
+            {
+                // Retail sends the open first and then shows no window, which leaves the box open on the server (local LSB, 2026-12-15).
+                ErrorPosted?.Invoke(StockUiDelivery.RestingText);
                 return;
             }
             RunDelivery(async () =>
@@ -307,27 +316,29 @@ namespace Gordian.Engine.Ui
                     RunDelivery(async () =>
                     {
                         await commands.AcceptAsync(item.Slot).ConfigureAwait(false);
-                        Finish(await commands.TakeAsync(DeliveryBox.Incoming, item.Slot).ConfigureAwait(false));
+                        await Finish(await commands.TakeAsync(DeliveryBox.Incoming, item.Slot).ConfigureAwait(false)).ConfigureAwait(false);
                     });
                     break;
                 case StockUiDelivery.DropButton:
                     AskDelivery(window, StockUiDelivery.DropQuestion, "Dispose of this item?", item, async () =>
                     {
                         await commands.AcceptAsync(item.Slot).ConfigureAwait(false);
-                        Finish(await commands.DropAsync(item.Slot).ConfigureAwait(false));
+                        await Finish(await commands.DropAsync(item.Slot).ConfigureAwait(false)).ConfigureAwait(false);
                     });
                     break;
                 case StockUiDelivery.ReturnButton:
                     AskDelivery(window, StockUiDelivery.ReturnQuestion, "Return this item to sender?", item,
-                        async () => Finish(await commands.RejectAsync(item.Slot).ConfigureAwait(false)));
+                        async () => await Finish(await commands.RejectAsync(item.Slot).ConfigureAwait(false)).ConfigureAwait(false));
                     break;
             }
 
-            void Finish(DeliveryResponse? answer)
+            // Done or refused, the cursor goes back to the slot; after a refusal retail asks for the slots again (a full
+            // inventory, local LSB, 2026-12-15).
+            async Task Finish(DeliveryResponse? answer)
             {
                 FinishDelivery(answer);
-                // Done, the cursor goes back to the slots, on the one just emptied; refused, it stays on the buttons.
-                if (answer is { Succeeded: true } && IsDeliveryOpen(window)) SelectDelivery(window, view.GridSelection);
+                if (answer is not { Succeeded: true }) await commands.RefreshAsync(DeliveryBox.Incoming).ConfigureAwait(false);
+                if (IsDeliveryOpen(window)) SelectDelivery(window, view.GridSelection);
             }
         }
 
@@ -397,12 +408,21 @@ namespace Gordian.Engine.Ui
                     foreach (var menu in _open)
                     {
                         if (!ReferenceEquals(menu.Parent, window)) continue;
+                        view.ListRow = (menu.FirstRow, menu.SelectedButtonId);
                         CloseMenu(menu);
                         break;
                     }
                     PlaceDelivery(window, index, row.Slot, count, row.ItemId);
                 }, StockUiItems.TitleItems);
-            OpenItemPicker(window, StockUiTrade.ListX, picker);
+            if (OpenItemPicker(window, StockUiTrade.ListX, picker) is not { } list) return;
+            lock (_sync)
+            {
+                // The list opens where it was left, for as long as the window is open (retail, 2026-12-15).
+                list.FirstRow = Math.Clamp(view.ListRow.First, 0, Math.Max(0, list.Rows.Count - list.VisibleRows));
+                list.ScrollFrom = list.FirstRow;
+                list.SelectedButtonId = Math.Clamp(view.ListRow.Button, 1, Math.Max(1, Math.Min(list.VisibleRows, list.Rows.Count - list.FirstRow)));
+            }
+            Changed?.Invoke();
         }
 
         /// <summary>
@@ -436,11 +456,11 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Send's OK: every item set goes to its recipient, one at a time; a refusal prints its line and leaves the item in its
-        /// slot. Then the slots again, and the cursor back on the name, which stays but must be confirmed again.
+        /// slot. Then the slots again, and the cursor back on the name, which stays but must be confirmed again; with nothing set
+        /// retail does that much too.
         /// </summary>
         private void SendDeliveries(DeliveryBoxCommands commands, StockUiOpenMenu window, StockUiDeliveryView view)
         {
-            if (Array.FindIndex(view.Slots, s => s is { Stat: DeliveryItemStat.Set }) < 0) return;
             RunDelivery(async () =>
             {
                 for (int slot = 0; slot < StockUiDelivery.SlotCount; slot++)
