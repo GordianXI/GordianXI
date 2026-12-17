@@ -49,10 +49,11 @@ namespace Gordian.Core.Tests.Resources
         {
             var font = Font();
             font.MeasureWidth(" !#");
-            long before = GC.GetAllocatedBytesForCurrentThread();
             int total = 0;
-            for (int i = 0; i < 1000; i++) total += font.MeasureWidth(" !#! # ");
-            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+            Assert.Equal(0, AllocationCheck.BytesPerPass(() =>
+            {
+                for (int i = 0; i < 1000; i++) total += font.MeasureWidth(" !#! # ");
+            }));
             Assert.True(total > 0);
         }
 

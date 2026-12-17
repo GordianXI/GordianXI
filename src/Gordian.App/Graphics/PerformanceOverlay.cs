@@ -100,7 +100,7 @@ namespace Gordian.App.Graphics
             ImGui.PopStyleColor();
 
             ImGui.Separator();
-            Line(buffer, Inv, $"Heap {stats.HeapBytes / (1024.0 * 1024.0):0} MB   live {stats.LiveHeapBytes / (1024.0 * 1024.0):0} MB   alloc {stats.AllocatedBytesPerSecond / (1024.0 * 1024.0):0.00} MB/s");
+            Line(buffer, Inv, $"Heap {stats.HeapBytes / (1024.0 * 1024.0):0} MB at last GC   live {stats.LiveHeapBytes / (1024.0 * 1024.0):0} MB   alloc {stats.AllocatedBytesPerSecond / (1024.0 * 1024.0):0.00} MB/s");
             Line(buffer, Inv, $"GC   gen0 {stats.Gen0Collections}  gen1 {stats.Gen1Collections}  gen2 {stats.Gen2Collections}");
             // Shared character gear parts against the Settings limit (#573), models cached and builds in flight.
             var models = stats.EntityModels;

@@ -58,7 +58,10 @@ namespace Gordian.App.Graphics
         public int StockUiQuads { get; set; }
         public int OverlayDrawCalls { get; set; }
 
-        /// <summary>The managed heap now (<see cref="GC.GetTotalMemory"/>), garbage not collected yet included.</summary>
+        /// <summary>
+        /// The managed heap in use after the last collection of any kind (<see cref="Gordian.Core.Diagnostics.ManagedHeap.SizeAtLastGc"/>),
+        /// garbage that collection did not reach included. Not the size now: what was allocated since is not in it (#1378).
+        /// </summary>
         public long HeapBytes { get; private set; }
 
         /// <summary>
@@ -191,7 +194,7 @@ namespace Gordian.App.Graphics
             }
             _lastAllocated = allocated;
             _lastMemorySample = timestamp;
-            HeapBytes = GC.GetTotalMemory(false);
+            HeapBytes = Gordian.Core.Diagnostics.ManagedHeap.SizeAtLastGc(GC.GetGCMemoryInfo(GCKind.Any));
             LiveHeapBytes = LiveHeapAfterLastGc();
             Gen0Collections = GC.CollectionCount(0);
             Gen1Collections = GC.CollectionCount(1);

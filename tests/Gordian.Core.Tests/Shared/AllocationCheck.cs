@@ -1,4 +1,6 @@
-namespace Gordian.App.Tests;
+using System;
+
+namespace Gordian.Tests.Shared;
 
 /// <summary>Checks that code which runs every frame allocates nothing.</summary>
 internal static class AllocationCheck

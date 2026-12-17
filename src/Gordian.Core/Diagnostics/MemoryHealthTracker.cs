@@ -27,12 +27,12 @@ namespace Gordian.Core.Diagnostics
     )
     {
         /// <summary>
-        /// Gets current managed heap size formatted in Megabytes.
+        /// Gets the managed heap size at the last collection (<see cref="ManagedHeap.SizeAtLastGc"/>) in Megabytes.
         /// </summary>
         public double ManagedHeapMegaBytes => ManagedHeapSizeBytes / (1024.0 * 1024.0);
 
         /// <summary>
-        /// Gets peak managed heap size formatted in Megabytes.
+        /// Gets the highest <see cref="ManagedHeapMegaBytes"/> seen at a snapshot.
         /// </summary>
         public double PeakHeapMegaBytes => PeakHeapSizeBytes / (1024.0 * 1024.0);
 
@@ -75,7 +75,7 @@ namespace Gordian.Core.Diagnostics
             _lastGen0 = GC.CollectionCount(0);
             _lastGen1 = GC.CollectionCount(1);
             _lastGen2 = GC.CollectionCount(2);
-            long initialHeap = GC.GetTotalMemory(forceFullCollection: false);
+            long initialHeap = ManagedHeap.SizeAtLastGc(GC.GetGCMemoryInfo());
             _peakHeapSizeBytes = initialHeap;
         }
 
@@ -85,7 +85,8 @@ namespace Gordian.Core.Diagnostics
         public MemoryHealthSnapshot GetSnapshot()
         {
             long currentTicks = Stopwatch.GetTimestamp();
-            long currentHeap = GC.GetTotalMemory(forceFullCollection: false);
+            GCMemoryInfo gcInfo = GC.GetGCMemoryInfo();
+            long currentHeap = ManagedHeap.SizeAtLastGc(gcInfo);
             long totalAllocated = GC.GetTotalAllocatedBytes(precise: false);
             int gen0 = GC.CollectionCount(0);
             int gen1 = GC.CollectionCount(1);
@@ -101,7 +102,6 @@ namespace Gordian.Core.Diagnostics
             }
 
             // Obtain GC runtime metrics
-            GCMemoryInfo gcInfo = GC.GetGCMemoryInfo();
             double memoryLoad = gcInfo.TotalAvailableMemoryBytes > 0
                 ? (double)gcInfo.MemoryLoadBytes / gcInfo.TotalAvailableMemoryBytes * 100.0
                 : 0.0;

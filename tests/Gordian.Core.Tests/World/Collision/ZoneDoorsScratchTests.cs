@@ -60,9 +60,10 @@ namespace Gordian.Core.Tests.World.Collision
             Assert.Equal(ZoneDoors.EvaluateClosed(collision, world), closed);
             Assert.Equal("_1a1", Assert.Single(closed).Id);
 
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int tick = 0; tick < 100; tick++) ZoneDoors.EvaluateClosed(collision, world, closed);
-            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+            Assert.Equal(0, AllocationCheck.BytesPerPass(() =>
+            {
+                for (int tick = 0; tick < 100; tick++) ZoneDoors.EvaluateClosed(collision, world, closed);
+            }));
         }
     }
 }

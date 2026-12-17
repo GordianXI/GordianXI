@@ -22,6 +22,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\Gordian.Core.Tests\Shared\AllocationCheck.cs" Link="Shared\AllocationCheck.cs" />
     <Compile Include="..\Gordian.Core.Tests\Shared\RetailData.cs" Link="Shared\RetailData.cs" />
     <Compile Include="..\Gordian.Core.Tests\Shared\MotionRoutineBuilder.cs" Link="Shared\MotionRoutineBuilder.cs" />
     <Compile Include="..\Gordian.Core.Tests\Shared\PresentationDatBuilder.cs" Link="Shared\PresentationDatBuilder.cs" />
