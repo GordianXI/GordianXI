@@ -323,6 +323,8 @@ namespace Gordian.App.Tests.Graphics
         /// (the viewport used to release the device under the GPU lock the upload needed). The upload is held before its
         /// first chunk until the close has begun, so it cannot finish the small zone first (#749); if the close waited for
         /// it under the GPU lock again, the upload could not take its chunk and the close would wait out the drain timeout.
+        /// The upload has its own thread: the parallel tests can keep every thread pool thread busy, and then an upload
+        /// queued there did not start within the 5 s allowed (#749).
         /// </summary>
         [Fact]
         public void ClosingMidUpload_StopsTheUploadAndFinishesPromptly()
@@ -345,7 +347,8 @@ namespace Gordian.App.Tests.Graphics
                     while (!resources.IsClosing && waiting.Elapsed < TimeSpan.FromSeconds(10)) System.Threading.Thread.Sleep(1);
                     sawClose = resources.IsClosing;
                 };
-                var upload = System.Threading.Tasks.Task.Run(() => resources.Zones.Acquire(zone.Zone, zone.Textures, 0));
+                var upload = System.Threading.Tasks.Task.Factory.StartNew(() => resources.Zones.Acquire(zone.Zone, zone.Textures, 0),
+                    System.Threading.CancellationToken.None, System.Threading.Tasks.TaskCreationOptions.LongRunning, System.Threading.Tasks.TaskScheduler.Default);
                 Assert.True(held.Wait(TimeSpan.FromSeconds(5)), "the upload never started");
                 Assert.False(resources.WaitForUploads(TimeSpan.Zero), "the upload should count as running");
 

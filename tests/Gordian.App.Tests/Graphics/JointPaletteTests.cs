@@ -115,9 +115,10 @@ namespace Gordian.App.Tests.Graphics
             var pose = Pose(107);
             var palette = new Vector4[N * 3];
             EntityRenderer.WriteJointPalette(palette, pose, 107);
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 100; i++) EntityRenderer.WriteJointPalette(palette, pose, 107);
-            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+            Assert.Equal(0, AllocationCheck.BytesPerPass(() =>
+            {
+                for (int i = 0; i < 100; i++) EntityRenderer.WriteJointPalette(palette, pose, 107);
+            }));
         }
 
         private static AnimatedMeshVertex Vertex(int joint0, int joint1) =>

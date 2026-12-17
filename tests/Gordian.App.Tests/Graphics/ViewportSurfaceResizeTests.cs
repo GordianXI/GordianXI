@@ -48,10 +48,13 @@ public class ViewportSurfaceResizeTests
         var (control, swapchain, tick) = Fixture();
         swapchain.NativeReady = true;
         Request(control, 800, 600); tick(0);
-        for (int i = 1; i < 10000; i++) tick(i * Stopwatch.Frequency);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 10000; i < 20000; i++) tick(i * Stopwatch.Frequency);
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        long second = 0;
+        void TenThousandTicks()
+        {
+            for (int i = 0; i < 10000; i++) tick(++second * Stopwatch.Frequency);
+        }
+        TenThousandTicks();
+        Assert.Equal(0, AllocationCheck.BytesPerPass(TenThousandTicks));
         Assert.Equal(1, swapchain.Resizes);
     }
 
