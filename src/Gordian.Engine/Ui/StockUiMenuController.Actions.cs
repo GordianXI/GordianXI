@@ -240,10 +240,11 @@ namespace Gordian.Engine.Ui
                 return;
             }
             if (list.SelectedActionRow is not { } row || row.Type == StockUiActionType.Trait) return;
-            if (row.Type == StockUiActionType.PetList)
+            if (row.Type is StockUiActionType.PetList or StockUiActionType.AbilityList)
             {
-                // Blood Pact: Rage / Ward (and Ready) open their own lists (retail image-41, -42).
-                OpenActionList(StockUiActionList.PetAbilities, row.OpensPetList, list);
+                // Blood Pact: Rage / Ward (and Ready) open their own lists (retail image-41, -42), as Quick Draw does (#1340).
+                OpenActionList(row.Type == StockUiActionType.PetList ? StockUiActionList.PetAbilities : StockUiActionList.AbilityGroup,
+                    row.OpensListType, list);
                 return;
             }
             if (RowRefusal(row, Stopwatch.GetTimestamp()) is { } refusal)
@@ -282,7 +283,7 @@ namespace Gordian.Engine.Ui
         /// </summary>
         internal static (string Message, ChatLogChannel Channel)? ActionRefusal(in StockUiActionRow row, long now)
         {
-            if (row.Type is StockUiActionType.Trait or StockUiActionType.PetList) return null;
+            if (row.Type is StockUiActionType.Trait or StockUiActionType.PetList or StockUiActionType.AbilityList) return null;
             if (row.GreyedReason is { } reason)
             {
                 return (reason, reason == StockUiActionMenu.BattleOnlyMessage ? ChatLogChannel.Error : ChatLogChannel.Notice);
@@ -445,7 +446,7 @@ namespace Gordian.Engine.Ui
         /// store (<see cref="SetOrder"/>); a fresh default order until then. Null for a list without Manual sort (composed order).
         /// </summary>
         public StockUiActionOrder? OrderOf(StockUiActionList list) =>
-            StockUiActionOrder.Files.ContainsKey(list) ? _orders.GetOrAdd(list, _ => new StockUiActionOrder()) : null;
+            StockUiActionOrder.Files.ContainsKey(StockUiActionOrder.KeptIn(list)) ? _orders.GetOrAdd(StockUiActionOrder.KeptIn(list), _ => new StockUiActionOrder()) : null;
 
         /// <summary>Sets the order <paramref name="list"/> shows (one of <see cref="StockUiActionOrder.Files"/>' lists).</summary>
         public void SetOrder(StockUiActionList list, StockUiActionOrder order)

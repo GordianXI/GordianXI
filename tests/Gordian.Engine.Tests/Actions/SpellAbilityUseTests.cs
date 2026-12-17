@@ -972,7 +972,7 @@ namespace Gordian.Engine.Tests.Actions
             var pet = menus.Top!;
             Assert.Equal(StockUiActionList.PetCommands, pet.ActionList);
             var rage = Assert.Single(pet.ActionRows);
-            Assert.Equal((StockUiActionType.PetList, 6), (rage.Type, rage.OpensPetList));
+            Assert.Equal((StockUiActionType.PetList, 6), (rage.Type, rage.OpensListType));
             menus.Activate();
             Assert.Equal((StockUiActionList.PetAbilities, 6), (menus.Top!.ActionList, menus.Top.ActionCategory));
             Assert.Equal("Poison Nails", Assert.Single(menus.Top.ActionRows).Name);

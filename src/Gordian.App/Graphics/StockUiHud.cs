@@ -181,6 +181,7 @@ namespace Gordian.App.Graphics
             Drag = session.ActionService.UiDrag;
             EnsureWindowSkin(library, Layout.WindowSkin);
             Drag.BeginFrame(Layout, width, height);
+            session.ActionService.UiPointer.SetSurface(width, height);
             // The windows with a size but no place of their own (#621 round 2): the help bar, item info, the prompts on the log,
             // the Check comment and the event text.
             renderer.OwnWindowScale = _ownWindowScale ??= OwnWindowScale;

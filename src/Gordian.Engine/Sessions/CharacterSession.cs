@@ -225,6 +225,9 @@ namespace Gordian.Engine.Sessions
         /// <summary>Points locomotion at the inversion this character's Mouse/Cam. rows select (#672).</summary>
         private void ApplyCameraInversion() => Locomotion.CameraInversion = Input.CameraInversion.FromSettings(ActionService.UiSettings);
 
+        /// <summary>Points locomotion at what this character's other Mouse/Cam. rows select (#1285).</summary>
+        private void ApplyMouseCameraOptions() => Locomotion.MouseCamera = Input.MouseCameraOptions.FromSettings(ActionService.UiSettings);
+
         /// <summary>
         /// When the input profile holds the keys a build before #672 saved, seeds the character's unchosen Mouse/Cam.
         /// rows once with what that build applied (<see cref="Input.CameraInversion.FromLegacyProfile"/>), so the camera
@@ -332,9 +335,11 @@ namespace Gordian.Engine.Sessions
             ActionService.UiSettings.Changed += (key, _) =>
             {
                 if (Input.CameraInversion.Rows.Contains(key)) ApplyCameraInversion();
+                if (Input.MouseCameraOptions.Rows.Contains(key)) ApplyMouseCameraOptions();
             };
             OnSharedInputProfileChanged(null);
             ApplyCameraInversion();
+            ApplyMouseCameraOptions();
             RestoreCameraZoom(seedCameraZoom);
             NetworkManager.StateChanged += (_, state) =>
             {
@@ -360,6 +365,7 @@ namespace Gordian.Engine.Sessions
             Chat.StatusIds = () => LocalPlayer.GetStatusEffectIds();
             Chat.CharacterId = () => CharacterId;
             Chat.Settings = () => ActionService.UiSettings;
+            Chat.BattleSideOf = BattleSideOf;
             Chat.CancelStatus = id => _ = ActionService.CancelBuffAsync(id);
             Chat.Log.Window1Types = () => (uint)ActionService.UiSettings.GetValue(Ui.StockUiSettingKey.LogWindow1Types);
             Chat.Log.Window2Types = () => (uint)ActionService.UiSettings.GetValue(Ui.StockUiSettingKey.LogWindow2Types);
@@ -695,6 +701,33 @@ namespace Gordian.Engine.Sessions
         {
             if (id == LocalPlayer.ServerId || id == CharacterId) return CharacterName;
             return World.TryGetByServerId(id, out var entity) && !string.IsNullOrEmpty(entity?.Name) ? entity.Name : null;
+        }
+
+        /// <summary>
+        /// Who an entity is to the player for the Chat Filters' battle rows (<see cref="Ui.StockUiBattleFilter"/>): the party
+        /// list first, so a Trust is the party's, then a pet's owner, then a monster's claim. Read on the retail client
+        /// (local LSB, 2026-12-15/16, #1195): a pet is on its owner's side (you, party, alliance), but a stranger's pet is an
+        /// NPC; only your own claim makes a monster a foe, one claimed by your party or anyone else is an NPC too.
+        /// </summary>
+        internal Ui.BattleFilterSide BattleSideOf(uint id)
+        {
+            uint me = LocalPlayer.ServerId;
+            if (id == me || id == CharacterId) return Ui.BattleFilterSide.You;
+            var members = Party.Members;
+            foreach (var member in members)
+            {
+                if (member.ServerId != id) continue;
+                return member.PartyNumber == Ui.PartyWindowOrder.OwnPartyNumber(members, me) ? Ui.BattleFilterSide.Party : Ui.BattleFilterSide.Alliance;
+            }
+            if (!World.TryGetByServerId(id, out var entity) || entity == null) return Ui.BattleFilterSide.Npc;
+            if (entity.Type == EntityType.Player) return Ui.BattleFilterSide.Other;
+            if (entity.OwnerTargetIndex != 0 && World.TryGetByTargetIndex(entity.OwnerTargetIndex, out var owner)
+                && owner is { Type: EntityType.Player } && owner.ServerId != id)
+            {
+                var side = BattleSideOf(owner.ServerId);
+                return side == Ui.BattleFilterSide.Other ? Ui.BattleFilterSide.Npc : side;
+            }
+            return entity.Type == EntityType.Monster && entity.ClaimServerId == me && me != 0 ? Ui.BattleFilterSide.Foe : Ui.BattleFilterSide.Npc;
         }
 
         /// <summary>

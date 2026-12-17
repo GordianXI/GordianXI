@@ -605,6 +605,27 @@ namespace Gordian.Engine.Tests.Network
             Assert.Equal((ChatLogChannel.Emote, "Cybin waves."), Assert.Single(lines));
         }
 
+        /// <summary>Emotes ON hides every emote line, your own too; the job emote row hides none (retail, 2026-12-16, #1195).</summary>
+        [Theory]
+        [InlineData(ChatFilter1.Emotes, 0, 0)]
+        [InlineData(0, ChatFilter2.JobSpecificEmote, 2)]
+        public void Emote_HiddenByTheEmotesRowOnly_YourOwnToo(ChatFilter1 filter1, ChatFilter2 filter2, int shown)
+        {
+            var settings = new StockUiSettings();
+            settings.ApplyServer(false, false, 0, (uint)filter1, (uint)filter2);
+            var parser = NewParser(out var dispatcher);
+            var chat = new StockUiChat { Settings = () => settings };
+            var lines = Lines(chat);
+            new ClientMessageController(Tables(), _ => null).Attach(parser.Commands, parser.World, parser.LocalPlayer, chat, () => "Cybin");
+            parser.World.UpsertEntity(Player(LocalId, LocalIndex, "Cybin", 7));
+            parser.World.UpsertEntity(Player(0x00054321, 0x401, "Shantotto", 6));
+
+            Receive(dispatcher, 0x05A, MotionMes(LocalId, LocalIndex, 0, 0, (ushort)EmoteId.Wave, 0, EmoteMode.All));
+            Receive(dispatcher, 0x05A, MotionMes(0x00054321, 0x401, 0, 0, (ushort)EmoteId.Wave, 0, EmoteMode.All));
+
+            Assert.Equal(shown, lines.Count);
+        }
+
         [Fact]
         public void Emote_AtAMonster_TakesTheArticle_AtAPlayerNot()
         {

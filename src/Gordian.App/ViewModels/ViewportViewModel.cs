@@ -239,7 +239,11 @@ namespace Gordian.App.ViewModels
         /// Lets go of every key and mouse button the active character holds (the window lost the focus, so their
         /// releases will not arrive).
         /// </summary>
-        public void ReleaseHeldInput() => _activeTab?.Session.InputState.Reset();
+        public void ReleaseHeldInput()
+        {
+            _activeTab?.Session.InputState.Reset();
+            _activeTab?.Session.ActionService.UiPointer.Leave(); // the screen's edge stops panning the camera (#1285)
+        }
 
         public bool IsFreeCamActive => ActiveCameraMode == CameraMode.FreeCam;
 
@@ -954,6 +958,7 @@ namespace Gordian.App.ViewModels
                     if (previous != null && (value == null || previous.Session != value.Session))
                     {
                         previous.Session.InputState.Reset();
+                        previous.Session.ActionService.UiPointer.Leave();
                     }
 
                     if (value != null && IsPrimary)

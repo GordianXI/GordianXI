@@ -60,6 +60,9 @@ namespace Gordian.Engine.Ui
         /// <summary>MsgStd::DiceRoll (LandSandBoat <c>msg_std.h</c>): the <c>/random</c> result, data <c>string2 NAME string3 N</c>.</summary>
         public const ushort DiceRollMessage = 88;
 
+        /// <summary>MsgStd::Examine (LandSandBoat <c>msg_std.h</c>): "{string2} examines you."</summary>
+        public const ushort ExamineMessage = 89;
+
         /// <summary>Item records for the messages that name items (their log names and plurals); set once the item DATs are available.</summary>
         public static System.Func<ushort, Gordian.Core.Resources.Models.ItemRecord?>? ItemLookup { get; set; }
 

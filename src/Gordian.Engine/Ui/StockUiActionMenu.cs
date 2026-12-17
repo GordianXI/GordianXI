@@ -25,6 +25,11 @@ namespace Gordian.Engine.Ui
         /// Ward (10) or Ready (18); <see cref="StockUiOpenMenu.ActionCategory"/> is the command type.
         /// </summary>
         PetAbilities,
+        /// <summary>
+        /// A job ability's own list (#1340: Quick Draw's shots); <see cref="StockUiOpenMenu.ActionCategory"/> is the command
+        /// type it lists (<see cref="StockUiActionMenu.AbilityListCommands"/>).
+        /// </summary>
+        AbilityGroup,
     }
 
     /// <summary>What a Magic or Abilities entry asks the action service to do.</summary>
@@ -38,6 +43,8 @@ namespace Gordian.Engine.Ui
         Trait,
         /// <summary>A pet command that opens a list of its own (Blood Pact: Rage / Ward, Ready): Confirm opens it.</summary>
         PetList,
+        /// <summary>A job ability that opens a list of its own (Quick Draw, #1340): Confirm opens it.</summary>
+        AbilityList,
         /// <summary>A mount of the mount list (#87): Confirm calls it forth (C2S 0x01A Mount with the mount id).</summary>
         Mount,
     }
@@ -53,14 +60,15 @@ namespace Gordian.Engine.Ui
     /// One row of a spell or ability list: the action, its name, its picture (<c>StockUiActionMenu.PictureImage</c>, -1 for
     /// none) and the small icon to fall back on, the MP it costs (spells; -1 otherwise), its recast's end
     /// (<see cref="System.Diagnostics.Stopwatch"/> ticks, 0 when ready), why it is greyed (null when usable), whether a
-    /// running recast greys it (job abilities, retail D2 note 2026-10-12), its help line, and for a pet command that opens
+    /// running recast greys it (job abilities, retail D2 note 2026-10-12), its help line, and for a command that opens
     /// a list, that list's command type, and for a spell its magic type (the spell kind, 1-8; 0 when not given), which the
     /// spell order groups by (<see cref="StockUiActionOrder"/>), and its menu index (the spell table's +0x3E, 0 when not
-    /// given), which Auto sorts a type by (#1174), and for a charged recast its charge times (#365).
+    /// given), which Auto sorts a type by (#1174), for a charged recast its charge times (#365), and a dance's TP cost (-1 for an ability that has none).
     /// </summary>
     public readonly record struct StockUiActionRow(StockUiActionType Type, ushort Id, string Name, ActionTargetFlags TargetFlags,
         int Icon, int MpCost, long RecastEndsAt, string? GreyedReason, int SmallIcon = -1, bool GreyedInRecast = false,
-        string? Help = null, int OpensPetList = 0, int SpellKind = 0, int MenuIndex = 0, AbilityChargeTimes Charges = default)
+        string? Help = null, int OpensListType = 0, int SpellKind = 0, int MenuIndex = 0, AbilityChargeTimes Charges = default,
+        int TpCost = -1)
     {
         /// <summary>Whether the row is greyed by a reason (level, MP, TP, out of combat).</summary>
         public bool IsGreyed => GreyedReason != null;
@@ -177,7 +185,8 @@ namespace Gordian.Engine.Ui
         };
 
         /// <summary>Whether <paramref name="list"/> has an Options window with Manual sort (Job Traits, Pet Command and the pet lists have none).</summary>
-        public static bool HasOptions(StockUiActionList list) => StockUiActionOrder.Files.ContainsKey(list);
+        /// <remarks>A job ability's own list has it too (retail, 2026-12-15, #1340) and sorts in the Job Abil. order.</remarks>
+        public static bool HasOptions(StockUiActionList list) => StockUiActionOrder.Files.ContainsKey(StockUiActionOrder.KeptIn(list));
 
         /// <summary>The small window over the target window that shows the MP cost, the recast or your TP (112 x 42).</summary>
         public const string InfoMenu = "subwindo";
@@ -404,7 +413,8 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// The job abilities S2C 0x0AC lists, in id order (pet commands, type 2, are under Pet Command); greyed while in
+        /// The job abilities S2C 0x0AC lists, in id order (pet commands, type 2, are under Pet Command, and what an ability's own
+        /// list holds is under that ability, <see cref="AbilityListCommands"/>); greyed while in
         /// recast or short of TP, never by the target (retail note D2, 2026-10-12: Chi Blast stays usable with yourself
         /// targeted; the cursor then picks a monster).
         /// </summary>
@@ -415,6 +425,65 @@ namespace Gordian.Engine.Ui
             {
                 if (!state.HasJobAbility((ushort)id) || catalog.GetJobAbility(id) is not { } record || catalog.JobAbilityName(id) is not { } name) continue;
                 if (record.Type is CommandRecord.TraitType or CommandRecord.WeaponSkillType or 2 or 6 or 10) continue;
+                if (InOpenableList(state, record.Type)) continue;
+                var row = AbilityRow(catalog, state, record, (ushort)id, name);
+                if (AbilityListCommands.TryGetValue(id, out int listType))
+                {
+                    row = row with { Type = StockUiActionType.AbilityList, OpensListType = listType };
+                }
+                rows.Add(row);
+            }
+            return rows;
+        }
+
+        /// <summary>
+        /// The job abilities that open lists of their own, by ability id, and the command type each lists (#1340). Retail on local
+        /// LandSandBoat, 2026-12-15 (COR99/SCH49 and DNC99/RUN49): each row of Job Abil. below opens an <c>ability</c> window in the
+        /// list's place holding these, none of which Job Abil. itself shows.
+        /// A list with nothing in it (Stratagems without Light or Dark Arts, Phantom Roll with no roll learned) opens with "No
+        /// abilities available.".
+        /// </summary>
+        public static readonly IReadOnlyDictionary<int, int> AbilityListCommands = new Dictionary<int, int>
+        {
+            [97] = 8,    // Phantom Roll
+            [124] = 9,   // Quick Draw: Fire Shot to Dark Shot, 125-132
+            [182] = 11,  // Sambas
+            [183] = 12,  // Waltzes
+            [198] = 16,  // Jigs
+            [199] = 13,  // Steps
+            [200] = 14,  // Flourishes I
+            [213] = 17,  // Flourishes II
+            [223] = StratagemCommandType, // Stratagems
+            [263] = 19,  // Flourishes III
+            [357] = 21,  // Rune Enchantment
+            [379] = 22,  // Ward
+            [380] = 23,  // Effusion
+        };
+
+        /// <summary>The command type of the Stratagems, whose empty list still shows "Charge 0" (retail, 2026-12-15).</summary>
+        public const int StratagemCommandType = 15;
+
+        /// <summary>Whether the abilities of a command type are in the list of an ability the character has, rather than in Job Abil.</summary>
+        private static bool InOpenableList(StockUiActionState state, int commandType)
+        {
+            foreach (var (opener, type) in AbilityListCommands)
+            {
+                if (type == commandType) return state.HasJobAbility((ushort)opener);
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// A job ability's own list (<see cref="AbilityListCommands"/>): the abilities of <paramref name="commandType"/> S2C 0x0AC
+        /// lists, in id order.
+        /// </summary>
+        public static List<StockUiActionRow> AbilityGroupRows(ActionCatalog catalog, StockUiActionState state, int commandType)
+        {
+            var rows = new List<StockUiActionRow>();
+            for (int id = 0; id < CommandRecord.JobAbilityBase; id++)
+            {
+                if (!state.HasJobAbility((ushort)id) || catalog.GetJobAbility(id) is not { } record || record.Type != commandType
+                    || catalog.JobAbilityName(id) is not { } name) continue;
                 rows.Add(AbilityRow(catalog, state, record, (ushort)id, name));
             }
             return rows;
@@ -439,7 +508,7 @@ namespace Gordian.Engine.Ui
             {
                 if (!state.HasJobAbility((ushort)id) || catalog.GetJobAbility(id) is not { Type: 2 } record || catalog.JobAbilityName(id) is not { } name) continue;
                 var row = AbilityRow(catalog, state, record, (ushort)id, name);
-                if (PetListCommands.TryGetValue(id, out int listType)) row = row with { Type = StockUiActionType.PetList, OpensPetList = listType };
+                if (PetListCommands.TryGetValue(id, out int listType)) row = row with { Type = StockUiActionType.PetList, OpensListType = listType };
                 rows.Add(row);
             }
             return rows;
@@ -504,7 +573,8 @@ namespace Gordian.Engine.Ui
             string? reason = record.TpCost > 0 && state.CurrentTp < record.TpCost ? $"You do not have enough TP to use {name}." : null;
             return new StockUiActionRow(StockUiActionType.JobAbility, id, name, flags, CommandIcon(record), -1,
                 EndsAt(state, state.AbilityRecast(record.RecastId)), reason, SmallIcon: record.Icon, GreyedInRecast: true,
-                Help: catalog.CommandHelp(record.Id), Charges: record.Charges > 0 ? ChargesFor(state, record.RecastId) : default);
+                Help: catalog.CommandHelp(record.Id), Charges: record.Charges > 0 ? ChargesFor(state, record.RecastId) : default,
+                TpCost: record.TpCost);
         }
 
         /// <summary>

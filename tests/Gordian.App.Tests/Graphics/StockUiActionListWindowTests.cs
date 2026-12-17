@@ -127,6 +127,31 @@ namespace Gordian.App.Tests.Graphics
             Assert.False(ChargeLine(default, "gpu_uncharged_info.png"), "a Charge label without charges");
         }
 
+        /// <summary>
+        /// #1340: the first line of a job ability's own list, as retail shows it (local LSB, 2026-12-15): a dance's "TP Cost",
+        /// "Charge" over the empty Stratagems list, nothing over an ability with neither.
+        /// </summary>
+        [Theory]
+        [InlineData(11, 100, true, true)]
+        [InlineData(16, 0, true, true)]
+        [InlineData(14, -1, true, false)]
+        [InlineData(StockUiActionMenu.StratagemCommandType, -1, false, true)]
+        [InlineData(8, -1, false, false)]
+        public void RendersTheInfoWindowOfAnAbilityList(int commandType, int tpCost, bool hasRow, bool firstLine)
+        {
+            using var screen = StockUiOffscreen.TryCreate();
+            if (screen == null) return;
+            var anchor = (screen.Width - 128f, screen.Height - 100f);
+            var rows = new List<StockUiActionRow>();
+            if (hasRow) rows.Add(new(StockUiActionType.JobAbility, 184, "Drain Samba", ActionTargetFlags.Self, 46, -1, 0, null, TpCost: tpCost));
+            var menus = new StockUiMenuController { Library = screen.Library, ActionRowsProvider = (_, _, _) => rows };
+            var list = menus.OpenActionList(StockUiActionList.AbilityGroup, commandType, null)!;
+            var shot = screen.Render(r => StockUiMenuWindow.DrawActionInfo(r, screen.Library, screen.Font, list, anchor, 1, Stopwatch.GetTimestamp(), 0), $"gpu_ability_list_info_{commandType}.png");
+            int infoTop = (int)anchor.Item2 - 44;
+            Assert.True(screen.HasLightPixel(shot, (int)anchor.Item1 + 7, (int)anchor.Item1 + 60, infoTop + 30), "no Next label");
+            Assert.Equal(firstLine, screen.HasLightPixel(shot, (int)anchor.Item1 + 7, (int)anchor.Item1 + 60, infoTop + 12));
+        }
+
         [Fact]
         public void RendersPetRowAndBloodPactInfoWindow()
         {

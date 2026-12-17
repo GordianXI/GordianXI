@@ -191,9 +191,9 @@ namespace Gordian.Engine.Events
 
         private void OnEmote(EmoteEcho emote)
         {
-            // Emotes ON hides other people's emote lines (not yours); the motion still plays.
-            if (emote.ShowsText && _chat is { } chat
-                && (emote.CasterId == chat.LocalPlayerId() || !chat.HidesOthers(ChatLogChannel.Emote)))
+            // Emotes ON hides every emote line, your own and the job emotes' too; the motion still plays. The "Job-specific
+            // emote" row changes neither (retail client on local LSB, 2026-12-16, #1195).
+            if (emote.ShowsText && _chat is { } chat && !chat.HidesOthers(ChatLogChannel.Emote))
             {
                 foreach (var line in FormatEmoteRich(emote))
                 {
