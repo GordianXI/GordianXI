@@ -31,8 +31,23 @@ namespace Gordian.App
         private ViewportViewModel? _viewModel;
         private VeldridViewportControl? _viewportControl;
         private DispatcherTimer? _telemetryTimer;
-        private Point? _lastPointerPosition;
-        private bool _isRightDragging;
+        private readonly Gordian.Engine.Input.MouseCameraDrag _cameraDrag = new();
+
+        // When the window last came to the front (Environment.TickCount64): the press that did it is not a click on the world
+        // (#1375), or picking another character's window would open its command menu each time. PROVISIONAL: not compared with retail.
+        private long _activatedAt;
+        private const long ActivatingPressMs = 200;
+        private bool PressActivatedWindow => Environment.TickCount64 - _activatedAt < ActivatingPressMs;
+
+        /// <summary>Whether a held mouse button is turning the active character's camera (the left one too in Compact 2, #1375).</summary>
+        private bool IsCameraDragging => _cameraDrag.IsTurning(_viewModel?.ActiveTab?.Session?.Locomotion.LeftButtonTurnsCamera == true);
+
+        /// <summary>The pointer moved: turns the camera by its travel while a held button does that.</summary>
+        private void DragCamera(CharacterSession session, double x, double y)
+        {
+            var travel = _cameraDrag.Move(new System.Numerics.Vector2((float)x, (float)y), session.Locomotion.LeftButtonTurnsCamera);
+            if (travel != System.Numerics.Vector2.Zero) session.InputState.AddMouseDelta(travel.X, travel.Y);
+        }
         private readonly Popup? _pillPopup;
         private readonly Popup? _pipPopup;
         private readonly Popup? _freeCamPopup;
@@ -140,6 +155,7 @@ namespace Gordian.App
                 var viewport = _viewportControl;
                 Activated += (_, _) =>
                 {
+                    _activatedAt = Environment.TickCount64;
                     Audio.GameAudioService.Instance.Claim(viewport);
                     viewport.ImGuiInput.Focus(true);
                 };
@@ -449,7 +465,7 @@ namespace Gordian.App
         /// </summary>
         private void UpdateEdgeReveal(Point surfacePoint)
         {
-            if (_viewModel == null || _isRightDragging) return;
+            if (_viewModel == null || IsCameraDragging) return;
             double scale = RenderScaling;
             double edge = EdgeRevealDip * scale;
             var surface = _viewportControl?.Bounds.Size ?? default;
@@ -996,13 +1012,9 @@ namespace Gordian.App
             // An unlocked stock UI takes a left press over one of its windows as the start of a drag, and an open
             // menu takes presses over it; neither is game input.
             if (TryGetViewportPoint(e, out var point) && TryStockUiPress("avalonia", session, btn, point)) return;
-            session.InputState.SetMouseButtonDown(btn);
-
-            if (e.Properties.IsRightButtonPressed)
-            {
-                _isRightDragging = true;
-                _lastPointerPosition = e.GetPosition(this);
-            }
+            session.InputState.SetMouseButtonDown(btn, click: !PressActivatedWindow);
+            var pressedAt = e.GetPosition(this);
+            _cameraDrag.Press(btn, new System.Numerics.Vector2((float)pressedAt.X, (float)pressedAt.Y));
         }
 
         private void OnGamePointerReleased(object? sender, PointerReleasedEventArgs e)
@@ -1022,11 +1034,7 @@ namespace Gordian.App
             }
             session.InputState.SetMouseButtonUp(btn);
 
-            if (e.InitialPressMouseButton == Avalonia.Input.MouseButton.Right)
-            {
-                _isRightDragging = false;
-                _lastPointerPosition = null;
-            }
+            _cameraDrag.Release(btn);
         }
 
         private void OnGamePointerMoved(object? sender, PointerEventArgs e)
@@ -1051,14 +1059,8 @@ namespace Gordian.App
             if (session == null) return;
             if (TryGetViewportPoint(e, out var point)) StockUiMove(session, point);
             UpdateViewportCursor();
-            if (!_isRightDragging || !_lastPointerPosition.HasValue) return;
-
             var currentPos = e.GetPosition(this);
-            float dx = (float)(currentPos.X - _lastPointerPosition.Value.X);
-            float dy = (float)(currentPos.Y - _lastPointerPosition.Value.Y);
-            _lastPointerPosition = currentPos;
-
-            session.InputState.AddMouseDelta(dx, dy);
+            DragCamera(session, currentPos.X, currentPos.Y);
         }
 
         private void OnGamePointerWheelChanged(object? sender, PointerWheelEventArgs e)
@@ -1200,13 +1202,8 @@ namespace Gordian.App
 
             var btn = AvaloniaInputMapper.ToMouseButton(button);
             if (_lastRawMouse is { } point && TryStockUiPress("raw", session, btn, point)) return;
-            session.InputState.SetMouseButtonDown(btn);
-
-            if (button == Avalonia.Input.MouseButton.Right)
-            {
-                _isRightDragging = true;
-                _lastPointerPosition = null;
-            }
+            session.InputState.SetMouseButtonDown(btn, click: !PressActivatedWindow);
+            _cameraDrag.Press(btn);
         }
 
         private void OnRawMouseButtonUp(Avalonia.Input.MouseButton button)
@@ -1220,11 +1217,7 @@ namespace Gordian.App
             if (TryStockUiRelease(session, btn, _lastRawMouse ?? default)) return;
             session.InputState.SetMouseButtonUp(btn);
 
-            if (button == Avalonia.Input.MouseButton.Right)
-            {
-                _isRightDragging = false;
-                _lastPointerPosition = null;
-            }
+            _cameraDrag.Release(btn);
         }
 
         private void OnRawMouseMoved(double x, double y)
@@ -1244,16 +1237,7 @@ namespace Gordian.App
             var session = _viewModel?.ActiveTab?.Session;
             if (session == null) return;
             StockUiMove(session, new Point(x, y));
-            if (!_isRightDragging) return;
-
-            if (_lastPointerPosition.HasValue)
-            {
-                float dx = (float)(x - _lastPointerPosition.Value.X);
-                float dy = (float)(y - _lastPointerPosition.Value.Y);
-                session.InputState.AddMouseDelta(dx, dy);
-            }
-
-            _lastPointerPosition = new Point(x, y);
+            DragCamera(session, x, y);
         }
 
         private void OnTelemetryTick(object? sender, EventArgs e)

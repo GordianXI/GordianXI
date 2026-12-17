@@ -337,7 +337,10 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(new[] { "Switch Target", "Magic", "Abilities", "Trust", "Items", "Disengage", "Check" }, Labels(menus.Top!));
             menus.CloseAll();
 
-            Assert.False(menus.OpenCommandMenu(Target(StockUiTargetKind.None)));
+            // Nothing targeted: a left click over the world opens it (#1375).
+            Assert.True(menus.OpenCommandMenu(Target(StockUiTargetKind.None)));
+            Assert.Equal(new[] { "Chat", "Magic", "Abilities", "Trust", "Items" }, Labels(menus.Top!));
+            menus.CloseAll();
             menus.OpenMainMenu();
             Assert.False(menus.OpenCommandMenu(Target(StockUiTargetKind.Self))); // never over an open menu
         }

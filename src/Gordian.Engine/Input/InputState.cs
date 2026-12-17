@@ -234,13 +234,35 @@ namespace Gordian.Engine.Input
             }
         }
 
-        public void SetMouseButtonDown(MouseButton button)
+        /// <param name="button">The button that went down.</param>
+        /// <param name="click">False for a press that cannot become a click: the one that brought the window to the front (#1375).</param>
+        public void SetMouseButtonDown(MouseButton button, bool click = true)
         {
             if (button == MouseButton.None) return;
 
             lock (_lock)
             {
+                // Avalonia names every button that is down with each press: only the new ones are presses.
+                var pressed = button & ~_heldMouseButtons;
                 _heldMouseButtons |= button;
+                if (click) _mouseClicks |= pressed;
+                else _mouseClicks &= ~pressed;
+            }
+        }
+
+        private MouseButton _mouseClicks;
+
+        /// <summary>
+        /// The buttons that went down since the last call and may become clicks. Kept until taken, so a press and release
+        /// between two ticks is not lost (#1375).
+        /// </summary>
+        public MouseButton TakeMousePresses()
+        {
+            lock (_lock)
+            {
+                var pressed = _mouseClicks;
+                _mouseClicks = MouseButton.None;
+                return pressed;
             }
         }
 
@@ -301,6 +323,7 @@ namespace Gordian.Engine.Input
                 _pressedKeys.Clear();
                 _modifiers = InputModifiers.None;
                 _heldMouseButtons = MouseButton.None;
+                _mouseClicks = MouseButton.None;
                 _gamepadState = GamepadState.Disconnected;
                 _mouseDeltaX = 0;
                 _mouseDeltaY = 0;

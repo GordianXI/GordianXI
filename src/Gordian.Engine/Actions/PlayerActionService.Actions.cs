@@ -118,7 +118,7 @@ namespace Gordian.Engine.Actions
         private Task<PlayerActionResult> RunMenuActionAsync(StockUiActionRequest request)
         {
             WorldEntity? preferred = null;
-            if (request.Target is { } context && (!_world.TryGetByServerId(context.TargetServerId, out preferred) || preferred == null))
+            if (request.Target is { TargetServerId: not 0 } context && (!_world.TryGetByServerId(context.TargetServerId, out preferred) || preferred == null))
             {
                 return Task.FromResult(PlayerActionResult.Warn($"{context.TargetName} is no longer here."));
             }

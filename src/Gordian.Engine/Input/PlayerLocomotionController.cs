@@ -531,33 +531,81 @@ namespace Gordian.Engine.Input
 
         private Vector2? _mousePress;
         private Vector2 _mouseStick;
+        private float _leftHeldFor;
+        private bool _leftDown, _leftMayClick, _leftClicked;
+
+        /// <summary>Whether the left button is the player's own binding (Controls &amp; Input), which then keeps it whole.</summary>
+        private bool LeftButtonBound => _profile.TryGetAction(new InputChord(MouseButton.Left), out _);
 
         /// <summary>
-        /// The held left button as the left stick (#1285, <see cref="MouseSticks.Move"/>): from where it went down (Mouse Control
-        /// Type 1) or from the character on screen (Type 2) toward the pointer. A press the stock UI took is not held here, and
-        /// a left button the player bound to an action keeps that action. With the pointer off the viewport or hidden the last
-        /// direction holds until the button is let go.
+        /// Whether the held left button turns the camera as the right one does instead of moving the character: in Keyboard Size
+        /// Compact 2 (retail, the maintainer, 2026-12-17, #1375). Read from the current profile, so a new size counts at once.
         /// </summary>
-        private void UpdateMouseStick()
+        public bool LeftButtonTurnsCamera => _profile.KeyboardLayout?.Mode == KeyboardMode.Compact2 && !LeftButtonBound;
+
+        /// <summary>
+        /// The left button over the world. Held for <see cref="MouseSticks.HoldSeconds"/> it is the left stick (#1285,
+        /// <see cref="MouseSticks.Move"/>): from where it went down (Mouse Control Type 1) or from the character on screen (Type 2)
+        /// toward the pointer, except where it turns the camera (<see cref="LeftButtonTurnsCamera"/>). Let go sooner, without
+        /// having strayed, it is a click (<see cref="_leftClicked"/>, for this tick), in every Keyboard Size. A press the stock UI
+        /// took never gets here, and a left button the player bound to an action keeps that action. With the pointer off the
+        /// viewport or hidden the last direction holds until the button is let go.
+        /// </summary>
+        /// <param name="dt">Seconds since the last tick.</param>
+        /// <param name="worldTakesClick">Whether a click now is the world's: the press and the release both have to find it so.</param>
+        private void UpdateLeftButton(float dt, bool worldTakesClick)
         {
-            if ((_inputState.CurrentMouseButtons & MouseButton.Left) == 0 || _inputState.MovementCaptured || Pointer is not { } pointer
-                || _profile.TryGetAction(new InputChord(MouseButton.Left), out _))
+            _leftClicked = false;
+            bool pressed = (_inputState.TakeMousePresses() & MouseButton.Left) != 0;
+            bool held = (_inputState.CurrentMouseButtons & MouseButton.Left) != 0;
+            Vector2? at = Pointer is { } pointer && pointer.TryGetPosition(out float x, out float y) ? new Vector2(x, y) : null;
+            if (pressed || (held && !_leftDown))
             {
+                _leftDown = true;
+                _leftMayClick = pressed && worldTakesClick;
+                _leftHeldFor = 0f;
+                _mousePress = null;
+                _mouseStick = Vector2.Zero;
+            }
+            else if (_leftDown) _leftHeldFor += dt;
+            if (!_leftDown) return;
+
+            _mousePress ??= at;
+            if (at is { } now && _mousePress is { } press && Vector2.Distance(press, now) >= MouseSticks.MoveDeadZone) _leftMayClick = false;
+            if (_leftHeldFor >= MouseSticks.HoldSeconds || LeftButtonBound) _leftMayClick = false;
+            if (!held)
+            {
+                _leftClicked = _leftMayClick && worldTakesClick;
+                _leftDown = false;
                 _mousePress = null;
                 _mouseStick = Vector2.Zero;
                 return;
             }
-            if (!pointer.TryGetPosition(out float x, out float y)) return;
-            var at = new Vector2(x, y);
-            _mousePress ??= at;
-            _mouseStick = MouseSticks.Move(MouseCamera.CharacterReference ? pointer.CharacterPoint : _mousePress.Value, at);
+            if (_leftHeldFor < MouseSticks.HoldSeconds || _inputState.MovementCaptured || LeftButtonBound || LeftButtonTurnsCamera)
+            {
+                _mouseStick = Vector2.Zero;
+            }
+            else if (at is { } to && _mousePress is { } from)
+            {
+                _mouseStick = MouseSticks.Move(MouseCamera.CharacterReference ? Pointer!.CharacterPoint : from, to);
+            }
         }
 
-        /// <summary>The pointer at the screen's edge as the camera stick (#1285), not while the right button turns the camera.</summary>
+        /// <summary>
+        /// Whether a left click over the world opens the command menu (<see cref="PlayerActionService.OpenUntargetedCommandMenu"/>):
+        /// nothing targeted, and no menu, cursor, event, chat line or selected log that has the input.
+        /// </summary>
+        private bool WorldTakesClick(Ui.StockUiMenuController? menus, Ui.StockUiChat? chat) =>
+            _actionService is { CurrentTarget: null, SubTargeting: null } && menus is { IsOpen: false, MenusHeld: false, MogHouseLayout.Active: false }
+            && chat is null or { Input.IsOpen: false, IsSelecting: false, FullLogOpen: false }
+            && !InputBlocked && !_inputState.MovementCaptured && _camera.Mode != CameraMode.FreeCam;
+
+        /// <summary>The pointer at the screen's edge as the camera stick (#1285), not while a held mouse button turns the camera.</summary>
         private Vector2 EdgePanStick(bool firstPerson)
         {
             if (!MouseCamera.ScreenEdgePanning || _inputState.MovementCaptured || InputBlocked || _camera.Mode == CameraMode.FreeCam
                 || (_inputState.CurrentMouseButtons & MouseButton.Right) != 0
+                || (LeftButtonTurnsCamera && (_inputState.CurrentMouseButtons & MouseButton.Left) != 0)
                 || Pointer is not { Focused: true } pointer || !pointer.TryGetPosition(out float x, out float y)) return Vector2.Zero;
             return MouseSticks.EdgePan(new Vector2(x, y), pointer.Surface, firstPerson);
         }
@@ -740,6 +788,7 @@ namespace Gordian.Engine.Input
             // A keyboard key-assignment window is waiting for a key: the keyboard drives nothing until it is let go (#337).
             _inputState.SuppressKeyboardActions = menus?.IsCapturingKeyboard ?? false;
             _inputState.Update(_profile, elapsed);
+            UpdateLeftButton((float)elapsed.TotalSeconds, WorldTakesClick(menus, chat));
 
             // 1a. The macro palettes (#339): Ctrl / Alt (LT / RT) show them and their keys run macros, except while a menu,
             //     the chat line or a selected log window has the input.
@@ -839,7 +888,12 @@ namespace Gordian.Engine.Input
             if (_actionService?.IsInEvent != true) UpdateLockOnToggle();
 
             // 5. Evaluate Action Triggers (Targeting, Selection); a menu takes Confirm/Cancel and targeting keys.
-            if (!_menuOpen) UpdateActionTriggers();
+            if (!_menuOpen)
+            {
+                UpdateActionTriggers();
+                // A left click over the world with nothing targeted opens the command menu (retail, the maintainer, 2026-12-17, #1375).
+                if (_leftClicked && _actionService?.OpenUntargetedCommandMenu() == true) _actionService.Menus.RaiseSoundCue(Ui.StockUiSoundCue.TargetMenuOpen);
+            }
             else if (!subTargeting && !inEvent && menus is { OpenMenus.Count: 1 }
                 && menus.Top is { IsCommandMenu: true }) UpdateCombatShortcuts();
         }
@@ -1304,7 +1358,6 @@ namespace Gordian.Engine.Input
 
         private void UpdateLocomotion(TimeSpan elapsed)
         {
-            UpdateMouseStick();
             UpdateHealCancel();
             if (_camera.Mode == CameraMode.FreeCam && !CameraOverride.IsPosed)
             {

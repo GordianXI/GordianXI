@@ -40,10 +40,16 @@ namespace Gordian.Engine.Input
     public static class MouseSticks
     {
         /// <summary>
-        /// How far (pixels) the cursor has to be from its point of reference before the character moves, so that a click does
-        /// not. PROVISIONAL: not measured on retail.
+        /// How far (pixels) the cursor has to be from its point of reference before the character moves, and how far it may stray
+        /// from where the button went down in a click. PROVISIONAL: not measured on retail.
         /// </summary>
         public const float MoveDeadZone = 12.0f;
+
+        /// <summary>
+        /// How long (seconds) the left button is held before the character moves; let go sooner it is a click. Retail moves only
+        /// on a press and hold (the maintainer, 2026-12-17, #1375). PROVISIONAL: how long is not measured.
+        /// </summary>
+        public const float HoldSeconds = 0.25f;
 
         /// <summary>How near the edge (pixels) the pointer pans the camera. PROVISIONAL: not measured on retail.</summary>
         public const float EdgeWidth = 8.0f;
@@ -73,6 +79,46 @@ namespace Gordian.Engine.Input
             float x = pointer.X < EdgeWidth ? -EdgeTilt : pointer.X >= surface.X - EdgeWidth ? EdgeTilt : 0f;
             float y = firstPerson ? 0f : pointer.Y < EdgeWidth ? EdgeTilt : pointer.Y >= surface.Y - EdgeWidth ? -EdgeTilt : 0f;
             return new Vector2(x, y);
+        }
+    }
+
+    /// <summary>
+    /// The pointer's travel while a button that turns the camera is held: the right one, and in Keyboard Size Compact 2 the left
+    /// one too (retail, the maintainer, 2026-12-17, #1375). The viewport window feeds it from both of its mouse paths.
+    /// </summary>
+    public sealed class MouseCameraDrag
+    {
+        private MouseButton _held;
+        private Vector2? _last;
+
+        /// <summary>Whether a held button turns the camera.</summary>
+        /// <param name="leftTurnsCamera">Whether the left button does now (<see cref="PlayerLocomotionController.LeftButtonTurnsCamera"/>).</param>
+        public bool IsTurning(bool leftTurnsCamera) =>
+            (_held & MouseButton.Right) != 0 || (leftTurnsCamera && (_held & MouseButton.Left) != 0);
+
+        /// <summary>A press that went to the game, at <paramref name="at"/> when it is known.</summary>
+        public void Press(MouseButton button, Vector2? at = null)
+        {
+            button &= MouseButton.Left | MouseButton.Right;
+            if (button == MouseButton.None) return;
+            if (_held == MouseButton.None) _last = at;
+            _held |= button;
+        }
+
+        public void Release(MouseButton button)
+        {
+            _held &= ~button;
+            if (_held == MouseButton.None) _last = null;
+        }
+
+        /// <summary>The pointer moved: how far to turn the camera, zero when no held button turns it.</summary>
+        public Vector2 Move(Vector2 at, bool leftTurnsCamera)
+        {
+            if (_held == MouseButton.None) return Vector2.Zero;
+            // Followed for a left button that only moves the character too, so that a Keyboard Size change under it does not jump.
+            var travel = _last is { } last ? at - last : Vector2.Zero;
+            _last = at;
+            return IsTurning(leftTurnsCamera) ? travel : Vector2.Zero;
         }
     }
 }

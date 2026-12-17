@@ -5,7 +5,7 @@ using Gordian.Core.Resources.Ui;
 
 namespace Gordian.Engine.Ui
 {
-    /// <summary>What the command menu was opened on; decides which entries it shows.</summary>
+    /// <summary>What the command menu was opened on (None: nothing targeted, id 0, #1375); decides which entries it shows.</summary>
     public enum StockUiTargetKind
     {
         None = 0,
@@ -141,7 +141,7 @@ namespace Gordian.Engine.Ui
         /// <summary>Items: the Items window (#351), its items used on the menu's target.</summary>
         private static readonly StockUiCommandRow ItemsRow = Row(Items, StockUiMenuCommand.Items);
 
-        /// <summary>The rows the menu shows for a target; empty when that kind of target has no command menu.</summary>
+        /// <summary>The rows the menu shows for a target, or with nothing targeted.</summary>
         public static IReadOnlyList<StockUiCommandRow> Compose(in StockUiTargetContext context)
         {
             var rows = new List<StockUiCommandRow>(8);
@@ -175,6 +175,17 @@ namespace Gordian.Engine.Ui
             }
             switch (context.Kind)
             {
+                case StockUiTargetKind.None:
+                    // Nothing targeted: a left click over the world (retail, the maintainer's screenshot, 2026-12-17, #1375).
+                    // PROVISIONAL: Treasure, as the other lists have it, and Chat opening the chat modes on Confirm as mounted.
+                    rows.Add(new StockUiCommandRow(Chat, new StockUiMenuEntry(Chat.Text, Opens: ChatMenu)));
+                    rows.Add(MagicRow);
+                    rows.Add(AbilitiesRow);
+                    rows.Add(TrustRow);
+                    rows.Add(ItemsRow);
+                    if (context.HasTreasure) rows.Add(TreasureRow);
+                    break;
+
                 case StockUiTargetKind.Self:
                 case StockUiTargetKind.Player:
                     // Retail (captures 2026-09-28, 2026-10-16): yourself and another player both show

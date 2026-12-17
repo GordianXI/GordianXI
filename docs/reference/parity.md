@@ -148,8 +148,8 @@ Each source below can be listed in full, so a pass over it finds every gap, not 
 | Misc. 3: Furniture Camera Collision | done | | | | `src/Gordian.Engine/Sessions/CharacterSession.MogHouse.cs` |
 | Misc. 4: Software Keyboard | missing | Beta | #1288 | Stored only | `StockUiSettings.cs` only |
 | Misc. 4: Term Filter | missing | Beta | #1288 | Stored only | `StockUiSettings.cs` only |
-| Mouse/Cam.: Mouse Control (Type 1 / 2) | done | | | Built from retail's help lines and manual; the point each type measures from is PROVISIONAL (accepted by the maintainer in game (2026-12-16), never measured on retail) | `MouseCameraOptions.cs`; console-and-input.md; #1285 |
-| Mouse/Cam.: Screen Edge Panning | done | | | Built from retail's help line and manual; edge width and speed are PROVISIONAL (accepted by the maintainer in game (2026-12-16), never measured on retail) | `MouseCameraOptions.cs`; console-and-input.md; #1285 |
+| Mouse/Cam.: Mouse Control (Type 1 / 2) | done | | | Retail (the maintainer, 2026-12-17): the held left button moves the character in Full and Compact 1 and turns the camera in Compact 2; a click opens the command menu with no target. The hold time and the point each type measures from are PROVISIONAL | `MouseCameraOptions.cs`, `PlayerLocomotionController.cs`; console-and-input.md; #1285, #1375 |
+| Mouse/Cam.: Screen Edge Panning | done | | | Built from retail's help line and manual; edge width and speed are PROVISIONAL (passed an in-game round of GordianXI, 2026-12-16, never compared with retail) | `MouseCameraOptions.cs`; console-and-input.md; #1285 |
 | Mouse/Cam.: Camera View (Normal / Chase Cam) | done | | | Measured on retail; its slow swing when running straight back is not reproduced | `PlayerLocomotionController.cs`; console-and-input.md; #1285 |
 | Mouse/Cam.: Third- / First-Person Camera X / Y Axis | done | | | | `CameraInversion.cs`; #672, #1146 |
 | Global: Chat Language Filter | missing | Beta | #1288 | Stored only; what it hides not captured | stock-ui.md chunk 4c; `StockUiSettings.cs` |

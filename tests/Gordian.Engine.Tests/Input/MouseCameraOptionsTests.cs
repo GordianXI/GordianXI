@@ -30,6 +30,9 @@ public class MouseCameraOptionsTests
         Tick(1);
     }
 
+    /// <summary>Ticks of 16 ms past <see cref="MouseSticks.HoldSeconds"/>, after which the held left button moves the character (#1375).</summary>
+    private const int HoldTicks = (int)(MouseSticks.HoldSeconds / 0.016f) + 2;
+
     private void Tick(int count)
     {
         for (int i = 0; i < count; i++) _controller.Update(TimeSpan.FromMilliseconds(16));
@@ -59,7 +62,7 @@ public class MouseCameraOptionsTests
         _input.SetMouseButtonDown(MouseButton.Left);
         Tick(1);
         _pointer.MoveTo(200, 400);
-        Tick(10);
+        Tick(HoldTicks + 10);
         var right = WorldEntity.RightOf(0f);
         Assert.Equal(side, Math.Sign(Vector2.Dot(new Vector2(_player.Position.X, _player.Position.Z), right)));
 
@@ -69,13 +72,13 @@ public class MouseCameraOptionsTests
     }
 
     [Fact]
-    public void Click_DoesNotMove_AndADragKeepsGoingOffTheViewport()
+    public void HeldInPlace_DoesNotMove_AndADragKeepsGoingOffTheViewport()
     {
         _pointer.MoveTo(500, 400);
         _input.SetMouseButtonDown(MouseButton.Left);
         Tick(1);
         _pointer.MoveTo(505, 395);
-        Tick(5);
+        Tick(HoldTicks + 5);
         Assert.Equal(Vector3.Zero, _player.Position);
 
         _pointer.MoveTo(500, 300);

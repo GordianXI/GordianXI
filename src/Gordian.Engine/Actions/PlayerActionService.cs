@@ -1171,6 +1171,17 @@ namespace Gordian.Engine.Actions
         }
 
         /// <summary>
+        /// Opens the command menu with nothing targeted (a left click over the world, #1375): Chat, Magic, Abilities, Trust,
+        /// Items. False with a target, while engaged (the fight's own list belongs to its target) or when a menu is open or held.
+        /// </summary>
+        public bool OpenUntargetedCommandMenu()
+        {
+            if (CurrentTarget != null || Combat is { IsEngaged: true } || Menus.MenusHeld || UiVisibility.IsHidden(StockUiElement.Menus)) return false;
+            return Menus.OpenCommandMenu(new StockUiTargetContext(StockUiTargetKind.None, 0, string.Empty,
+                HasTreasure: TreasureModule?.Pool.Count > 0, Mounted: _localPlayer.IsMounted, CanDig: _localPlayer.Mount.CanDig));
+        }
+
+        /// <summary>
         /// Names of the player characters within <paramref name="radius"/> yalms, nearest first (yourself included):
         /// the chat-mode list's tell candidates.
         /// </summary>
@@ -1196,7 +1207,9 @@ namespace Gordian.Engine.Actions
         /// <summary>Runs a command menu entry on the target it was opened for (the controller's delegate).</summary>
         private async Task<PlayerActionResult> RunMenuTargetCommandAsync(StockUiMenuCommand command, StockUiTargetContext target)
         {
-            if (!_world.TryGetByServerId(target.TargetServerId, out var entity) || entity == null)
+            // With nothing targeted only Dig and Dismount come here, and those are your own.
+            uint id = target.TargetServerId != 0 ? target.TargetServerId : _localPlayer.ServerId;
+            if (!_world.TryGetByServerId(id, out var entity) || entity == null)
             {
                 return PlayerActionResult.Warn($"{target.TargetName} is no longer here.");
             }
@@ -2357,7 +2370,7 @@ namespace Gordian.Engine.Actions
         private (StockUiItemTarget? Target, string? Error) ResolveItemUseTarget(ushort validTargets, StockUiTargetContext? context)
         {
             if (validTargets == 0) return (null, "That item cannot be used.");
-            if (context is { } c)
+            if (context is { TargetServerId: not 0 } c)
             {
                 if (c.TargetServerId == _localPlayer.ServerId)
                 {
