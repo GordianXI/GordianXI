@@ -105,6 +105,7 @@ namespace Gordian.Engine.Actions
                 StockUiActionList.JobTraits => StockUiActionMenu.TraitRows(catalog, state),
                 StockUiActionList.PetCommands => StockUiActionMenu.PetCommandRows(catalog, state, target),
                 StockUiActionList.PetAbilities => StockUiActionMenu.PetAbilityRows(catalog, state, category),
+                StockUiActionList.AbilityGroup => StockUiActionMenu.AbilityGroupRows(catalog, state, category),
                 _ => Array.Empty<StockUiActionRow>(),
             };
         }

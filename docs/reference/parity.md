@@ -48,10 +48,10 @@ Each source below can be listed in full, so a pass over it finds every gap, not 
 | Magic > White, Black, Songs, Ninjutsu, Summoning, Blue, Geomancy (incl. Options Auto / Manual sort) | done | | | Auto skips the "Sort list?" prompt; a newly learned spell's place is not checked (#1343, Beta) | `StockUiActionMenu.cs` CategoryKinds, `StockUiActionOrder.cs`; #240, #1174 |
 | Magic > Trust (incl. Options Auto / Manual sort) | done | | | | `StockUiActionMenu.cs` TrustKind; #240, #476 |
 | Magic > Blue Magic > Set Spells | done | | | Set spells' stat bonuses not shown | stock-ui.md "Blue Magic Set Spells window"; #363 |
-| Magic / Abilities: AoE range guide, Magic Skills (`mgcskill`) window | missing | Beta | #1297 | Listed as not done. Ability charges (Ready, Quick Draw's shots, Stratagems) are done (#365); Quick Draw's own list is #1340 | stock-ui.md "Magic and Abilities windows" Not done |
+| Magic / Abilities: AoE range guide, Magic Skills (`mgcskill`) window | missing | Beta | #1297 | Listed as not done. Ability charges (Ready, Quick Draw's shots, Stratagems) are done (#365), and so are the abilities with a list of their own (Quick Draw, Phantom Roll, Stratagems, dances, runes; #1340) | stock-ui.md "Magic and Abilities windows" Not done |
 | Items window (use, drop, sort, item info, temporary items) | done | | | Temp items listed wrongly (#1212, Beta) | `StockUiMenuController.Items.cs`; #351, #1090 |
 | Synthesis > Crystal Synthesis / History | done | | | Retail look gaps #1255 (1.0) | `StockUiSynthesis.cs`; #330 |
-| Synthesis / Party / Gamepad greyed main-menu labels | partial | Alpha | #24 | When retail greys them is not captured | stock-ui.md config section; #24 |
+| Synthesis / Party / Gamepad greyed main-menu labels | done | Alpha | #24 | Never seen greyed in retail: no crystals, party leader / member / alliance / invited, mounted, resting, Mog House, engaged, in a battlefield; GordianXI greys none | stock-ui.md config section; #24 |
 | Abilities > Job Abil. / Weapon Skl. / Ranged Atk. / Job Traits / Pet Command | done | | | | `StockUiActionMenu.cs`, `StockUiMenuEntries.cs` abimenu; #353 |
 | Abilities > Mount | partial | Beta | #1249 | Mount list stays open; own log lines | `StockUiMenuController.Mounts.cs`; #87 |
 | Party (not in party: Seek Party, Find Member, Request, View Request, Autogroup, Languages) | done | | | LSB ignores party requests (C2S 0x11C) | stock-ui.md "Party menu entries"; #489 |
@@ -118,8 +118,10 @@ Each source below can be listed in full, so a pass over it finds every gap, not 
 | Windows (Shared): Window Type | done | | | | `StockUiMenuController.cs`, `StockUiLayout` |
 | Windows (Shared): Window Effect | done | | | | `StockUiWindowEffect.cs`; #698 |
 | Windows (Window 1 / 2): Reactive sizing, Max / Min lines, Width, Resize Time | done | | | Log a line taller #1207 (1.0) | `StockUiHud.cs`; #48 |
-| Chat Filters: Say, Shout, Yell, Emotes, Assist, Tell (note), Party, LS, LS2, Unity | done | | | Hold stored, no effect: the same as OFF for other players' lines on an idle log in retail; a busy or scrolled-back log not captured (#24) | stock-ui.md chunk 4c; #24, #1145 |
-| Chat Filters: battle, spam, lot and System Lv. rows | partial | Alpha | #1195 | Sent to server, not applied on client | stock-ui.md chunk 4c |
+| Chat Filters: Say, Shout, Yell, Emotes, Assist, Tell (note), Party, LS, LS2, Unity | done | | | Hold stored, no effect, as in retail (idle, busy and scrolled-back log, #24) | stock-ui.md chunk 4c; #24, #1145 |
+| Chat Filters: battle rows | partial | Beta | #1366 | Every battle message up to 695 sorted into its row as read on retail; pets and claims too. Messages from 696 up, and eight below, not read: they always print | stock-ui.md chunk 4c; `StockUiBattleFilter.cs` |
+| Chat Filters: lot, campaign, job emote, alter ego and System Lv. rows | partial | Beta | #1366 | Alter ego and System Lv. 1 match retail; lot and job emote do nothing in the retail client either. Campaign data and the Lv. 3 countdowns not captured, no effect; GordianXI doesn't print Lv. 2's bazaar visitor lines | stock-ui.md chunk 4c |
+| Chat Filters: "deemed spam" rows | partial | Beta | #1364 | Sent to server, hide nothing: retail's rule is unknown | stock-ui.md chunk 4c |
 | Font Colors (Chat, For Self, For Others, System, Default, R/G/B editor) | done | | | | stock-ui.md "Font Colors"; #53, #20 |
 | Log (Window 1 / 2 routing, Default) | done | | | | stock-ui.md "Log and Effects pages"; #49 |
 | Effects (18 battle-effect filters, screen shaking) | missing | Beta | #1288 | Stored only, nothing reads it | stock-ui.md "Log and Effects pages" ("Stored only"); `StockUiMenuController.cs:2243` |
@@ -146,14 +148,14 @@ Each source below can be listed in full, so a pass over it finds every gap, not 
 | Misc. 3: Furniture Camera Collision | done | | | | `src/Gordian.Engine/Sessions/CharacterSession.MogHouse.cs` |
 | Misc. 4: Software Keyboard | missing | Beta | #1288 | Stored only | `StockUiSettings.cs` only |
 | Misc. 4: Term Filter | missing | Beta | #1288 | Stored only | `StockUiSettings.cs` only |
-| Mouse/Cam.: Mouse Control (Type 1 / 2) | missing | Alpha | #1285 | Stored only; changes play | `StockUiSettings.cs` only |
-| Mouse/Cam.: Screen Edge Panning | missing | Alpha | #1285 | Stored only; changes play | `StockUiSettings.cs` only |
-| Mouse/Cam.: Camera View (Normal / Chase Cam) | missing | Alpha | #1285 | Stored only; changes play | `StockUiSettings.cs` only |
+| Mouse/Cam.: Mouse Control (Type 1 / 2) | done | | | Built from retail's help lines and manual; the point each type measures from is PROVISIONAL (accepted by the maintainer in game (2026-12-16), never measured on retail) | `MouseCameraOptions.cs`; console-and-input.md; #1285 |
+| Mouse/Cam.: Screen Edge Panning | done | | | Built from retail's help line and manual; edge width and speed are PROVISIONAL (accepted by the maintainer in game (2026-12-16), never measured on retail) | `MouseCameraOptions.cs`; console-and-input.md; #1285 |
+| Mouse/Cam.: Camera View (Normal / Chase Cam) | done | | | Measured on retail; its slow swing when running straight back is not reproduced | `PlayerLocomotionController.cs`; console-and-input.md; #1285 |
 | Mouse/Cam.: Third- / First-Person Camera X / Y Axis | done | | | | `CameraInversion.cs`; #672, #1146 |
 | Global: Chat Language Filter | missing | Beta | #1288 | Stored only; what it hides not captured | stock-ui.md chunk 4c; `StockUiSettings.cs` |
 | Global: Idle time until auto-disconnect | missing | Beta | #1288 | Stored only | `StockUiSettings.cs` only |
 | Gamepad (key assignment) | done | | | Retail starts an external program; GordianXI has its own list | stock-ui.md "Gamepad key assignment"; #21 |
-| Retail config defaults | partial | Alpha | #24 | Open: Hold on a busy log, and when Synthesis, Party and Gamepad are greyed (no crystals and party states not tried) | issue; stock-ui.md chunk 4c |
+| Retail config defaults | done | Alpha | #24 | Checked against captures (#1146) | issue; stock-ui.md chunk 4c |
 
 ## Text commands
 

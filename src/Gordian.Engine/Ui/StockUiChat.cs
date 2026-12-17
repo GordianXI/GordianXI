@@ -598,6 +598,7 @@ namespace Gordian.Engine.Ui
             // Each line in the colour retail gives it (StandardMessages.FormatLines).
             chat.SystemMessageReceived += msg =>
             {
+                if (HidesSystemMessage(msg.MessageId)) return;
                 foreach (var line in StandardMessages.FormatLines(msg, DateTime.Now)) Log.Add(line);
             };
             chat.LinkshellMessageReceived += msg =>
@@ -619,11 +620,15 @@ namespace Gordian.Engine.Ui
                 uint me = LocalPlayerId();
                 foreach (var line in CombatLogFormatter.FormatActionLines(record, resolveEntityName, entityTakesArticle: entityTakesArticle, entityIsFemale: entityIsFemale))
                 {
+                    // A reaction's line is about the target; the filter takes the action's own actor and target.
+                    bool reaction = line.Part == CombatLogLinePart.Reaction;
+                    if (HidesBattleLine(line.MessageId, reaction ? line.TargetId : line.ActorId, reaction ? line.ActorId : line.TargetId)) continue;
                     Log.Add(StockUiCombatLog.LineFor(line, me, DateTime.Now));
                 }
             };
             _battleMessage = record =>
             {
+                if (HidesBattleLine(record.MessageId, record.CasterId, record.TargetId)) return;
                 // A message may span lines (a monster check prints its level, then its defense and evasion).
                 uint me = LocalPlayerId();
                 foreach (var line in CombatLogFormatter.FormatBattleMessageLines(record, resolveEntityName, entityTakesArticle: entityTakesArticle, entityIsFemale: entityIsFemale))
@@ -674,10 +679,34 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Whether the character's Chat Filters hide another player's line on <paramref name="channel"/> (the row is ON;
-        /// <see cref="StockUiConfigPages.HidesOthers"/>). Your own lines are never hidden.
+        /// <see cref="StockUiConfigPages.HidesOthers"/>). Your own chat is never hidden; your own emote lines are, as on retail.
         /// </summary>
         public bool HidesOthers(ChatLogChannel channel) =>
             Settings() is { } settings && StockUiConfigPages.HidesOthers(channel, settings.MessageFilter1, settings.MessageFilter2);
+
+        /// <summary>Who an entity is to the player, for the Chat Filters' battle rows (<see cref="StockUiBattleFilter"/>).</summary>
+        public Func<uint, BattleFilterSide>? BattleSideOf { get; set; }
+
+        /// <summary>
+        /// Whether the Chat Filters hide a battle message between these two. Only the log line goes: the action still plays,
+        /// sounds and changes state, as those follow the packet's own events.
+        /// </summary>
+        private bool HidesBattleLine(ushort messageId, uint actorId, uint targetId)
+        {
+            if (Settings() is not { } settings) return false;
+            // A Trust speaking has its own row, whoever called it.
+            if (messageId == StockUiCombatLog.TrustPartyMessageId) return (settings.MessageFilter2 & (uint)ChatFilter2.MessagesFromAlterEgos) != 0;
+            return BattleSideOf is { } sideOf
+                && StockUiBattleFilter.Hides(messageId, sideOf(actorId), sideOf(targetId), settings.MessageFilter1, settings.MessageFilter2);
+        }
+
+        /// <summary>
+        /// Whether the System Lv. rows hide a system message (S2C 0x009): each level hides its own lines and those
+        /// of the levels under it (<see cref="StockUiConfigPages.SystemLevelHiding"/>).
+        /// </summary>
+        public bool HidesSystemMessage(ushort messageId) =>
+            StockUiConfigPages.SystemLevelHiding(messageId) is > 0 and var level
+            && Settings() is { } settings && settings.GetValue(StockUiSettingKey.SystemMessageFilterLevel) >= level;
 
         /// <summary>True for the kinds retail heads with <see cref="SystemMessageBanner"/>.</summary>
         public static bool HasSystemBanner(ChatMessageType type) => type is ChatMessageType.System1 or ChatMessageType.System2;

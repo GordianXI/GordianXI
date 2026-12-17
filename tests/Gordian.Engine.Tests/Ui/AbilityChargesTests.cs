@@ -103,7 +103,8 @@ namespace Gordian.Engine.Tests.Ui
             };
 
             var cor = StockUiActionMenu.JobAbilityRows(catalog, State(JobId.Corsair, JobId.Scholar, 195, 100), null);
-            var shot = cor.Single(r => r.Id == FireShot);
+            // The shots are in Quick Draw's own list (#1340).
+            var shot = Assert.Single(StockUiActionMenu.AbilityGroupRows(catalog, State(JobId.Corsair, JobId.Scholar, 195, 100), 9));
             Assert.Equal((0, TimeSpan.FromSeconds(40)), (shot.Charges.Charges(shot.RecastLeft(now)), shot.Charges.NextCharge(shot.RecastLeft(now))));
             Assert.True(shot.IsGreyedAt(now));
             Assert.False(cor.Single(r => r.Id == QuickDraw).Charges.HasCharges);

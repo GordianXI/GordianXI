@@ -164,6 +164,35 @@ namespace Gordian.Engine.Input
         private bool _cameraYawInputThisFrame;
 
         /// <summary>
+        /// Camera View's Chase Cam (#1285): the camera swings in behind a run by this fraction of the remaining gap per second,
+        /// at every angle, two to three times Normal's <see cref="CameraFollowRates"/>. Measured on retail (local LSB, 2026-12-15,
+        /// West Ronfaure at -120, -60, 225, keys held 4 s): W+A 67 degrees/s, A alone 143, S+A 205, against Normal's 54 for A.
+        /// </summary>
+        public const float ChaseCameraFollowRate = 1.53f;
+
+        /// <summary>
+        /// Chase Cam's swing runs out after the character stops instead of ending with the run (#1285: retail's camera went on
+        /// turning after A was let go, slowing with about the 0.4 s time constant its start has, and never past the heading;
+        /// Normal's stayed beside the character). Standing still the view stays where the player puts it, in retail too.
+        /// </summary>
+        private void CoastChaseCamera(float dt)
+        {
+            if (_cameraFollowSpeed == 0f || !MouseCamera.ChaseCam || _cameraFollowTick == _locomotionTick) return;
+            uint localId = GetOrResolveLocalServerId();
+            if (_cameraYawInputThisFrame || _camera.Mode != CameraMode.ThirdPersonOrbital || GetLockOnTarget() != null || InputBlocked
+                || localId == 0 || !_world.TryGetByServerId(localId, out var localEnt) || localEnt == null)
+            {
+                _cameraFollowSpeed = 0f;
+                return;
+            }
+            float diff = WrapDegrees(LocalHeadingDegrees(localEnt) - CameraYaw);
+            float step = Math.Clamp(_cameraFollowSpeed * dt, MathF.Min(0f, diff), MathF.Max(0f, diff));
+            _cameraFollowSpeed -= _cameraFollowSpeed * MathF.Min(1.0f, dt / CameraFollowEaseSeconds);
+            if (step == 0f || MathF.Abs(_cameraFollowSpeed) < 0.5f) _cameraFollowSpeed = 0f;
+            CameraYaw = NormalizeDegrees(CameraYaw + step);
+        }
+
+        /// <summary>
         /// <see cref="System.Diagnostics.Stopwatch.GetTimestamp"/> of the latest tick, so a renderer can interpolate the
         /// tick-driven position and camera angles by when they were actually simulated.
         /// </summary>
@@ -485,6 +514,54 @@ namespace Gordian.Engine.Input
         /// </summary>
         public CameraInversion CameraInversion { get; set; }
 
+        /// <summary>
+        /// Mouse Control, Screen Edge Panning and Camera View of this character's Mouse/Cam. rows (#1285), set by the session as
+        /// <see cref="CameraInversion"/> is; the default is each row's fresh value.
+        /// </summary>
+        public MouseCameraOptions MouseCamera { get; set; }
+
+        /// <summary>The mouse pointer over the viewport (the action service's), for moving and panning with the mouse (#1285).</summary>
+        public Ui.StockUiPointer? Pointer { get; set; }
+
+        /// <summary>
+        /// The height above the feet (yalms) Mouse Control Type 2 measures from: the middle of a character. PROVISIONAL: not
+        /// measured on retail.
+        /// </summary>
+        public const float MouseReferenceHeight = 0.9f;
+
+        private Vector2? _mousePress;
+        private Vector2 _mouseStick;
+
+        /// <summary>
+        /// The held left button as the left stick (#1285, <see cref="MouseSticks.Move"/>): from where it went down (Mouse Control
+        /// Type 1) or from the character on screen (Type 2) toward the pointer. A press the stock UI took is not held here, and
+        /// a left button the player bound to an action keeps that action. With the pointer off the viewport or hidden the last
+        /// direction holds until the button is let go.
+        /// </summary>
+        private void UpdateMouseStick()
+        {
+            if ((_inputState.CurrentMouseButtons & MouseButton.Left) == 0 || _inputState.MovementCaptured || Pointer is not { } pointer
+                || _profile.TryGetAction(new InputChord(MouseButton.Left), out _))
+            {
+                _mousePress = null;
+                _mouseStick = Vector2.Zero;
+                return;
+            }
+            if (!pointer.TryGetPosition(out float x, out float y)) return;
+            var at = new Vector2(x, y);
+            _mousePress ??= at;
+            _mouseStick = MouseSticks.Move(MouseCamera.CharacterReference ? pointer.CharacterPoint : _mousePress.Value, at);
+        }
+
+        /// <summary>The pointer at the screen's edge as the camera stick (#1285), not while the right button turns the camera.</summary>
+        private Vector2 EdgePanStick(bool firstPerson)
+        {
+            if (!MouseCamera.ScreenEdgePanning || _inputState.MovementCaptured || InputBlocked || _camera.Mode == CameraMode.FreeCam
+                || (_inputState.CurrentMouseButtons & MouseButton.Right) != 0
+                || Pointer is not { Focused: true } pointer || !pointer.TryGetPosition(out float x, out float y)) return Vector2.Zero;
+            return MouseSticks.EdgePan(new Vector2(x, y), pointer.Surface, firstPerson);
+        }
+
         public InputState InputState => _inputState;
 
         /// <summary>
@@ -595,6 +672,7 @@ namespace Gordian.Engine.Input
             _world = world ?? throw new ArgumentNullException(nameof(world));
             _localPlayer = localPlayer ?? throw new ArgumentNullException(nameof(localPlayer));
             _actionService = actionService;
+            Pointer = actionService?.UiPointer;
             // Zone-in (#588): the 0x00A heading faces the player away from the zone line (LandSandBoat sends the zone line's
             // destination rotation there); the camera goes behind it so camera-relative movement walks into the zone.
             _world.ZoneEntered += _ => _arrivalFacingPending = true;
@@ -970,6 +1048,7 @@ namespace Gordian.Engine.Input
                 var padSettings = _profile.GamepadSettings ?? new GamepadSettings();
                 var filteredRightStick = pad.IsConnected ? GamepadState.ApplyRadialDeadzone(pad.RightThumb, padSettings.RightStickDeadzone) : Vector2.Zero;
                 if (filteredRightStick == Vector2.Zero) filteredRightStick = KeyboardRightStick();
+                if (filteredRightStick == Vector2.Zero) filteredRightStick = EdgePanStick(firstPerson);
                 if (filteredRightStick != Vector2.Zero)
                 {
                     var stick = padSettings.Camera(firstPerson);
@@ -995,6 +1074,9 @@ namespace Gordian.Engine.Input
             // input yaw deltas orbit the camera the other way, as the camera controls always have.
             yawDelta = -yawDelta;
             _cameraYawInputThisFrame = yawDelta != 0;
+            float yawBeforeCoast = CameraYaw;
+            CoastChaseCamera(dt);
+            cameraChanged |= CameraYaw != yawBeforeCoast;
 
             // Mode toggling shortcuts
             if (_inputState.WasActionTriggered(InputAction.ToggleCameraMode))
@@ -1211,7 +1293,7 @@ namespace Gordian.Engine.Input
 
         private bool HasMovementInput()
         {
-            if (_inputState.AutorunActive) return true;
+            if (_inputState.AutorunActive || _mouseStick != Vector2.Zero) return true;
             foreach (var action in new[] { InputAction.MoveForward, InputAction.MoveBackward, InputAction.TurnLeft, InputAction.TurnRight, InputAction.StrafeLeft, InputAction.StrafeRight })
             {
                 if (_inputState.IsActionHeld(action)) return true;
@@ -1222,6 +1304,7 @@ namespace Gordian.Engine.Input
 
         private void UpdateLocomotion(TimeSpan elapsed)
         {
+            UpdateMouseStick();
             UpdateHealCancel();
             if (_camera.Mode == CameraMode.FreeCam && !CameraOverride.IsPosed)
             {
@@ -1398,6 +1481,9 @@ namespace Gordian.Engine.Input
             // taken while the stick itself is idle, so they move exactly as the stick does (round 5 of the 2026-11-03 test:
             // the maintainer on retail).
             if (leftStick == Vector2.Zero) leftStick = KeyboardLeftStick();
+            // Then the held left mouse button (#1285), which always runs relative to the view.
+            bool mouseMove = leftStick == Vector2.Zero && _mouseStick != Vector2.Zero;
+            if (mouseMove) leftStick = _mouseStick;
 
             // Lock-On Locomotion:
             // When locked onto a target, the character continuously faces the target directly.
@@ -1509,7 +1595,7 @@ namespace Gordian.Engine.Input
             }
 
             // Camera-Relative 3D Locomotion (Standard FFXI Type A)
-            if (leftStick != Vector2.Zero && padSettings.LocomotionMode == GamepadLocomotionMode.CameraRelative)
+            if (leftStick != Vector2.Zero && (mouseMove || padSettings.LocomotionMode == GamepadLocomotionMode.CameraRelative))
             {
                 // Angle relative to Camera Yaw: stick Up (0, 1) is 0 offset, Right (1, 0) is +90, Down is +180, Left is -90.
                 // Increasing heading turns right on screen, so camera-right is CameraYaw + 90.
@@ -2035,9 +2121,10 @@ namespace Gordian.Engine.Input
             float diff = WrapDegrees(headingDeg - CameraYaw);
 
             // The swing eases in: a follow that didn't run last tick starts from rest (#1123 review).
-            if (_cameraFollowTick != _locomotionTick - 1) _cameraFollowSpeed = 0f;
+            // Chase Cam's swing is still coasting when the character sets off again (CoastChaseCamera ends it).
+            if (_cameraFollowTick != _locomotionTick - 1 && !MouseCamera.ChaseCam) _cameraFollowSpeed = 0f;
             _cameraFollowTick = _locomotionTick;
-            float wanted = diff * CameraFollowRate(diff);
+            float wanted = diff * (MouseCamera.ChaseCam ? ChaseCameraFollowRate : CameraFollowRate(diff));
             _cameraFollowSpeed += (wanted - _cameraFollowSpeed) * MathF.Min(1.0f, dt / CameraFollowEaseSeconds);
 
             // Never past the heading, and never away from it.
