@@ -1135,6 +1135,28 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Equal((ushort)CliActionId.AttackOff, ActionIdOf(Assert.Single(_sentChunks)));
         }
 
+        /// <summary>
+        /// #1287: an NPC only S2C 0x077 shows (LandSandBoat's Tales' Beginning, hidden by AutoPartyFlag) is talked to like
+        /// any other, and is let go when the server's next list no longer names it.
+        /// </summary>
+        [Fact]
+        public async Task NpcShownByTheServersList_IsTalkedTo_AndLetGoWhenHiddenAgain()
+        {
+            var book = new WorldEntity(17809554, 0x112, EntityType.Npc) { Name = "Tales' Beginning", Hpp = 100, IsAutoTargetOnly = true, Position = new Vector3(12.0f, 5.0f, 20.0f) };
+            _world.UpsertEntity(book);
+            _world.SetShownEntities([17809554u]);
+            _actionService.SetTargetByServerId(17809554);
+
+            await _actionService.TalkToTargetAsync();
+            byte[] packet = Assert.Single(_sentChunks);
+            Assert.Equal((ushort)CliActionId.Talk, ActionIdOf(packet));
+            Assert.Equal(17809554u, System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(packet.AsSpan(4, 4)));
+
+            _world.SetShownEntities([]);
+            Assert.Null(_actionService.CurrentTarget);
+            Assert.Single(_sentChunks);
+        }
+
         /// <summary>An engaged target taking part in the running event that turns TargetOff is kept, and nothing is sent.</summary>
         [Fact]
         public void EngagedTargetInTheRunningEventTurnsTargetOff_IsKept()

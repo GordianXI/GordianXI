@@ -206,7 +206,16 @@ namespace Gordian.App.Tests.Graphics
 
             Span<float> passes = stackalloc float[GpuPassTimer.PassCount];
             Assert.False(timer.TryReadLatest(passes));
-            for (int frame = 0; frame < 4; frame++)
+            bool software = target.Device.DeviceName.Contains("Basic Render", StringComparison.OrdinalIgnoreCase);
+            // The stamps are the GPU's clock, so a pass also counts the time the GPU spends on other processes between its
+            // marks (2.1 s seen on Vulkan, #1184): no fixed ceiling holds (#1361). WaitForIdle does nothing on D3D11, so a
+            // single frame cannot be timed on the CPU either, but every stamp read back was made since this point.
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            // The timer reads results without waiting, so frames are drawn until one's are in: with other processes keeping
+            // the GPU busy that took longer than 100 unpaced frames (#1361). A software adapter (WARP, as on the CI
+            // runners) can report every frame as disjoint; it gets 100 frames, then the test has nothing to check.
+            bool read = false;
+            for (int frame = 0; !read && (software ? frame < 100 : clock.Elapsed < TimeSpan.FromSeconds(60)); frame++)
             {
                 timer.BeginFrame();
                 target.Clear();
@@ -217,22 +226,21 @@ namespace Gordian.App.Tests.Graphics
                 timer.EndFrame();
                 // The viewport presents after each frame, which flushes the queries to the GPU (they are read without flushing).
                 target.Device.SwapBuffers();
-                target.Device.WaitForIdle();
-            }
-            // Collect the finished frames. The timer reads results without waiting; a software adapter (WARP, as on
-            // the CI runners) can take more frames to report them, or report every frame as disjoint, so poll a while.
-            bool read = false;
-            for (int frame = 0; frame < 100 && !read; frame++)
-            {
-                timer.BeginFrame();
-                timer.EndFrame();
-                target.Device.SwapBuffers();
-                target.Device.WaitForIdle();
+                if (frame >= 4) System.Threading.Thread.Sleep(5);
                 read = timer.TryReadLatest(passes);
             }
-            if (!read && target.Device.DeviceName.Contains("Basic Render", StringComparison.OrdinalIgnoreCase)) return;
-            Assert.True(read, $"no pass times from '{target.Device.DeviceName}'");
-            foreach (float ms in passes) Assert.InRange(ms, 0f, 1000f);
+            double elapsedMs = clock.Elapsed.TotalMilliseconds;
+            if (!read && software) return;
+            Assert.True(read, $"no pass times from '{target.Device.DeviceName}' in {elapsedMs:0} ms");
+            float total = 0;
+            foreach (float ms in passes)
+            {
+                Assert.True(ms >= 0, $"a negative pass time: {ms} ms");
+                total += ms;
+            }
+            // 1 ms and 1 % for the two clocks' rounding and drift.
+            Assert.True(total <= elapsedMs * 1.01 + 1,
+                $"passes {string.Join(" + ", passes.ToArray())} ms add up to more than the {elapsedMs:0.###} ms since the first frame began");
         }
     }
 }

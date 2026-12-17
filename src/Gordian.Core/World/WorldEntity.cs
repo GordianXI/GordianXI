@@ -1193,6 +1193,28 @@ namespace Gordian.Core.World
 
         private bool _isHidden;
 
+        private volatile bool _isShownToPlayer;
+
+        /// <summary>
+        /// Listed in the server's last S2C 0x077: this client may see the entity although its flags hide it from everyone
+        /// (<see cref="IsHiddenByServer"/>). Set by <see cref="WorldState"/>, which keeps the list (#1287).
+        /// </summary>
+        public bool IsShownToPlayer
+        {
+            get => _isShownToPlayer;
+            internal set => _isShownToPlayer = value;
+        }
+
+        /// <summary>
+        /// Whether the server's flags hide the entity from this client: HideFlag (<see cref="IsHidden"/>) or the 0x00E
+        /// AutoPartyFlag (<see cref="IsAutoTargetOnly"/>), unless S2C 0x077 lists it (<see cref="IsShownToPlayer"/>). The
+        /// entities LandSandBoat shows this way carry AutoPartyFlag, not HideFlag (its zone data: the Tales' Beginning books,
+        /// the Raptor's Food plates and their beams all have status normal and bit 7 of packet byte 0x27); XiPackets
+        /// world/server/0x0077 says only "marked as hidden", so the list lifts both. SleepFlag and TargetOffFlag still apply:
+        /// the beams carry TargetOff and stay untargetable while shown.
+        /// </summary>
+        public bool IsHiddenByServer => (IsHidden || IsAutoTargetOnly) && !IsShownToPlayer;
+
         /// <summary>
         /// The server's SleepFlag (0x00D / 0x00E Flags1 bit 2): the entity's scheduler is suspended, so the client neither draws
         /// nor targets it (XiPackets). An event still draws its own participants, as for <see cref="IsHidden"/>.
@@ -1204,7 +1226,8 @@ namespace Gordian.Core.World
 
         /// <summary>
         /// 0x00E AutoPartyFlag (Flags2 bit 31): invisible and not targetable by normal means; only auto-targeting picks it once
-        /// it attacks the player (XiPackets). GordianXI has no auto-target, so it is simply not drawn or targeted.
+        /// it attacks the player (XiPackets). GordianXI has no auto-target, so it is simply not drawn or targeted, unless
+        /// S2C 0x077 shows it to this client (<see cref="IsHiddenByServer"/>).
         /// </summary>
         public bool IsAutoTargetOnly { get; set; }
 
@@ -1335,12 +1358,12 @@ namespace Gordian.Core.World
         public bool IsKnockedOutPlayer => Type == EntityType.Player && LocalPlayerState.IsDeathStatus(AnimationState) && Hpp == 0;
 
         /// <summary>
-        /// Whether the server's state lets the entity be targeted: not hidden, invisible, asleep (SleepFlag), TargetOff,
-        /// auto-target only, or a dead monster. Targeting also needs a spawned entity that is not a transport
+        /// Whether the server's state lets the entity be targeted: not hidden or auto-target only
+        /// (<see cref="IsHiddenByServer"/>), invisible, asleep (SleepFlag), TargetOff, or a dead monster. Targeting also needs a spawned entity that is not a transport
         /// (<c>TargetCycling</c>); a name is not needed (#747).
         /// </summary>
         public bool IsServerTargetable =>
-            !IsHidden && !IsInvisible && !IsSleeping && !IsTargetOff && !IsAutoTargetOnly && !IsDeadBattleEntity;
+            !IsHiddenByServer && !IsInvisible && !IsSleeping && !IsTargetOff && !IsDeadBattleEntity;
 
         /// <summary>
         /// Whether a message names the entity with "the": a monster or a player's pet without NamedFlag
@@ -1366,10 +1389,10 @@ namespace Gordian.Core.World
 
         /// <summary>
         /// Whether the renderer draws the entity: not while the server hides it (HideFlag), suspends it (SleepFlag) or makes
-        /// it auto-target only (0x00E AutoPartyFlag), unless it takes part in the running event (retail draws event entities
+        /// it auto-target only (0x00E AutoPartyFlag) without showing it to this client (S2C 0x077), unless it takes part in the running event (retail draws event entities
         /// by their event state, then restores the entity's own state when the event object is destroyed).
         /// </summary>
-        public bool IsDrawn => !IsEventHidden && ((!IsHidden && !IsSleeping && !IsAutoTargetOnly) || IsInEvent);
+        public bool IsDrawn => !IsEventHidden && ((!IsHiddenByServer && !IsSleeping) || IsInEvent);
 
         /// <summary>
         /// Whether another character's client draws the entity: <see cref="IsDrawn"/>, and not under the server's InvisFlag

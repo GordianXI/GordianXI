@@ -79,6 +79,24 @@ jobs:
         if: steps.changes.outputs.code == 'true'
         run: dotnet test --configuration Release --no-build --verbosity normal --results-directory "${{ github.workspace }}/TestResults" --logger "trx"
 
+      # A test host that dies (segfault, abort) fails the step above, but its .trx counts only the tests that finished, all
+      # passed, so the report below looks like a short green run (#1181). Name the crash in the job's annotations.
+      - name: Check for crashed test hosts
+        if: ${{ !cancelled() && steps.changes.outputs.code == 'true' }}
+        shell: bash
+        run: |
+          shopt -s nullglob
+          crashed=0
+          for trx in TestResults/*.trx; do
+            if grep -q 'Xunit.Sdk.TestPipelineException' "$trx" ||
+               { grep -q '<ResultSummary outcome="Failed"' "$trx" && grep -q '<Counters [^>]*failed="0"' "$trx"; }; then
+              assembly=$(grep -oiE 'Gordian\.[A-Za-z]+\.Tests\.dll' "$trx" | head -n 1 || true)
+              echo "::error title=Test host crashed::${assembly:-$trx} did not finish: its total is short, whatever the test report says."
+              crashed=1
+            fi
+          done
+          exit $crashed
+
       - name: Publish Test Report
         uses: dorny/test-reporter@v3
         if: ${{ !cancelled() && steps.changes.outputs.code == 'true' }}

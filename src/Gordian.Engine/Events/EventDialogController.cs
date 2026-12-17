@@ -1140,7 +1140,7 @@ namespace Gordian.Engine.Events
                 (look.ModelId > 0 ? $"fixed model {look.ModelId}" : $"race look 0x{look.FaceModel:X4}") +
                 $", MotStopFlag {(entity.IsMotionStopped ? "set" : "clear")}, status {entity.AnimationState}, sub {entity.AnimationSub}" +
                 $"{(entity.IsHidden ? ", hidden" : string.Empty)}.");
-            if (entity.IsHidden && entity.ServerId != (_player?.ServerId ?? 0))
+            if (entity.IsHidden && !entity.IsShownToPlayer && entity.ServerId != (_player?.ServerId ?? 0))
             {
                 entity.IsEventHidden = true;
                 _staged.Add(entity.ServerId);

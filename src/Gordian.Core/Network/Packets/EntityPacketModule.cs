@@ -50,7 +50,6 @@ namespace Gordian.Core.Network.Packets
         public event Action<WorldEntity>? EntityUpdated;
         public event Action<WorldEntity>? EntityDespawned;
         public event Action<S2C_0x076_GroupEffects>? PartyBuffsReceived;
-        public event Action<S2C_0x077_EntityVis>? EntityVisibilityReceived;
 
         public EntityPacketModule(
             WorldState world,
@@ -939,8 +938,23 @@ namespace Gordian.Core.Network.Packets
                 return;
             }
 
-            EntityVisibilityReceived?.Invoke(vis);
-            GordianLog.Debug(LogCategories.Entity, $"Received visibility range update for {vis.Count} entities (Flags: {vis.Flags}).");
+            Span<uint> shown = stackalloc uint[S2C_0x077_EntityVis.MaxCount];
+            int count = 0;
+            for (int i = 0; i < vis.Count; i++)
+            {
+                uint id = vis.GetUniqueNo(i);
+                if (id != 0) shown[count++] = id;
+            }
+            // Only a changed list is logged: LandSandBoat repeats Full Speed Ahead!'s every 3 s.
+            if (_world.SetShownEntities(shown[..count]) && GordianLog.IsEnabled(LogLevel.Info, LogCategories.Entity))
+            {
+                var names = new List<string>(count);
+                foreach (uint id in shown[..count])
+                {
+                    names.Add(_world.TryGetByServerId(id, out var entity) ? $"0x{id:X8} ({entity.Name}{(entity.IsDrawn ? "" : ", not drawn")})" : $"0x{id:X8} (not received yet)");
+                }
+                GordianLog.Info(LogCategories.Entity, $"The server shows this client {count} otherwise hidden entities (0x077): {(count == 0 ? "none" : string.Join(", ", names))}.");
+            }
         }
 
         private void HandleJobInfo(PacketHeader header, ReadOnlySpan<byte> payload)

@@ -82,6 +82,119 @@ namespace Gordian.Core.Tests.Network
 
         // ---- The send loop (a session talking to a local socket) ----
 
+        /// <summary>
+        /// A clock that only the test moves (#1363), so a test of the schedule does not depend on how busy the machine is.
+        /// The send loop is the one thing in a session that waits on it: <see cref="StepAsync"/> jumps to the end of that
+        /// wait and returns once the loop waits again, with everything the cycle sent on its way.
+        /// </summary>
+        private sealed class SteppedClock : TimeProvider
+        {
+            private readonly object _gate = new();
+            private readonly List<Timer> _pending = new();
+            private long _ticks = 1_000_000;
+
+            public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+            public override long GetTimestamp() => Interlocked.Read(ref _ticks);
+            public double Seconds => GetTimestamp() / (double)TimeSpan.TicksPerSecond;
+
+            private sealed class Timer(SteppedClock clock, TimerCallback callback, object? state) : ITimer
+            {
+                public long Due;
+                public void Fire() => callback(state);
+                public bool Change(TimeSpan dueTime, TimeSpan period)
+                {
+                    lock (clock._gate)
+                    {
+                        clock._pending.Remove(this);
+                        if (dueTime < TimeSpan.Zero) return true;
+                        Due = clock._ticks + dueTime.Ticks;
+                        clock._pending.Add(this);
+                    }
+                    return true;
+                }
+                public void Dispose() { lock (clock._gate) clock._pending.Remove(this); }
+                public ValueTask DisposeAsync() { Dispose(); return ValueTask.CompletedTask; }
+            }
+
+            public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+            {
+                var timer = new Timer(this, callback, state);
+                timer.Change(dueTime, period);
+                return timer;
+            }
+
+            /// <summary>Waits (in real time, however long the machine takes) until the loop waits on this clock.</summary>
+            public async Task WaitUntilWaitingAsync()
+            {
+                var wait = Stopwatch.StartNew();
+                while (true)
+                {
+                    lock (_gate) if (_pending.Count > 0) return;
+                    Assert.True(wait.Elapsed < TimeSpan.FromSeconds(60), "the send loop does not wait for its next cycle");
+                    await Task.Delay(1, TestContext.Current.CancellationToken);
+                }
+            }
+
+            /// <summary>Moves the clock without ending a wait (by less than is left of it).</summary>
+            public void Advance(TimeSpan by)
+            {
+                lock (_gate)
+                {
+                    Assert.All(_pending, t => Assert.True(t.Due > _ticks + by.Ticks));
+                    _ticks += by.Ticks;
+                }
+            }
+
+            public async Task StepAsync()
+            {
+                await WaitUntilWaitingAsync();
+                Timer next;
+                lock (_gate)
+                {
+                    next = _pending.MinBy(t => t.Due)!;
+                    _pending.Remove(next);
+                    _ticks = Math.Max(_ticks, next.Due);
+                }
+                next.Fire();
+                await WaitUntilWaitingAsync();
+            }
+        }
+
+        /// <summary>
+        /// Puts a session in the world on a stepped clock, zones it in (C2S 0x011) partway into a cycle and runs
+        /// <paramref name="datagrams"/> more datagrams: the seconds from the 0x011 to each, and the harness.
+        /// </summary>
+        private static async Task<double[]> DatagramsAfterTheZoneInAsync(Harness h, SteppedClock clock, int datagrams)
+        {
+            var sentAt = new Dictionary<ushort, double>(); // by datagram sequence; the clock stands still while one is sent
+            h.Session.PacketInspected += (_, e) =>
+            {
+                if (e.Direction == PacketDirection.Outbound) lock (sentAt) sentAt.TryAdd(e.SequenceId, clock.Seconds);
+            };
+            await h.StartAsync();
+            await clock.StepAsync();
+            await clock.StepAsync();
+            clock.Advance(TimeSpan.FromSeconds(0.13));
+
+            await h.Session.QueueChunkAsync(LifecycleOutboundPackets.BuildZoneTransition(), isHighPriority: true);
+            await h.Session.QueueChunkAsync(LifecycleOutboundPackets.BuildGameOk(), isHighPriority: false);
+            ushort zoneInSeq = h.SentPackets().Single(e => e.PacketId == 0x011).SequenceId;
+            for (int cycle = 0; cycle < 20; cycle++)
+            {
+                lock (sentAt) if (sentAt.Keys.Count(s => s > zoneInSeq) >= datagrams) break;
+                await clock.StepAsync();
+            }
+            lock (sentAt) return sentAt.Where(s => s.Key > zoneInSeq).OrderBy(s => s.Key).Select(s => s.Value - sentAt[zoneInSeq]).ToArray();
+        }
+
+        /// <summary>The loop asks for whole milliseconds, rounded up: each datagram is at most one late, and never early.</summary>
+        private static void AssertSchedule(double[] expected, double[] since)
+        {
+            string times = "since the 0x011: " + string.Join(", ", since.Select(g => $"{g:F4}"));
+            Assert.True(expected.Length == since.Length, times);
+            for (int i = 0; i < expected.Length; i++) Assert.True(since[i] >= expected[i] - 0.0001 && since[i] <= expected[i] + 0.0011, times);
+        }
+
         /// <summary>A session in the world whose datagrams arrive at a local socket, with their arrival times.</summary>
         private sealed class Harness : IAsyncDisposable
         {
@@ -93,9 +206,9 @@ namespace Gordian.Core.Tests.Network
             public readonly List<PacketLogEntry> Outbound = new();
             public SessionNetworkManager Session { get; }
 
-            public Harness(SendCycle cycle)
+            public Harness(SendCycle cycle, TimeProvider? clock = null)
             {
-                Session = new SessionNetworkManager("127.0.0.1", ((IPEndPoint)_server.Client.LocalEndPoint!).Port);
+                Session = new SessionNetworkManager("127.0.0.1", ((IPEndPoint)_server.Client.LocalEndPoint!).Port, timeProvider: clock);
                 Session.Profile.SendCycle = cycle;
                 Session.PacketInspected += (_, e) =>
                 {
@@ -193,63 +306,30 @@ namespace Gordian.Core.Tests.Network
 
         /// <summary>
         /// Retail's zone-in hold: after the 0x011 the datagrams come 4, 3, 2 and then 1 cycle apart (measured 1.611, 1.225,
-        /// 0.818 and 0.408 s), and nothing else leaves between cycles meanwhile.
+        /// 0.818 and 0.408 s), and nothing else leaves between cycles meanwhile. Counted from the 0x011, not from the cycle
+        /// it interrupted.
         /// </summary>
         [Fact]
         public async Task RetailCycle_HoldsTheDatagramsAfterTheZoneIn0x011()
         {
-            await using var h = new Harness(SendCycle.Retail);
-            await h.StartAsync();
-            await h.WaitForDatagramsAsync(2);
-
-            await h.Session.QueueChunkAsync(LifecycleOutboundPackets.BuildZoneTransition(), isHighPriority: true);
-            await h.Session.QueueChunkAsync(LifecycleOutboundPackets.BuildGameOk(), isHighPriority: false);
-            var sent = h.SentPackets();
-            ushort zoneInSeq = sent.Single(e => e.PacketId == 0x011).SequenceId;
-            // Each datagram's send time, by sequence (every datagram here carries at least the 0x015 or the 0x011).
-            DateTime[] times = Array.Empty<DateTime>();
-            var wait = Stopwatch.StartNew();
-            while (times.Length < 5 && wait.ElapsedMilliseconds < 8000)
-            {
-                await Task.Delay(20, TestContext.Current.CancellationToken);
-                times = h.SentPackets().Where(e => e.SequenceId >= zoneInSeq).GroupBy(e => e.SequenceId)
-                    .OrderBy(g => g.Key).Select(g => g.Min(e => e.Timestamp)).ToArray();
-            }
-            Assert.True(times.Length >= 5, $"only {times.Length} datagrams from the 0x011");
-            // Gaps of 4, 3, 2 and 1 cycles: the datagrams go 1.6, 2.8, 3.6 and 4.0 s after the 0x011. The cycle is counted
-            // from the 0x011, so a wake a loaded test runner delays never moves the later ones: never early, rarely late.
-            double[] since = times.Skip(1).Take(4).Select(t => (t - times[0]).TotalSeconds).ToArray();
-            double[] expected = { 1.6, 2.8, 3.6, 4.0 };
-            for (int i = 0; i < expected.Length; i++)
-            {
-                Assert.True(since[i] >= expected[i] - 0.02 && since[i] <= expected[i] + 0.35,
-                    "since the 0x011: " + string.Join(", ", since.Select(g => $"{g:F3}")));
-            }
+            var clock = new SteppedClock();
+            await using var h = new Harness(SendCycle.Retail, clock);
+            double[] since = await DatagramsAfterTheZoneInAsync(h, clock, datagrams: 5);
+            AssertSchedule([1.6, 2.8, 3.6, 4.0, 4.4], since);
 
             // The 0x00C went in the first datagram after the hold.
-            Assert.Equal(zoneInSeq + 1, h.SentPackets().Single(e => e.PacketId == 0x00C).SequenceId);
+            var sent = h.SentPackets();
+            Assert.Equal(sent.Single(e => e.PacketId == 0x011).SequenceId + 1, sent.Single(e => e.PacketId == 0x00C).SequenceId);
         }
 
+        /// <summary>PacketFlow's cycle runs on over the zone-in: no hold, and the 0x011 does not restart it.</summary>
         [Fact]
         public async Task PacketFlowCycle_DoesNotHoldAfterTheZoneIn()
         {
-            await using var h = new Harness(SendCycle.PacketFlow);
-            await h.StartAsync();
-            await h.WaitForDatagramsAsync(2);
-
-            await h.Session.QueueChunkAsync(LifecycleOutboundPackets.BuildZoneTransition(), isHighPriority: true);
-            ushort zoneInSeq = h.SentPackets().Single(e => e.PacketId == 0x011).SequenceId;
-            DateTime[] times = Array.Empty<DateTime>();
-            var wait = Stopwatch.StartNew();
-            while (times.Length < 3 && wait.ElapsedMilliseconds < 5000)
-            {
-                await Task.Delay(20, TestContext.Current.CancellationToken);
-                times = h.SentPackets().Where(e => e.SequenceId >= zoneInSeq).GroupBy(e => e.SequenceId)
-                    .OrderBy(g => g.Key).Select(g => g.Min(e => e.Timestamp)).ToArray();
-            }
-            Assert.True(times.Length >= 3, $"only {times.Length} datagrams from the 0x011");
-            // A hold would leave a gap of 4 cycles (1 s) after the 0x011; the next cycle comes within one (250 ms).
-            Assert.InRange((times[1] - times[0]).TotalSeconds, 0.0, 0.6);
+            var clock = new SteppedClock();
+            await using var h = new Harness(SendCycle.PacketFlow, clock);
+            double[] since = await DatagramsAfterTheZoneInAsync(h, clock, datagrams: 3);
+            AssertSchedule([0.12, 0.37, 0.62], since);
         }
 
         /// <summary>
