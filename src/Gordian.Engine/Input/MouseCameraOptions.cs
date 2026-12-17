@@ -41,13 +41,15 @@ namespace Gordian.Engine.Input
     {
         /// <summary>
         /// How far (pixels) the cursor has to be from its point of reference before the character moves, and how far it may stray
-        /// from where the button went down in a click. PROVISIONAL: not measured on retail.
+        /// from where the button went down in a click. Matches retail by feel in the maintainer's
+        /// side-by-side check, 2026-12-17 (#1375); the number was not measured.
         /// </summary>
         public const float MoveDeadZone = 12.0f;
 
         /// <summary>
         /// How long (seconds) the left button is held before the character moves; let go sooner it is a click. Retail moves only
-        /// on a press and hold (the maintainer, 2026-12-17, #1375). PROVISIONAL: how long is not measured.
+        /// on a press and hold, and this long matches it by feel in the maintainer's side-by-side check, 2026-12-17 (#1375); the number
+        /// was not measured.
         /// </summary>
         public const float HoldSeconds = 0.25f;
 

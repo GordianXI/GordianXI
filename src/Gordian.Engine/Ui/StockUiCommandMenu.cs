@@ -177,7 +177,8 @@ namespace Gordian.Engine.Ui
             {
                 case StockUiTargetKind.None:
                     // Nothing targeted: a left click over the world (retail, the maintainer's screenshot, 2026-12-17, #1375).
-                    // PROVISIONAL: Treasure, as the other lists have it, and Chat opening the chat modes on Confirm as mounted.
+                    // Chat opens the chat modes on Confirm as mounted, matching retail in the maintainer's side-by-side check,
+                    // 2026-12-17. PROVISIONAL: Treasure, as the other lists have it.
                     rows.Add(new StockUiCommandRow(Chat, new StockUiMenuEntry(Chat.Text, Opens: ChatMenu)));
                     rows.Add(MagicRow);
                     rows.Add(AbilitiesRow);
