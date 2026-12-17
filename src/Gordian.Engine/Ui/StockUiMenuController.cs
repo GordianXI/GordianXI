@@ -225,6 +225,7 @@ namespace Gordian.Engine.Ui
                 if (_selectedButtonId != value) ResetDescriptionPage(); // the item description starts on its first page
                 _selectedButtonId = value;
                 if (IsTradeWindow) NoteTradeSelection(value);
+                if (Delivery is { } delivery && !StockUiDelivery.IsPanelButton(value)) delivery.GridSelection = value;
             }
         }
 
@@ -428,6 +429,8 @@ namespace Gordian.Engine.Ui
                 if (ItemListKind == StockUiItemListKind.Crystals || IsSynthesisGrid) right = Math.Max(right, UiResourceLibrary.LayoutWidth - 16);
                 // A trade window: the inventory beside it and (with a player) the partner's offer under it (#486).
                 if (IsTradeWindow) return (f.X, f.Y, UiResourceLibrary.LayoutWidth - 16, Math.Max(bottom, StockUiTrade.PartnerY + f.Height));
+                // A delivery window: its lower window, the inventory beside both and the gil under them (#1153).
+                if (IsDeliveryWindow) return (f.X, f.Y, UiResourceLibrary.LayoutWidth - 16, StockUiJobChange.ListBottom);
                 if (ItemListKind == StockUiItemListKind.RecycleBin) right = Math.Max(right, StockUiItems.RecycleInventoryX + f.Width);
                 if (IsEquipment) return (Math.Min((int)f.X, 16), f.Y, UiResourceLibrary.LayoutWidth - 16, bottom);
                 // A set's grid while it is edited: the storage's list beside it, and the options and set list gone (image-12).
@@ -945,6 +948,7 @@ namespace Gordian.Engine.Ui
             // On a trade window or the synthesis grid the key only moves the cursor to Cancel (#756, #1156).
             if (TryMoveToCancel(m => m.IsTradeWindow, StockUiTrade.CancelButton)
                 || TryMoveToCancel(m => m.IsSynthesisGrid, StockUiSynthesis.CancelButton)) return;
+            if (TryCancelDelivery()) return;
             StockUiOpenMenu? closed;
             lock (_sync)
             {
@@ -1930,6 +1934,7 @@ namespace Gordian.Engine.Ui
                 {
                     if (Top is { } moved) OnSynthesisCursorMoved(moved);
                 }
+                OnDeliveryCursorMoved();
             }
             if (edit is { } e)
             {
@@ -2216,6 +2221,7 @@ namespace Gordian.Engine.Ui
 
             if (TryActivateKeyItems(top, button) || TryActivateEquipSets(top, button) || TryActivateMacroWindow(top, button)) return;
             if (TryActivateMarkers(top, button)) return;
+            if (TryActivateJobList(top, button) || TryActivateDelivery(top, button)) return;
             if (TryActivateQuestLog(top, button)) return;
             if (TryActivateSynthesis(top, button) || TryActivateTrade(top, button) || TryActivateItemWindow(top, button) || TryActivateSocial(top, button)) return;
 
@@ -3039,6 +3045,10 @@ namespace Gordian.Engine.Ui
             // A greyed Search entry (Friend, Linkshell, Ballista): retail buzzes (se4; #1147, local LSB 2026-12-12).
             if (top != null && top.Name.Equals(StockUiSearch.SearchMenu, StringComparison.OrdinalIgnoreCase))
                 return top.SelectedButton is { } entry && top.IsGreyed(entry.ButtonId);
+            if (top is { IsJobList: true }) return RefusesJob(top);
+            // Support Job before the character has one (retail, maintainer's check 2026-12-16, #1284).
+            if (top is { IsJobChangeMenu: true }) return top.IsGreyed(top.SelectedButtonId);
+            if (top is { IsDeliveryWindow: true }) return RefusesDelivery(top);
             return top is { IsActionList: true, IsManualSort: false } && top.SelectedActionRow is { } action
                 && RowRefusal(action, Stopwatch.GetTimestamp()) != null;
         }
@@ -3296,7 +3306,7 @@ namespace Gordian.Engine.Ui
                     edit = SliderValueAt(_sliderMenu, _sliderPlacement, _sliderButton, x);
                 }
                 over = TryHit(x, y, out var menu, out var button, out _);
-                if (_sliderMenu == null && over && button != null && ReferenceEquals(menu, Top) && !IsPageArrow(menu!, button) && !IsQuestLogArrow(menu!, button)
+                if (_sliderMenu == null && over && button != null && menu!.TakesDeliveryPointer(button.ButtonId, click: false) && ReferenceEquals(menu, Top) && !IsPageArrow(menu!, button) && !IsQuestLogArrow(menu!, button)
                     && !menu!.IsQuantity && menu.SelectedButtonId != button.ButtonId)
                 {
                     menu.SelectedButtonId = button.ButtonId;
@@ -3328,6 +3338,7 @@ namespace Gordian.Engine.Ui
             {
                 if (!TryHit(x, y, out var menu, out var button, out var placement)) return false;
                 _pressesTaken |= mouseButton;
+                if (button != null && !menu!.TakesDeliveryPointer(button.ButtonId, click: true)) button = null;
                 // A right press cancels (below, outside the lock); a left press on a window's body only stops there.
                 if (mouseButton == MouseButton.Left && button != null && menu != null)
                 {

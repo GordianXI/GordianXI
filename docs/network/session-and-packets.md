@@ -355,8 +355,8 @@ Findings. The quest/mission ports each carry 8 words of a bit table (`MissionPor
 
 | Packet | Layout | State | Used by |
 |---|---|---|---|
-| C2S 0x04D `PBX` (32) | 4 command, 5 box (1 incoming, 2 outgoing, -1 none), 6 slot (0-7), 7 item work, 8 stacks (-1 default), 12-15 result bytes (0), 16 recipient (first letter upper-cased) | | `SocialPacketModule` delivery methods; no delivery box window yet |
-| S2C 0x04B `PBX_RESULT` (20 or 88) | the same 12 bytes, then a state word, name, request id and time, item id, kind, quantity, 28 bytes of extra data in the full form | `DeliveryBoxState` (slots, counts, open mode, last answer, recipient query) | nothing yet |
+| C2S 0x04D `PBX` (32) | 4 command, 5 box (1 incoming, 2 outgoing, -1 none), 6 slot (0-7), 7 item work, 8 stacks (-1 default), 12-15 result bytes (0), 16 recipient (first letter upper-cased) | | `SocialPacketModule` delivery methods, through the Delivery Box's `DeliveryBoxCommands` ([stock-ui.md](../ui/stock-ui.md#delivery-box-1153)) |
+| S2C 0x04B `PBX_RESULT` (20 or 88) | the same 12 bytes, then a state word, name, request id and time, item id, kind, quantity, 28 bytes of extra data in the full form | `DeliveryBoxState` (slots, counts, open mode, last answer, recipient query) | the Delivery Box windows ([#1153](https://github.com/GordianXI/GordianXI/issues/1153)) |
 | C2S 0x03C / 0x03D, S2C 0x041 / 0x042 | blacklist request (zeros), edit (name at 8, mode at 24), pages of 12 x (id, name) with `Stat` bit 0 first / bit 1 last, edit answers | `BlacklistState` | S2C 0x009 filtering (`ChatPacketModule.IsBlacklisted`), `/blacklist add\|delete\|list` |
 | C2S 0x01B, S2C 0x059 | world pass steps, uses/hours/price/pass/type | `SocialState.LastFriendPass` | nothing yet |
 | C2S 0x02C, S2C 0x049 | language + 64-byte name; item id, async flag, echoed name | `SocialState.LastItemSearch` | `/itemsearch <name>` lists the containers holding the item |
@@ -365,7 +365,7 @@ Findings. The quest/mission ports each carry 8 words of a bit table (`MissionPor
 | C2S 0x0D2, S2C 0x0A0 | zone id; one member position per packet | `SocialState.SnapshotMapGroup` | the map window |
 | S2C 0x048 | linkshell concierge, header and record forms | `SocialState` (`ConciergeOwnSlot`, `GetConciergeLinkshell`) | nothing yet |
 
-Findings. The blacklist's `ID` is the character id (S2C 0x009 `UniqueNo` carries the same), so the filter matches by it. LSB's C2S 0x0C4 rejects a colour alpha other than 15. LSB answers every delivery box command, so `DeliveryBoxState` follows the answers; a finished Get / Clear / Reject comes back with an empty state, which empties the slot.
+Findings. The blacklist's `ID` is the character id (S2C 0x009 `UniqueNo` carries the same), so the filter matches by it. LSB's C2S 0x0C4 rejects a colour alpha other than 15. LSB answers every delivery box command it accepts (a refused Set gets no answer), so `DeliveryBoxState` follows the answers; a finished Get / Clear / Reject comes back with an empty state, which empties the slot.
 
 ### Search (cache) server (#119)
 

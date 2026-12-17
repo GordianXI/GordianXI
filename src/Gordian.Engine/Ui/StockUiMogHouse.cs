@@ -57,6 +57,14 @@ namespace Gordian.Engine.Ui
 
         /// <summary><c>rmlo4</c>: the mannequin's equipment (C2S 0x03B).</summary>
         Mannequin,
+
+        /// <summary><c>jobchang</c> Main Job and Support Job: the job list (C2S 0x100, #1284).</summary>
+        MainJob,
+        SupportJob,
+
+        /// <summary><c>mogpost</c> Receive and Send: the delivery box windows (C2S 0x04D, #1153).</summary>
+        ReceiveDeliveries,
+        SendDeliveries,
     }
 
     /// <summary>
@@ -109,7 +117,7 @@ namespace Gordian.Engine.Ui
 
         /// <summary>The menus that stand on the log window, as the command menu does (round 2).</summary>
         public static bool StandsOnLog(string menuName) =>
-            menuName is MoogleMenu or AwayMoogleMenu or LayoutFloorMenu or LayoutPieceMenu or ClearAllMenu or LayoutMannequinMenu;
+            menuName is MoogleMenu or AwayMoogleMenu or StockUiJobChange.Menu or StockUiJobChange.ListMenu or StockUiDelivery.Menu or LayoutFloorMenu or LayoutPieceMenu or ClearAllMenu or LayoutMannequinMenu;
 
         /// <summary>The Mannequin window (<see cref="StockUiOpenMenu.Mannequin"/>): the Check window's frame and grid, the DAT's <c>inspect</c>.</summary>
         public const string MannequinMenu = StockUiCheck.MenuName;

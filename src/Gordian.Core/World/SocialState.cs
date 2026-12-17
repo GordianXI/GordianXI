@@ -25,6 +25,19 @@ namespace Gordian.Core.World
     {
         /// <summary>The retail client disables Return for items from the Auction House, whose sender starts with "AH".</summary>
         public bool CanReturn => !Name.StartsWith("AH", StringComparison.Ordinal);
+
+        /// <summary>
+        /// The box state's last word. On gil the Auction House pays out it holds the item sold (low 16 bits) and, for a stack,
+        /// how many (the next 8; LandSandBoat <c>s2c/0x04b_pbx_result.cpp</c>); retail's "The money the buyer paid for the fire
+        /// crystal you put on auction" line reads it (local LSB, 2026-12-15, #1153: 0x00001000 = item 4096).
+        /// </summary>
+        public int StateWord { get; init; }
+
+        /// <summary>The item the Auction House sold for this gil, 0 for anything else.</summary>
+        public ushort SoldItemId => ItemId == InventoryState.GilItemId && !CanReturn ? (ushort)(StateWord & 0xFFFF) : (ushort)0;
+
+        /// <summary>How many of <see cref="SoldItemId"/> were sold, 0 or 1 for a single one.</summary>
+        public int SoldCount => (StateWord >> 16) & 0xFF;
     }
 
     /// <summary>The last answer of the delivery box (S2C 0x04B), with its raw codes.</summary>
@@ -32,6 +45,12 @@ namespace Gordian.Core.World
         int ResParam1, int ResParam2, int ResParam3)
     {
         public bool Succeeded => Result == DeliveryResultCode.Success;
+
+        /// <summary>The item the answer names, 0 for none. A finished Get, Clear or Reject still names it, with the slot's state emptied.</summary>
+        public ushort ItemId { get; init; }
+
+        /// <summary>How many of <see cref="ItemId"/> (the amount, for gil).</summary>
+        public uint Quantity { get; init; }
     }
 
     /// <summary>
@@ -49,6 +68,12 @@ namespace Gordian.Core.World
 
         /// <summary>Raised whenever an answer changed the state.</summary>
         public event Action? Changed;
+
+        /// <summary>
+        /// Raised with every answer, in the order the server sent them and after the state took it. The delivery box windows
+        /// send one command at a time and wait here for its answer.
+        /// </summary>
+        public event Action<DeliveryResponse>? Answered;
 
         /// <summary>The last answer of the server, or null.</summary>
         public DeliveryResponse? LastResponse { get; private set; }
@@ -99,10 +124,15 @@ namespace Gordian.Core.World
             var code = result.ResultCode;
             bool ok = code is DeliveryResultCode.Success or DeliveryResultCode.Interim;
 
+            DeliveryResponse response;
             lock (_lock)
             {
-                LastResponse = new DeliveryResponse(result.Command, box, result.PostWorkNo, result.ItemWorkNo, code,
-                    result.ResParam1, result.ResParam2, result.ResParam3);
+                LastResponse = response = new DeliveryResponse(result.Command, box, result.PostWorkNo, result.ItemWorkNo, code,
+                    result.ResParam1, result.ResParam2, result.ResParam3)
+                {
+                    ItemId = result.ItemId,
+                    Quantity = result.Quantity,
+                };
 
                 switch (result.Command)
                 {
@@ -112,9 +142,15 @@ namespace Gordian.Core.World
                         break;
                     case DeliveryCommand.DeliOpen when ok:
                         OpenBox = DeliveryBox.Outgoing;
+                        System.Array.Clear(_outgoing); // what it holds follows with the next COM_WORK
                         break;
                     case DeliveryCommand.PostOpen when ok:
                         OpenBox = DeliveryBox.Incoming;
+                        System.Array.Clear(_incoming);
+                        break;
+                    case DeliveryCommand.Confirm when code == DeliveryResultCode.Success && result.PostWorkNo >= 0 && result.PostWorkNo < SlotsPerBox:
+                        // A delivered item leaves the outgoing box; the answer names the slot but no box.
+                        _outgoing[result.PostWorkNo] = null;
                         break;
                     case DeliveryCommand.PostalClose when ok:
                         OpenBox = DeliveryBox.None;
@@ -133,11 +169,12 @@ namespace Gordian.Core.World
                     slots[result.PostWorkNo] = stat == DeliveryItemStat.None
                         ? null
                         : new DeliverySlot(box, result.PostWorkNo, stat, result.GetName(), result.ItemId, result.Quantity, result.Kind,
-                            result.RequestId, result.RequestTime, result.ExtData.ToArray());
+                            result.RequestId, result.RequestTime, result.ExtData.ToArray()) { StateWord = result.StateWord };
                 }
             }
 
             Changed?.Invoke();
+            Answered?.Invoke(response);
         }
 
         /// <summary>Records the name of a recipient query (the packet that answers carries no name).</summary>
