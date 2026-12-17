@@ -109,17 +109,17 @@ namespace Gordian.App.Graphics
         /// <summary>
         /// Draws the icon of <paramref name="itemIn"/>(button id) over every button of <paramref name="grid"/> drawn at
         /// <paramref name="at"/> that holds an item (0 = empty); <paramref name="drawn"/> is told of each slot drawn with its
-        /// screen place, for the window's own marks.
+        /// screen place, for the window's own marks; <paramref name="tintOf"/> tints a slot's icon.
         /// </summary>
         public static void Draw(StockUiRenderer renderer, Func<ushort, ItemRecord?>? itemLookup, UiMenuDefinition grid, StockUiPlacement at,
-            Func<int, ushort> itemIn, Action<UiMenuButton, ushort, float, float>? drawn = null)
+            Func<int, ushort> itemIn, Action<UiMenuButton, ushort, float, float>? drawn = null, Func<int, UiColor?>? tintOf = null)
         {
             float s = at.Scale;
             foreach (var button in grid.Buttons)
             {
                 ushort item = itemIn(button.ButtonId);
                 float x = at.X + button.X * s, y = at.Y + button.Y * s;
-                if (item != 0) StockUiMenuWindow.DrawItemIcon(renderer, itemLookup, item, x, y, SlotIconSize * s);
+                if (item != 0) StockUiMenuWindow.DrawItemIcon(renderer, itemLookup, item, x, y, SlotIconSize * s, tintOf?.Invoke(button.ButtonId));
                 drawn?.Invoke(button, item, x, y);
             }
         }

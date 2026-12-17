@@ -1,0 +1,17 @@
+<Project>
+  <!--
+    A crashed test host has to look like a failure (#1181). `dotnet test` returns 1 when the host dies, but its last line still
+    reads "Passed!" with the tests that finished before the crash, so a run read from its last lines looks like a short green
+    one. This is the SDK's own VSTest target (Microsoft.TestPlatform.targets) plus OnError, which prints an error after that
+    line for every failed run. This file is imported after the SDK's targets, so this definition replaces theirs.
+  -->
+  <Target Name="VSTest" DependsOnTargets="ShowInfoMessageIfProjectHasNoIsTestProjectProperty">
+    <CallTarget Targets="_VSTestConsole" Condition="'$(_MSBUILDTLENABLED)' != '1' OR '$(VsTestUseMSBuildOutput)' != 'true' OR '$(MSBUILDENSURESTDOUTFORTASKPROCESSES)' == '1'" />
+    <CallTarget Targets="_VSTestMSBuild" Condition="'$(_MSBUILDTLENABLED)' == '1' AND '$(VsTestUseMSBuildOutput)' == 'true' AND '$(MSBUILDENSURESTDOUTFORTASKPROCESSES)' != '1'" />
+    <OnError ExecuteTargets="ReportFailedTestRun" />
+  </Target>
+
+  <Target Name="ReportFailedTestRun">
+    <Error Text="$(MSBuildProjectName): THE TEST RUN FAILED. If its total above says Passed!, the test host crashed and the total is short: look for [FATAL ERROR] in the output." />
+  </Target>
+</Project>

@@ -147,7 +147,7 @@ namespace Gordian.App.Graphics
             if (menu.ItemListKind == StockUiItemListKind.Equipment) DrawDescription(renderer, library, font, logFont, menu, placement,
                 menu.EquipSetNumber > 0 ? EquipSetDescriptionX : StockUiItems.EquipDescriptionX, placement.Y + (DescriptionTop - frame.Y) * s,
                 emptyWhenNone: menu.EquipSetNumber == 0);
-            else if (menu.ItemListKind == StockUiItemListKind.Picker && menu.Parent is { IsTradeWindow: true }) DrawDescription(renderer, library, font, logFont, menu, placement,
+            else if (menu.ItemListKind == StockUiItemListKind.Picker && menu.Parent is { IsTradeWindow: true } or { IsDeliveryWindow: true }) DrawDescription(renderer, library, font, logFont, menu, placement,
                 // The trade picker's: under the trade windows beside "Current Gil", with the count prompt open too (retail, 2026-12-07, #868).
                 StockUiTrade.DescriptionX, placement.Y + (DescriptionTop - frame.Y) * s);
             else if (menu.ItemListKind is StockUiItemListKind.SynthesisMaterials or StockUiItemListKind.SynthesisHistory)

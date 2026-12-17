@@ -639,7 +639,7 @@ namespace Gordian.Engine.Actions
             if (entity.IsInEvent) return;
             // WorldEntity.IsServerTargetable's flags without InvisFlag: a party member under the Invisible spell can still be
             // targeted (for a cure), and retail keeps such a target (the maintainer's check, 2026-12-01).
-            bool untargetable = entity.IsTargetOff || entity.IsHidden || entity.IsSleeping || entity.IsAutoTargetOnly;
+            bool untargetable = entity.IsTargetOff || entity.IsHiddenByServer || entity.IsSleeping;
             bool selected = CurrentTarget?.ServerId == entity.ServerId;
             if (entity.IsDeadBattleEntity)
             {

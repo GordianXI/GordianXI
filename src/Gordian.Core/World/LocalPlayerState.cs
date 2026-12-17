@@ -234,6 +234,15 @@ namespace Gordian.Core.World
         /// <summary>Every job's level by job id (1 Warrior ... 22 Rune Fencer; index 0 unused), from S2C 0x01B; the Status window's Job Levels page reads it.</summary>
         public byte[] JobLevels { get; } = new byte[24];
 
+        /// <summary>
+        /// The jobs the character may change to, a bit per job id (S2C 0x01B <c>get_job_flag</c>; bit 0 is the support job
+        /// itself). LandSandBoat refuses a C2S 0x100 for any other (<c>c2s/0x100_myroom_job.cpp</c>).
+        /// </summary>
+        public uint UnlockedJobs { get; private set; }
+
+        /// <summary>Whether the character may change to a job (<see cref="UnlockedJobs"/>).</summary>
+        public bool IsJobUnlocked(int job) => job is > 0 and < 32 && (UnlockedJobs & (1u << job)) != 0;
+
         /// <summary>The mastery rank shown with the mentor flag (S2C 0x01B <c>mastery_rank</c>); the Status window's Profile shows it.</summary>
         public byte MasteryRank { get; private set; }
 
@@ -627,6 +636,7 @@ namespace Gordian.Core.World
                 {
                     MaxMp = jobInfo.MpMax;
                 }
+                UnlockedJobs = jobInfo.GetJobFlag;
                 MasteryRank = jobInfo.MasteryRank;
                 MentorRank = jobInfo.MentorRank;
                 JobMasteryFlags = jobInfo.JobMasteryFlags;

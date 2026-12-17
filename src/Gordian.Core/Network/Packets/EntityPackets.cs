@@ -1598,7 +1598,9 @@ namespace Gordian.Core.Network.Packets
     }
 
     /// <summary>
-    /// S2C 0x077 (GP_SERV_COMMAND_ENTITY_VIS): Entity Visibility Range Updates.
+    /// S2C 0x077 (GP_SERV_COMMAND_ENTITY_VIS): the entities hidden from everyone that this client may see, for quests and
+    /// missions that show their NPCs to one player. Each packet replaces the last list; an empty one hides them all again
+    /// (<see cref="World.WorldState.SetShownEntities"/>, #1287).
     /// The client handles only <c>Flags == 1</c>, where <c>Data[128]</c> is a list of up to 32 UniqueNo values for
     /// otherwise-hidden entities it may see; any other flag value leaves the data uninterpreted.
     /// Protocol specification referenced from LandSandBoat (https://github.com/LandSandBoat/server/blob/base/src/map/packets/s2c/0x077_entity_vis.cpp)
@@ -1608,6 +1610,9 @@ namespace Gordian.Core.Network.Packets
     {
         public const ushort PacketId = 0x077;
         public const byte UniqueNoListFlag = 1;
+
+        /// <summary>The entries <c>Data[128]</c> holds.</summary>
+        public const int MaxCount = 32;
 
         public byte Flags { get; }
 
@@ -1632,7 +1637,7 @@ namespace Gordian.Core.Network.Packets
             }
 
             Flags = payload[0];
-            Count = Flags == UniqueNoListFlag ? Math.Min(32, (payload.Length - 4) / 4) : 0;
+            Count = Flags == UniqueNoListFlag ? Math.Min(MaxCount, (payload.Length - 4) / 4) : 0;
             IsValid = true;
         }
 

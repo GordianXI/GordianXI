@@ -194,11 +194,17 @@ namespace Gordian.Core.Network.Packets
         /// <summary>Asks for slot <paramref name="slot"/> of a box (COM_WORK).</summary>
         public Task RefreshSlotAsync(DeliveryBox box, int slot) => Send(0x04D, SocialPacketBuilder.BuildPbxWork(box, slot, NextSequence()));
 
-        /// <summary>Asks for every slot of a box.</summary>
-        public async Task RefreshBoxAsync(DeliveryBox box)
-        {
-            for (int slot = 0; slot < DeliveryBoxState.SlotsPerBox; slot++) await RefreshSlotAsync(box, slot).ConfigureAwait(false);
-        }
+        /// <summary>
+        /// Asks for every slot of a box: one COM_WORK with slot -1, as retail sends (local LSB, 2026-12-15, #1153); the server
+        /// answers once per slot.
+        /// </summary>
+        public Task RefreshBoxAsync(DeliveryBox box) => RefreshSlotAsync(box, -1);
+
+        /// <summary>
+        /// Takes a delivered item out of the outgoing box (COM_CONFIRM). Retail sends one for each item a check of that box
+        /// counts; the server picks the slot.
+        /// </summary>
+        public Task ConfirmDeliveredAsync() => Send(0x04D, SocialPacketBuilder.BuildPbxConfirm(NextSequence()));
 
         /// <summary>Puts an inventory item into an outgoing slot for a recipient (COM_SET).</summary>
         public Task SetOutgoingAsync(int slot, int inventoryIndex, int count, string recipient) =>

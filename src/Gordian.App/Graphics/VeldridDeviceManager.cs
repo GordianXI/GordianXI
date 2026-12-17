@@ -16,6 +16,7 @@ namespace Gordian.App.Graphics
         private bool _disposed;
         private SharedGraphicsDevice? _shared;
         private Swapchain? _ownSwapchain;
+        private ViewportOutput? _output;
         private readonly object _privateLock = new();
 
         public GraphicsDevice? Device { get; private set; }
@@ -23,8 +24,20 @@ namespace Gordian.App.Graphics
         /// <summary>This window's swapchain: its own on the shared device, or the owned device's main swapchain.</summary>
         public Swapchain? Swapchain => _ownSwapchain ?? Device?.MainSwapchain;
 
-        /// <summary>The framebuffer of <see cref="Swapchain"/>, drawn into each frame.</summary>
-        public Framebuffer? Framebuffer => Swapchain?.Framebuffer;
+        /// <summary>
+        /// The framebuffer each frame is drawn into (call under <see cref="GpuLock"/>): <see cref="Swapchain"/>'s, or while
+        /// that has other formats than the ones the window's pipelines were built for, a target <see cref="Present"/> copies
+        /// to it (<see cref="ViewportOutput"/>, #796). Its formats stay the same for as long as the window is open.
+        /// </summary>
+        public Framebuffer? Framebuffer
+        {
+            get
+            {
+                if (Device is not { } device || Swapchain is not { } swapchain) return null;
+                _output ??= new ViewportOutput(device, swapchain.Framebuffer);
+                return _output.TargetFor(swapchain.Framebuffer);
+            }
+        }
 
         /// <summary>The shared device this window draws on, or null for an owned device.</summary>
         public SharedGraphicsDevice? SharedDevice => _shared;
@@ -124,7 +137,9 @@ namespace Gordian.App.Graphics
         /// <summary>Presents this window's swapchain (call under <see cref="GpuLock"/>).</summary>
         public void Present()
         {
-            if (Device != null && Swapchain is { } swapchain) Device.SwapBuffers(swapchain);
+            if (Device == null || Swapchain is not { } swapchain) return;
+            _output?.Resolve(swapchain.Framebuffer);
+            Device.SwapBuffers(swapchain);
         }
 
         private static GraphicsDevice CreateDeviceWithFallback(
@@ -216,7 +231,7 @@ namespace Gordian.App.Graphics
             // old extent while Avalonia's deferred positioning catches up. Requested
             // dimensions are not evidence that the actual framebuffer has that size.
             if (clampedWidth == CurrentWidth && clampedHeight == CurrentHeight
-                && Framebuffer is { } framebuffer
+                && Swapchain.Framebuffer is { } framebuffer
                 && framebuffer.Width == clampedWidth && framebuffer.Height == clampedHeight)
             {
                 return;
@@ -246,6 +261,8 @@ namespace Gordian.App.Graphics
                 lock (shared.Lock)
                 {
                     try { Device?.WaitForIdle(); } catch { /* shutting down */ }
+                    _output?.Dispose();
+                    _output = null;
                     _ownSwapchain?.Dispose();
                     _ownSwapchain = null;
                 }
@@ -264,6 +281,8 @@ namespace Gordian.App.Graphics
                 // Ignore during shutdown
             }
 
+            _output?.Dispose();
+            _output = null;
             Device?.Dispose();
             Device = null;
         }
