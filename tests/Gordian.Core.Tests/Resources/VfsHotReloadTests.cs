@@ -48,7 +48,9 @@ namespace Gordian.Core.Tests.Resources
             catch (UnauthorizedAccessException) { }
         }
 
-        private void WriteConfig(params (string Id, bool Enabled)[] packs)
+        private void WriteConfig(params (string Id, bool Enabled)[] packs) => WriteConfig(hotReload: true, packs);
+
+        private void WriteConfig(bool hotReload, params (string Id, bool Enabled)[] packs)
         {
             var entries = new System.Text.StringBuilder();
             for (int i = 0; i < packs.Length; i++)
@@ -57,7 +59,7 @@ namespace Gordian.Core.Tests.Resources
                 entries.Append($"{{ \"id\": \"{packs[i].Id}\", \"enabled\": {(packs[i].Enabled ? "true" : "false")}, \"priority\": {100 - i} }}");
             }
             File.WriteAllText(Path.Combine(_resources, VirtualFileSystem.ConfigFileName),
-                $"{{ \"version\": 1, \"enabled\": true, \"hotReload\": true, \"dats\": [ {entries} ], \"assets\": [] }}");
+                $"{{ \"version\": 1, \"enabled\": true, \"hotReload\": {(hotReload ? "true" : "false")}, \"dats\": [ {entries} ], \"assets\": [] }}");
         }
 
         private static string ReadResolved(VirtualFileSystem vfs) =>
@@ -152,6 +154,75 @@ namespace Gordian.Core.Tests.Resources
             WriteConfig(("NewPack", true));
             Assert.True(await WaitUntilAsync(() => ReadResolved(vfs) == "new pack"), "switching the pack on in vfs.json had no effect");
             Assert.Contains(vfs.ActiveDatPacks, p => p.Id == "NewPack");
+        }
+
+        // The three tests below hand the changes to the VFS themselves, with no watcher running: on Windows a real one also
+        // reports the pack folders late (after a mount lists them), and the reload for those hides an ignored vfs.json.
+
+        /// <summary>A save by the player right after the VFS's own (pack discovery) is not taken for the VFS's own (#1382).</summary>
+        [Fact]
+        public void VfsJsonSavedRightAfterOurOwnSave_TakesEffect()
+        {
+            WriteConfig(hotReload: false);
+            using var vfs = new VirtualFileSystem(_game, _resources);
+            AddPack("NewPack", "new pack");
+            int ownSaves = 0;
+            vfs.ConfigWritten = () =>
+            {
+                ownSaves++;
+                WriteConfig(hotReload: false, ("NewPack", true));
+            };
+
+            vfs.Reload(); // discovers the pack and saves vfs.json; the player's save follows at once
+            Assert.Equal(1, ownSaves);
+            Assert.Equal("base", ReadResolved(vfs));
+
+            vfs.HandleWatchedChanges([ConfigPath]);
+            Assert.Equal("new pack", ReadResolved(vfs));
+        }
+
+        /// <summary>Putting vfs.json back to exactly what the VFS saved, after an edit took effect, is a change too (#1382).</summary>
+        [Fact]
+        public void VfsJsonPutBackToOurOwnText_AfterAnEdit_TakesEffect()
+        {
+            WriteConfig(hotReload: false);
+            AddPack("NewPack", "new pack");
+            using var vfs = new VirtualFileSystem(_game, _resources); // discovers the pack, switched off, and saves
+            string own = File.ReadAllText(ConfigPath);
+            Assert.Contains("NewPack", own);
+
+            WriteConfig(hotReload: false, ("NewPack", true));
+            vfs.HandleWatchedChanges([ConfigPath]);
+            Assert.Equal("new pack", ReadResolved(vfs));
+
+            File.WriteAllText(ConfigPath, own);
+            vfs.HandleWatchedChanges([ConfigPath]);
+            Assert.Equal("base", ReadResolved(vfs));
+        }
+
+        /// <summary>The VFS's own save of vfs.json does not reload the packs a second time.</summary>
+        [Fact]
+        public void OurOwnSaveOfVfsJson_IsIgnored()
+        {
+            WriteConfig(hotReload: false);
+            AddPack("NewPack", "new pack");
+            using var vfs = new VirtualFileSystem(_game, _resources);
+            int reloads = 0;
+            vfs.OnReloaded += () => reloads++;
+
+            vfs.HandleWatchedChanges([ConfigPath]);
+            vfs.HandleWatchedChanges([ConfigPath]); // a late second event for the same save
+
+            Assert.Equal(0, reloads);
+        }
+
+        private string ConfigPath => Path.Combine(_resources, VirtualFileSystem.ConfigFileName);
+
+        private void AddPack(string id, string content)
+        {
+            string folder = Path.Combine(_dats, id, "ROM", "1");
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, "1.DAT"), content);
         }
 
         [Fact]

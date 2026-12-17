@@ -52,11 +52,12 @@ namespace Gordian.Core.Resources.Vfs
             return new VfsConfig();
         }
 
-        public void Save(string configPath) => TrySave(configPath);
-
         /// <summary>Writes <c>vfs.json</c>; false (and an error logged) when it cannot be written.</summary>
-        public bool TrySave(string configPath)
+        /// <param name="configPath">The file to write.</param>
+        /// <param name="text">The text written (empty when nothing was), so the caller need not read the file back.</param>
+        public bool TrySave(string configPath, out string text)
         {
+            text = string.Empty;
             try
             {
                 string? dir = Path.GetDirectoryName(configPath);
@@ -67,6 +68,7 @@ namespace Gordian.Core.Resources.Vfs
 
                 string json = JsonSerializer.Serialize(this, JsonOptions);
                 File.WriteAllText(configPath, json);
+                text = json;
                 return true;
             }
             catch (Exception ex)

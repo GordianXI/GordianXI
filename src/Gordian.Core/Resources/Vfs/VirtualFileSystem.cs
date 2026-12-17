@@ -159,8 +159,7 @@ namespace Gordian.Core.Resources.Vfs
             bool configUpdated = _config.SyncDiscoveredPacks(discoveredDats, discoveredAssets);
             if (configUpdated)
             {
-                _config.Save(configPath);
-                try { _ownConfigText = File.ReadAllText(configPath); } catch (IOException) { _ownConfigText = null; }
+                SaveOwnConfig(_config, configPath);
             }
 
             // 1. Mount enabled DAT overlay packs
@@ -253,15 +252,23 @@ namespace Gordian.Core.Resources.Vfs
             // replaced in or deleted from a mounted pack (each pack indexes its files when mounted, so a cache clear alone
             // missed added files and kept resolving deleted ones), or vfs.json edited. Reload raises OnReloaded, and the
             // resource manager drops every cache built from the DATs.
-            _hotReloadWatcher.OnChanged += paths =>
+            _hotReloadWatcher.OnChanged += HandleWatchedChanges;
+        }
+
+        /// <summary>Re-mounts the packs for a settled burst of changes, unless it is only this VFS's own save of vfs.json.</summary>
+        internal void HandleWatchedChanges(IReadOnlyList<string> paths)
+        {
+            lock (_lock)
             {
                 if (IsOwnConfigWrite(paths))
                 {
                     return;
                 }
-                GordianLog.Info(LogCategories.Vfs, $"Hot-reload triggered by {paths.Count} change(s): re-mounting packs.");
-                Reload();
-            };
+                // Something else changed, so a later vfs.json with our old text in it is an edit put back, not our save.
+                _ownConfigText = null;
+            }
+            GordianLog.Info(LogCategories.Vfs, $"Hot-reload triggered by {paths.Count} change(s): re-mounting packs.");
+            Reload();
         }
 
         public const string ConfigFileName = "vfs.json";
@@ -382,12 +389,10 @@ namespace Gordian.Core.Resources.Vfs
                 config.SyncDiscoveredPacks(DiscoverPacks(Path.Combine(_resourcesDirectory, "dats")),
                                            DiscoverPacks(Path.Combine(_resourcesDirectory, "assets")));
                 config.ApplySettings(settings);
-                if (!config.TrySave(configPath))
+                if (!SaveOwnConfig(config, configPath))
                 {
                     return false;
                 }
-                // Our own write: the watcher must not reload a second time for it.
-                try { _ownConfigText = File.ReadAllText(configPath); } catch (IOException) { _ownConfigText = null; }
 
                 if (!config.HotReload)
                 {
@@ -428,11 +433,28 @@ namespace Gordian.Core.Resources.Vfs
         }
 
         /// <summary>
-        /// The text of vfs.json as this VFS last saved it (null when it has not saved it). Compared by content, not by
+        /// The text of vfs.json as this VFS last saved it (null when it has not saved it, or another change has been
+        /// handled since). It is the text that was written, never read back from the file: a save by the player between
+        /// the write and the read would be taken for our own and ignored (#1382). Compared by content, not by
         /// the last-write time: a save by the player within the same file-system clock tick as ours has the same
         /// time stamp, and was taken for our own.
         /// </summary>
         private string? _ownConfigText;
+
+        /// <summary>
+        /// Writes vfs.json and remembers its text, so the watcher does not reload a second time for our own save. False
+        /// when the file could not be written. Called under <see cref="_lock"/>.
+        /// </summary>
+        private bool SaveOwnConfig(VfsConfig config, string configPath)
+        {
+            bool saved = config.TrySave(configPath, out string text);
+            _ownConfigText = saved ? text : null;
+            if (saved) ConfigWritten?.Invoke();
+            return saved;
+        }
+
+        /// <summary>Test hook: runs right after this VFS wrote vfs.json, where another program's save can land (#1382).</summary>
+        internal Action? ConfigWritten { get; set; }
 
         /// <summary>True when the only change is vfs.json and it still holds exactly what this VFS wrote itself.</summary>
         private bool IsOwnConfigWrite(IReadOnlyList<string> paths)
