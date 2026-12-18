@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="510" viewBox="0 0 760 510" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" role="img" aria-label="Six characters on one PC: GordianXI uses 2.1 GB of memory against Windower 5.0 GB, 0.5 CPU cores against 4.1, 0.36 GB of graphics memory against 0.96 GB, 29% graphics card load against 50%, and changes zone in 3.1 s against 15 s.">
+<text x="24" y="38" font-size="20" font-weight="600" fill="#1f2328">Six characters on one PC</text>
+<text x="24" y="62" font-size="13" fill="#59636e">Standing in Port Jeuno on retail. Shorter bars are better.</text>
+<rect x="270" y="72" width="12" height="12" rx="2" fill="#f47230"/><text x="288" y="82" font-size="13" fill="#1f2328">Windower (6 clients)</text>
+<rect x="440" y="72" width="12" height="12" rx="2" fill="#257de0"/><text x="458" y="82" font-size="13" fill="#1f2328">GordianXI (1 client)</text>
+<line x1="24" x2="736" y1="100" y2="100" stroke="#d1d9e0"/>
+<text x="24" y="124" font-size="15" font-weight="600" fill="#1f2328">Memory (RAM)</text>
+<text x="24" y="144" font-size="12" fill="#59636e">what the clients hold in memory</text>
+<rect x="270" y="112" width="360.0" height="18" rx="4" fill="#f47230"/>
+<text x="638.0" y="126" font-size="13" fill="#1f2328">5.0 GB</text>
+<rect x="270" y="136" width="151.2" height="18" rx="4" fill="#257de0"/>
+<text x="429.2" y="150" font-size="13" fill="#1f2328">2.1 GB</text>
+<line x1="24" x2="736" y1="174" y2="174" stroke="#d1d9e0"/>
+<text x="24" y="198" font-size="15" font-weight="600" fill="#1f2328">Processor</text>
+<text x="24" y="218" font-size="12" fill="#59636e">CPU cores kept busy</text>
+<rect x="270" y="186" width="360.0" height="18" rx="4" fill="#f47230"/>
+<text x="638.0" y="200" font-size="13" fill="#1f2328">4.1 cores</text>
+<rect x="270" y="210" width="43.9" height="18" rx="4" fill="#257de0"/>
+<text x="321.9" y="224" font-size="13" fill="#1f2328">0.5 cores</text>
+<line x1="24" x2="736" y1="248" y2="248" stroke="#d1d9e0"/>
+<text x="24" y="272" font-size="15" font-weight="600" fill="#1f2328">Graphics memory</text>
+<text x="24" y="292" font-size="12" fill="#59636e">video memory on the graphics card</text>
+<rect x="270" y="260" width="360.0" height="18" rx="4" fill="#f47230"/>
+<text x="638.0" y="274" font-size="13" fill="#1f2328">0.96 GB</text>
+<rect x="270" y="284" width="135.0" height="18" rx="4" fill="#257de0"/>
+<text x="413.0" y="298" font-size="13" fill="#1f2328">0.36 GB</text>
+<line x1="24" x2="736" y1="322" y2="322" stroke="#d1d9e0"/>
+<text x="24" y="346" font-size="15" font-weight="600" fill="#1f2328">Graphics card load</text>
+<text x="24" y="366" font-size="12" fill="#59636e">how busy the graphics card is</text>
+<rect x="270" y="334" width="360.0" height="18" rx="4" fill="#f47230"/>
+<text x="638.0" y="348" font-size="13" fill="#1f2328">50%</text>
+<rect x="270" y="358" width="208.8" height="18" rx="4" fill="#257de0"/>
+<text x="486.8" y="372" font-size="13" fill="#1f2328">29%</text>
+<line x1="24" x2="736" y1="396" y2="396" stroke="#d1d9e0"/>
+<text x="24" y="420" font-size="15" font-weight="600" fill="#1f2328">Zone change</text>
+<text x="24" y="440" font-size="12" fill="#59636e">Lower Jeuno to Port Jeuno</text>
+<rect x="270" y="408" width="360.0" height="18" rx="4" fill="#f47230"/>
+<text x="638.0" y="422" font-size="13" fill="#1f2328">15.0 s</text>
+<rect x="270" y="432" width="74.4" height="18" rx="4" fill="#257de0"/>
+<text x="352.4" y="446" font-size="13" fill="#1f2328">3.1 s</text>
+<text x="24" y="480" font-size="11" fill="#59636e">Intel i5-12600K, RTX 3070 Ti, 64 GB. GordianXI drew one 1440p view at 144 FPS; Windower drew six windows (one 1440p, five 1080p) at 60 FPS.</text>
+<text x="24" y="496" font-size="11" fill="#59636e">Memory is private bytes. Development build, December 2026. Full method and caveats: issue #394.</text>
+</svg>

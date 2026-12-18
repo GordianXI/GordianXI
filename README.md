@@ -73,6 +73,24 @@ Every scene below is rendered by GordianXI itself from the retail `.dat` files o
 
 ---
 
+## 📈 Six Characters on One PC
+
+How GordianXI compares with six Windower clients, measured on retail with six characters standing in Port Jeuno.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/performance-six-characters-dark.svg">
+  <img alt="Six characters on one PC: GordianXI uses 2.1 GB of memory against Windower's 5.0 GB, 0.5 CPU cores against 4.1, 0.36 GB of graphics memory against 0.96 GB, 29% graphics card load against 50%, and changes zone in 3.1 s against 15 s." src="docs/images/performance-six-characters-light.svg">
+</picture>
+
+- **Memory:** six characters in GordianXI use about as much memory as two and a half Windower clients (2.1 GB against 5.0 GB).
+- **Processor:** about an eighth of the work, half a CPU core instead of four.
+- **Graphics card:** about 40% less load and a third of the video memory, while drawing more than twice the frames.
+- **Zone changes:** about 3 seconds instead of 6 to 15.
+
+<sub>Development build, December 2026; Intel i5-12600K, RTX 3070 Ti, 64 GB. GordianXI drew one 1440p view at 144 FPS; Windower drew six windows (one 1440p, five 1080p) at 60 FPS. Method, running and uncapped figures, and caveats: [#394](https://github.com/GordianXI/GordianXI/issues/394).</sub>
+
+---
+
 ## 🏗️ Repository Architecture
 
 GordianXI is organized as a monorepo of five layered .NET 10 assemblies. Each layer references only the ones below it, and tests enforce the boundaries (see [docs/architecture.md](docs/architecture.md)):
