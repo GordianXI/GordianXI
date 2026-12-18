@@ -1,4 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="760" height="510" viewBox="0 0 760 510" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" role="img" aria-label="Six characters on one PC: GordianXI uses 2.1 GB of memory against Windower 5.0 GB, 0.5 CPU cores against 4.1, 0.36 GB of graphics memory against 0.96 GB, 29% graphics card load against 50%, and changes zone in 3.1 s against 15 s.">
+<rect width="760" height="510" rx="8" fill="#ffffff"/>
 <text x="24" y="38" font-size="20" font-weight="600" fill="#1f2328">Six characters on one PC</text>
 <text x="24" y="62" font-size="13" fill="#59636e">Standing in Port Jeuno on retail. Shorter bars are better.</text>
 <rect x="270" y="72" width="12" height="12" rx="2" fill="#f47230"/><text x="288" y="82" font-size="13" fill="#1f2328">Windower (6 clients)</text>
