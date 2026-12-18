@@ -25,8 +25,8 @@ Each release is a GitHub milestone; what belongs in each, and the activity check
 
 | Release | Done when | Phases |
 |---|---|---|
-| **Alpha (MVP)** | A player on a LandSandBoat server can use GordianXI as their everyday client for the core game loop without going back to the retail client: no crashes, lost state or core activity that cannot be done. | 1-5 |
-| **Beta** | Every retail feature exists (no `missing` row left in the parity inventory), nothing left that plays wrong, and the reasons to switch are in: addons, multi-boxing you can play (send commands to your other characters, follow), and installers with updates. | 6, 8 (essentials), 9 |
+| **Alpha (MVP, v0.1.0)** | A player on a LandSandBoat server can use GordianXI as their everyday client for the core game loop without going back to the retail client: no crashes, lost state or core activity that cannot be done. Released with downloads for Windows, Linux and macOS (#1404). | 1-5 |
+| **Beta (v0.2.0)** | Every retail feature exists (no `missing` row left in the parity inventory), nothing left that plays wrong, and the reasons to switch are in: addons, multi-boxing you can play (send commands to your other characters, follow), and installers with updates. | 6, 8 (essentials), 9 |
 | **1.0** | Full retail parity: what is left of the look, sound and timing differences is closed or accepted, and the automation engine is in. | 7, 8 (rest) |
 | **Enhancements beyond retail** | No release gate: opt-in improvements over retail (upscaling, HD assets, presets), and Phase 10. | 10 |
 
@@ -71,5 +71,5 @@ Design intent for each is in [docs/design/post-mvp.md](docs/design/post-mvp.md);
 - **Phase 6 (Beta):** Sandboxed Lua addon runtime, 3-tier addon action API, capability security, package manager.
 - **Phase 7 (1.0):** Gambit automation engine, multi-box swarm coordination, `FeatureRestrictions` kill-switch compliance.
 - **Phase 8 (essentials in Beta, the rest in 1.0):** Multi-instance desktop shell, input broadcasting, background throttling. Logging in several characters and switching between them is done; Beta adds sending commands to the other characters (a `send` / `sendall`) and following a character.
-- **Phase 9 (Beta):** Self-updating client and cross-platform CI packaging, release signing.
+- **Phase 9 (Beta):** Self-updating client, installers, release signing. Plain downloads for every platform come with Alpha (#1404).
 - **Phase 10:** GordianXI MCP server and AI assistant tooling.

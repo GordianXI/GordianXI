@@ -8,20 +8,30 @@ Every open issue has exactly one of these milestones. An issue with no milestone
 
 | Milestone | Done when | Takes |
 |---|---|---|
-| **Alpha (MVP)** | The [Alpha checklist](#alpha-checklist) holds on a LandSandBoat server: a player can use GordianXI as their everyday client for the core game loop without going back to the retail client. | `impact:blocker` issues, and `impact:missing` / `impact:wrong` issues that stop a checklist activity. Flaky tests and anything else that slows every PR. |
-| **Beta** | Every retail feature exists (no `missing` row in the parity inventory), nothing plays wrong, and the reasons to switch are in. | The other `impact:missing` and `impact:wrong` issues; `impact:cosmetic` issues seen in everyday play (every warp, every sword swing). Phase 6 (addons), the Phase 8 essentials, Phase 9 (installers, updates, signing, packaging on every platform). |
+| **Alpha (MVP)** | The [Alpha checklist](#alpha-checklist) holds on a LandSandBoat server: a player can use GordianXI as their everyday client for the core game loop without going back to the retail client. | `impact:blocker` issues, and `impact:missing` / `impact:wrong` issues that stop a checklist activity. Flaky tests and anything else that slows every PR. The release itself: downloads for Windows, Linux and macOS (#1404). |
+| **Beta** | Every retail feature exists (no `missing` row in the parity inventory), nothing plays wrong, and the reasons to switch are in. | The other `impact:missing` and `impact:wrong` issues; `impact:cosmetic` issues seen in everyday play (every warp, every sword swing). Phase 6 (addons), the Phase 8 essentials, Phase 9 (installers, updates, signing). |
 | **1.0** | Full retail parity, and the automation engine. | The other `impact:cosmetic` issues: looks, sounds and timing only a side-by-side shows. Phase 7 (automation, with the `FeatureRestrictions` kill switch), the rest of Phase 8. |
 | **Enhancements beyond retail** | No release gate. | Opt-in improvements over retail: upscaling and anti-aliasing, HD assets, graphics presets, custom fonts, developer tools; Phase 10. Never a change to the default look (see "legacy parity first" in [AGENTS.md](../AGENTS.md)). |
 
+### Version numbers
+
+| Release | Version | Fixes |
+|---|---|---|
+| **Alpha** | v0.1.0 | v0.1.x |
+| **Beta** | v0.2.0 | v0.2.x |
+| **1.0** | v1.0.0, the official release | v1.0.x |
+
+Release Drafter proposes the next patch version unless a merged PR since the last release carries the `release: minor` label, so put that label on one PR that ships in Alpha, and again in Beta.
+
 ### Alpha checklist
 
-Each line is an activity a player does in an ordinary week. Alpha is reached when each works start to finish on LandSandBoat, over a session of several hours, with no crash, desync or lost state. How it looks next to retail does not count here.
+Each line is an activity a player does in an ordinary week. Alpha is reached when each works start to finish on LandSandBoat, over a session of several hours, with no crash, desync or lost state. How it looks next to retail does not count here. The full run before the release is tracked in #1405.
 
 - **Start:** log in (LandSandBoat and retail), create, select and delete a character, zone in.
 - **Getting around:** movement, camera and collision, zone lines, home points and survival guides, ships, airships and chocobos, elevators and doors.
 - **Fighting:** targeting and the sub-target, melee, ranged attacks, magic, job abilities, weapon skills, pets and Trusts, status effects, being KO'd, raised or sent home.
 - **Grouping:** party and alliance (invite, join, leave, level sync), the treasure pool and lots, the experience and loot that come from it.
-- **Talking:** every chat mode, tells, linkshells, chat filters (battle and spam included), auto-translate in chat, macros.
+- **Talking:** every chat mode, tells, linkshells, chat filters (battle included), auto-translate in chat, macros.
 - **Items:** inventory and every bag, equipment and equipment sets, using items, trading, NPC shops, the Auction House, the Delivery Box, Mog House storage.
 - **Story:** NPC dialog, quests and missions, events and cutscenes that play to the end, key items.
 - **Crafting:** synthesis.
