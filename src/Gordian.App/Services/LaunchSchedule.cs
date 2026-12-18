@@ -17,7 +17,7 @@ namespace Gordian.App.Services
     public static class LaunchSchedule
     {
         /// <summary>How long after one account's logins start the next account's start.</summary>
-        public static readonly TimeSpan DefaultOffset = TimeSpan.FromSeconds(2);
+        public static readonly TimeSpan DefaultOffset = TimeSpan.FromMilliseconds(500);
 
         /// <summary>
         /// The launches grouped by account, each group in launch order and the groups in the order their first launch
