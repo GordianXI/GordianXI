@@ -291,9 +291,8 @@ namespace Gordian.App.Services
         }
 
         /// <summary>
-        /// The player accepted the licence page on one character select screen: the others open accept it too (#1385).
-        /// Retail drops a session left on the licence page after a short while, far sooner than one on the title menu
-        /// (maintainer, 2026-12-18), so the screens waiting behind it skip the page rather than wait on it.
+        /// The player accepted the licence page on one character select screen: the others open accept it too (#1385), so
+        /// one Accept covers a launch. Accept sends nothing to the server (GordianXI logs in to the lobby before the page).
         /// </summary>
         private void AcceptWaitingLicences(Gordian.Engine.Ui.Lobby.LobbyController accepted)
         {
