@@ -623,7 +623,7 @@ namespace Gordian.App.ViewModels
 
             if (!loadProfilesLater) LoadProfiles();
             LsbAccounts = new LsbAccountsViewModel(
-                new LsbLoginClient { ConfirmServerCertificate = ConfirmServerCertificateAsync },
+                new LsbLoginClient { ConfirmServerCertificate = CertificatePrompt.ConfirmAsync },
                 () => Profiles.Select(p => p.Profile),
                 OpenPrefilledProfile,
                 SaveChangedProfile);
@@ -1980,11 +1980,8 @@ namespace Gordian.App.ViewModels
 
         private void LaunchProfiles(List<AccountProfile> targetsToLaunch)
         {
-            // Separate LandSandBoat profiles (LsbLoginClient) from retail profiles (direct retail login)
-            var directLsbProfiles = new List<AccountProfile>();
-            var directRetailProfiles = new List<AccountProfile>();
-            var lsbHolds = new List<AppResourceManager.LaunchHold>();
-            var retailHolds = new List<AppResourceManager.LaunchHold>();
+            var launches = new List<AccountProfile>();
+            var holds = new List<AppResourceManager.LaunchHold>();
             var problems = new List<string>();
 
             foreach (var p in targetsToLaunch)
@@ -2001,16 +1998,8 @@ namespace Gordian.App.ViewModels
                     continue;
                 }
 
-                if (p.EffectiveServerType == ProfileServerType.LandSandBoat)
-                {
-                    directLsbProfiles.Add(p);
-                    if (hold != null) lsbHolds.Add(hold);
-                }
-                else
-                {
-                    directRetailProfiles.Add(p);
-                    if (hold != null) retailHolds.Add(hold);
-                }
+                launches.Add(p);
+                if (hold != null) holds.Add(hold);
             }
 
             if (problems.Count > 0)
@@ -2019,158 +2008,138 @@ namespace Gordian.App.ViewModels
                 StatusMessage = string.Join(Environment.NewLine, problems);
             }
 
-            // 1. Launch LandSandBoat private server profiles natively via LsbLoginClient
-            if (directLsbProfiles.Count > 0)
+            if (launches.Count == 0)
             {
-                _ = Task.Run(async () =>
+                ReleaseLaunchHolds(holds);
+                return;
+            }
+
+            // Different accounts log in at the same time, a short offset apart; one account's profiles one after another,
+            // so GetLaunchSkipReason sees the first in game before the next one starts (#1385).
+            var groups = LaunchSchedule.ByAccount(launches, p => p.Username);
+            _ = Task.Run(async () =>
+            {
+                try
                 {
-                    var client = new LsbLoginClient { ConfirmServerCertificate = ConfirmServerCertificateAsync };
-                    client.PacketInspected += (s, entry) =>
-                    {
-                        Inspector.OnPacketInspected(s, entry);
-                    };
-                    client.StatusChanged += (s, msg) =>
-                    {
-                        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-                        {
-                            StatusMessage = msg;
-                        });
-                    };
-                    try
-                    {
-                        foreach (var profile in directLsbProfiles)
-                        {
-                            string? skipReason = GetLaunchSkipReason(profile);
-                            if (skipReason != null)
-                            {
-                                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-                                {
-                                    StatusMessage = skipReason;
-                                });
-                                continue;
-                            }
+                    await LaunchSchedule.RunAsync<AccountProfile>(groups, LaunchSchedule.DefaultOffset, LaunchProfileAsync).ConfigureAwait(false);
+                }
+                finally
+                {
+                    ReleaseLaunchHolds(holds);
+                }
+            });
+        }
 
-                            try
-                            {
-                                string serverHost = profile.EffectiveServerHost;
-                                int connectPort = profile.EffectiveServerPort;
-                                int dataPort = profile.EffectiveDataPort;
-                                int viewPort = profile.EffectiveViewPort;
-                                // The lobby login reports the install's FFXI version, as the legacy client does; LandSandBoat
-                                // refuses one older than its CLIENT_VER by default.
-                                client.ClientVersion = InstalledClientVersion(profile);
+        /// <summary>
+        /// Logs one profile in: a LandSandBoat profile through <see cref="LsbLoginClient"/>, a retail profile directly
+        /// (docs/network/retail-login.md). Unless its account already has a character in game. Errors go to the status box.
+        /// </summary>
+        private Task LaunchProfileAsync(AccountProfile profile)
+        {
+            string? skipReason = GetLaunchSkipReason(profile);
+            if (skipReason != null)
+            {
+                Avalonia.Threading.Dispatcher.UIThread.Post(() => StatusMessage = skipReason);
+                return Task.CompletedTask;
+            }
+            return profile.EffectiveServerType == ProfileServerType.LandSandBoat ? LaunchLsbProfileAsync(profile) : LaunchRetailProfileAsync(profile);
+        }
 
-                                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-                                {
-                                    StatusMessage = $"[{profile.ProfileName}] Authenticating with LandSandBoat at {serverHost}:{connectPort}...";
-                                });
-
-                                string otp = TakeOneTimeCode(profile);
-
-                                // No character on the profile: the character select screen, as the retail client always shows
-                                // (#32). A profile with a character name or slot keeps the direct fast path.
-                                if (UsesCharacterSelect(profile))
-                                {
-                                    await OpenLobbyAsync(client, profile, serverHost, connectPort, dataPort, viewPort, otp).ConfigureAwait(false);
-                                    continue;
-                                }
-
-                                string? targetCharName = !string.IsNullOrWhiteSpace(profile.CharacterName)
-                                    ? profile.CharacterName
-                                    : null;
-
-                                var ticket = await client.LoginAndSelectAsync(
-                                    host: serverHost,
-                                    username: profile.Username,
-                                    password: profile.Password,
-                                    otp: otp,
-                                    connectPort: connectPort,
-                                    dataPort: dataPort,
-                                    viewPort: viewPort,
-                                    targetCharacterName: targetCharName,
-                                    targetCharacterSlot: profile.CharacterSlot,
-                                    transport: profile.LobbyTransport,
-                                    oneTimeCode: LsbOneTimeCode(profile)
-                                ).ConfigureAwait(false);
-
-                                // Log Out and a dropped connection go to the character select screen, as retail does (#235), even
-                                // though this launch skipped it: LandSandBoat ends the map session on Log Out, so the launcher logs in
-                                // to the lobby servers again (a new xi_data / xi_view session) exactly as after a character select
-                                // launch (round 2 of #368 / #377 testing: before, Log Out on the fast path ended the session).
-                                Func<Task> toLobby = () => OpenLobbyAsync(client, profile, serverHost, connectPort, dataPort, viewPort,
-                                    TakeOneTimeCode(profile), showLicence: false);
-                                await StartLsbSessionAsync(profile, ticket, afterLogout: toLobby).ConfigureAwait(false);
-                            }
-                            catch (TwoFactorCodeNotReadyException ex)
-                            {
-                                GordianLog.Warn(LogCategories.LsbLogin, $"[{profile.ProfileName}] Not launched: {ex.Message}");
-                                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-                                {
-                                    StatusMessage = $"[{profile.ProfileName}] Not launched: {ex.Message}";
-                                    RefreshAllStatuses();
-                                });
-                            }
-                            catch (Exception ex)
-                            {
-                                GordianLog.Error(LogCategories.Session, $"Connection error for profile '{profile.ProfileName}'", ex);
-                                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-                                {
-                                    StatusMessage = $"[{profile.ProfileName}] Connection error: {ex.Message}";
-                                    RefreshAllStatuses();
-                                });
-                            }
-                        }
-                    }
-                    finally
-                    {
-                        ReleaseLaunchHolds(lsbHolds);
-                    }
+        private async Task LaunchRetailProfileAsync(AccountProfile profile)
+        {
+            try
+            {
+                await LaunchRetailAsync(profile).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                GordianLog.Error(LogCategories.Session, $"Retail login failed for profile '{profile.ProfileName}'", ex);
+                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                {
+                    StatusMessage = $"[{profile.ProfileName}] {ex.Message}";
+                    RefreshAllStatuses();
                 });
             }
-            else
-            {
-                ReleaseLaunchHolds(lsbHolds);
-            }
+        }
 
-            // 2. Retail profiles log in directly (docs/network/retail-login.md), one at a time.
-            if (directRetailProfiles.Count > 0)
+        /// <summary>
+        /// Logs a LandSandBoat profile in with a login client of its own: logins of different accounts run at the same
+        /// time (#1385), and each sets the client's FFXI version from its own install.
+        /// </summary>
+        private async Task LaunchLsbProfileAsync(AccountProfile profile)
+        {
+            var client = new LsbLoginClient { ConfirmServerCertificate = CertificatePrompt.ConfirmAsync };
+            client.PacketInspected += (s, entry) => Inspector.OnPacketInspected(s, entry);
+            client.StatusChanged += (s, msg) => Avalonia.Threading.Dispatcher.UIThread.Post(() => StatusMessage = $"[{profile.ProfileName}] {msg}");
+
+            try
             {
-                _ = Task.Run(async () =>
+                string serverHost = profile.EffectiveServerHost;
+                int connectPort = profile.EffectiveServerPort;
+                int dataPort = profile.EffectiveDataPort;
+                int viewPort = profile.EffectiveViewPort;
+                // The lobby login reports the install's FFXI version, as the legacy client does; LandSandBoat
+                // refuses one older than its CLIENT_VER by default.
+                client.ClientVersion = InstalledClientVersion(profile);
+
+                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
                 {
-                    try
-                    {
-                        foreach (var profile in directRetailProfiles)
-                        {
-                            string? skipReason = GetLaunchSkipReason(profile);
-                            if (skipReason != null)
-                            {
-                                Avalonia.Threading.Dispatcher.UIThread.Post(() => StatusMessage = skipReason);
-                                continue;
-                            }
-                            try
-                            {
-                                await LaunchRetailAsync(profile).ConfigureAwait(false);
-                            }
-                            catch (Exception ex)
-                            {
-                                GordianLog.Error(LogCategories.Session, $"Retail login failed for profile '{profile.ProfileName}'", ex);
-                                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-                                {
-                                    StatusMessage = $"[{profile.ProfileName}] {ex.Message}";
-                                    RefreshAllStatuses();
-                                });
-                            }
-                        }
-                    }
-                    finally
-                    {
-                        ReleaseLaunchHolds(retailHolds);
-                    }
+                    StatusMessage = $"[{profile.ProfileName}] Authenticating with LandSandBoat at {serverHost}:{connectPort}...";
+                });
+
+                string otp = TakeOneTimeCode(profile);
+
+                // No character on the profile: the character select screen, as the retail client always shows
+                // (#32). A profile with a character name or slot keeps the direct fast path.
+                if (UsesCharacterSelect(profile))
+                {
+                    await OpenLobbyAsync(client, profile, serverHost, connectPort, dataPort, viewPort, otp).ConfigureAwait(false);
+                    return;
+                }
+
+                string? targetCharName = !string.IsNullOrWhiteSpace(profile.CharacterName)
+                    ? profile.CharacterName
+                    : null;
+
+                var ticket = await client.LoginAndSelectAsync(
+                    host: serverHost,
+                    username: profile.Username,
+                    password: profile.Password,
+                    otp: otp,
+                    connectPort: connectPort,
+                    dataPort: dataPort,
+                    viewPort: viewPort,
+                    targetCharacterName: targetCharName,
+                    targetCharacterSlot: profile.CharacterSlot,
+                    transport: profile.LobbyTransport,
+                    oneTimeCode: LsbOneTimeCode(profile)
+                ).ConfigureAwait(false);
+
+                // Log Out and a dropped connection go to the character select screen, as retail does (#235), even
+                // though this launch skipped it: LandSandBoat ends the map session on Log Out, so the launcher logs in
+                // to the lobby servers again (a new xi_data / xi_view session) exactly as after a character select
+                // launch (round 2 of #368 / #377 testing: before, Log Out on the fast path ended the session).
+                Func<Task> toLobby = () => OpenLobbyAsync(client, profile, serverHost, connectPort, dataPort, viewPort,
+                    TakeOneTimeCode(profile), showLicence: false);
+                await StartLsbSessionAsync(profile, ticket, afterLogout: toLobby).ConfigureAwait(false);
+            }
+            catch (TwoFactorCodeNotReadyException ex)
+            {
+                GordianLog.Warn(LogCategories.LsbLogin, $"[{profile.ProfileName}] Not launched: {ex.Message}");
+                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                {
+                    StatusMessage = $"[{profile.ProfileName}] Not launched: {ex.Message}";
+                    RefreshAllStatuses();
                 });
             }
-            else
+            catch (Exception ex)
             {
-                ReleaseLaunchHolds(retailHolds);
+                GordianLog.Error(LogCategories.Session, $"Connection error for profile '{profile.ProfileName}'", ex);
+                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                {
+                    StatusMessage = $"[{profile.ProfileName}] Connection error: {ex.Message}";
+                    RefreshAllStatuses();
+                });
             }
         }
 
@@ -2192,6 +2161,12 @@ namespace Gordian.App.ViewModels
         /// self-signed LandSandBoat server is used, or, as a warning, when a trusted server's certificate changed.
         /// Completes with the answer; a cancelled login counts as a refusal.
         /// </summary>
+        private ServerCertificatePrompt? _certificatePrompt;
+
+        /// <summary>The certificate questions, one at a time across logins that run together (#1385).</summary>
+        private ServerCertificatePrompt CertificatePrompt =>
+            System.Threading.LazyInitializer.EnsureInitialized(ref _certificatePrompt, () => new ServerCertificatePrompt(ConfirmServerCertificateAsync));
+
         private Task<bool> ConfirmServerCertificateAsync(ServerCertificateInfo info, System.Threading.CancellationToken ct)
         {
             var decision = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
