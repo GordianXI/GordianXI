@@ -122,6 +122,32 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(LobbyScreen.MainMenu, lobby.Screen);
         }
 
+        /// <summary>
+        /// #1385: the player's Accept raises LicenceAccepted (so waiting screens can accept too); AcceptLicence opens the
+        /// title menu without raising it, and does nothing once the page is gone.
+        /// </summary>
+        [Fact]
+        public void Licence_AcceptRaisesTheEvent_AcceptLicenceDoesNot()
+        {
+            var shown = new LobbyController(Backend(Character(1, "Knot")), null, null);
+            var waiting = new LobbyController(Backend(Character(1, "Gordian")), null, null);
+            using var raised = new System.Threading.ManualResetEventSlim();
+            int waitingRaised = 0;
+            shown.LicenceAccepted += raised.Set;
+            waiting.LicenceAccepted += () => System.Threading.Interlocked.Increment(ref waitingRaised);
+
+            shown.HandleInput(LobbyInput.Confirm);
+            Assert.True(raised.Wait(TimeSpan.FromSeconds(10)));
+
+            waiting.AcceptLicence();
+            Assert.False(waiting.IsLicencePending);
+            Assert.Null(waiting.Prompt);
+            Assert.Equal(LobbyScreen.MainMenu, waiting.Screen);
+            waiting.AcceptLicence();
+            Assert.Equal(LobbyScreen.MainMenu, waiting.Screen);
+            Assert.Equal(0, System.Threading.Volatile.Read(ref waitingRaised));
+        }
+
         [Fact]
         public void Licence_DeclineLeavesTheLobby()
         {

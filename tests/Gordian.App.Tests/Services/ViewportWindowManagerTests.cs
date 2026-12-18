@@ -143,6 +143,41 @@ namespace Gordian.App.Tests.Services
             }
         }
 
+        /// <summary>
+        /// #1385: Accept on one character select screen accepts the licence page on the ones waiting behind it, and a screen
+        /// that joins the queue after an Accept opens on the title menu.
+        /// </summary>
+        [Fact]
+        public void AcceptingTheLicence_AcceptsItOnTheWaitingScreens()
+        {
+            ViewportWindowManager.UiDispatcher = _ => { };
+            try
+            {
+                var first = new Gordian.Engine.Ui.Lobby.LobbyController(new Gordian.App.Tests.Graphics.LobbyRenderTests.FakeBackend(), null, null);
+                var second = new Gordian.Engine.Ui.Lobby.LobbyController(new Gordian.App.Tests.Graphics.LobbyRenderTests.FakeBackend(), null, null);
+                _manager.ShowLobby(first);
+                _manager.ShowLobby(second);
+                Assert.True(second.IsLicencePending); // nobody has accepted yet
+
+                first.HandleInput(Gordian.Engine.Ui.Lobby.LobbyInput.Confirm); // the player's Accept
+                var deadline = DateTime.UtcNow.AddSeconds(10);
+                while (second.IsLicencePending && DateTime.UtcNow < deadline) Thread.Sleep(10);
+                Assert.False(second.IsLicencePending);
+
+                var third = new Gordian.Engine.Ui.Lobby.LobbyController(new Gordian.App.Tests.Graphics.LobbyRenderTests.FakeBackend(), null, null);
+                Assert.True(_manager.ShowLobby(third));
+                Assert.False(third.IsLicencePending);
+
+                _manager.CloseLobby(first);
+                _manager.CloseLobby(second);
+                _manager.CloseLobby(third);
+            }
+            finally
+            {
+                ViewportWindowManager.UiDispatcher = null;
+            }
+        }
+
         [Fact]
         public void LobbyReturn_HoldsTheViewportUntilEnded()
         {

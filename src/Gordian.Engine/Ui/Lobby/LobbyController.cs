@@ -145,9 +145,37 @@ namespace Gordian.Engine.Ui.Lobby
             {
                 Prompt = null;
                 IsLicencePending = false;
-                if (button != PromptFirstButton) Close(null);
-                else UpdateHelp();
+                if (button != PromptFirstButton)
+                {
+                    Close(null);
+                    return;
+                }
+                UpdateHelp();
+                // Raised off this lobby's lock: the handler accepts other lobbies, each under its own.
+                if (LicenceAccepted is { } accepted) System.Threading.Tasks.Task.Run(accepted);
             });
+        }
+
+        /// <summary>
+        /// Raised (on a pool thread) when the player accepts the licence page (#1385): the launcher accepts it for the
+        /// character select screens waiting behind this one. Not raised by <see cref="AcceptLicence"/>.
+        /// </summary>
+        public event Action? LicenceAccepted;
+
+        /// <summary>
+        /// Accepts the licence page as if the player had (#1385): a character select screen waiting behind one the player
+        /// accepted on, so it opens on the title menu. Does nothing once the page is gone.
+        /// </summary>
+        public void AcceptLicence()
+        {
+            lock (SyncRoot)
+            {
+                if (!IsLicencePending) return;
+                Prompt = null;
+                IsLicencePending = false;
+                UpdateHelp();
+                Touch();
+            }
         }
 
         /// <summary>Raised (on a pool thread) when a character was selected: start the game session with the ticket.</summary>

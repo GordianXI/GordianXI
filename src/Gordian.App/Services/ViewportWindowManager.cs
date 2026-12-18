@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using Avalonia.Threading;
 using Gordian.App.Graphics;
@@ -271,18 +272,37 @@ namespace Gordian.App.Services
         public bool ShowLobby(Gordian.Engine.Ui.Lobby.LobbyController lobby, bool showNow = false)
         {
             ArgumentNullException.ThrowIfNull(lobby);
-            bool waits;
+            bool waits, alreadyAccepted;
             lock (_openLobbies)
             {
                 waits = !showNow && _openLobbies.Count > 0;
+                alreadyAccepted = _openLobbies.Any(open => !open.IsLicencePending);
                 _openLobbies.Add(lobby);
             }
+            lobby.LicenceAccepted += () => AcceptWaitingLicences(lobby);
+            // Joining a queue the player has already accepted the licence page in: no page to wait on.
+            if (waits && alreadyAccepted) lobby.AcceptLicence();
             PostToUi(() =>
             {
                 _primaryViewModel.AddLobby(lobby, showNow);
                 ShowPrimaryWindow();
             });
             return waits;
+        }
+
+        /// <summary>
+        /// The player accepted the licence page on one character select screen: the others open accept it too (#1385).
+        /// Retail drops a session left on the licence page after a short while, far sooner than one on the title menu
+        /// (maintainer, 2026-12-18), so the screens waiting behind it skip the page rather than wait on it.
+        /// </summary>
+        private void AcceptWaitingLicences(Gordian.Engine.Ui.Lobby.LobbyController accepted)
+        {
+            Gordian.Engine.Ui.Lobby.LobbyController[] others;
+            lock (_openLobbies)
+            {
+                others = _openLobbies.Where(open => !ReferenceEquals(open, accepted)).ToArray();
+            }
+            foreach (var other in others) other.AcceptLicence();
         }
 
         /// <summary>
