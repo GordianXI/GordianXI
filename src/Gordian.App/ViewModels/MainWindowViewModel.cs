@@ -2249,18 +2249,13 @@ namespace Gordian.App.ViewModels
             profile.EffectiveLoginMode == ProfileLoginMode.CharacterSelect;
 
         /// <summary>
-        /// Logs in and opens the character lobby in the viewport (#32): one lobby at a time. The chosen character's
-        /// ticket starts the game session as the fast path does; leaving the lobby (Back) or losing it disconnects.
+        /// Logs in and opens the character lobby in the viewport (#32). With another character select screen open it waits
+        /// behind it (#1385; <see cref="ShowLobbyInViewport"/>). The chosen character's ticket starts the game session as
+        /// the fast path does; leaving the lobby (Back) or losing it disconnects.
         /// </summary>
         private async Task OpenLobbyAsync(LsbLoginClient client, AccountProfile profile, string serverHost, int connectPort, int dataPort, int viewPort, string otp,
             bool showLicence = true)
         {
-            if (ViewportWindowManager.Default.IsLobbyOpen)
-            {
-                Avalonia.Threading.Dispatcher.UIThread.Post(() => StatusMessage = $"[{profile.ProfileName}] Another character select screen is open. Skipped.");
-                return;
-            }
-
             var lobbySession = await client.LoginToLobbyAsync(serverHost, profile.Username, profile.Password, otp, connectPort, dataPort, viewPort,
                 transport: profile.LobbyTransport, oneTimeCode: LsbOneTimeCode(profile)).ConfigureAwait(false);
             var resources = AppResourceManager.Instance;
@@ -2299,8 +2294,21 @@ namespace Gordian.App.ViewModels
             };
 
             GordianLog.Info(LogCategories.LsbLogin, $"Profile '{profile.ProfileName}' has no character set: opening the character select screen ({lobbySession.Characters.Count} content ids).");
-            ViewportWindowManager.Default.ShowLobby(lobby);
-            Avalonia.Threading.Dispatcher.UIThread.Post(() => StatusMessage = $"[{profile.ProfileName}] Character select: choose a character in the viewport.");
+            ShowLobbyInViewport(profile, lobby, showNow: !showLicence);
+        }
+
+        /// <summary>
+        /// Puts a character select screen in the viewport (#1385): shown when it is the only one, or when a Log Out asked
+        /// for it (<paramref name="showNow"/>); otherwise it waits behind the open one, reached with Ctrl+Tab or when that
+        /// one closes (a character chosen, or Back).
+        /// </summary>
+        private void ShowLobbyInViewport(AccountProfile profile, Gordian.Engine.Ui.Lobby.LobbyController lobby, bool showNow)
+        {
+            bool waits = ViewportWindowManager.Default.ShowLobby(lobby, showNow);
+            if (waits) GordianLog.Info(LogCategories.Lobby, $"Profile '{profile.ProfileName}': character select waits behind another one.");
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => StatusMessage = waits
+                ? $"[{profile.ProfileName}] Character select is waiting: it opens after the current one, or press Ctrl+Tab to reach it."
+                : $"[{profile.ProfileName}] Character select: choose a character in the viewport.");
         }
 
         /// <summary>
@@ -2382,16 +2390,11 @@ namespace Gordian.App.ViewModels
         /// <summary>
         /// The retail character select screen (#32 for LandSandBoat): a fresh lobby connection on the account session. A
         /// refused selection (3307: the character is still logged in) shows the lobby's message and stays on the screen.
+        /// With another character select screen open it waits behind it (#1385), its PlayOnline session answering the
+        /// server's pings meanwhile.
         /// </summary>
         private async Task OpenRetailLobbyAsync(AccountProfile profile, RetailAccountSession account, bool showLicence = true)
         {
-            if (ViewportWindowManager.Default.IsLobbyOpen)
-            {
-                Avalonia.Threading.Dispatcher.UIThread.Post(() => StatusMessage = $"[{profile.ProfileName}] Another character select screen is open. Skipped.");
-                await account.DisposeAsync().ConfigureAwait(false);
-                return;
-            }
-
             var lobbySession = await account.OpenLobbyAsync().ConfigureAwait(false);
             var resources = AppResourceManager.Instance;
             var library = resources != null ? Gordian.Core.Resources.Ui.UiResourceLibrary.LoadLobby(resources) : null;
@@ -2428,8 +2431,7 @@ namespace Gordian.App.ViewModels
             };
 
             GordianLog.Info(LogCategories.RetailLogin, $"Profile '{profile.ProfileName}': opening the character select screen ({lobbySession.Characters.Count} content ids).");
-            ViewportWindowManager.Default.ShowLobby(lobby);
-            Avalonia.Threading.Dispatcher.UIThread.Post(() => StatusMessage = $"[{profile.ProfileName}] Character select: choose a character in the viewport.");
+            ShowLobbyInViewport(profile, lobby, showNow: !showLicence);
         }
 
         /// <summary>Starts and registers the game session for a lobby ticket (direct login or character select).</summary>

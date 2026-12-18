@@ -1,6 +1,7 @@
 // src/Gordian.App/Services/ViewportWindowManager.cs
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Threading;
 using Avalonia.Threading;
 using Gordian.App.Graphics;
@@ -256,32 +257,59 @@ namespace Gordian.App.Services
             return _primaryWindow;
         }
 
-        /// <summary>Shows a character lobby in the primary viewport window (opening it), in place of the session tabs.</summary>
-        public void ShowLobby(Gordian.Engine.Ui.Lobby.LobbyController lobby)
+        /// <summary>The lobbies opened and not yet closed, for callers on any thread (the view model's list is the UI thread's).</summary>
+        private readonly HashSet<Gordian.Engine.Ui.Lobby.LobbyController> _openLobbies = new();
+
+        /// <summary>
+        /// Opens a character lobby in the primary viewport window (opening it), in place of the session tabs. With another
+        /// lobby already open it waits behind it (#1385: profiles logging in together each get a character select screen,
+        /// one after another, reached with Ctrl+Tab or when the one before closes), unless <paramref name="showNow"/>.
+        /// Callable from any thread.
+        /// </summary>
+        /// <param name="showNow">Show it at once even with another lobby open (a Log Out returning to character select).</param>
+        /// <returns>Whether it waits behind another lobby.</returns>
+        public bool ShowLobby(Gordian.Engine.Ui.Lobby.LobbyController lobby, bool showNow = false)
         {
             ArgumentNullException.ThrowIfNull(lobby);
+            bool waits;
+            lock (_openLobbies)
+            {
+                waits = !showNow && _openLobbies.Count > 0;
+                _openLobbies.Add(lobby);
+            }
             PostToUi(() =>
             {
-                _primaryViewModel.Lobby = lobby;
+                _primaryViewModel.AddLobby(lobby, showNow);
                 ShowPrimaryWindow();
             });
+            return waits;
         }
 
         /// <summary>
-        /// Takes a lobby off the primary window; the window closes when no character tab is left to show.
+        /// Takes a lobby off the primary window (the next waiting one, if any, takes its place); the window closes when no
+        /// lobby and no character tab is left to show.
         /// </summary>
         public void CloseLobby(Gordian.Engine.Ui.Lobby.LobbyController lobby)
         {
+            lock (_openLobbies)
+            {
+                if (!_openLobbies.Remove(lobby)) return;
+            }
             PostToUi(() =>
             {
-                if (!ReferenceEquals(_primaryViewModel.Lobby, lobby)) return;
-                _primaryViewModel.Lobby = null;
+                _primaryViewModel.RemoveLobby(lobby);
                 CloseIdlePrimaryWindow();
             });
         }
 
-        /// <summary>Whether a lobby is on show.</summary>
-        public bool IsLobbyOpen => _primaryViewModel.Lobby != null;
+        /// <summary>Whether a lobby is open (shown, parked or waiting).</summary>
+        public bool IsLobbyOpen
+        {
+            get
+            {
+                lock (_openLobbies) return _openLobbies.Count > 0;
+            }
+        }
 
         /// <summary>
         /// The lobby the gamepad drives (#553): the one on show while its window (the primary viewport) is the one the player

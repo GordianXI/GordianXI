@@ -339,7 +339,7 @@ namespace Gordian.App.Tests.Graphics
             var a = vm.AddSession(NewSession("Gordian", 3));
             var b = vm.AddSession(NewSession("Knot", 1));
             var lobby = new Gordian.Engine.Ui.Lobby.LobbyController(new LobbyRenderTests.FakeBackend(), null, null, showLicence: false);
-            vm.Lobby = lobby;
+            vm.AddLobby(lobby);
             Assert.Same(lobby, vm.ShownLobby);
             Assert.False(vm.ShowFloatingPill);
 
@@ -365,12 +365,139 @@ namespace Gordian.App.Tests.Graphics
             Assert.Same(lobby, vm.ShownLobby);
 
             vm.CycleNextCharacter();
-            vm.Lobby = null; // the lobby closed (a character entered, or Back): plain cycling again
+            vm.RemoveLobby(lobby); // the lobby closed (a character entered, or Back): plain cycling again
             Assert.False(vm.IsLobbyParked);
             vm.CycleNextCharacter();
             vm.CycleNextCharacter();
             Assert.Null(vm.ShownLobby);
             Assert.Same(a, vm.ActiveTab);
+        }
+
+        private static Gordian.Engine.Ui.Lobby.LobbyController NewLobby() =>
+            new(new LobbyRenderTests.FakeBackend(), null, null, showLicence: false);
+
+        /// <summary>
+        /// #1385: a second character select screen waits behind the first; choosing a character on the first (it closes)
+        /// brings the next one up, and with none left the viewport stays on the character.
+        /// </summary>
+        [Fact]
+        public void SecondLobby_WaitsBehindTheFirst_AndComesUpWhenItCloses()
+        {
+            var vm = new ViewportViewModel(enableAutoSave: false);
+            var first = NewLobby();
+            var second = NewLobby();
+            vm.AddLobby(first);
+            vm.AddLobby(second);
+            Assert.Same(first, vm.ShownLobby);
+            Assert.Equal([first, second], vm.Lobbies);
+
+            var a = vm.AddSession(NewSession("Gordian", 3)); // the character chosen on the first screen
+            vm.RemoveLobby(first);
+            Assert.Same(second, vm.ShownLobby);
+            Assert.Same(a, vm.ActiveTab);
+
+            vm.RemoveLobby(second);
+            Assert.Null(vm.Lobby);
+            Assert.Null(vm.ShownLobby);
+            Assert.Same(a, vm.ActiveTab);
+        }
+
+        /// <summary>#1385: Ctrl+Tab goes through the characters, then each open lobby, then back to the first character.</summary>
+        [Fact]
+        public void CycleCharacter_ThroughSeveralLobbies()
+        {
+            var vm = new ViewportViewModel(enableAutoSave: false);
+            var a = vm.AddSession(NewSession("Gordian", 3));
+            var b = vm.AddSession(NewSession("Knot", 1));
+            var first = NewLobby();
+            var second = NewLobby();
+            vm.AddLobby(first);
+            vm.AddLobby(second);
+
+            vm.CycleNextCharacter(); // the second lobby waits: Ctrl+Tab reaches it first
+            Assert.Same(second, vm.ShownLobby);
+            vm.CycleNextCharacter(); // past the last lobby: the first character, the lobby parked
+            Assert.Null(vm.ShownLobby);
+            Assert.Same(a, vm.ActiveTab);
+            vm.CycleNextCharacter();
+            Assert.Same(b, vm.ActiveTab);
+            vm.CycleNextCharacter(); // past the last character: the first lobby
+            Assert.Same(first, vm.ShownLobby);
+
+            vm.CyclePreviousCharacter(); // backwards from the first lobby: the last character
+            Assert.Same(b, vm.ActiveTab);
+            Assert.Null(vm.ShownLobby);
+            vm.CyclePreviousCharacter();
+            vm.CyclePreviousCharacter(); // before the first character: the last lobby
+            Assert.Same(second, vm.ShownLobby);
+            vm.CyclePreviousCharacter();
+            Assert.Same(first, vm.ShownLobby);
+        }
+
+        /// <summary>#1385: with no character in game, Ctrl+Tab moves between the open lobbies and wraps round.</summary>
+        [Fact]
+        public void CycleCharacter_BetweenLobbies_WithNoCharacter()
+        {
+            var vm = new ViewportViewModel(enableAutoSave: false);
+            var first = NewLobby();
+            var second = NewLobby();
+            vm.AddLobby(first);
+            vm.AddLobby(second);
+
+            vm.CycleNextCharacter();
+            Assert.Same(second, vm.ShownLobby);
+            vm.CycleNextCharacter();
+            Assert.Same(first, vm.ShownLobby);
+            vm.CyclePreviousCharacter();
+            Assert.Same(second, vm.ShownLobby);
+        }
+
+        /// <summary>
+        /// #1385: a lobby that closes while parked (its connection went) leaves the next one parked: the character on show
+        /// stays. A waiting lobby that closes just leaves the queue.
+        /// </summary>
+        [Fact]
+        public void ParkedLobbyCloses_NextStaysParked_WaitingOneJustLeaves()
+        {
+            var vm = new ViewportViewModel(enableAutoSave: false);
+            var a = vm.AddSession(NewSession("Gordian", 3));
+            var first = NewLobby();
+            var second = NewLobby();
+            var third = NewLobby();
+            vm.AddLobby(first);
+            vm.AddLobby(second);
+            vm.AddLobby(third);
+
+            vm.RemoveLobby(second);
+            Assert.Same(first, vm.ShownLobby);
+            Assert.Equal([first, third], vm.Lobbies);
+
+            vm.CyclePreviousCharacter(); // to the character, the lobby parked
+            Assert.Same(a, vm.ActiveTab);
+            Assert.True(vm.IsLobbyParked);
+            vm.RemoveLobby(first);
+            Assert.Same(third, vm.Lobby);
+            Assert.True(vm.IsLobbyParked);
+            Assert.Null(vm.ShownLobby);
+            Assert.Same(a, vm.ActiveTab);
+        }
+
+        /// <summary>#1385: a Log Out's character select is shown at once, ahead of a waiting one.</summary>
+        [Fact]
+        public void LogOutLobby_IsShownAtOnce()
+        {
+            var vm = new ViewportViewModel(enableAutoSave: false);
+            var waiting = NewLobby();
+            var other = NewLobby();
+            vm.AddLobby(waiting);
+            vm.AddLobby(other);
+            var logOut = NewLobby();
+            vm.AddLobby(logOut, showNow: true);
+            Assert.Same(logOut, vm.ShownLobby);
+            Assert.Equal([logOut, waiting, other], vm.Lobbies);
+
+            vm.RemoveLobby(logOut);
+            Assert.Same(waiting, vm.ShownLobby);
         }
 
         [Fact]

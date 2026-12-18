@@ -111,6 +111,38 @@ namespace Gordian.App.Tests.Services
             }
         }
 
+        /// <summary>
+        /// #1385: a second character select screen reports that it waits behind the first (the launcher's status line), a
+        /// Log Out's one never does, and closing one twice (its Closed event and the launch's finally) counts once.
+        /// </summary>
+        [Fact]
+        public void ShowLobby_ReportsWhetherItWaits()
+        {
+            ViewportWindowManager.UiDispatcher = _ => { }; // no window in the headless runner: only the bookkeeping
+            try
+            {
+                var first = new Gordian.Engine.Ui.Lobby.LobbyController(new Gordian.App.Tests.Graphics.LobbyRenderTests.FakeBackend(), null, null, showLicence: false);
+                var second = new Gordian.Engine.Ui.Lobby.LobbyController(new Gordian.App.Tests.Graphics.LobbyRenderTests.FakeBackend(), null, null, showLicence: false);
+                var logOut = new Gordian.Engine.Ui.Lobby.LobbyController(new Gordian.App.Tests.Graphics.LobbyRenderTests.FakeBackend(), null, null, showLicence: false);
+
+                Assert.False(_manager.ShowLobby(first));
+                Assert.True(_manager.ShowLobby(second));
+                Assert.False(_manager.ShowLobby(logOut, showNow: true));
+                Assert.True(_manager.IsLobbyOpen);
+
+                _manager.CloseLobby(first);
+                _manager.CloseLobby(first);
+                _manager.CloseLobby(second);
+                Assert.True(_manager.IsLobbyOpen);
+                _manager.CloseLobby(logOut);
+                Assert.False(_manager.IsLobbyOpen);
+            }
+            finally
+            {
+                ViewportWindowManager.UiDispatcher = null;
+            }
+        }
+
         [Fact]
         public void LobbyReturn_HoldsTheViewportUntilEnded()
         {

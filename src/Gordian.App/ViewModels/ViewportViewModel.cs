@@ -873,24 +873,66 @@ namespace Gordian.App.ViewModels
         public ObservableCollection<ViewportCharacterTabViewModel> CharacterTabs { get; } = new();
 
         private Gordian.Engine.Ui.Lobby.LobbyController? _lobby;
+        private readonly System.Collections.Generic.List<Gordian.Engine.Ui.Lobby.LobbyController> _lobbies = new();
 
         /// <summary>
-        /// The character lobby on show, if any: while set, the viewport draws the lobby and sends it the keyboard and mouse
-        /// instead of the active tab's session (one lobby at a time, as the retail client).
+        /// The current character lobby, if any: shown, or parked behind a character (<see cref="IsLobbyParked"/>). While
+        /// it is shown the viewport draws it and sends it the keyboard and mouse instead of the active tab's session. Other
+        /// open lobbies wait in <see cref="Lobbies"/> (#1385): profiles logging in together each get their own.
         /// </summary>
-        public Gordian.Engine.Ui.Lobby.LobbyController? Lobby
+        public Gordian.Engine.Ui.Lobby.LobbyController? Lobby => _lobby;
+
+        /// <summary>
+        /// Every open lobby, in Ctrl+Tab order: the queue of character select screens (#1385). <see cref="Lobby"/> is one
+        /// of them; the others wait until the player moves on to them, or until the current one closes.
+        /// </summary>
+        public System.Collections.Generic.IReadOnlyList<Gordian.Engine.Ui.Lobby.LobbyController> Lobbies => _lobbies;
+
+        /// <summary>
+        /// Opens a lobby. With no lobby open it becomes the current one and is shown. Otherwise it waits at the end of the
+        /// queue (a launch's character select behind another's), unless <paramref name="showNow"/> (a Log Out returning
+        /// to character select, which the player asked for): then it is shown at once, ahead of the one it replaces.
+        /// </summary>
+        public void AddLobby(Gordian.Engine.Ui.Lobby.LobbyController lobby, bool showNow = false)
         {
-            get => _lobby;
-            set
+            ArgumentNullException.ThrowIfNull(lobby);
+            if (_lobbies.Contains(lobby)) return;
+            if (_lobby == null || !showNow)
             {
-                if (SetProperty(ref _lobby, value))
-                {
-                    _lobbyParked = false;
-                    OnPropertyChanged(nameof(ShownLobby));
-                    OnPropertyChanged(nameof(IsLobbyOpen));
-                    RaiseSwitcherVisibility();
-                }
+                _lobbies.Add(lobby);
+                if (_lobby == null) SetCurrentLobby(lobby, parked: false);
+                return;
             }
+            _lobbies.Insert(_lobbies.IndexOf(_lobby), lobby);
+            SetCurrentLobby(lobby, parked: false);
+        }
+
+        /// <summary>
+        /// Closes a lobby (a character entered from it, Back, or its connection went). A waiting one just leaves the
+        /// queue. When the current one goes, the next in the queue takes its place: shown if the closed one was (after a
+        /// character is chosen the next character select screen comes up), parked if the closed one was parked.
+        /// </summary>
+        public void RemoveLobby(Gordian.Engine.Ui.Lobby.LobbyController lobby)
+        {
+            int index = _lobbies.IndexOf(lobby);
+            if (index < 0) return;
+            _lobbies.RemoveAt(index);
+            if (!ReferenceEquals(_lobby, lobby)) return;
+            var next = _lobbies.Count > 0 ? _lobbies[Math.Min(index, _lobbies.Count - 1)] : null;
+            SetCurrentLobby(next, parked: next != null && _lobbyParked);
+        }
+
+        private void SetCurrentLobby(Gordian.Engine.Ui.Lobby.LobbyController? lobby, bool parked)
+        {
+            bool changed = !ReferenceEquals(_lobby, lobby) || _lobbyParked != parked;
+            _lobby = lobby;
+            _lobbyParked = parked;
+            if (!changed) return;
+            OnPropertyChanged(nameof(Lobby));
+            OnPropertyChanged(nameof(IsLobbyParked));
+            OnPropertyChanged(nameof(ShownLobby));
+            OnPropertyChanged(nameof(IsLobbyOpen));
+            RaiseSwitcherVisibility();
         }
 
         private bool _lobbyParked;
@@ -1126,21 +1168,40 @@ namespace Gordian.App.ViewModels
             return target.CycleFrom(ActiveTab?.Session, step);
         }
 
-        /// <summary>Parks the lobby on show and chooses the first character (<paramref name="step"/> &gt; 0) or the last.</summary>
+        /// <summary>
+        /// From the lobby on show: the next waiting lobby (or, backwards, the one before), and past the last (or first)
+        /// lobby the first character (<paramref name="step"/> &gt; 0) or the last, the lobby parked. With no character the
+        /// lobbies wrap round.
+        /// </summary>
         private ViewportCharacterTabViewModel? CycleFromLobby(int step)
         {
+            int at = _lobby != null ? _lobbies.IndexOf(_lobby) : -1;
+            int to = at + step;
+            if (at >= 0 && to >= 0 && to < _lobbies.Count)
+            {
+                SetCurrentLobby(_lobbies[to], parked: false);
+                return null;
+            }
             int count = CharacterTabs.Count;
-            if (count == 0) return null;
+            if (count == 0)
+            {
+                if (_lobbies.Count > 1) SetCurrentLobby(_lobbies[step > 0 ? 0 : _lobbies.Count - 1], parked: false);
+                return null;
+            }
             IsLobbyParked = true;
             var next = CharacterTabs[step > 0 ? 0 : count - 1];
             SelectTab(next);
             return next;
         }
 
-        /// <summary>Shows the parked lobby again and brings its window to the front (Ctrl+Tab past the last character).</summary>
-        private void ShowParkedLobby()
+        /// <summary>
+        /// Shows a lobby again (the first, Ctrl+Tab past the last character; the last, Ctrl+Shift+Tab before the first)
+        /// and brings its window to the front.
+        /// </summary>
+        private void ShowParkedLobby(int step)
         {
-            IsLobbyParked = false;
+            if (_lobbies.Count == 0) return;
+            SetCurrentLobby(_lobbies[step > 0 ? 0 : _lobbies.Count - 1], parked: false);
             WindowActivationRequested?.Invoke(this, EventArgs.Empty);
             ViewportWindowRequested?.Invoke(this, EventArgs.Empty);
         }
@@ -1159,10 +1220,10 @@ namespace Gordian.App.ViewModels
                 if (ReferenceEquals(CharacterTabs[i].Session, from)) start = i;
             }
             if (start < 0) start = ActiveTab != null ? CharacterTabs.IndexOf(ActiveTab) : 0;
-            // An open lobby is the stop after the last character (and before the first, going back).
+            // The open lobbies are the stops after the last character (and before the first, going back).
             if (_lobby != null && (start + step >= count || start + step < 0))
             {
-                ShowParkedLobby();
+                ShowParkedLobby(step);
                 return null;
             }
             if (count == 1 && ReferenceEquals(CharacterTabs[0].Session, from)) return null;
