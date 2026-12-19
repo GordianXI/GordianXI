@@ -1,0 +1,72 @@
+# Temporary (#1404), removed before review: opens the 3D viewport of the trial's macOS bundles.
+name: Probe macOS viewport
+on:
+  push:
+    branches: [ claude/ci-1404-alpha-release-b37932 ]
+    paths: [ .github/workflows/probe-macos-viewport.yml ]
+permissions: {}
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { rid: osx-arm64, os: macos-latest }
+          - { rid: osx-x64, os: macos-15-intel }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    permissions:
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: package-${{ matrix.rid }}
+          run-id: 50443021463
+          github-token: ${{ github.token }}
+      - run: |
+          ditto -x -k GordianXI-*-${{ matrix.rid }}.zip app
+          file app/GordianXI.app/Contents/MacOS/GordianXI; ls -l app/GordianXI.app/Contents/MacOS
+          plutil -p app/GordianXI.app/Contents/Info.plist
+          spctl --assess --type execute -vv app/GordianXI.app || true
+          open app/GordianXI.app
+          sleep 12
+          cat > find.applescript <<'A'
+          on run argv
+            tell application "System Events" to tell process "GordianXI"
+              set frontmost to true
+              repeat with e in (entire contents of window 1)
+                try
+                  set t to ""
+                  try
+                    set t to (name of e) as text
+                  end try
+                  if t is "missing value" or t is "" then
+                    try
+                      set t to (value of e) as text
+                    end try
+                  end if
+                  if t contains (item 1 of argv) then
+                    set {x, y} to position of e
+                    set {w, h} to size of e
+                    click at {x + w div 2, y + h div 2}
+                    return "clicked " & t & " at " & x & "," & y & " " & w & "x" & h
+                  end if
+                end try
+              end repeat
+              return "not found: " & (item 1 of argv)
+            end tell
+          end run
+          A
+          mkdir shots
+          screencapture -x shots/1.png || true
+          perl -e 'alarm 100; exec @ARGV' osascript find.applescript "Graphics & Viewport" || true
+          sleep 2; screencapture -x shots/2.png || true
+          perl -e 'alarm 100; exec @ARGV' osascript find.applescript "Launch 3D Viewport" || true
+          sleep 12; screencapture -x shots/3.png || true
+          pgrep -lf GordianXI.app || echo "NOT RUNNING"
+          lsof -p "$(pgrep -f GordianXI.app | head -1)" | grep -oE '[^/]+\.dylib$' | sort -u || true
+          cat "$HOME/Library/Application Support/GordianXI/logs/system/"*
+          ls ~/Library/Logs/DiagnosticReports 2>/dev/null || true
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: 'shots-${{ matrix.rid }}', path: shots, retention-days: 3 }

@@ -28,6 +28,16 @@ template: |
 
   $CHANGES
 
+  ## Which file
+  | System | File |
+  |---|---|
+  | Windows (x64) | `GordianXI-v$RESOLVED_VERSION-win-x64.zip` |
+  | Linux (x64) | `GordianXI-v$RESOLVED_VERSION-linux-x64.tar.gz` |
+  | macOS 15+, Apple silicon | `GordianXI-v$RESOLVED_VERSION-osx-arm64.zip` |
+  | macOS 15+, Intel (**untested**) | `GordianXI-v$RESOLVED_VERSION-osx-x64.zip` |
+
+  **macOS:** the app is not notarized, so macOS blocks its first start. Open it once, then use **System Settings > Privacy & Security > Open Anyway** ([steps](https://github.com/GordianXI/GordianXI#-downloads)).
+
   ## Verify your download
   Each archive has build provenance and a CycloneDX SBOM (`*.cdx.json`), signed by this repository's release workflow. With the [GitHub CLI](https://cli.github.com/):
   ```

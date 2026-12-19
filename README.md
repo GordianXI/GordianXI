@@ -157,6 +157,28 @@ Some tests read the local game data and are skipped when no Final Fantasy XI ins
 
 ---
 
+## 📦 Downloads
+
+Published versions are on the [Releases page](https://github.com/GordianXI/GordianXI/releases). Releases before v0.1.0 (Alpha) have Windows and Linux files only; from v0.1.0 on, each release has:
+
+| System | File | Start it |
+|---|---|---|
+| Windows (x64) | `GordianXI-<version>-win-x64.zip` | Unzip it to its own folder and run `GordianXI.exe` |
+| Linux (x64) | `GordianXI-<version>-linux-x64.tar.gz` | Unpack it to its own folder and run `./GordianXI` |
+| macOS 15 or later, Apple silicon | `GordianXI-<version>-osx-arm64.zip` | Unzip it, move `GordianXI.app` to Applications, then see below |
+| macOS 15 or later, Intel (**untested**: nobody has played on one yet) | `GordianXI-<version>-osx-x64.zip` | As above |
+
+Nothing else needs installing except the game itself. Windows and Linux copies keep their profiles, settings and logs in their own folder; on a Mac they are in `~/Library/Application Support/GordianXI`, so replacing the app keeps them.
+
+**First start on a Mac.** The app is not notarized by Apple yet, so macOS says it can't check it for malicious software and doesn't open it. To allow it once:
+1. Open `GordianXI.app` and close the warning (**Done**, not **Move to Trash**).
+2. Open **System Settings > Privacy & Security**, scroll down to the message about GordianXI and click **Open Anyway**.
+3. Confirm with your password or Touch ID.
+
+A new version asks again. macOS may also ask whether GordianXI can use its Keychain item (the key your saved passwords are encrypted with) and reach your local network (needed for a server at home).
+
+**First start on Windows.** SmartScreen warns because the program is not code-signed yet (#279): choose **More info > Run anyway**.
+
 ### Verifying a Release Download
 Every release archive comes with signed build provenance and a CycloneDX SBOM (`*.cdx.json`, every package and native library inside). Both are attested by the release workflow, so you can check that a download was built from this repository:
 ```bash
