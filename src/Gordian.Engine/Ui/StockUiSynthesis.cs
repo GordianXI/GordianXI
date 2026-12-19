@@ -78,7 +78,9 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// How long the result's item info stays up after the character's own successful synthesis: 4.94 s on retail from the
-        /// middle of its opening to the middle of its closing, each about 0.3 s (local LSB, 2026-12-14, 13 fps, #1255).
+        /// middle of its opening to the middle of its closing, each about 0.3 s (local LSB, 2026-12-14, 13 fps, #1255). It
+        /// opens and closes with the window effect (<see cref="StockUiWindowEffect"/>; retail on local LSB, 2026-12-17,
+        /// #1337), the closing starting once this time is up.
         /// </summary>
         public static readonly TimeSpan ResultInfoDuration = TimeSpan.FromSeconds(5);
 
@@ -164,11 +166,15 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// The material list beside the grid: the inventory in the client's order, the crystal in use and worn items greyed
-        /// (the video: the Wind Crystal and the linkshells lavender; retail greys the crystal's stack of twelve too, local LSB,
-        /// 2026-12-14, #1255), items in the grid marked (salmon, #1255).
+        /// The material list beside the grid: the inventory in the client's order, the crystal in use, worn items and
+        /// linkshell items greyed, items in the grid marked (salmon, #1255). Retail greys only the stack the crystal comes
+        /// from: with two Wind Crystal stacks (12 and 2) the other one stayed white, whichever was in use, opened from
+        /// Crystal Synthesis or from Items' Use. It greys every linkshell item (DAT type 6: the pearlsack worn or not), while
+        /// other Ex and Rare items (a Beastmen's Seal, a Warp Ring) stay white (local LSB, 2026-12-17, #1337).
+        /// Confirm on a greyed row does nothing (<see cref="StockUiMenuController"/>'s material pick).
         /// </summary>
-        public static List<StockUiItemRow> MaterialRows(List<StockUiItemRow> inventoryRows, StockUiSynthesisCrystal crystal, IReadOnlyList<StockUiSynthesisSlot?> slots)
+        public static List<StockUiItemRow> MaterialRows(List<StockUiItemRow> inventoryRows, StockUiSynthesisCrystal crystal, IReadOnlyList<StockUiSynthesisSlot?> slots,
+            Func<ushort, ItemRecord?>? lookup)
         {
             var rows = new List<StockUiItemRow>(inventoryRows.Count);
             foreach (var row in inventoryRows)
@@ -176,8 +182,7 @@ namespace Gordian.Engine.Ui
                 bool isCrystal = row.Container == ContainerId.Inventory && row.Slot == crystal.InventorySlot && row.ItemId == crystal.ItemId;
                 bool placed = SlotOf(slots, row.ItemId) >= 0;
                 var r = row with { PlacedIn = placed ? StockUiRowPlacedIn.SynthesisGrid : StockUiRowPlacedIn.None };
-                if (isCrystal) r = r with { Greyed = true, GreyedReason = $"{row.Name} is the crystal being used." };
-                else if (row.Equipped) r = r with { Greyed = true, GreyedReason = $"{row.Name} is equipped." };
+                if (isCrystal || row.Equipped || lookup?.Invoke(row.ItemId)?.ItemType == StockUiItems.ItemTypeLinkshell) r = r with { Greyed = true };
                 rows.Add(r);
             }
             return rows;

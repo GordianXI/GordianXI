@@ -33,6 +33,19 @@ namespace Gordian.App.Tests.Graphics
         }
 
         /// <summary>
+        /// #1338: the item info box's bottom border stands 5 px above the log's on retail, 2 px further up than a window on
+        /// the log's edge; with the log hidden it keeps the screen's bottom.
+        /// </summary>
+        [Fact]
+        public void ItemInfoTopOnLog_StandsTwoPixelsAboveTheLog_ButNotOnTheScreensBottom()
+        {
+            Assert.Equal(700 - 72 - 2, StockUiWindowPlacement.ItemInfoTopOnLog(new StockUiScreen(1280, 900, 700), 1, 72, 240));
+            Assert.Equal(700 - 144 - 4, StockUiWindowPlacement.ItemInfoTopOnLog(new StockUiScreen(1280, 900, 700), 2, 144, 240));
+            Assert.Equal(900 - StockUiWindowPlacement.BottomMargin * 2 - 72, StockUiWindowPlacement.ItemInfoTopOnLog(new StockUiScreen(1280, 900, null), 2, 72, 240));
+            Assert.Equal(240, StockUiWindowPlacement.ItemInfoTopOnLog(default, 1, 72, 240));
+        }
+
+        /// <summary>
         /// #1257: with Vertical, Window 2 stacked on Window 1 is the log's top, as retail; Horizontal, a moved Window 2 or none
         /// drawn leaves the log's top on Window 1.
         /// </summary>

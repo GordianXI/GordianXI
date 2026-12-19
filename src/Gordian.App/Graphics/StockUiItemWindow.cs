@@ -494,9 +494,10 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// The described item's page in the item info window (<see cref="StockUiItemInfoWindow"/>) at layout x
-        /// <paramref name="layoutX"/>: at <paramref name="top"/> (screen px) when given, else with its bottom on the log's top
-        /// edge or the screen's bottom (<see cref="StockUiWindowPlacement.TopOnLog"/>). <paramref name="emptyWhenNone"/> draws
-        /// the empty window off an item.
+        /// <paramref name="layoutX"/>: at <paramref name="top"/> (screen px) when given, else with its bottom
+        /// <see cref="StockUiWindowPlacement.ItemInfoLogGap"/> above the log's top edge (level with the count prompt beside it
+        /// while one is open), or on the screen's bottom while the log is hidden (<see cref="StockUiWindowPlacement.ItemInfoTopOnLog"/>). <paramref name="emptyWhenNone"/> draws the empty window
+        /// off an item.
         /// </summary>
         internal static void DrawDescription(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont, StockUiOpenMenu menu,
             StockUiPlacement placement, float layoutX, float? top, StockUiScreen screen = default, bool emptyWhenNone = false)
@@ -509,7 +510,10 @@ namespace Gordian.App.Graphics
             float h = StockUiItemInfoWindow.HeightOf(library, page, StockUiItemInfoWindow.ScaleOf(renderer, s));
             var at = StockUiWindowPlacement.Beside(placement, frame, layoutX, DescriptionTop);
             bool onLog = top == null && StockUiWindowPlacement.HasScreen(screen);
-            float y = top ?? (onLog ? StockUiWindowPlacement.TopOnLog(screen, s, h, at.Y) : at.Y);
+            // Beside a count prompt the box stands level with it (retail's Recycle Bin restore, PR #1388 review).
+            float y = top ?? (!onLog ? at.Y
+                : menu.ShowsQuantity ? StockUiWindowPlacement.TopOnLog(screen, s, h, at.Y)
+                : StockUiWindowPlacement.ItemInfoTopOnLog(screen, s, h, at.Y));
             StockUiItemInfoWindow.Draw(renderer, library, font, logFont, menu, at with { Y = Math.Max(0, y) }, emptyWhenNone,
                 onLog ? UiAnchor.BottomLeft : UiAnchor.TopLeft);
         }

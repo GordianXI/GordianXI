@@ -240,6 +240,33 @@ void main()
         /// <summary>Drops the windows drawn since <see cref="DrawnWindows"/> had <paramref name="count"/> entries: they do not hide the compass.</summary>
         public void ForgetDrawnWindows(int count) => _drawnWindows.RemoveRange(count, _drawnWindows.Count - count);
 
+        /// <summary>The batches no later quad may join: what is drawn from here can be moved under what came before.</summary>
+        private int _sealedBatches;
+
+        /// <summary>
+        /// Where the frame's first window effect panel starts in the draw order, null while none has been drawn: the compass,
+        /// drawn last, goes under the panels (retail covers it with them, PR #1388 review).
+        /// </summary>
+        public int? EffectPanelsFrom { get; private set; }
+
+        /// <summary>Notes that a window effect panel is drawn next (<see cref="EffectPanelsFrom"/>).</summary>
+        public void MarkEffectPanel() => EffectPanelsFrom ??= Mark();
+
+        /// <summary>Ends the current batch and returns the draw-order position after it, for <see cref="MoveUnder"/>.</summary>
+        public int Mark() => _sealedBatches = _batches.Count;
+
+        /// <summary>Moves what was drawn since <paramref name="from"/> (a <see cref="Mark"/>) under what was drawn from <paramref name="under"/> on.</summary>
+        public void MoveUnder(int from, int under) => MoveRange(_batches, from, under);
+
+        /// <summary>Moves the items from <paramref name="from"/> to the end of <paramref name="list"/> to index <paramref name="to"/>, in order.</summary>
+        internal static void MoveRange<T>(List<T> list, int from, int to)
+        {
+            if (to >= from) return;
+            var moved = list.GetRange(from, list.Count - from);
+            list.RemoveRange(from, moved.Count);
+            list.InsertRange(to, moved);
+        }
+
         /// <summary>
         /// How many help bars (<see cref="StockUiHelpBar"/>) were drawn this frame: the HUD draws the generic one for an open
         /// menu only when no window drew its own (#313).
@@ -295,6 +322,8 @@ void main()
             }
             _vertices.Clear();
             _batches.Clear();
+            _sealedBatches = 0;
+            EffectPanelsFrom = null;
             _drawnWindows.Clear();
             HelpBarsDrawn = 0;
             ResizableWindows.Clear();
@@ -418,7 +447,7 @@ void main()
             _vertices.Add(tl); _vertices.Add(tr); _vertices.Add(bl);
             _vertices.Add(tr); _vertices.Add(br); _vertices.Add(bl);
 
-            if (_batches.Count > 0 && ReferenceEquals(_batches[^1].Texture, set) && _batches[^1].Blend == blend && _batches[^1].Clip == _clip
+            if (_batches.Count > _sealedBatches && ReferenceEquals(_batches[^1].Texture, set) && _batches[^1].Blend == blend && _batches[^1].Clip == _clip
                 && _batches[^1].DepthTested == depthTested)
             {
                 var last = _batches[^1];

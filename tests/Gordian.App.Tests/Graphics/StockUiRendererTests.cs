@@ -17,6 +17,18 @@ namespace Gordian.App.Tests.Graphics
         private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         [Fact]
+        public void MoveRange_PutsTheLastDrawnUnderTheMark_InOrder()
+        {
+            // The compass (4, 5) drawn last goes under the window effect panels (2, 3) (PR #1388 review).
+            var batches = new System.Collections.Generic.List<int> { 0, 1, 2, 3, 4, 5 };
+            StockUiRenderer.MoveRange(batches, from: 4, to: 2);
+            Assert.Equal(new[] { 0, 1, 4, 5, 2, 3 }, batches);
+
+            StockUiRenderer.MoveRange(batches, from: 6, to: 2);
+            Assert.Equal(new[] { 0, 1, 4, 5, 2, 3 }, batches);
+        }
+
+        [Fact]
         public void NormalizeAlpha_DoublesHalfScaleTexturesOnly()
         {
             var half = new byte[] { 10, 20, 30, 0x88, 1, 2, 3, 0x40 };
