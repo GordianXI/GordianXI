@@ -280,13 +280,13 @@ namespace Gordian.App.Tests.Graphics
             // Two gear looks of one race: the same skeleton and idle clip.
             var skeleton = OneJoint();
             var idle = Hover(3f);
-            var sampled = new List<(AnimationClip? Idle, EntityRenderer.IdleMotion Motion)>();
+            var sampled = new EntityRenderer.IdleMotionSamples();
             var pose = new SkeletonPoseEvaluator.PoseBuffer();
 
             var first = EntityRenderer.SharedIdleMotion(sampled, skeleton, idle, pose);
             var second = EntityRenderer.SharedIdleMotion(sampled, skeleton, idle, pose);
 
-            Assert.Single(sampled);
+            Assert.Single(sampled.ByIdle);
             Assert.Equal(first, second);
             Assert.Equal(-3f, first.IdleMin.Y, 4);
         }
@@ -295,15 +295,44 @@ namespace Gordian.App.Tests.Graphics
         public void SharedIdleMotion_ADifferentIdle_IsSampledOnItsOwn()
         {
             var skeleton = OneJoint();
-            var sampled = new List<(AnimationClip? Idle, EntityRenderer.IdleMotion Motion)>();
+            var sampled = new EntityRenderer.IdleMotionSamples();
             var pose = new SkeletonPoseEvaluator.PoseBuffer();
 
             var hover = EntityRenderer.SharedIdleMotion(sampled, skeleton, Hover(3f), pose);
             var still = EntityRenderer.SharedIdleMotion(sampled, skeleton, idle: null, pose);
 
-            Assert.Equal(2, sampled.Count);
+            Assert.Single(sampled.ByIdle);
+            Assert.NotNull(sampled.WithoutIdle);
             Assert.Equal(-3f, hover.IdleMin.Y, 4);
             Assert.Equal(0f, still.IdleMin.Y, 4);
+        }
+
+        /// <summary>#1409: a race's skeleton outlives its motion sets, so its samplings must not keep their old clips.</summary>
+        [Fact]
+        public void SharedIdleMotion_DoesNotKeepTheClipsOfDroppedMotionSets()
+        {
+            var skeleton = OneJoint();
+            var sampled = new EntityRenderer.IdleMotionSamples();
+            var pose = new SkeletonPoseEvaluator.PoseBuffer();
+            var dropped = new List<WeakReference>();
+            for (int i = 0; i < 5; i++) dropped.Add(SampleAndDrop(sampled, skeleton, pose));
+
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+
+            Assert.All(dropped, clip => Assert.False(clip.IsAlive));
+            Assert.Empty(sampled.ByIdle);
+            GC.KeepAlive(skeleton);
+        }
+
+        /// <summary>Samples a new idle clip in a frame of its own, so nothing on the test's stack keeps it.</summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static WeakReference SampleAndDrop(EntityRenderer.IdleMotionSamples sampled, Skeleton skeleton, SkeletonPoseEvaluator.PoseBuffer pose)
+        {
+            var idle = Hover(3f);
+            EntityRenderer.SharedIdleMotion(sampled, skeleton, idle, pose);
+            return new WeakReference(idle);
         }
     }
 }
