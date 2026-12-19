@@ -758,9 +758,10 @@ namespace Gordian.Engine.Sessions
         }
 
         /// <summary>
-        /// The Status window (#23): the stats side, the level box (main job level, EXP and the EXP to the next level, S2C
-        /// 0x061), the profile (title, nation, race, home point, rank, from 0x061 and the character's appearance), every job's
-        /// level (0x01B) and the skills (0x062). Names come from the client's tables through the menu controller's resolvers.
+        /// The Status window (#23): the stats side, the level box (the main job's own level from S2C 0x01B even under Level Sync,
+        /// #1414; EXP and the EXP to the next level from 0x061), the profile (title, nation, race, home point, rank, from 0x061 and
+        /// the character's appearance), every job's level (0x01B, the main job's at its current level) and the skills (0x062).
+        /// Names come from the client's tables through the menu controller's resolvers.
         /// </summary>
         private Ui.StockUiStatusInfo StatusInfo()
         {
@@ -768,10 +769,12 @@ namespace Gordian.Engine.Sessions
             var menus = ActionService.Menus;
             int race = World.TryGetByServerId(p.ServerId, out var self) && self != null ? (self.Appearance.FaceModel >> 8) & 0xFF : 0;
             var skills = p.SkillBase;
-            return new Ui.StockUiStatusInfo(CharacterStats(), p.MainJobLevel, p.ExpNow, p.ExpNext,
+            var jobLevels = p.JobLevels;
+            return new Ui.StockUiStatusInfo(CharacterStats(), Ui.StockUiStatus.LevelBoxLevel(jobLevels, (int)p.MainJob, p.MainJobLevel), p.ExpNow, p.ExpNext,
                 menus.TitleName?.Invoke(p.TitleId) ?? string.Empty, Ui.StockUiStatus.NationName(p.Nation), Ui.StockUiStatus.RaceName(race),
                 p.HomePointZone != 0 ? menus.ZoneCompactName?.Invoke(p.HomePointZone) ?? string.Empty : string.Empty,
-                p.Rank, p.RankPoints, Ui.StockUiStatus.MasteryRankShown(p.MasteryRank), (byte[])p.JobLevels.Clone(), (byte)p.MainJob,
+                p.Rank, p.RankPoints, Ui.StockUiStatus.MasteryRankShown(p.MasteryRank),
+                Ui.StockUiStatus.JobLevelsShown(jobLevels, (int)p.MainJob, p.MainJobLevel), (byte)p.MainJob,
                 Ui.StockUiStatus.SkillLines(Ui.StockUiStatus.CombatSkills, skills), Ui.StockUiStatus.SkillLines(Ui.StockUiStatus.MagicSkills, skills),
                 Ui.StockUiStatus.CraftLines(skills), (byte)p.SubJob, p.Nation <= 2 ? p.Nation : -1, p.MentorRank,
                 Ui.StockUiStatus.GladiatorRankName(Progression.GladiatorRank), Progression.Prestige,

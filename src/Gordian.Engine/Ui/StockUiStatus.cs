@@ -36,7 +36,8 @@ namespace Gordian.Engine.Ui
     /// What the Status window shows (#23), read from the local player's state when it is drawn: the stats side (the same as the
     /// Equipment window's), the level box, the profile, every job's level and the skills.
     /// </summary>
-    /// <param name="JobLevels">Levels by job id (index 1 Warrior ... 22 Rune Fencer; 0 unused), from S2C 0x01B.</param>
+    /// <param name="Level">The level box's "Level NN": the main job's true level under Level Sync or a level cap (<see cref="StockUiStatus.LevelBoxLevel"/>).</param>
+    /// <param name="JobLevels">Levels by job id (index 1 Warrior ... 22 Rune Fencer; 0 unused), from S2C 0x01B, the main job's at its current level (<see cref="StockUiStatus.JobLevelsShown"/>).</param>
     /// <param name="MainJob">The main job's id (its row in Job Levels is drawn yellow).</param>
     /// <param name="SubJob">The support job's id (its row in Job Levels is drawn light blue).</param>
     /// <param name="NationId">The nation (0 San d'Oria, 1 Bastok, 2 Windurst; -1 none): its emblem shows before the name.</param>
@@ -225,6 +226,28 @@ namespace Gordian.Engine.Ui
         /// rank 1, 21 gold rank 1; XiPackets world/server/0x001B).
         /// </summary>
         public static int MasteryRankShown(int masteryRank) => masteryRank <= 0 ? 0 : (masteryRank - 1) % 10 + 1;
+
+        /// <summary>
+        /// The level box's "Level NN": the main job's own level from S2C 0x01B's job levels, not the synced or capped level the
+        /// top lines show (#1414: retail at WHM60 synced to 30 reads "Lv30 White Mage" above "Level 60" and level 60's 18,799 /
+        /// 18,800). The higher of the two, so a level-up 0x061 reports before a new 0x01B still shows, and
+        /// <paramref name="shownLevel"/> before 0x01B has named the job.
+        /// </summary>
+        public static int LevelBoxLevel(IReadOnlyList<byte> jobLevels, int mainJob, int shownLevel) =>
+            mainJob > 0 && mainJob < jobLevels.Count ? Math.Max(jobLevels[mainJob], shownLevel) : shownLevel;
+
+        /// <summary>
+        /// The Job Levels page's levels: S2C 0x01B's job levels with the main job's row at its current level from S2C 0x061, as
+        /// retail draws it (#1414: WHM60/SCH30 synced to 30 lists White Mage 30 and Scholar 30, while that 0x01B still carries
+        /// White Mage 60 and 0x061 says WHM30/SCH15). Outside Level Sync the two are the same.
+        /// </summary>
+        public static byte[] JobLevelsShown(IReadOnlyList<byte> jobLevels, int mainJob, int mainLevel)
+        {
+            var shown = new byte[jobLevels.Count];
+            for (int job = 0; job < shown.Length; job++) shown[job] = jobLevels[job];
+            if (mainJob > 0 && mainJob < shown.Length && mainLevel > 0) shown[mainJob] = (byte)mainLevel;
+            return shown;
+        }
 
         /// <summary>The weapon slots: the highest item level among them counts half its lead over the character's level.</summary>
         private static readonly EquipSlotId[] ItemLevelWeaponSlots = { EquipSlotId.Main, EquipSlotId.Sub, EquipSlotId.Ranged, EquipSlotId.Ammo };

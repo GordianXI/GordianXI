@@ -120,6 +120,32 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(8, StockUiStatus.MasteryRankShown(8));
         }
 
+        /// <summary>Under Level Sync the level box reads the job's own level, not the synced one (#1414).</summary>
+        [Fact]
+        public void LevelBoxLevel_IsTheJobsTrueLevel()
+        {
+            var jobs = new byte[24];
+            jobs[3] = 60;
+            Assert.Equal(60, StockUiStatus.LevelBoxLevel(jobs, 3, 30));
+            Assert.Equal(30, StockUiStatus.LevelBoxLevel(new byte[24], 3, 30));
+            Assert.Equal(30, StockUiStatus.LevelBoxLevel(jobs, 0, 30));
+            Assert.Equal(61, StockUiStatus.LevelBoxLevel(jobs, 3, 61));
+        }
+
+        /// <summary>Job Levels shows the main job at its synced level and the support job at its own (#1414: retail WHM60/SCH30 synced to 30).</summary>
+        [Fact]
+        public void JobLevelsShown_PutsTheMainJobAtItsCurrentLevel()
+        {
+            var jobs = new byte[24];
+            jobs[3] = 60;
+            jobs[20] = 30;
+            var shown = StockUiStatus.JobLevelsShown(jobs, 3, 30);
+            Assert.Equal(30, shown[3]);
+            Assert.Equal(30, shown[20]);
+            Assert.Equal(60, jobs[3]);
+            Assert.Equal(60, StockUiStatus.JobLevelsShown(jobs, 3, 0)[3]);
+        }
+
         [Fact]
         public void MainMenuStatus_OpensTheStatusList()
         {
