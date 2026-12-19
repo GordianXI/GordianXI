@@ -2,7 +2,7 @@
 
 > One row for every feature of the retail client a player can use: windows and menus, config settings, text commands, activities, events and the PlayOnline services. Each row has a GordianXI status and the issue behind any gap, so what is missing is found by listing retail rather than by running into it. Release rules: [release-targets.md](../release-targets.md). Packets and event opcodes have their own registries ([network/packets.md](../network/packets.md), [events/opcodes.md](../events/opcodes.md)); a row here names the ids and points at them rather than repeating them.
 
-**Status: first full pass 2026-12-13.** 306 rows: 156 done, 64 partial, 75 missing, 11 n/a (recounted 2026-12-17). Many `partial` activities run through the event VM with no doc, test or capture behind them; those say "unverified" and are listed under [Needs an in-game check](#needs-an-in-game-check).
+**Status: first full pass 2026-12-13.** 306 rows: 158 done, 62 partial, 75 missing, 11 n/a (recounted 2026-12-17; Porter Moogle and Gobbie Mystery Box moved to done 2026-12-19). Many `partial` activities run through the event VM with no doc, test or capture behind them; those say "unverified" and are listed under [Needs an in-game check](#needs-an-in-game-check).
 
 ## Conventions
 
@@ -269,11 +269,11 @@ A verb the command router does not know prints nothing, as retail does for an un
 | Job change (Mog House moogle, Nomad Moogle) | done | | | Main and support job from either moogle, only to a job the server accepts | `StockUiMenuController.JobChange.cs`; `ProgressionPacketModule.SendMyRoomJobChangeAsync`; packets.md C2S 0x100; stock-ui.md "Change Jobs"; #1284 |
 | Mog House layout, remodel, Open Mog, visiting | partial | Beta | #1151 | Layout view in the Bastok room (above) | stock-ui.md Layout flow, "Second-floor wall slots", "Statues"; event opcode 0xC2 runs; #93, #509 |
 | Mog Garden | partial | Beta | - | Entry from the Mog House exit menu (mode 127) is built; the garden's NPCs run on the event VM. Unverified. LSB: minimal (zone with Green Thumb Moogle, Mog Dinghy, Porter Moogle; `mog_garden.lua` 36 lines with TODOs) | `MogHouseExitMenu.AreaOptions`, `MogHouseRooms.OffersMogGarden` |
-| Porter Moogle (storage slips) | partial | Beta | - | Event and trade driven; unverified. LSB: implemented (`porter_moogle.lua`) | NPC trade window #486 (packets.md C2S 0x036) |
+| Porter Moogle (storage slips) | done | | #1427 | Verified on LSB 2026-12-18: storing, retrieving and Confirm storable items work. Event opcode 0x7A is stepped with no visible effect. LSB: implemented (`porter_moogle.lua`) | NPC trade window #486 (packets.md C2S 0x036); in-game check #1427 |
 | Auction House | done | | #90 | Range and remote access are their own parity row (#449, Beta) | #90, #944-#948, #464 closed; packets.md S2C 0x04C / C2S 0x04E |
 | Synthesis and desynthesis | done | | #330 | Cosmetic left: #1255, #1258, #1159, #1179 | #112, #315, #330, #1156-#1158, #1160 closed; packets.md C2S 0x096, S2C 0x06F / 0x070 / 0x030 |
-| Guild shops, recipe lists, guild points | done | | #405 | Guild points turn-in runs on the event VM (unverified) | #330, #405, #1010 closed; packets.md C2S 0x058 / 0x0AA-0x0AD |
-| HELM gathering (logging, mining, harvesting, excavation) | partial | Beta | #1308 | Trade and event work through the generic path (unverified); the gathering motion LSB sends as a player emote (S2C 0x05A ids 40-42: `xi.emote.LOGGING` / `EXCAVATION` / `HARVESTING`) plays nothing: `EmoteMotion.PlayerMotion` falls to the event slot, which has no clip. LSB: implemented (`hobbies/helm`) | schedulers-and-motions.md emote table row "39-45 ... nothing plays" and "Not done"; enums.md 40-42; #475 closed (name plates) |
+| Guild shops, recipe lists, guild points | done | | #405 | Guild points turn-in runs on the event VM; contract and turn-in verified on LSB 2026-12-18 | #330, #405, #1010 closed; packets.md C2S 0x058 / 0x0AA-0x0AD; in-game check #1427 |
+| HELM gathering (logging, mining, harvesting, excavation) | partial | Beta | #1308 | Trade, event and item verified on LSB 2026-12-18 (generic path); the gathering motion LSB sends as a player emote (S2C 0x05A ids 40-42: `xi.emote.LOGGING` / `EXCAVATION` / `HARVESTING`) plays nothing: `EmoteMotion.PlayerMotion` falls to the event slot, which has no clip. LSB: implemented (`hobbies/helm`) | schedulers-and-motions.md emote table row "39-45 ... nothing plays" and "Not done"; enums.md 40-42; #475 closed (name plates) |
 | Fishing | missing | Beta | #1028 | No cast, bite check (C2S 0x110 never sent), fight or catch. LSB: implemented but off by default (`FISHING_ENABLE = false`) | packets.md S2C 0x115 `decoded, unused`, C2S 0x110 `built, unused` |
 | Fishing contests and ranking boards | missing | Beta | #1311 | Event opcode 0xB3 stepped (14 events); S2C 0x04D kind 2 decoded and logged only. LSB: implemented (`fishingcontest.cpp`, `AUTO_FISHING_CONTEST = true`) | opcodes.md 0xB3; packets.md S2C 0x04D |
 | Clamming (Bibiki Bay) | partial | Beta | - | Event menus only; unverified. LSB: implemented (`hobbies/clamming`) | none in GordianXI |
@@ -291,27 +291,27 @@ A verb the command router does not know prints nothing, as retail does for an un
 | Alter Ego points (Trust upgrades) | done | | #491 | LSB accepts C2S 0x0C1 but applies no upgrade | packets.md S2C 0x08E, C2S 0x0C1 |
 | Records of Eminence | done | | #493 | | #493, #817 closed; captures `RoE_*.png`; packets.md S2C 0x111 / 0x112, C2S 0x10C / 0x10D |
 | Unity (menus, chat, ranking, Unity warp) | done | | #94 | Cosmetic #1267; the warp and Unity NMs run on the event VM | #65, #94, #491 closed; packets.md S2C 0x110, C2S 0x116-0x118 |
-| Sparks, Unity accolade and similar exchange shops | partial | Beta | #1316 | Event menus; the item information window they open is event opcode 0xCC (stepped). Unverified. LSB: implemented (`sparkshop.lua`) | opcodes.md 0xCC |
-| Gobbie Mystery Box | partial | Beta | - | Event and trade driven; unverified. LSB: implemented (`gobbie_mystery_box.lua`, daily tally on) | none in GordianXI |
+| Sparks, Unity accolade and similar exchange shops | partial | Beta | #1316 | Event menus; the item information window they open is event opcode 0xCC (stepped). A Sparks exchange verified on LSB 2026-12-18, same as retail: the item window shows and the event ends cleanly. Unity accolade exchanges unverified. LSB: implemented (`sparkshop.lua`) | opcodes.md 0xCC; in-game check #1427 |
+| Gobbie Mystery Box | done | | #1427 | Event and trade driven; a dial draw verified on LSB 2026-12-18, same menus as retail. LSB: implemented (`gobbie_mystery_box.lua`, daily tally on; needs a character older than 45 days) | in-game check #1427 |
 | Magian trials | partial | Beta | - | Event menus with item windows (0xCC); unverified. LSB: implemented (`magian.lua`) | augment text for Magian items in stock-ui.md |
 | Home Points | done | | #103 | Cosmetic #1240 | #103, #533, #709, #750 closed; capture `Home point teleport fade ...mp4`; `HomePoints` table, opcode 0xD4 |
 | Survival Guides | done | | #479 | | #479 closed; `SurvivalGuides` table, `EventMap`; capture `Survival guide teleport fade ...mp4` |
 | Waypoints (Adoulin) | partial | Beta | #512 | Model look differs (#512, cosmetic); the travel list and warp are unverified (`EventMap` lists home point and survival guide kinds only). LSB: implemented (`waypoint.lua`) | `ProgressionState.HasWaypoint`; captures `Waypoint_Retail_*` |
 | Geomagnetic Fonts, Eschan Portals, Ethereal Ingresses | partial | Beta | - | Event driven; unverified. LSB: `geomagnetic_fount.lua`, portal NPCs only (no Geas Fete content) | `ProgressionState` teleport masks (Eschan portal bit) |
-| Outpost warps, Maws, Proto-Waypoints, teleport NPCs | partial | Beta | - | Event driven; unverified. LSB: implemented (`teleports.lua`, `maws.lua`) | S2C 0x063 type 0x06 masks decoded (session-and-packets.md) |
+| Outpost warps, Maws, Proto-Waypoints, teleport NPCs | partial | Beta | - | Event driven. Outpost warps verified on LSB 2026-12-18 (paying gil, same menus and landing spot as retail); Maws, Proto-Waypoints and teleport NPCs unverified. LSB: implemented (`teleports.lua`, `maws.lua`) | S2C 0x063 type 0x06 masks decoded (session-and-packets.md); in-game check #1427 |
 | Ships and ferries (Selbina, Mhaura, Norg, Whitegate / Nashmau, Silver Sea) | partial | Beta | #974 | Ship zones and routes play; the other docks' vessels are not drawn and have no paths; Bibiki gangway open outside boarding (#1193, wrong) | #434, #457, #587 closed; captures `457-*`, `587-*` |
 | Airships | partial | Beta | #974 | Ship 0, 1, 2, 5, 6 and the field airships have no model mapped | #256, #338 closed; #974 |
 | Manaclipper and Phanauet barge | done | | #974 | Paths fitted to video for part of the routes only (PROVISIONAL per #974) | #587 closed; captures `Manaclipper_Retail_*`, `Phanauet_Channel_*` |
 | Field Manuals and Grounds Tomes | partial | Beta | #1092 | Regimes and field support play (#953); the Field Manual's name is missing from the target box (#1092, wrong) | #953 closed; capture `814-field-manual-elite-list-key-items.png`; opcodes 0x73 / 0xAD sub 0 |
 | Treasure caskets | done | | #707 | | #582, #707 closed; entities-and-animation.md "Treasure caskets and the state bits" (passed in game) |
-| Treasure chests and coffers (keys, lockpicks) | partial | Beta | - | Trade and open animation; unverified. LSB: implemented (`treasure.lua`) | name plate rule in `NamePlateStyle` |
-| Conquest (Region Info, `/cq`, signets, overseers) | partial | Alpha | - | Region Info Conquest page and `/cq` done; overseer menus (signet, OP warps, supply runs) run on the event VM, unverified | #99, #488 closed; packets.md S2C 0x05E, C2S 0x05A |
+| Treasure chests and coffers (keys, lockpicks) | partial | Beta | #1421 | Opening with a key and with thief's tools verified on LSB 2026-12-18 (kneel, open glow, gil paid); the gil line has no player name (#1421). LSB: implemented (`treasure.lua`) | name plate rule in `NamePlateStyle`; in-game check #1427 |
+| Conquest (Region Info, `/cq`, signets, overseers) | partial | Alpha | - | Region Info Conquest page and `/cq` done; overseer menus run on the event VM. Signet, the conquest point shop and outpost warps verified on LSB 2026-12-18; supply runs unverified (no nation owns a region on local LSB, so none is offered) | #99, #488 closed; packets.md S2C 0x05E, C2S 0x05A; in-game check #1427 |
 | Besieged | partial | Beta | - | Region Info Besieged map done (#492); Imperial Standing shop and Runic Portal unverified. LSB: no Besieged battles ("Read this from the Besieged state once it exists"); shops and maps only | #492 closed |
 | Campaign | partial | Beta | - | Region Info Campaign map done (#492); LSB never sends S2C 0x071 mode 2 and has no Campaign battles (TODOs in `campaign.lua`) | #492 closed; capture `Campaign page with Allied Notes, no 0x071.png` |
 | Colonization Reives | partial | Beta | - | Colonization map done (#492); reive obstacles and progress unverified. LSB: implemented (`colonization_reives.lua`) | packets.md S2C 0x071 mode 3 |
 | Domain Invasion | partial | Beta | #1309 | LSB fences the area with `objectiveUtility` (S2C 0x075), dropped. LSB: minimal (20 lines) | LSB `domain_invasion.lua` |
 | Garrison | partial | Beta | - | Unverified. LSB: implemented (`garrison.lua`, `ENABLE_GARRISON = true`) | garrison flag in entity-flags.md |
-| Battlefields (BCNM, KSNM, mission and avatar fights, ENM) | partial | Beta | #1309, #1310 | Entry and exit scenes play (warp packages 5013 / 5014, Cloister of Gales cs 32003 captured); the time-remaining display (S2C 0x075) is dropped; whether the 0xA7 handshake matters on LSB entry is not known | opcodes.md 0x62 warps; capture `206-cloister-of-gales-cs32003-*`; `SchedulerPlaybackTests.BattlefieldWarps_CarryTheirColourCommands` |
+| Battlefields (BCNM, KSNM, mission and avatar fights, ENM) | partial | Beta | #1309, #1310 | Entry and exit scenes play (warp packages 5013 / 5014, Cloister of Gales cs 32003 captured); the time-remaining display (S2C 0x075) is dropped. A BCNM entry and Run away verified on LSB 2026-12-18 (Waughroon Shrine) with no 0xA7 stall; the win scene is unverified | opcodes.md 0x62 warps; capture `206-cloister-of-gales-cs32003-*`; `SchedulerPlaybackTests.BattlefieldWarps_CarryTheirColourCommands`; in-game check #1427 |
 | Dynamis | partial | Beta | #1309, #1310 | LSB runs Dynamis as a battlefield (timer packet) and XiEvents names 0xA7 for its entry NPCs. Unverified. LSB: implemented (`dynamis.lua`) | Dynamis-Jeuno lighting checks in lighting.md (rendering only) |
 | Limbus (Apollyon, Temenos) | partial | Beta | #1309 | LSB battlefields; unverified | currencies 2 reads Temenos / Apollyon units (packets.md S2C 0x118) |
 | Assault | partial | Beta | #1310 | Entry sends S2C 0x0BF (`instanceEntry`), dropped; temporary items listed first (#596). Unverified | `StockUiItems` temporary items; packets.md S2C 0x0BF |
@@ -384,18 +384,13 @@ Features behind event opcodes that are stepped or ignored. Counts are retail eve
 
 Rows whose status cannot be told from code, docs or captures; each needs a run on local LSB beside the retail client.
 
-Status could not be told from code, docs or captures; each needs a run on local LSB beside the retail client:
 - Mog Garden: entering from the Mog House and talking to its moogles.
-- Porter Moogle: storing and retrieving with a storage slip.
-- Guild point turn-ins at a guild NPC.
-- HELM: a full gather (trade the tool, the event, the item) besides the missing motion.
 - Clamming in Bibiki Bay.
-- Sparks of Eminence and Unity accolade exchanges (do the menus work without 0xCC's item window, and does stepping it leave the event stuck).
-- Gobbie Mystery Box; Magian trials.
-- Waypoints (Adoulin) travel list and warp; Geomagnetic Fonts; Eschan Portals; outpost warps; Maws.
-- Treasure chests and coffers with keys and thief's tools.
-- Conquest overseer menus (signet, OP warp, supplies); Besieged Imperial Standing shop and Runic Portal; Garrison; Colonization Reives.
-- A BCNM entry and win on LSB (does the 0xA7 handshake stall or branch wrong), and Dynamis entry.
+- Unity accolade exchanges (does stepping 0xCC's item window leave the event stuck).
+- Magian trials.
+- Waypoints (Adoulin) travel list and warp; Geomagnetic Fonts; Eschan Portals; Maws.
+- Conquest supply runs (needs a nation to own a region); Besieged Imperial Standing shop and Runic Portal; Garrison; Colonization Reives.
+- A BCNM win and its victory scene, and Dynamis entry.
 - Assault, Salvage or Einherjar entry (S2C 0x0BF answer to the registration).
 - Abyssea entry, visitant time and lights; ZNM and Voidwalker pops.
 
