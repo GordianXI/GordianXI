@@ -503,6 +503,37 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         /// <summary>
+        /// #1358: "Equipment changed.", the /jobmasterdisp line and /sea's result take the Basic system messages row, as retail
+        /// draws them; /itemsearch and /autotarget replies keep white.
+        /// </summary>
+        [Fact]
+        public async Task Chat_EquipJobMasterAndSearchLines_TakeTheBasicSystemRow()
+        {
+            var chat = new StockUiChat
+            {
+                Execute = (line, _) => Task.FromResult(line switch
+                {
+                    _ when line.StartsWith("/equip") => PlayerActionResult.SystemLine("Equipment changed.", ChatCommandResultKind.Equip),
+                    _ when line.StartsWith("/jobmasterdisp") => PlayerActionResult.SystemLine("Job mastery display (★) is disabled.", ChatCommandResultKind.JobMasterDisplay),
+                    _ when line.StartsWith("/sea") => PlayerActionResult.Info("Search result: 4 people found in all known areas.", ChatCommandResultKind.PlayerSearch),
+                    _ => PlayerActionResult.Info("'Bronze Cap' is in: Inventory (1).", ChatCommandResultKind.ItemSearch),
+                }),
+            };
+
+            await chat.SubmitAsync("/equip head \"Bronze Cap\"", ChatInputMode.Say);
+            await chat.SubmitAsync("/jobmasterdisp", ChatInputMode.Say);
+            await chat.SubmitAsync("/sea all", ChatInputMode.Say);
+            await chat.SubmitAsync("/itemsearch Bronze Cap", ChatInputMode.Say);
+
+            var lines = new List<ChatLogLine>();
+            chat.Log.CopyVisible(1, 100, lines);
+            Assert.Equal(4, lines.Count);
+            Assert.All(lines, l => Assert.Equal(ChatLogChannel.System, l.Channel));
+            Assert.Equal(new StockUiFontColorId?[] { StockUiFontColorId.BasicSystem, StockUiFontColorId.BasicSystem, StockUiFontColorId.BasicSystem, null },
+                lines.Select(l => l.FontColor));
+        }
+
+        /// <summary>
         /// #1015: a command the client refuses itself echoes the line as typed, then retail's "...A command error occurred.",
         /// both in white system text; a command that prints nothing adds no line.
         /// </summary>
@@ -562,8 +593,8 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         /// <summary>
-        /// #1063: a line retail's client prints after a command (<c>PlayerActionResult.SystemLine</c>) is white system text,
-        /// not GordianXI's notice colour.
+        /// #1063: a line retail's client prints after a command (<c>PlayerActionResult.SystemLine</c>) is system text in the
+        /// Basic system messages row (#1358), not GordianXI's notice colour.
         /// </summary>
         [Fact]
         public async Task Chat_RetailsOwnCommandLine_IsSystemText()
@@ -578,6 +609,7 @@ namespace Gordian.Engine.Tests.Ui
             var line = Assert.Single(GetLines(chat.Log));
             Assert.Equal("Equipment removed.", line.Text);
             Assert.Equal(ChatLogChannel.System, line.Channel);
+            Assert.Equal(StockUiFontColorId.BasicSystem, line.FontColor);
         }
 
         /// <summary>#1173: <c>/clock</c>'s three lines print in the echo yellow, as retail's do (local LSB, 2026-12-13).</summary>

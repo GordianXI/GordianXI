@@ -647,7 +647,7 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public event Action<string>? SystemPosted;
 
-        /// <summary>A line in the log's plain system text, as the server's answers to <c>/sea</c> print (the Search menu's result count, #1147).</summary>
+        /// <summary>A line in the log's system text in the Basic system messages row, as the server's answers to <c>/sea</c> print (the Search menu's result count, #1147, #1358).</summary>
         public event Action<string>? ReplyPosted;
 
         /// <summary>A notice drawn in a colour of its own (a search comment in its type's colour, #490).</summary>
