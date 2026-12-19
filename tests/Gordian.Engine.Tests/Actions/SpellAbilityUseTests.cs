@@ -726,6 +726,7 @@ namespace Gordian.Engine.Tests.Actions
                 ListMenu(StockUiActionMenu.AbilityListMenu, 12, 16, 96, 182, 200, UiAnchor.BottomLeft, 132, 4),
                 ListMenu(StockUiActionMenu.MountListMenu, 12, 16, 96, 182, 200, UiAnchor.BottomLeft, 132, 4),
                 ListMenu(StockUiActionMenu.OptionsMenu, 2, 384, 48, 112, 58, UiAnchor.TopRight, 88, 22),
+                ListMenu(StockUiActionMenu.AbilityOptionsMenu, 1, 384, 48, 112, 36, UiAnchor.TopRight, 88, 22),
                 ListMenu(StockUiCommandMenu.Template, 10, 16, 136, 112, 160, UiAnchor.BottomLeft),
             });
         }
@@ -793,6 +794,30 @@ namespace Gordian.Engine.Tests.Actions
             Assert.True(magic.ShowsActionOptions);
             Assert.True(menus.ToggleActionOptions());
             Assert.True(menus.Top!.IsActionOptions);
+        }
+
+        [Theory]
+        [InlineData(StockUiActionList.JobAbilities)]
+        [InlineData(StockUiActionList.WeaponSkills)]
+        public void AbilityLists_HaveTheOptionsWindowFromTheMainMenuAlone(StockUiActionList kind)
+        {
+            // #1426: retail shows abisortw over Job Abil. and Weapon Skl. from the main menu, never from the engaged command menu.
+            LoadMenus();
+            var menus = _service.Menus;
+            var main = menus.OpenActionList(kind, 0, null)!;
+            Assert.True(main.ShowsActionOptions);
+            Assert.True(main.HidesActionCategories);
+            Assert.True(menus.ToggleActionOptions());
+            Assert.Equal(StockUiActionMenu.AbilityOptionsMenu, menus.Top!.Name);
+            menus.CloseAll();
+
+            Assert.True(menus.OpenCommandMenu(new StockUiTargetContext(StockUiTargetKind.Self, SelfId, "Me")));
+            var list = menus.OpenActionList(kind, 0, menus.Top)!;
+            Assert.NotNull(list.ActionTarget);
+            Assert.False(list.ShowsActionOptions);
+            Assert.False(menus.ToggleActionOptions());
+            Assert.Same(list, menus.Top);
+            Assert.False(list.IsManualSort);
         }
 
         [Fact]

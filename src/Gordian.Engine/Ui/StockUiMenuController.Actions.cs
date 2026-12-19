@@ -49,17 +49,19 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Whether this list shows its Options window at the top right: the spell lists, Job Abil., Weapon Skl. and Mount
-        /// (<see cref="StockUiActionMenu.HasOptions"/>, #1071), from the main menu or the command menu. Retail's command menu
-        /// magic lists have none (image-14); the maintainer wants them anyway (#476 round 2), and the ability lists follow.
+        /// (<see cref="StockUiActionMenu.HasOptions"/>, #1071). The spell lists show it from the command menu too: retail's
+        /// command menu magic lists have none (image-14), but the maintainer wants them anyway (#476 round 2). The ability
+        /// lists show it from the main menu alone, as retail (Job Abil. and Weapon Skl. from the engaged command menu, local
+        /// LSB 2026-12-18 and 2026-12-19, #1426).
         /// </summary>
-        public bool ShowsActionOptions => StockUiActionMenu.HasOptions(ActionList);
+        public bool ShowsActionOptions => StockUiActionMenu.HasOptions(ActionList) && (ActionTarget == null || ActionList == StockUiActionList.Spells);
 
         /// <summary>
         /// Whether the main menu's category window (Magic, Abilities) steps aside while this list is open: for the Options window
         /// at its place, and on Pet Command and its pet lists, which have no Options window but leave the top right empty too
         /// (retail SMN/RDM with Carbuncle on local LSB, 2026-12-12, #1071). Job Traits leaves the Abilities window up.
         /// </summary>
-        public bool HidesActionCategories => ShowsActionOptions || ActionList is StockUiActionList.PetCommands or StockUiActionList.PetAbilities;
+        public bool HidesActionCategories => StockUiActionMenu.HasOptions(ActionList) || ActionList is StockUiActionList.PetCommands or StockUiActionList.PetAbilities;
     }
 
     public sealed partial class StockUiMenuController
