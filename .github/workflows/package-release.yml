@@ -254,7 +254,10 @@ jobs:
       - name: Create the trial draft
         if: env.RELEASE_ID == ''
         run: |
-          gh release create "$TAG" --draft --prerelease --latest=false --target "$GITHUB_SHA" \
+          # Not the built commit: GitHub refuses this job's token (403) a target whose workflow files differ from main's, as a
+          # branch that changes a workflow has.
+          main=$(gh api "repos/$GH_REPO/commits/main" --jq .sha)
+          gh release create "$TAG" --draft --prerelease --latest=false --target "$main" \
             --title "Trial build $GITHUB_RUN_NUMBER (do not publish)" \
             --notes "A test of the release workflow, not a release: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID. Built from $GITHUB_SHA. No attestations. Delete it when done."
 
