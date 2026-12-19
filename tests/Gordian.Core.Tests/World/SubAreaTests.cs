@@ -210,6 +210,88 @@ namespace Gordian.Core.Tests.World
         }
 
         /// <summary>
+        /// Mhaura's hotel (#1408): interior 491 has two storeys, and the zone's landing at -16 outside the second floor's door
+        /// is over the ground floor's room at -8. The merge dropped it, as the room has a floor there, and the player fell to
+        /// the room. The landing stays now, with the building's wall beside the door, and the room keeps its own floor.
+        /// </summary>
+        [Fact]
+        public void Mhaura_LandingOverTheHotelsGroundFloor_StaysAFloor()
+        {
+            RetailData.SkipIfMissing();
+            var rm = new ResourceManager(GameDirectory);
+            rm.InitializeFileTable();
+            var zone = rm.TryLoadZoneCollision(249)!;
+            var hotel = rm.TryLoadSubAreaCollision(491)!;
+            var merged = ZoneCollisionMesh.Merge(zone, new[] { hotel });
+
+            int landingPoints = 0;
+            for (float x = 14f; x <= 26f; x += 0.5f)
+            {
+                for (float z = 60f; z <= 76f; z += 0.5f)
+                {
+                    var feet = new Vector3(x, -16f, z);
+                    if (!zone.TryGetGround(feet, 0.5f, 60f, out var landing) || MathF.Abs(landing.Height + 16f) > 0.01f) continue;
+                    landingPoints++;
+                    Assert.True(merged.TryGetGround(feet, 0.5f, 60f, out var kept), $"no ground at ({x}, {z})");
+                    Assert.True(MathF.Abs(kept.Height + 16f) < 0.01f, $"ground {kept.Height} at ({x}, {z})");
+                }
+            }
+            Assert.True(landingPoints > 300, $"{landingPoints} landing points");
+            Assert.True(merged.TryRaycast(new Vector3(23f, -17f, 75f), new Vector3(23f, -17f, 76.3f), false, out _));
+
+            Assert.True(merged.TryGetGround(new Vector3(20f, -8.5f, 66f), 0.5f, 60f, out var room));
+            Assert.Equal(-8f, room.Height, 0.05f);
+            Assert.True(merged.Triangles[room.TriangleIndex].Interior);
+
+            // Out through the second floor's door and across the landing: never more than a step up or down.
+            for (float z = 80f; z >= 62f; z -= 0.25f)
+            {
+                Assert.True(merged.TryGetGround(new Vector3(20f, -16f, z), EntityGrounding.StepUpHeight, EntityGrounding.StepUpHeight, out _), $"no ground at z {z}");
+            }
+        }
+
+        /// <summary>
+        /// Port San d'Oria's interior 367 has stairs from -4 up to -8. The closed building's floor at -8 covers the stairwell
+        /// with no ceiling of the room between, so it goes although it is up to 4 yalms over the stairs; left in, it would
+        /// hide the way down (#1408).
+        /// </summary>
+        [Fact]
+        public void PortSandOria_ClosedFloorOverTheStairwell_Goes()
+        {
+            RetailData.SkipIfMissing();
+            var rm = new ResourceManager(GameDirectory);
+            rm.InitializeFileTable();
+            var zone = rm.TryLoadZoneCollision(232)!;
+            var merged = ZoneCollisionMesh.Merge(zone, new[] { rm.TryLoadSubAreaCollision(367)! });
+            var overTheStairs = new Vector3(1.3f, -8f, -116.7f);
+            Assert.True(zone.TryGetGround(overTheStairs, 0.5f, 60f, out var closed));
+            Assert.Equal(-8f, closed.Height, 0.01f);
+            Assert.True(merged.TryGetGround(overTheStairs, 0.5f, 60f, out var stairs));
+            Assert.InRange(stairs.Height, -5f, -4f);
+        }
+
+        /// <summary>The rule of #1408 on a room with a floor at 0 and a ceiling at -4 over its western half only.</summary>
+        [Theory]
+        [InlineData(4f, -8f, true)]   // a landing over the ceiling
+        [InlineData(14f, -8f, false)] // the closed building's upper floor over the open stairwell
+        [InlineData(4f, -1f, false)]  // the closed building's floor, a yalm off the room's
+        [InlineData(4f, 1f, false)]
+        [InlineData(4f, 6f, true)]    // a street under the room
+        [InlineData(9f, -8f, false)]  // centroid over the ceiling, a corner over the stairwell
+        public void Merge_KeepsAZoneFloor_OnlyOutsideTheRoom(float x, float y, bool stays)
+        {
+            var room = new List<CollisionTriangle>(Floor(0, 0, 20, 20).Triangles.ToArray());
+            foreach (var t in Floor(0, 0, 10, 20, -4f).Triangles) room.Add(t with { Normal = Vector3.UnitY });
+            // The room's bounds reach from -20 to 10 (a tower and a cellar beside it).
+            room.AddRange(Floor(18, 18, 20, 20, -20f).Triangles.ToArray());
+            room.AddRange(Floor(18, 18, 20, 20, 10f).Triangles.ToArray());
+            var floor = new CollisionTriangle(new Vector3(x - 2, y, 5), new Vector3(x + 3, y, 5), new Vector3(x - 2, y, 8), -Vector3.UnitY, false, default, false);
+
+            var merged = ZoneCollisionMesh.Merge(new ZoneCollisionMesh(new[] { floor }), new[] { new ZoneCollisionMesh(room) });
+            Assert.Equal(stays ? 1 : 0, merged.Triangles.ToArray().Count(t => !t.Interior));
+        }
+
+        /// <summary>
         /// Northern San d'Oria's Carpenters' Guild (round 2): Andreas stands on a platform at 11, up steps from the room's main
         /// floor at 12 (interior 349; retail client on LandSandBoat, 2026-11-06). The zone's closed building has only the 12, and
         /// the entity pass grounded him on the zone's mesh, a yalm into the platform.
