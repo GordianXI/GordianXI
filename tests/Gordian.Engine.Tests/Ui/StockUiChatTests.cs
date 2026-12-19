@@ -186,6 +186,37 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
+        public void Input_TakesAnEventPassword()
+        {
+            // #1321, retail on local LSB 2026-12-18: 16 characters, spaces and digits too; Enter and Escape both answer with the text.
+            var input = new StockUiChatInput();
+            var sent = new List<string>();
+            input.Submitted += (line, _) => sent.Add(line);
+            var answers = new List<string>();
+
+            input.OpenPassword(16, answers.Add);
+            Assert.True(input.IsPasswordEntry);
+            input.InsertText("Buxu 12345678901234");
+            Assert.Equal("Buxu 12345678901", input.Text);
+            input.HandleKey(GordianKey.Up, InputModifiers.None); // no history recall
+            input.HandleKey(GordianKey.Enter, InputModifiers.None);
+            Assert.False(input.IsOpen);
+            Assert.False(input.IsPasswordEntry);
+
+            input.OpenPassword(16, answers.Add);
+            input.InsertText("Ab");
+            input.HandleKey(GordianKey.Escape, InputModifiers.None);
+            input.OpenPassword(16, answers.Add);
+            input.HandleKey(GordianKey.Enter, InputModifiers.None);
+            Assert.Equal(new[] { "Buxu 12345678901", "Ab", string.Empty }, answers);
+            Assert.Empty(sent);
+
+            input.Open();
+            input.HandleKey(GordianKey.Up, InputModifiers.None);
+            Assert.Equal(string.Empty, input.Text);
+        }
+
+        [Fact]
         public void Input_SwallowsTheOpeningSpaceAndLimitsLength()
         {
             var input = new StockUiChatInput();

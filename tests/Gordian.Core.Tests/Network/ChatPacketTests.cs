@@ -378,6 +378,34 @@ namespace Gordian.Core.Tests.Network
             Assert.False(LinkshellNameCodec.TryEncode("Abcdefghij0123456789X", full));
         }
 
+        [Theory]
+        [InlineData("Gordbtest", "84F48409415353")] // the retail client's C2S 0x0C4 (local LSB, 2026-12-18, #1164)
+        [InlineData("Ab", "6C2F")]
+        public void LinkshellNameCodec_PadsToTheByteBoundary_AsRetail(string name, string packed)
+        {
+            byte[] field = new byte[15];
+            Convert.FromHexString(packed).CopyTo(field, 0);
+            Assert.Equal(name, LinkshellNameCodec.Decode(field));
+            byte[] ours = new byte[15];
+            Assert.True(LinkshellNameCodec.TryEncode(name, ours));
+            Assert.Equal(field, ours);
+        }
+
+        [Fact]
+        public void LinkshellNameCodec_RoundTripsEveryLength()
+        {
+            byte[] field = new byte[15];
+            foreach (char last in "aV7Z9")
+            {
+                for (int length = 1; length <= LinkshellNameCodec.MaxLength; length++)
+                {
+                    string name = new string('V', length - 1) + last;
+                    Assert.True(LinkshellNameCodec.TryEncode(name, field));
+                    Assert.Equal(name, LinkshellNameCodec.Decode(field));
+                }
+            }
+        }
+
         [Fact]
         public void C2S_0x0B5_ChatStd_BuildsValidWirePacket()
         {

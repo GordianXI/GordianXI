@@ -948,7 +948,7 @@ namespace Gordian.Engine.Ui
             // On a trade window or the synthesis grid the key only moves the cursor to Cancel (#756, #1156).
             if (TryMoveToCancel(m => m.IsTradeWindow, StockUiTrade.CancelButton)
                 || TryMoveToCancel(m => m.IsSynthesisGrid, StockUiSynthesis.CancelButton)) return;
-            if (TryCancelDelivery()) return;
+            if (TryCancelDelivery() || TryEndNamingColor()) return;
             StockUiOpenMenu? closed;
             lock (_sync)
             {
@@ -1812,6 +1812,12 @@ namespace Gordian.Engine.Ui
                         InputAction.MenuLeft => StockUiShop.QuantityAllButton,
                         _ => StockUiShop.QuantityOneButton,
                     });
+                }
+                else if (top.Naming is { Adjusting: { } channel } naming)
+                {
+                    // A colour slider being set takes Left / Right; Up / Down do nothing (retail, #1164).
+                    changed = horizontal && naming.Step(channel, direction == InputAction.MenuRight ? 1 : -1);
+                    if (changed) Refresh(top);
                 }
                 else if (horizontal && top.ConfigPage is { } page && page.TryGetSlider(button.ButtonId, out var slider))
                 {

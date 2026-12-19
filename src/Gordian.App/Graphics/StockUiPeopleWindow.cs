@@ -147,14 +147,14 @@ namespace Gordian.App.Graphics
         private const float EmoteX = 20;
 
         public static void Draw(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont, StockUiOpenMenu menu,
-            StockUiPlacement placement, UiMenuButton firstRow, UiMenuButton? secondRow, long timestamp)
+            StockUiPlacement placement, UiMenuButton firstRow, UiMenuButton? secondRow, long timestamp, bool hideBar = false)
         {
             var frame = menu.Menu.Frame;
             float s = placement.Scale;
             float pitch = StockUiMenuWindow.RowPitch(firstRow, secondRow);
             float first = StockUiMenuWindow.ScrolledFirstRow(menu, timestamp);
             float areaX = placement.X + firstRow.X * s, areaY = placement.Y + firstRow.Y * s;
-            DrawLinkshellHeader(renderer, library, font, logFont, menu, placement);
+            if (menu.ShowsLinkshellHeader) DrawLinkshellHeader(renderer, library, font, logFont, menu, placement);
             if (menu.EmptyText is { Length: > 0 } empty && menu.People.Count == 0)
             {
                 float emptyY = placement.Y + (menu.PeoplePurpose == StockUiPeoplePurpose.LinkshellItems ? LinkshellEmptyY : EmptyY) * s;
@@ -193,7 +193,7 @@ namespace Gordian.App.Graphics
                     renderer.DrawText(font, "more...", areaX + HeaderMoreX * s, ry + fontY, s, tint);
                     continue;
                 }
-                if (i == selected) StockUiMenuWindow.DrawMapRowBar(renderer, barLeft, ry, barRight, firstRow.Height * s);
+                if (i == selected && !hideBar) StockUiMenuWindow.DrawMapRowBar(renderer, barLeft, ry, barRight, firstRow.Height * s);
                 int p = i - menu.PeopleOffset;
                 if (p >= menu.People.Count) continue;
                 var person = menu.People[p];
@@ -341,7 +341,7 @@ namespace Gordian.App.Graphics
                 string digit = item.WornSlot.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 renderer.DrawText(font, digit, iconX + IconSize * s - font.MeasureWidth(digit) * ts, ry + IconSize * s - font.LineHeight * ts, ts);
             }
-            string kind = item.Kind switch { StockUiLinkshellKind.Linkshell => "Linkshell", StockUiLinkshellKind.Pearlsack => "Pearlsack", _ => "Linkpearl" };
+            string kind = item.Kind switch { StockUiLinkshellKind.NewLinkshell => "New Linkshell", StockUiLinkshellKind.Linkshell => "Linkshell", StockUiLinkshellKind.Pearlsack => "Pearlsack", _ => "Linkpearl" };
             UiColor kindTint = item.WornSlot != 0 ? WornTint : StockUiMenuWindow.White;
             Text(kind, ItemKindX, kindTint);
             if (item.Name.Length > 0) Text(item.Name, ItemNameX, StockUiMenuWindow.White);
@@ -386,6 +386,50 @@ namespace Gordian.App.Graphics
             float nameY = at.Y + (header.Frame.Height - StockUiLogFont.CellHeight) * 0.5f * s;
             if (logFont != null) logFont.Draw(renderer, shown.Name, at.X + HeaderNameX * s, nameY, s, StockUiMenuWindow.White);
             else renderer.DrawText(font, shown.Name, at.X + HeaderNameX * s, at.Y + (header.Frame.Height * s - font.LineHeight * s) * 0.5f, s);
+        }
+    }
+
+    /// <summary>
+    /// The linkshell naming window's client-drawn parts (<c>link11</c>, #1164; places and colours from retail on local LSB,
+    /// 2026-12-18, UI 1:1): the New Linkshell's large icon in the colour the sliders are at, where <c>link6</c> has it, and the
+    /// name field over the DAT's box, near black, blue while it has the cursor, with the name in the menu font at the party
+    /// rows' 7/8 size, or in the log font while it is typed.
+    /// </summary>
+    internal static class StockUiLinkshellNamingWindow
+    {
+        /// <summary>A slider's fill: from 12 px into its 82-px button, 65 px at level 15 (30 at 7, 43 at 10), rows 1-6.</summary>
+        public static readonly (float Left, float Width, float FillTop, float FillHeight) SliderTrack = (12, 65, 1, 6);
+
+        /// <summary>The fills' colours, retail's (194, 59, 59), (0, 57, 0) and (0, 0, 60).</summary>
+        public static UiColor SliderTint(int buttonId) => buttonId switch
+        {
+            StockUiSearch.NamingRedButton => new UiColor(0x62, 0x1E, 0x1E, 0x80),
+            StockUiSearch.NamingRedButton + 1 => new UiColor(0x00, 0x1C, 0x00, 0x80),
+            _ => new UiColor(0x00, 0x00, 0x1D, 0x80),
+        };
+
+        private const float IconX = 10, IconY = 12, IconSize = 32;
+        private const float FieldWidth = 166, FieldHeight = 24;
+        private const float TypedX = 0, TypedY = 7, NameX = 1, NameY = 9;
+
+        /// <summary>The field under the cursor (about (0, 14, 90) on screen) and without it (about (0, 0, 20)), and the name's pale grey.</summary>
+        private static readonly UiColor FieldSelected = new(0x00, 0x0A, 0x49, 0x80), FieldIdle = new(0x00, 0x00, 0x10, 0x80),
+            NameTint = new(0x60, 0x63, 0x70, 0x80);
+
+        public static void Draw(StockUiRenderer renderer, UiFont font, StockUiLogFont? logFont, StockUiOpenMenu menu, StockUiPlacement placement, long timestamp)
+        {
+            if (menu.Naming is not { } naming || menu.Menu.FindButton(StockUiSearch.NamingFieldButton) is not { } field) return;
+            float s = placement.Scale;
+            var (r, g, b) = StockUiLinkshellColors.Rgb(naming.Color);
+            StockUiMenuWindow.DrawItemIcon(renderer, menu, (ushort)naming.Item.Kind, placement.X + IconX * s, placement.Y + IconY * s, IconSize * s,
+                StockUiNamePlates.PearlTint(r, g, b));
+            float x = placement.X + field.X * s, y = placement.Y + field.Y * s;
+            bool selected = menu.SelectedButtonId == StockUiSearch.NamingFieldButton;
+            renderer.DrawTextureRect("colorbal", 7, 23, 1, 1, x - s, y - s, FieldWidth * s, FieldHeight * s,
+                selected ? FieldSelected : FieldIdle);
+            if (menu.SocialField is { IsOpen: true } typed)
+                StockUiTextFieldView.Draw(renderer, font, logFont, typed, x + TypedX * s, y + TypedY * s, s, timestamp, field.Width);
+            else renderer.DrawText(font, naming.Name, x + NameX * s, y + NameY * s, s * StockUiPartyWindow.TextScale, NameTint);
         }
     }
 

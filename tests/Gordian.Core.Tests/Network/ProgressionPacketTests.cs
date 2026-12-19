@@ -107,6 +107,18 @@ namespace Gordian.Core.Tests.Network
         }
 
         [Fact]
+        public void BuildPassword_MatchesRetailsPacket()
+        {
+            // The retail client at Castle Oztroja's last Brass Statue (local LSB, 2026-12-18, #1321); it leaves old buffer bytes
+            // after the terminator, which are zeros here.
+            byte[] packet = ProgressionPacketBuilder.BuildPassword(0x010971E1, 0x01E1, "Buxu", 0x0522);
+            Assert.Equal(Convert.FromHexString("600E2205E1710901E1010000" + "42757875" + "000000000000000000000000"), packet);
+
+            // All 16 characters go with no terminator; longer text is cut.
+            Assert.Equal("Buxu 12345678901", System.Text.Encoding.ASCII.GetString(ProgressionPacketBuilder.BuildPassword(1, 2, "Buxu 1234567890123").AsSpan(12)));
+        }
+
+        [Fact]
         public void C2S_0x05B_EventEnd_BuildsValidWireFormat()
         {
             byte[] packet = ProgressionPacketBuilder.BuildEventEnd(

@@ -71,8 +71,17 @@ namespace Gordian.Engine.Ui
         /// <summary>An unworn linkshell item's Set as No. 1 / No. 2 (<c>link13</c>; the value: the slot).</summary>
         ItemSetSlot,
 
-        /// <summary>An unworn linkshell item's Drop (<c>link13</c> button 2).</summary>
+        /// <summary>An unworn linkshell item's Drop (<c>link13</c> button 2, <c>link1</c> button 2).</summary>
         ItemDrop,
+
+        /// <summary>A New Linkshell's Name Link (<c>link1</c> button 1): the naming window (<c>link11</c>, #1164).</summary>
+        ItemName,
+
+        /// <summary>The naming window's name field, its R, G and B sliders (the value: 0, 1, 2), OK and Cancel.</summary>
+        NamingField,
+        NamingColor,
+        NamingOk,
+        NamingCancel,
 
         /// <summary>A linkshell member's To Sack, To Pearl and Kick (<c>link7</c> ... <c>link9</c>).</summary>
         MemberToSack,
@@ -94,9 +103,10 @@ namespace Gordian.Engine.Ui
         EmoteList,
     }
 
-    /// <summary>The linkshell items the Linkshell window lists (Linkshell, Pearlsack, Linkpearl; item ids 513-515 in LandSandBoat's item_basic).</summary>
+    /// <summary>The linkshell items the Linkshell window lists (New Linkshell, Linkshell, Pearlsack, Linkpearl; item ids 512-515 in LandSandBoat's item_basic).</summary>
     public enum StockUiLinkshellKind
     {
+        NewLinkshell = 512,
         Linkshell = 513,
         Pearlsack = 514,
         Linkpearl = 515,
@@ -104,7 +114,7 @@ namespace Gordian.Engine.Ui
 
     /// <summary>One linkshell item held: where it is, its linkshell and whether it is worn.</summary>
     /// <param name="Name">The linkshell's name (the item's extra data); empty for a pearl of no linkshell (retail shows only its kind, #1148).</param>
-    /// <param name="Kind">Linkshell, pearlsack or linkpearl.</param>
+    /// <param name="Kind">New linkshell, linkshell, pearlsack or linkpearl.</param>
     /// <param name="Container">The container it is in.</param>
     /// <param name="Index">Its index there.</param>
     /// <param name="GroupId">The linkshell's id (the first word of the extra data); 0 when unknown.</param>
@@ -115,6 +125,61 @@ namespace Gordian.Engine.Ui
     {
         /// <summary>The linkshell rank the item gives in its member list (1 holder, 2 pearlsack, 3 pearl).</summary>
         public byte Rank => Kind switch { StockUiLinkshellKind.Linkshell => 1, StockUiLinkshellKind.Pearlsack => 2, _ => 3 };
+    }
+
+    /// <summary>
+    /// What the linkshell naming window (<c>link11</c>, #1164) is set to: the New Linkshell item, the name typed and the colour
+    /// (4 bits a channel). Retail opens it with no name and every channel at 7 (retail on local LSB, 2026-12-18: C2S 0x0C4 with
+    /// the colour 0xF777 when no slider was touched).
+    /// </summary>
+    public sealed class StockUiLinkshellNaming
+    {
+        public const int MaxLevel = 15, DefaultLevel = 7;
+
+        public StockUiLinkshellNaming(StockUiLinkshellItem item) => Item = item;
+
+        public StockUiLinkshellItem Item { get; }
+        public string Name { get; internal set; } = string.Empty;
+
+        private readonly byte[] _levels = { DefaultLevel, DefaultLevel, DefaultLevel };
+
+        /// <summary>A channel's level (0 red, 1 green, 2 blue), 0-15.</summary>
+        public byte Level(int channel) => _levels[channel];
+
+        internal bool Step(int channel, int delta)
+        {
+            byte level = (byte)Math.Clamp(_levels[channel] + delta, 0, MaxLevel);
+            if (level == _levels[channel]) return false;
+            _levels[channel] = level;
+            return true;
+        }
+
+        /// <summary>The channel Left / Right set now, or null.</summary>
+        public int? Adjusting { get; private set; }
+
+        private byte _before;
+
+        /// <summary>Confirm on a slider: starts setting its channel, or keeps the level when it is the one being set.</summary>
+        internal void Adjust(int channel)
+        {
+            if (Adjusting == channel)
+            {
+                Adjusting = null;
+                return;
+            }
+            Adjusting = channel;
+            _before = _levels[channel];
+        }
+
+        /// <summary>Ends setting a channel: its level kept, or on Cancel back to what it was (retail on local LSB, 2026-12-18).</summary>
+        internal void EndAdjusting(bool keep)
+        {
+            if (Adjusting is { } channel && !keep) _levels[channel] = _before;
+            Adjusting = null;
+        }
+
+        /// <summary>The colour as a linkshell item carries it (R in the low nibble, then G, B).</summary>
+        public ushort Color => (ushort)(_levels[0] | (_levels[1] << 4) | (_levels[2] << 8));
     }
 
     /// <summary>A client list over the chat that searches (<c>arealist</c> / <c>maplist</c> frames): areas, a region's zones, the Unities.</summary>
@@ -146,7 +211,9 @@ namespace Gordian.Engine.Ui
     /// https://github.com/LandSandBoat/server).</para>
     /// <para>Linkshell opens <c>link5</c> (16,106, 366 x 190, ten rows, help 294) under <c>link6</c> (16,48, 366 x 56: the
     /// selected item's icon and name; image-30). An unworn item opens <c>link13</c> (Set as No. 1 1, Set as No. 2 3, Drop 2;
-    /// image-31), a worn linkshell <c>link2</c>, a worn pearlsack <c>link3</c> (Link List 1, Unequip 2, Create Pearl 3; image-32)
+    /// image-31), a New Linkshell <c>link1</c> (384,48: Name Link 1, Drop 2), whose Name Link opens <c>link11</c> in
+    /// <c>link6</c>'s place (16,48, 366 x 56: the name field 1 at 42,16, 166 x 24; the sliders R 2, G 3, B 4 at x 210; OK 5,
+    /// Cancel 6; #1164), a worn linkshell <c>link2</c>, a worn pearlsack <c>link3</c> (Link List 1, Unequip 2, Create Pearl 3; image-32)
     /// and a worn linkpearl <c>link4</c> (Link List, Unequip). Link List shows the members in <c>link12</c> (16,106, ten rows)
     /// under <c>link6</c>, each with its rank's icon (image-33); a member's options depend on your rank and theirs (image-33 to
     /// image-37): a holder over a pearl <c>link7</c> (Tell, To Sack, Kick), over a sack <c>link8</c> (Tell, To Pearl, Kick); a
@@ -165,7 +232,7 @@ namespace Gordian.Engine.Ui
             AreaListMenu = "arealist", ZoneListMenu = "maplist";
 
         public const string LinkshellItemMenu = "link5", LinkshellHeader = "link6", LinkshellMenu = "link2", PearlsackMenu = "link3",
-            LinkpearlMenu = "link4", UnwornMenu = "link13", MemberListMenu = "link12",
+            LinkpearlMenu = "link4", UnwornMenu = "link13", NewLinkshellMenu = "link1", NamingMenu = "link11", MemberListMenu = "link12",
             HolderOverPearlMenu = "link7", HolderOverSackMenu = "link8", SackMenu = "link9", LinkshellMemberMenu = "link10";
 
         public const string CommunicationMenu = "commenu", FriendMenu = "flistmai", FriendListMenu = "friend", MessagesMenu = "msglist",
@@ -174,6 +241,15 @@ namespace Gordian.Engine.Ui
         public const int NameFieldButton = 1, NameBeginButton = 2, NameCancelButton = 3;
         public const int LevelMinButton = 1, LevelMaxButton = 2, LevelBeginButton = 3, LevelCancelButton = 4;
         public const int FriendButton = 8, LinkshellButton = 9, BallistaButton = 10, Linkshell2Button = 15, UnequipButton = 2;
+
+        /// <summary>The naming window's buttons (<c>link11</c>): the name, the three sliders from red on, OK and Cancel.</summary>
+        public const int NamingFieldButton = 1, NamingRedButton = 2, NamingBlueButton = 4, NamingOkButton = 5, NamingCancelButton = 6;
+
+        /// <summary>
+        /// The longest linkshell name the naming window takes, letters only: retail dropped the digits, space, "_" and "-" of
+        /// "Ab 1_-9cdefghijklmnopqrstuv" and stopped at "Abcdefghijklmnopqrs" (retail on local LSB, 2026-12-18, #1164).
+        /// </summary>
+        public const int MaxLinkshellNameLength = 19;
 
         /// <summary>"Unequip" (menu windowps #122), drawn over a worn item's equip entry (image-32; the DAT's own label is "Equip").</summary>
         public const int UnequipImage = 122;
@@ -295,9 +371,10 @@ namespace Gordian.Engine.Ui
         };
 
         /// <summary>
-        /// The window a linkshell item's options are in: <c>link13</c> while not worn (image-31), else by kind (image-32).
+        /// The window a linkshell item's options are in: <c>link1</c> for a New Linkshell (#1164), <c>link13</c> while not worn
+        /// (image-31), else by kind (image-32).
         /// </summary>
-        public static string MenuOf(StockUiLinkshellItem item) => item.WornSlot == 0 ? UnwornMenu : item.Kind switch
+        public static string MenuOf(StockUiLinkshellItem item) => item.Kind == StockUiLinkshellKind.NewLinkshell ? NewLinkshellMenu : item.WornSlot == 0 ? UnwornMenu : item.Kind switch
         {
             StockUiLinkshellKind.Linkshell => LinkshellMenu,
             StockUiLinkshellKind.Pearlsack => PearlsackMenu,
@@ -338,7 +415,7 @@ namespace Gordian.Engine.Ui
             CommentTypeMenu => "Comment Type",
             PartyCommentMenu or ItemCommentMenu or LinkshellCommentMenu => "Refine by Type",
             CommentWindow => "Search Comment",
-            LinkshellItemMenu or LinkshellMenu or PearlsackMenu or LinkpearlMenu or UnwornMenu or MemberListMenu
+            LinkshellItemMenu or LinkshellMenu or PearlsackMenu or LinkpearlMenu or UnwornMenu or NewLinkshellMenu or NamingMenu or MemberListMenu
                 or HolderOverPearlMenu or HolderOverSackMenu or SackMenu or LinkshellMemberMenu => "Linkshell",
             CommunicationMenu => "Communication",
             FriendMenu or FriendListMenu => "Friend List",

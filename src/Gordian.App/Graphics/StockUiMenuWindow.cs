@@ -167,7 +167,7 @@ namespace Gordian.App.Graphics
                     // value is the same strip's rows 1-6 drawn opaque and tinted light blue from the bar's left edge,
                     // 12 tall inside the 16-tall bar (a retail capture, 2026-09-26; "framesus" #103 is the same
                     // strip with the tint (64, 96, 127), the capture's fill reads a little more lavender).
-                    var track = menu.ConfigPage?.SliderTrack ?? (0, button.Width, SliderFillTop, SliderFillHeight);
+                    var track = menu.Naming != null ? StockUiLinkshellNamingWindow.SliderTrack : menu.ConfigPage?.SliderTrack ?? (0, button.Width, SliderFillTop, SliderFillHeight);
                     renderer.DrawTextureRect(SliderTexture, SliderFillSourceX, SliderFillSourceY, SliderFillSourceWidth, SliderFillSourceHeight,
                         bx + track.Left * s, by + track.FillTop * s, track.Width * fraction * s, track.FillHeight * s, SliderTint(menu, button.ButtonId));
                 }
@@ -257,7 +257,8 @@ namespace Gordian.App.Graphics
             }
             else if (font != null && menu.ListKind == StockUiListKind.People && menu.VisibleRows > 0 && definition.FindButton(1) is { } firstPeopleRow)
             {
-                StockUiPeopleWindow.Draw(renderer, library, font, logFont, menu, placement, firstPeopleRow, definition.FindButton(2), timestamp);
+                StockUiPeopleWindow.Draw(renderer, library, font, logFont, menu, placement, firstPeopleRow, definition.FindButton(2), timestamp,
+                    hideBar: hideCursor && menu.PeoplePurpose == StockUiPeoplePurpose.LinkshellItems);
             }
             else if (font != null && menu.Rows.Count > 0 && menu.VisibleRows > 0 && definition.FindButton(1) is { } firstRow)
             {
@@ -374,7 +375,9 @@ namespace Gordian.App.Graphics
                 else renderer.DrawText(font, shown, placement.X + SampleTextX * s, sampleY, s, menu.SampleColor);
             }
 
-            if (font != null && menu.SocialField is { IsOpen: true } field && !menu.IsDeliveryWindow)
+            if (font != null && menu.Naming != null) StockUiLinkshellNamingWindow.Draw(renderer, font, logFont, menu, placement, timestamp);
+
+            if (font != null && menu.SocialField is { IsOpen: true } field && !menu.IsDeliveryWindow && menu.Naming == null)
             {
                 // Search by Name's name and the search comment (#490): the shared text field over its button (scname's
                 // 96 x 14 field), or inside the frame's top left (the comment box).
@@ -430,6 +433,8 @@ namespace Gordian.App.Graphics
                 // A shop list draws its cursor under its rows (DrawShopList); the shop's count shows none (retail, #1010).
                 || (font != null && menu.IsShopList) || (menu.IsQuantity && menu.ShopSide != null)
                 // The macro editor shows no cursor while a line or the title is typed in (retail on local LSB 2026-12-11, #1081).
+                // The naming window shows none while a colour is set or the name is typed in (retail on local LSB, 2026-12-18, #1164).
+                || (menu.Naming is { } naming && (naming.Adjusting != null || menu.SocialField is { IsOpen: true }))
                 || (menu.MacroView == StockUiMacroView.Editor && menu.MacroFieldButton != 0 && menu.MacroField is { IsOpen: true });
             if (selected != null && !hidden) DrawMenuCursor(renderer, library, frame, selected, placement, timestamp, cursorGroup);
         }
@@ -997,6 +1002,7 @@ namespace Gordian.App.Graphics
         /// </summary>
         private static UiColor SliderTint(StockUiOpenMenu menu, int buttonId)
         {
+            if (menu.Naming != null) return StockUiLinkshellNamingWindow.SliderTint(buttonId);
             if (!menu.Name.Equals(StockUiConfigPages.FontColorEditPage, StringComparison.OrdinalIgnoreCase)) return SliderFillTint;
             return buttonId switch
             {

@@ -776,6 +776,11 @@ namespace Gordian.Engine.Ui
                         FillItemRows(menu);
                         changed = true;
                     }
+                    else if (menu.PeoplePurpose == StockUiPeoplePurpose.LinkshellItems)
+                    {
+                        RefreshLinkshellItems(menu);
+                        changed = true;
+                    }
                     else if (menu.IsEquipment)
                     {
                         menu.CompanionRows = StockUiItems.EquipRows(Inventory, menu.EquipContainer, null, ItemLookup, Character(), SortType);

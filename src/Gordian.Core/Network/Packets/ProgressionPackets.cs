@@ -1587,6 +1587,29 @@ namespace Gordian.Core.Network.Packets
             return packet;
         }
 
+        /// <summary>The bytes of C2S 0x060's <c>String</c>: the password window takes as many characters.</summary>
+        public const int PasswordLength = 16;
+
+        /// <summary>
+        /// Builds C2S 0x060 (GP_CLI_COMMAND_PASSWARDS, 28 bytes): the text typed for an event (a door's password). Layout: u32
+        /// <c>UniqueNo</c> at 4 and u16 <c>ActIndex</c> at 8, the event's as in 0x05B, u16 padding, <c>String[16]</c> at 12, with no
+        /// terminator when all 16 characters are used. The retail client leaves its old buffer after the terminator (capture
+        /// on local LandSandBoat, 2026-12-18, #1321); this sends zeros. LandSandBoat passes the text to the NPC's
+        /// <c>onEventUpdate</c> and answers with S2C 0x052 modes 1 and 3.
+        /// Packet structure referenced from XiPackets (https://github.com/atom0s/XiPackets/tree/main/world/client/0x0060) and
+        /// LandSandBoat (https://github.com/LandSandBoat/server/blob/base/src/map/packets/c2s/0x060_passwards.h).
+        /// </summary>
+        public static byte[] BuildPassword(uint uniqueNo, ushort actIndex, string text, ushort sequenceId = 0)
+        {
+            var packet = new byte[28];
+            PacketHeader.Write(packet, 0x060, 7, sequenceId);
+            BinaryPrimitives.WriteUInt32LittleEndian(packet.AsSpan(4, 4), uniqueNo);
+            BinaryPrimitives.WriteUInt16LittleEndian(packet.AsSpan(8, 2), actIndex);
+            text ??= string.Empty;
+            System.Text.Encoding.ASCII.GetBytes(text.AsSpan(0, Math.Min(text.Length, PasswordLength)), packet.AsSpan(12, PasswordLength));
+            return packet;
+        }
+
         /// <summary>
         /// Builds C2S 0x05C (GP_CLI_COMMAND_EVENTENDXZY): Conclude event with coordinate warp.
         /// </summary>
