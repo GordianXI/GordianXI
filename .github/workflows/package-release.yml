@@ -87,13 +87,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { rid: win-x64, os: windows-latest }
-          - { rid: linux-x64, os: ubuntu-latest }
-          - { rid: osx-arm64, os: macos-latest }
+          # "file" is the download's name for players, after GordianXI-<tag>-. The release job and the table in
+          # .github/release-drafter.yml use the same four.
+          - { rid: win-x64, os: windows-latest, file: Windows.zip }
+          - { rid: linux-x64, os: ubuntu-latest, file: Linux.tar.gz }
+          - { rid: osx-arm64, os: macos-latest, file: macOS-AppleSilicon.zip }
           # An Intel runner, so the start check below runs the Intel build natively.
-          - { rid: osx-x64, os: macos-15-intel }
+          - { rid: osx-x64, os: macos-15-intel, file: macOS-Intel.zip }
     env:
       RID: ${{ matrix.rid }}
+      FILE: ${{ matrix.file }}
       TAG: ${{ needs.prepare.outputs.tag }}
       VERSION: ${{ needs.prepare.outputs.version }}
     defaults:
@@ -138,28 +141,25 @@ jobs:
         id: archive
         run: |
           mkdir -p dist
-          name="GordianXI-${TAG}-${RID}"
+          archive="GordianXI-${TAG}-${FILE}"
           case "$RID" in
             win-*)
-              archive="$name.zip"
               # The Windows runner has no `zip` in Git Bash; 7-Zip ships with the image.
               sevenzip="$(command -v 7z || echo '/c/Program Files/7-Zip/7z.exe')"
               (cd staging && "$sevenzip" a -tzip -mx=9 "../dist/$archive" GordianXI)
               ;;
             linux-*)
-              archive="$name.tar.gz"
               tar -czvf "dist/$archive" -C staging GordianXI
               ;;
             osx-*)
               # ditto keeps the executable bit, and Finder opens a zip with a double-click.
-              archive="$name.zip"
               ditto -c -k --norsrc --noextattr --keepParent staging/GordianXI.app "dist/$archive"
               ;;
           esac
           (cd dist && if command -v sha256sum > /dev/null; then sha256sum "$archive"; else shasum -a 256 "$archive"; fi > "$archive.sha256")
           {
             echo "archive=dist/$archive"
-            echo "sbom=dist/$name.cdx.json"
+            echo "sbom=dist/GordianXI-${TAG}-${RID}.cdx.json"
           } >> "$GITHUB_OUTPUT"
 
       - name: Generate SBOM (CycloneDX)
@@ -209,6 +209,7 @@ jobs:
           subject-path: ${{ steps.archive.outputs.archive }}
           sbom-path: ${{ steps.archive.outputs.sbom }}
 
+      # The release gets the archive only. The checksum goes into its notes, and the SBOM is in its attestation.
       - name: Hand the files to the release job
         uses: actions/upload-artifact@v7
         with:
@@ -233,53 +234,83 @@ jobs:
       run:
         shell: bash
     steps:
+      - name: Check out the notes script and template
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
       - name: Collect the files
         uses: actions/download-artifact@v8
         with:
           pattern: package-*
-          path: dist
+          path: built
           merge-multiple: true
 
-      - name: Check that every file is here
+      # All four downloads or nothing, each with the checksum its build runner computed.
+      - name: Check that every download is here
         run: |
-          for archive in win-x64.zip linux-x64.tar.gz osx-arm64.zip osx-x64.zip; do
-            rid=${archive%%.*}
-            echo "GordianXI-$TAG-$archive"
-            echo "GordianXI-$TAG-$archive.sha256"
-            echo "GordianXI-$TAG-$rid.cdx.json"
-          done | sort > expected.txt
-          ls dist | sort | diff expected.txt -
-          (cd dist && sha256sum --check ./*.sha256)
+          mkdir dist
+          for file in Windows.zip Linux.tar.gz macOS-AppleSilicon.zip macOS-Intel.zip; do
+            archive="GordianXI-$TAG-$file"
+            (cd built && sha256sum --check "$archive.sha256")
+            cat "built/$archive.sha256" >> sums.txt
+            mv "built/$archive" dist/
+          done
+          # "name sha256:hash", as GitHub reports an asset
+          sed -E 's/^([0-9a-f]{64}) [ *](.+)$/\2 sha256:\1/' sums.txt | sort > expected.txt
+          cat expected.txt
 
-      - name: Create the trial draft
+      # A rerun of this job finds the draft it made the first time.
+      - name: Find or create the trial draft
         if: env.RELEASE_ID == ''
         run: |
-          # Not the built commit: GitHub refuses this job's token (403) a target whose workflow files differ from main's, as a
-          # branch that changes a workflow has.
-          main=$(gh api "repos/$GH_REPO/commits/main" --jq .sha)
-          gh release create "$TAG" --draft --prerelease --latest=false --target "$main" \
-            --title "Trial build $GITHUB_RUN_NUMBER (do not publish)" \
-            --notes "A test of the release workflow, not a release: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID. Built from $GITHUB_SHA. No attestations. Delete it when done."
-
-      - name: Attach the files to the draft
-        run: |
-          if [ -n "$RELEASE_ID" ]; then
-            # Still the same draft? Release Drafter may have moved it to another version during the build.
-            [ "$(gh api "repos/$GH_REPO/releases/$RELEASE_ID" --jq '"\(.tag_name) \(.draft)"')" = "$TAG true" ] \
-              || { echo "::error::Release $RELEASE_ID is no longer the draft for $TAG."; exit 1; }
-            # A run that failed half-way, or an earlier build of this draft, left files: replace them.
-            gh api --paginate "repos/$GH_REPO/releases/$RELEASE_ID/assets?per_page=100" --jq '.[].id' |
-              while read -r asset; do gh api -X DELETE "repos/$GH_REPO/releases/assets/$asset"; done
+          id=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG and .draft and .prerelease) | .id')
+          if [ -z "$id" ]; then
+            python3 packaging/release_notes.py trial --template .github/release-drafter.yml --tag "$TAG" --out trial.md \
+              --about "**Trial build, not a release.** It tests the [release workflow]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID), was built from $GITHUB_SHA, and is never published. It has no attestations, so the \`gh attestation\` commands below find nothing, and the download links in the table work only in a published release: use the files under Assets. Delete this draft when done."
+            # Not the built commit: GitHub refuses this job's token (403) a target whose workflow files differ from main's,
+            # as a branch that changes a workflow has.
+            main=$(gh api "repos/$GH_REPO/commits/main" --jq .sha)
+            id=$(jq -n --rawfile body trial.md --arg main "$main" '{tag_name: env.TAG, target_commitish: $main, draft: true, prerelease: true,
+                name: "Trial build \(env.GITHUB_RUN_NUMBER) (do not publish)", body: $body}' |
+              gh api -X POST "repos/$GH_REPO/releases" --input - --jq .id)
           fi
-          gh release upload "$TAG" dist/*
-          gh release view "$TAG" --json assets --jq '.assets[] | select(.state == "uploaded") | .name' | sort | diff expected.txt -
+          [[ "$id" =~ ^[0-9]+$ ]] || { echo "::error::Expected one trial draft, found: $id"; exit 1; }
+          echo "TRIAL_ID=$id" >> "$GITHUB_ENV"
 
-      # Release Drafter points its draft back at main on every merge, so the built commit is set here, in the same call
-      # that publishes and so creates the tag.
+      - name: Attach the downloads to the draft
+        run: |
+          id=${RELEASE_ID:-$TRIAL_ID}
+          # Still the same draft? Release Drafter may have moved it to another version during the build.
+          [ "$(gh api "repos/$GH_REPO/releases/$id" --jq '"\(.tag_name) \(.draft)"')" = "$TAG true" ] \
+            || { echo "::error::Release $id is no longer the draft for $TAG."; exit 1; }
+          # A run that failed half-way, or an earlier build of this draft, left files: replace them.
+          gh api --paginate "repos/$GH_REPO/releases/$id/assets?per_page=100" --jq '.[].id' |
+            while read -r asset; do gh api -X DELETE "repos/$GH_REPO/releases/assets/$asset"; done
+          gh release upload "$TAG" dist/*
+          # These four and nothing else, and GitHub holds the bytes the build runners made.
+          gh api --paginate "repos/$GH_REPO/releases/$id/assets?per_page=100" --jq '.[] | "\(.name) \(.digest)"' | sort | diff expected.txt -
+
+      - name: Write the checksums into the notes
+        run: |
+          id=${RELEASE_ID:-$TRIAL_ID}
+          gh api "repos/$GH_REPO/releases/$id" --jq '.body // ""' > notes.md
+          python3 packaging/release_notes.py checksums --notes notes.md --checksums sums.txt --repo "$GH_REPO" --commit "$GITHUB_SHA" --out body.md
+          jq -n --rawfile body body.md '{body: $body}' | gh api -X PATCH "repos/$GH_REPO/releases/$id" --input - --jq .html_url
+
+      # One call sets the notes, the built commit and draft=false. A merge since the last step would have made Release Drafter
+      # rewrite the notes without the checksums and point the draft back at main, so both are written again here.
       - name: Publish the release
         if: inputs.publish && env.RELEASE_ID != '' && github.ref == 'refs/heads/main'
         run: |
-          gh api -X PATCH "repos/$GH_REPO/releases/$RELEASE_ID" -f target_commitish="$GITHUB_SHA" -F draft=false --jq .html_url
+          gh api "repos/$GH_REPO/releases/$RELEASE_ID" --jq '.body // ""' > notes.md
+          python3 packaging/release_notes.py checksums --notes notes.md --checksums sums.txt --repo "$GH_REPO" --commit "$GITHUB_SHA" --out body.md
+          while read -r hash _; do
+            grep -qF "$hash" body.md || { echo "::error::The notes lack a checksum: not published."; exit 1; }
+          done < sums.txt
+          jq -n --rawfile body body.md '{body: $body, tag_name: env.TAG, target_commitish: env.GITHUB_SHA, draft: false}' |
+            gh api -X PATCH "repos/$GH_REPO/releases/$RELEASE_ID" --input - --jq .html_url
           [ "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$GITHUB_SHA" ] \
             || { echo "::error::$TAG does not point at the built commit $GITHUB_SHA."; exit 1; }
 
@@ -290,17 +321,19 @@ jobs:
           {
             echo "## $TAG, built from $GITHUB_SHA"
             echo
-            sed 's/^/- /' expected.txt
+            sed -E 's/^(\S+) .*/- \1/' expected.txt
             echo
             if [ -z "$RELEASE_ID" ]; then
               echo "Trial build: delete the draft \`$TAG\` when done. Do not publish it."
             elif [ "$PUBLISH" = "true" ]; then
               echo "Published."
             else
-              echo "Still a draft. Check the downloads, then publish with this command, not the web page: it puts the tag on the commit that was built."
+              echo "Still a draft. Check the downloads, then publish with this command, not the web page. It publishes only if the notes still hold this build's checksums, and puts the tag on the commit that was built."
               echo
               echo '```'
-              echo "gh release edit $TAG -R $GH_REPO --target $GITHUB_SHA --draft=false"
+              echo "gh release view $TAG -R $GH_REPO --json body --jq 'if (.body | contains(\"from $GITHUB_SHA;\")) then \"Checksums are there.\" else error(\"No checksums: rerun the attach job.\") end' && gh release edit $TAG -R $GH_REPO --target $GITHUB_SHA --draft=false"
               echo '```'
+              echo
+              echo "If it reports no checksums, a merge made Release Drafter rewrite the notes: rerun only the job \"Attach to the draft and publish\" of this run (no rebuild), then try again."
             fi
           } >> "$GITHUB_STEP_SUMMARY"
