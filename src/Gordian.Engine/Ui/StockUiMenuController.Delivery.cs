@@ -122,8 +122,8 @@ namespace Gordian.Engine.Ui
                 _ => DeliveryBox.None,
             };
             if (box == DeliveryBox.None) return;
-            if (OpenDeliveryWindow(box) is { } window) Track(LoadDeliveryAsync(commands, window));
-            else Track(commands.CloseAsync()); // no window (no menu DAT): the server must not keep the box open
+            if (OpenDeliveryWindow(box) is { } window) Track(() => LoadDeliveryAsync(commands, window));
+            else Track(commands.CloseAsync); // no window (no menu DAT): the server must not keep the box open
         }
 
         private StockUiOpenMenu? OpenDeliveryWindow(DeliveryBox box)
@@ -577,7 +577,7 @@ namespace Gordian.Engine.Ui
             if (Volatile.Read(ref _deliveryWindow) is not { Delivery: { } view } window || IsDeliveryOpen(window)) return;
             if (Interlocked.CompareExchange(ref _deliveryWindow, null, window) != window) return;
             if (MacroField.IsOpen && ReferenceEquals(window.SocialField, MacroField)) MacroField.Cancel();
-            if (_delivery is { } commands) Track(Close());
+            if (_delivery is { } commands) Track(Close);
 
             async Task Close()
             {
@@ -596,7 +596,7 @@ namespace Gordian.Engine.Ui
         private void RunDelivery(Func<Task> step)
         {
             if (Interlocked.CompareExchange(ref _deliveryBusy, 1, 0) != 0) return;
-            Track(Run());
+            Track(Run);
 
             async Task Run()
             {
@@ -615,9 +615,16 @@ namespace Gordian.Engine.Ui
             }
         }
 
-        private void Track(Task work)
+        /// <summary>
+        /// Starts work that <see cref="DeliveryWork"/> covers from before its first packet: a step runs on the caller's thread up to
+        /// its first wait, so one tracked only after it started could have sent a packet while the old, finished work still stood (#1398).
+        /// </summary>
+        private void Track(Func<Task> start)
         {
+            var started = new TaskCompletionSource<Task>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var work = started.Task.Unwrap();
             lock (_sync) DeliveryWork = DeliveryWork.IsCompleted ? work : Task.WhenAll(DeliveryWork, work);
+            started.SetResult(start());
         }
 
         /// <summary>The line of a finished Get, Clear or Reject, or the refusal's.</summary>
