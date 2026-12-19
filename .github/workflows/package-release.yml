@@ -297,7 +297,13 @@ jobs:
           id=${RELEASE_ID:-$TRIAL_ID}
           gh api "repos/$GH_REPO/releases/$id" --jq '.body // ""' > notes.md
           python3 packaging/release_notes.py checksums --notes notes.md --checksums sums.txt --repo "$GH_REPO" --commit "$GITHUB_SHA" --out body.md
-          jq -n --rawfile body body.md '{body: $body}' | gh api -X PATCH "repos/$GH_REPO/releases/$id" --input - --jq .html_url
+          # With tag_name: GitHub gives a draft a new "untagged-..." tag when an update leaves it out.
+          jq -n --rawfile body body.md '{body: $body, tag_name: env.TAG}' |
+            gh api -X PATCH "repos/$GH_REPO/releases/$id" --input - > updated.json
+          jq -r .html_url updated.json
+          jq -e --rawfile sums sums.txt '(.tag_name == env.TAG) and .draft and
+              (.body as $b | [$sums | scan("[0-9a-f]{64}")] | length == 4 and all(.[]; . as $h | $b | contains($h)))' updated.json > /dev/null \
+            || { echo "::error::The draft did not keep its tag, or its notes lack a checksum."; exit 1; }
 
       # One call sets the notes, the built commit and draft=false. A merge since the last step would have made Release Drafter
       # rewrite the notes without the checksums and point the draft back at main, so both are written again here.
