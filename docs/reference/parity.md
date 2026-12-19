@@ -177,7 +177,7 @@ A verb the command router does not know prints nothing, as retail does for an un
 | `/chatmode`, `/cm` | done | | | | StockUiChat.cs `TryChatModeCommand` |
 | `/servmes`, `/smes` | done | | #1286 | | CCR:414; PAS `ServerMessage` |
 | `/search`, `/sea` | done | | #495, #578 (closed) | Opens the results window and prints retail's count lines | CCR:354; docs/ui/stock-ui.md (`/sea`) |
-| `/blacklist`, `/blist` | partial | | #1335 | add / delete work and print retail's result line from the S2C 0x042 answer (#1349); with no subcommand or `list` retail opens a Blacklist window, GordianXI prints a line | CCR:365; PAS `BlacklistAsync` |
+| `/blacklist`, `/blist` | partial | | #1335 | add / delete work and print retail's result line from the S2C 0x042 answer (#1349); a listed player's chat, tells and emotes are hidden and a `/tell` to them is refused with retail's line (#1416); with no subcommand or `list` retail opens a Blacklist window, GordianXI prints a line | CCR:365; PAS `BlacklistAsync` |
 | `/itemsearch` | done | | | C2S 0x02C, answer 0x049 | CCR:355; PAS `ItemSearchAsync` |
 | `/seacom`, `/sc`; `/seacomup`, `/scu` | missing | Beta | #1305 | Search comment saved from the macro palette and written to the search comment | not in CCR |
 | `/friendlist`, `/flist` | missing | Beta | #1302 | Main menu Friend List exists (`flistmai`); no command | not in CCR; docs/ui/stock-ui.md (Communication) |
@@ -190,8 +190,8 @@ A verb the command router does not know prints nothing, as retail does for an un
 | `/autogroup`, `/ag` | missing | Beta | #1302 | Party menu's Autogroup exists (#1233 for its lines); no command | not in CCR |
 | `/join` | done | | | GordianXI also `/accept` | CCR:281 |
 | `/decline` | done | | | GordianXI also `/refuse` | CCR:282 |
-| `/partycmd`, `/pcmd` `add\|leave\|kick\|breakup\|leader` | done | | #1286 | GordianXI also takes `/leave`, `/kick`, `/disband` | CCR:296 `ParsePartyCmd` |
-| `/alliancecmd`, `/acmd` `add\|leave\|kick\|breakup\|leader` | done | | #1286 | Prints GordianXI's own confirmation lines ("Invited X's party to the alliance.", "Left the alliance."...); retail's lines not compared | CCR:386; PAS.Macros.cs:272-295 |
+| `/partycmd`, `/pcmd` `add\|leave\|kick\|breakup\|leader` | done | | #1286 | GordianXI also takes `/leave`, `/kick`, `/disband`; `leader` and `kick` print nothing, as retail (#1425); GordianXI also takes `invite` / `disband` for `add` / `breakup`, which retail ignores | CCR:296 `ParsePartyCmd` |
+| `/alliancecmd`, `/acmd` `add\|leave\|kick\|breakup\|leader` | done | | #1286 | every subcommand prints nothing of its own, as retail (#1425); GordianXI also takes `invite` / `disband` for `add` / `breakup`, which retail ignores | CCR:386; PAS.Macros.cs:272-295 |
 | `/nominate`, `/propose` | done | | | | CCR:349 |
 | `/vote` | done | | | | CCR:350 |
 | `/random` | done | | #1065 (closed) | | CCR:348 |

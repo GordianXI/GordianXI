@@ -217,7 +217,7 @@ namespace Gordian.Engine.Actions
             else if (_world.TryGetByName(name, out var found) && found != null) name = found.Name;
             if (name.Length == 0) return PlayerActionResult.CommandError(kind, PlayerActionResult.NameMisspeltText);
             await _partyModule.SendGroupChange2Async(name, 0, 0).ConfigureAwait(false);
-            return PlayerActionResult.Ok($"Passed party leadership to {name}.", kind);
+            return PlayerActionResult.Ok(string.Empty, kind); // retail prints nothing (#1425)
         }
 
         /// <summary>
@@ -245,7 +245,7 @@ namespace Gordian.Engine.Actions
                     return PlayerActionResult.Warn(result.Complete ? $"{name} is not online." : "The search server did not answer.", kind);
                 }
                 await _partyModule.SendInviteAsync(match.CharacterId, 0, partyKind).ConfigureAwait(false);
-                return PlayerActionResult.Ok(partyKind == PartyKind.Alliance ? $"Invited {match.Name}'s party to the alliance." : string.Empty, kind);
+                return PlayerActionResult.Ok(string.Empty, kind);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -261,7 +261,8 @@ namespace Gordian.Engine.Actions
         /// <c>0x077_group_change2.h</c> (https://github.com/LandSandBoat/server). Retail prints nothing for <c>/acmd</c> alone or
         /// <c>/acmd foo</c>, and "Spelling of name is incorrect." and its command error for <c>/acmd leader</c> alone (retail on
         /// local LSB, 2026-12-11, #1064); a missing name after <c>add</c> or <c>kick</c> is nothing, as <c>/kick</c> alone is
-        /// (PROVISIONAL: not tried with <c>/acmd</c>).
+        /// (PROVISIONAL: not tried with <c>/acmd</c>). Every subcommand prints nothing of its own (retail on local LSB,
+        /// 2026-12-19, #1425). <c>invite</c> and <c>disband</c> are GordianXI's aliases of <c>add</c> and <c>breakup</c>.
         /// </summary>
         public async Task<PlayerActionResult> AllianceCommandAsync(string args)
         {
@@ -281,21 +282,21 @@ namespace Gordian.Engine.Actions
                     if (name.Length == 0) return PlayerActionResult.Warn(string.Empty, kind);
                     if (named == null) return await InviteOutOfZoneAsync(name, PartyKind.Alliance, kind).ConfigureAwait(false);
                     await _partyModule.SendInviteAsync(named.ServerId, named.TargetIndex, PartyKind.Alliance).ConfigureAwait(false);
-                    return PlayerActionResult.Ok($"Invited {name}'s party to the alliance.", kind);
+                    return PlayerActionResult.Ok(string.Empty, kind);
                 case "leave":
                     await _partyModule.LeavePartyAsync(PartyKind.Alliance).ConfigureAwait(false);
-                    return PlayerActionResult.Ok("Left the alliance.", kind);
+                    return PlayerActionResult.Ok(string.Empty, kind);
                 case "breakup" or "disband":
                     await _partyModule.DisbandPartyAsync(PartyKind.Alliance).ConfigureAwait(false);
-                    return PlayerActionResult.Ok("Disbanded the alliance.", kind);
+                    return PlayerActionResult.Ok(string.Empty, kind);
                 case "kick":
                     if (name.Length == 0) return PlayerActionResult.Warn(string.Empty, kind);
                     await _partyModule.KickMemberAsync(named?.ServerId ?? 0, named?.TargetIndex ?? 0, name, AllianceKind).ConfigureAwait(false);
-                    return PlayerActionResult.Ok($"Removed {name}'s party from the alliance.", kind);
+                    return PlayerActionResult.Ok(string.Empty, kind);
                 case "leader":
                     if (name.Length == 0) return PlayerActionResult.CommandError(kind, PlayerActionResult.NameMisspeltText);
                     await _partyModule.SendGroupChange2Async(name, AllianceKind, SetAllianceLeader).ConfigureAwait(false);
-                    return PlayerActionResult.Ok($"Passed alliance leadership to {name}.", kind);
+                    return PlayerActionResult.Ok(string.Empty, kind);
                 default:
                     return PlayerActionResult.Warn(string.Empty, kind);
             }

@@ -509,6 +509,18 @@ namespace Gordian.App.ViewModels
                     return;
                 }
 
+                // A tell to a blacklisted name is refused, as on the command path (#1416).
+                if (SelectedSession.ActionService.Refuse(new ChatCommandResult { Kind = ChatCommandResultKind.SendTell, Recipient = target, Message = rawText }) is { } refusedTell)
+                {
+                    DispatchToUi(() =>
+                    {
+                        AddMessageItem(ChatItemViewModel.CreateLocalNotice(refusedTell.Message));
+                        OutgoingMessage = string.Empty;
+                        StatusText = refusedTell.Message;
+                    });
+                    return;
+                }
+
                 try
                 {
                     await SelectedSession.ChatModule.SendTellAsync(target, rawText).ConfigureAwait(false);

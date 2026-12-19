@@ -207,7 +207,8 @@ namespace Gordian.Core.World
 
     /// <summary>
     /// The character's blacklist (S2C 0x041 pages and 0x042 edits). LandSandBoat sends the list at every login; retail
-    /// drops a player's message (S2C 0x009 with <c>Attr</c> 0x10) when the sender is on it.
+    /// drops everything a listed player says or does in the log: their messages (S2C 0x009 with <c>Attr</c> 0x10), chat
+    /// (0x017) and emotes (0x05A), and refuses a tell to them (#1416).
     /// </summary>
     /// <remarks>
     /// Entries are keyed by name: LandSandBoat's 0x041 pages carry the character id but its 0x042 answers the account
@@ -272,7 +273,11 @@ namespace Gordian.Core.World
                 {
                     uint id = page.GetId(i);
                     string name = page.GetName(i);
-                    if (id != 0 && name.Length > 0) _entries[name] = id;
+                    if (id == 0 || name.Length == 0) continue;
+                    // The page's spelling wins over a name typed in another case: the dictionary ignores case and keeps
+                    // an old key on a plain set, and LandSandBoat's list of 1 to 11 names doesn't reset the list (#1410).
+                    _entries.Remove(name);
+                    _entries[name] = id;
                 }
                 if (page.IsLastPage) IsComplete = true;
             }

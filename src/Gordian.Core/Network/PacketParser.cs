@@ -146,9 +146,8 @@ namespace Gordian.Core.Network
             _entityModule.Register(_dispatcher);
 
             _chatModule = new ChatPacketModule(_sendChunkCallback, LogPacket);
-            // By the page's character id, or by the sender's name: a name added this session has no character id (#1359).
-            _chatModule.IsBlacklisted = id => _blacklist.IsBlacklisted(id)
-                || (_blacklist.Count > 0 && _world.TryGetByServerId(id, out var sender) && _blacklist.IsBlacklisted(sender.Name));
+            _chatModule.IsBlacklisted = IsBlacklistedPlayer;
+            _chatModule.IsSenderBlacklisted = _blacklist.IsBlacklisted;
             _chatModule.Register(_dispatcher);
 
             _partyModule = new PartyPacketModule(_party, _sendChunkCallback, LogPacket);
@@ -175,6 +174,7 @@ namespace Gordian.Core.Network
             _search = new Gordian.Core.Network.Search.SearchService(_socialModule, _party, _inventory);
 
             _commandModule = new PlayerCommandPacketModule(_commandState, _world, _sendChunkCallback, LogPacket);
+            _commandModule.IsBlacklisted = IsBlacklistedPlayer;
             _commandModule.Register(_dispatcher);
 
             _loginDataModule = new LoginDataPacketModule(_progression, _localPlayer, _sendChunkCallback, LogPacket);
@@ -285,6 +285,13 @@ namespace Gordian.Core.Network
 
         /// <summary>Gets the character's blacklist (S2C 0x041 / 0x042).</summary>
         public BlacklistState Blacklist => _blacklist;
+
+        /// <summary>
+        /// Whether the player with this server id is blacklisted: by a 0x041 page's character id, or by its entity's name, as
+        /// a name added this session has no character id (#1359).
+        /// </summary>
+        private bool IsBlacklistedPlayer(uint id) => _blacklist.IsBlacklisted(id)
+            || (_blacklist.Count > 0 && _world.TryGetByServerId(id, out var player) && _blacklist.IsBlacklisted(player.Name));
 
         /// <summary>Gets the world pass, <c>/itemsearch</c>, party group id, party map position and linkshell concierge state.</summary>
         public SocialState Social => _social;

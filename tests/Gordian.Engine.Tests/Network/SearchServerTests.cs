@@ -1084,6 +1084,7 @@ namespace Gordian.Engine.Tests.Network
             result = await actions.ExecuteCommandAsync("/acmd add Ayame");
             Assert.True(result.Success, result.Message);
             Assert.Equal(5, session.Sent[^1][10]);
+            Assert.Empty(result.Message); // retail prints nothing for an alliance invite (#1425)
 
             result = await actions.ExecuteCommandAsync("/pcmd add Nobody");
             Assert.False(result.Success);

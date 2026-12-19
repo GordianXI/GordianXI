@@ -3638,6 +3638,12 @@ namespace Gordian.Engine.Actions
         /// <summary>The line retail prints, in the error colour, for a command it refuses while the character is unconscious (#843).</summary>
         public const string UnconsciousRefusal = "You cannot use that command while unconscious.";
 
+        /// <summary>
+        /// The line retail prints, in the error colour, for a tell to a name on the blacklist, which it doesn't send (retail on
+        /// local LSB, 2026-12-19, #1416). A party or alliance invite to one is sent: the server answers it.
+        /// </summary>
+        public const string BlacklistTellRefusal = "That command cannot be used on players on your blacklist.";
+
         /// <summary>The line retail prints, in the error colour, for a command it refuses while an event runs (#1043).</summary>
         public const string EventRefusal = "You cannot use that command at this time.";
 
@@ -3653,16 +3659,21 @@ namespace Gordian.Engine.Actions
         /// <summary>
         /// The refusal for a parsed line the character can't use now, or null when it may run: while unconscious, the lines
         /// <see cref="UsableWhileUnconscious"/> refuses (#843); while an event runs, those <see cref="UsableDuringEvent"/>
-        /// refuses (#1043). Typed lines, macros and the command console come here through <see cref="ExecuteCommandAsync"/>;
-        /// lines with auto-translate phrases through the chat's own check, and the desktop chat panel, which dispatches on
-        /// its own, calls it directly.
+        /// refuses (#1043); a tell to a blacklisted name (#1416). Typed lines, macros and the command console come here through
+        /// <see cref="ExecuteCommandAsync"/>; lines with auto-translate phrases through the chat's own check, and the desktop
+        /// chat panel, which dispatches on its own, calls it directly.
         /// </summary>
         public PlayerActionResult? Refuse(ChatCommandResult cmd)
         {
             if (RefuseWhileUnconscious(cmd) is { } refused) return refused;
-            if (!IsInEvent || UsableDuringEvent(cmd)) return null;
-            GordianLog.Info(LogCategories.Action, $"Refused {cmd.Kind} during an event.");
-            return PlayerActionResult.Fail(EventRefusal, cmd.Kind);
+            if (IsInEvent && !UsableDuringEvent(cmd))
+            {
+                GordianLog.Info(LogCategories.Action, $"Refused {cmd.Kind} during an event.");
+                return PlayerActionResult.Fail(EventRefusal, cmd.Kind);
+            }
+            if (cmd.Kind == ChatCommandResultKind.SendTell && SocialModule?.Blacklist.IsBlacklisted(cmd.Recipient) == true)
+                return PlayerActionResult.Fail(BlacklistTellRefusal, cmd.Kind);
+            return null;
         }
 
         private PlayerActionResult? RefuseWhileUnconscious(ChatCommandResult cmd)
@@ -4106,7 +4117,7 @@ namespace Gordian.Engine.Actions
                     if (cmd.TargetServerId != 0)
                     {
                         await _partyModule.KickMemberAsync(cmd.TargetServerId, cmd.TargetIndex, cmd.TargetName).ConfigureAwait(false);
-                        return PlayerActionResult.Ok($"Kicked {cmd.TargetName} from party.", cmd.Kind);
+                        return PlayerActionResult.Ok(string.Empty, cmd.Kind); // retail prints nothing (#1425)
                     }
                     return PlayerActionResult.Warn($"Member '{cmd.TargetName}' not found in party.", cmd.Kind);
 

@@ -398,6 +398,168 @@ namespace Gordian.Engine.Tests.Network
             Assert.Equal(0x1002u, received[0].UniqueNo);
         }
 
+        /// <summary>
+        /// #1410: LandSandBoat sends a short list without the reset bit, so a page names an entry an edit added in another
+        /// case. The page's spelling wins and its character id is kept.
+        /// </summary>
+        [Fact]
+        public void BlacklistPage_WithoutReset_TakesThePagesSpelling()
+        {
+            var parser = NewParser(out var dispatcher);
+            var list = parser.Blacklist;
+            Receive(dispatcher, 0x041, BlackListPage(0x03));
+            Receive(dispatcher, 0x042, BlackEdit(BlacklistEditMode.Add, 0x3E9, "gemini"));
+            Assert.Equal("gemini", Assert.Single(list.Snapshot()).Name);
+
+            Receive(dispatcher, 0x041, BlackListPage(0x02, (0x101, "Gemini")));
+
+            Assert.Equal((0x101u, "Gemini"), Assert.Single(list.Snapshot()));
+        }
+
+        private static byte[] ChatStd(ChatMessageType kind, string sender, string message)
+        {
+            var p = new byte[19 + message.Length + 1];
+            p[0] = (byte)kind;
+            Text(p, 4, sender);
+            Text(p, 19, message);
+            return p;
+        }
+
+        /// <summary>
+        /// #1416: retail shows nothing a blacklisted player says, of any kind, whatever case the name was added in; another
+        /// player's lines and lines with no sender still show.
+        /// </summary>
+        [Fact]
+        public void ChatFromABlacklistedSender_IsDropped()
+        {
+            var parser = NewParser(out var dispatcher);
+            var received = new List<ChatMessage>();
+            parser.ChatModule.ChatMessageReceived += received.Add;
+            Receive(dispatcher, 0x041, BlackListPage(0x03, (0x101, "Gemini")));
+            Receive(dispatcher, 0x042, BlackEdit(BlacklistEditMode.Add, 0x3E9, "castor"));
+
+            foreach (var kind in new[] { ChatMessageType.Say, ChatMessageType.Shout, ChatMessageType.Tell, ChatMessageType.Party,
+                ChatMessageType.Linkshell, ChatMessageType.Linkshell2, ChatMessageType.Emotion, ChatMessageType.Yell })
+            {
+                Receive(dispatcher, 0x017, ChatStd(kind, "Gemini", "hidden"));
+                Receive(dispatcher, 0x017, ChatStd(kind, "Castor", "hidden"));
+            }
+            Receive(dispatcher, 0x017, ChatStd(ChatMessageType.Say, "Ayame", "shown"));
+            Receive(dispatcher, 0x017, ChatStd(ChatMessageType.System1, string.Empty, "shown"));
+
+            Assert.Equal(new[] { "Ayame", string.Empty }, received.Select(m => m.Sender));
+
+            Receive(dispatcher, 0x042, BlackEdit(BlacklistEditMode.Delete, 0x3E9, "Gemini"));
+            Receive(dispatcher, 0x017, ChatStd(ChatMessageType.Tell, "Gemini", "shown"));
+            Assert.Equal("Gemini", received[^1].Sender);
+        }
+
+        /// <summary>
+        /// #1416: retail drops a blacklisted player's emote (S2C 0x05A) whole, the line and the motion: the event never
+        /// fires. Matched by the 0x041 page's id or, for a name added this session, by the caster's entity name.
+        /// </summary>
+        [Fact]
+        public void EmoteFromABlacklistedPlayer_IsDropped()
+        {
+            var parser = NewParser(out var dispatcher);
+            var emotes = new List<EmoteEcho>();
+            parser.Commands.EmotePerformed += emotes.Add;
+            parser.World.UpsertEntity(new WorldEntity(0x102, 0x102, EntityType.Player) { Name = "Castor" });
+            parser.World.UpsertEntity(new WorldEntity(0x103, 0x103, EntityType.Player) { Name = "Ayame" });
+            Receive(dispatcher, 0x041, BlackListPage(0x03, (0x101, "Gemini")));
+            Receive(dispatcher, 0x042, BlackEdit(BlacklistEditMode.Add, 0x3E9, "Castor"));
+
+            byte[] Wave(uint caster)
+            {
+                var p = new byte[52];
+                U32(p, 0, caster);
+                U16(p, 8, (int)(caster & 0xFFFF));
+                U16(p, 12, (int)EmoteId.Wave);
+                return p;
+            }
+
+            Receive(dispatcher, 0x05A, Wave(0x101));
+            Receive(dispatcher, 0x05A, Wave(0x102));
+            Receive(dispatcher, 0x05A, Wave(0x103));
+
+            Assert.Equal(0x103u, Assert.Single(emotes).CasterId);
+        }
+
+        /// <summary>
+        /// #1416: retail refuses a tell to a blacklisted name (any case) with its own line and sends nothing; a party invite to
+        /// one goes out (retail on local LSB, 2026-12-19).
+        /// </summary>
+        [Fact]
+        public async Task TellToABlacklistedName_IsRefused_InviteIsSent()
+        {
+            var sent = new List<byte[]>();
+            var parser = NewParser(out var dispatcher, sent);
+            var actions = PlayerActionService.ForParser(parser);
+            parser.World.UpsertEntity(new WorldEntity(0x101, 0x101, EntityType.Player) { Name = "Gemini" });
+            Receive(dispatcher, 0x041, BlackListPage(0x03, (0x101, "Gemini")));
+
+            var tell = await actions.ExecuteCommandAsync("/tell gemini hello");
+            Assert.Equal((PlayerActionResultKind.Error, PlayerActionService.BlacklistTellRefusal), (tell.Kind, tell.Message));
+            Assert.Empty(sent);
+
+            Assert.True((await actions.ExecuteCommandAsync("/t Ayame hello")).Success);
+            Assert.Equal(0x0B6, Header(Assert.Single(sent)).Id);
+
+            await actions.ExecuteCommandAsync("/pcmd add Gemini");
+            Assert.Equal(0x06E, Header(sent[^1]).Id);
+
+            // An alliance invite goes out too, and retail prints nothing for it (#1425).
+            var alliance = await actions.ExecuteCommandAsync("/acmd add Gemini");
+            Assert.Equal((0x06E, 5), (Header(sent[^1]).Id, sent[^1][10]));
+            Assert.Equal((true, string.Empty), (alliance.Success, alliance.Message));
+        }
+
+        /// <summary>#1416: a tell with an auto-translate phrase goes through the same refusal, and nothing is sent.</summary>
+        [Fact]
+        public async Task PhraseTellToABlacklistedName_IsRefused()
+        {
+            var parser = NewParser(out var dispatcher);
+            var actions = PlayerActionService.ForParser(parser);
+            Receive(dispatcher, 0x041, BlackListPage(0x03, (0x101, "Gemini")));
+            var chat = new Gordian.Engine.Ui.StockUiChat { Refuse = actions.Refuse };
+            chat.Input.Catalog = Gordian.Engine.Tests.Ui.PhraseCommandTests.Catalog("Synthetic body");
+            int sends = 0;
+            chat.ExecuteRich = (_, _) => { sends++; return Task.FromResult(PlayerActionResult.Ok(string.Empty)); };
+            var lines = new List<Gordian.Engine.Ui.ChatLogLine>();
+            chat.Log.LineAdded += lines.Add;
+
+            await chat.SubmitAsync(new ChatText("/t gemini Synthetic body",
+                [new(10, 14, Gordian.Engine.Tests.Ui.PhraseCommandTests.Key())]), Gordian.Engine.Ui.ChatInputMode.Say);
+
+            Assert.Equal(0, sends);
+            Assert.Equal((Gordian.Engine.Ui.ChatLogChannel.Error, PlayerActionService.BlacklistTellRefusal), (lines[^1].Channel, lines[^1].Text));
+        }
+
+        /// <summary>
+        /// #1425: retail prints nothing of its own for the party and alliance commands it sends (retail on local LSB,
+        /// 2026-12-19, packet log); each still goes out.
+        /// </summary>
+        [Theory]
+        [InlineData("/pcmd leader Gemini", 0x077)]
+        [InlineData("/pcmd kick Gemini", 0x071)]
+        [InlineData("/acmd add Gemini", 0x06E)]
+        [InlineData("/acmd kick Gemini", 0x071)]
+        [InlineData("/acmd leader Gemini", 0x077)]
+        [InlineData("/acmd leave", 0x06F)]
+        [InlineData("/acmd breakup", 0x070)]
+        public async Task PartyAndAllianceCommands_PrintNothing(string line, int packetId)
+        {
+            var sent = new List<byte[]>();
+            var parser = NewParser(out _, sent);
+            var actions = PlayerActionService.ForParser(parser);
+            parser.World.UpsertEntity(new WorldEntity(0x101, 0x101, EntityType.Player) { Name = "Gemini" });
+
+            var result = await actions.ExecuteCommandAsync(line);
+
+            Assert.Equal((true, string.Empty), (result.Success, result.Message));
+            Assert.Equal(packetId, Header(Assert.Single(sent)).Id);
+        }
+
         [Fact]
         public void BuildBlackEdit_And_BlackList()
         {

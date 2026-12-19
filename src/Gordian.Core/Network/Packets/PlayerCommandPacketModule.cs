@@ -26,6 +26,12 @@ namespace Gordian.Core.Network.Packets
         public PlayerCommandState State => _state;
         public bool LogOutboundOnRoute { get; set; } = true;
 
+        /// <summary>
+        /// Tells whether a player (by server id) is on the blacklist. An emote (S2C 0x05A) a blacklisted player makes is
+        /// dropped whole, its log line and its motion, as the retail client does (retail on local LSB, 2026-12-19, #1416).
+        /// </summary>
+        public Func<uint, bool>? IsBlacklisted { get; set; }
+
         public PlayerCommandPacketModule(
             PlayerCommandState state,
             WorldState world,
@@ -151,6 +157,7 @@ namespace Gordian.Core.Network.Packets
             var motion = new S2C_0x05A_MotionMes(payload);
             if (!motion.IsValid) return;
             GordianLog.Debug(LogCategories.Emote, $"Emote 0x05A: caster=0x{motion.CasterId:X8} target=0x{motion.TargetId:X8} emote={motion.EmoteId} param={motion.Param} mode={motion.Mode}");
+            if (IsBlacklisted?.Invoke(motion.CasterId) == true) return;
             _state.ApplyEmote(new EmoteEcho(motion.CasterId, motion.CasterIndex, motion.TargetId, motion.TargetIndex, motion.EmoteId, motion.Param, motion.Mode));
         }
 

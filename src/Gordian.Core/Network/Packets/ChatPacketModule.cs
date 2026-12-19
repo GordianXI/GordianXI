@@ -99,6 +99,13 @@ namespace Gordian.Core.Network.Packets
         /// </summary>
         public Func<uint, bool>? IsBlacklisted { get; set; }
 
+        /// <summary>
+        /// Tells whether a player of this name is on the blacklist. S2C 0x017 chat from a blacklisted sender is dropped,
+        /// every kind (say, shout, yell, tell, party, linkshell, emote text), as the retail client does (retail on local
+        /// LSB, 2026-12-18, #1416).
+        /// </summary>
+        public Func<string, bool>? IsSenderBlacklisted { get; set; }
+
         public event Action<ChatMessage>? ChatMessageReceived;
         public event Action<SystemMessage>? SystemMessageReceived;
         public event Action<TranslateMessage>? TranslateReceived;
@@ -181,6 +188,13 @@ namespace Gordian.Core.Network.Packets
             var chat = new S2C_0x017_ChatStd(payload);
             if (!chat.IsValid) return;
 
+            string sender = chat.GetSenderName();
+            if (sender.Length > 0 && IsSenderBlacklisted?.Invoke(sender) == true)
+            {
+                GordianLog.Debug(LogCategories.Chat, $"[{chat.Kind}] Dropped a line from blacklisted {sender}");
+                return;
+            }
+
             ChatFormattedMessage? formatted = null;
             if (chat.IsFormatted)
             {
@@ -191,7 +205,7 @@ namespace Gordian.Core.Network.Packets
             List<ChatPhraseSpan>? phrases = chat.IsFormatted ? null : new List<ChatPhraseSpan>();
             var model = new ChatMessage(
                 Type: chat.Kind,
-                Sender: chat.GetSenderName(),
+                Sender: sender,
                 Message: chat.IsFormatted ? chat.GetMessage() : ChatText.Decode(chat.RawMessageSpan, AutoTranslate, phrases),
                 ZoneId: chat.ZoneId,
                 IsGm: chat.IsGm,
