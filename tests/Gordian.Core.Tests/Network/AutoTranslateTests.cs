@@ -32,9 +32,9 @@ public class AutoTranslateTests
         Assert.Equal(20, n);
         ChatOutboundPackets.BuildChatTell(buffer, "Fixture", text);
         Assert.Equal((byte)253, buffer[23]);
-        var full = new ChatText(new string('a', 127));
-        Assert.Equal(127, full.Encode(buffer));
-        var overflow = new ChatText(new string('a', 128));
+        var full = new ChatText(new string('a', ChatText.MaxEncodedBytes));
+        Assert.Equal(ChatText.MaxEncodedBytes, full.Encode(buffer));
+        var overflow = new ChatText(new string('a', ChatText.MaxEncodedBytes + 1));
         var untouched = new byte[256]; Array.Fill(untouched, (byte)77);
         Assert.Throws<ArgumentException>(() => ChatOutboundPackets.BuildChatStd(untouched, ChatSendKind.Say, overflow));
         Assert.All(untouched, b => Assert.Equal((byte)77, b));
@@ -125,8 +125,8 @@ public class AutoTranslateTests
     public void MultibyteBudgetAndTypedBraceTextNeverMakeTokens()
     {
         Span<byte> buffer = stackalloc byte[256];
-        Assert.Equal(127, new ChatText(new string('あ', 63) + "a").Encode(buffer));
-        Assert.Throws<ArgumentException>(() => new ChatText(new string('あ', 64)).Encode(new byte[256]));
+        Assert.Equal(147, new ChatText(new string('あ', 73) + "a").Encode(buffer));
+        Assert.Throws<ArgumentException>(() => new ChatText(new string('あ', 74)).Encode(new byte[256]));
         int n = new ChatText("{Synthetic greeting}").Encode(buffer);
         Assert.DoesNotContain((byte)253, buffer[..n].ToArray());
     }
@@ -147,8 +147,24 @@ public class AutoTranslateTests
     }
 
     [Fact]
-    public void WireFieldReservesOneOfIts128BytesForTerminator()
+    public void MessageStopsAtTheRetailClientsLongestBody()
     {
-        Assert.Throws<ArgumentException>(() => new ChatText(new string('a', 128)).Encode(new byte[128]));
+        // The retail client's longest chat body: "/s " and 147 characters of its 150-character line (#1419).
+        Assert.Equal(147, ChatText.MaxEncodedBytes);
+        Assert.Throws<ArgumentException>(() => new ChatText(new string('a', 148)).Encode(new byte[256]));
+    }
+
+    [Fact]
+    public void LongestSayAndTellPacketsCarryTheWholeBody()
+    {
+        // Retail sent "/s " and 147 characters as a 156-byte 0x0B5 (local LSB, 2026-12-19, #1419).
+        Span<byte> buffer = stackalloc byte[256];
+        string body = new('a', ChatText.MaxEncodedBytes);
+        Assert.Equal(156, ChatOutboundPackets.BuildChatStd(buffer, ChatSendKind.Say, body.AsSpan()));
+        Assert.Equal(body, System.Text.Encoding.ASCII.GetString(buffer.Slice(6, body.Length)));
+        Assert.Equal(0, buffer[6 + body.Length]);
+        int tell = ChatOutboundPackets.BuildChatTell(buffer, "Fixture".AsSpan(), body.AsSpan());
+        Assert.Equal(172, tell);
+        Assert.Equal(body, System.Text.Encoding.ASCII.GetString(buffer.Slice(21, body.Length)));
     }
 }

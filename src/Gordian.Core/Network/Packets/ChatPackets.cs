@@ -689,7 +689,7 @@ namespace Gordian.Core.Network.Packets
         /// </summary>
         public static int BuildChatStd(Span<byte> destination, ChatSendKind kind, ReadOnlySpan<char> message, ushort sequenceId = 0)
         {
-            Span<byte> msgBytes = stackalloc byte[128];
+            Span<byte> msgBytes = stackalloc byte[ChatText.MaxEncodedBytes];
             int size = ChatText.EncodePlain(message, msgBytes);
             return BuildChatStdEncoded(destination, kind, msgBytes[..size], sequenceId);
         }
@@ -697,7 +697,7 @@ namespace Gordian.Core.Network.Packets
         /// <summary>Phrase-aware chat builder; same protocol as the plain-text overload.</summary>
         public static int BuildChatStd(Span<byte> destination, ChatSendKind kind, ChatText message, ushort sequenceId = 0)
         {
-            Span<byte> msgBytes = stackalloc byte[128];
+            Span<byte> msgBytes = stackalloc byte[ChatText.MaxEncodedBytes];
             int size = message.Encode(msgBytes);
             return BuildChatStdEncoded(destination, kind, msgBytes[..size], sequenceId);
         }
@@ -744,7 +744,7 @@ namespace Gordian.Core.Network.Packets
         /// </summary>
         public static int BuildChatTell(Span<byte> destination, ReadOnlySpan<char> recipient, ReadOnlySpan<char> message, ushort sequenceId = 0)
         {
-            Span<byte> msgBytes = stackalloc byte[128];
+            Span<byte> msgBytes = stackalloc byte[ChatText.MaxEncodedBytes];
             int size = ChatText.EncodePlain(message, msgBytes);
             return BuildChatTellEncoded(destination, recipient, msgBytes[..size], sequenceId);
         }
@@ -752,7 +752,7 @@ namespace Gordian.Core.Network.Packets
         /// <summary>Phrase-aware chat builder; same protocol as the plain-text overload.</summary>
         public static int BuildChatTell(Span<byte> destination, ReadOnlySpan<char> recipient, ChatText message, ushort sequenceId = 0)
         {
-            Span<byte> msgBytes = stackalloc byte[128];
+            Span<byte> msgBytes = stackalloc byte[ChatText.MaxEncodedBytes];
             int size = message.Encode(msgBytes);
             return BuildChatTellEncoded(destination, recipient, msgBytes[..size], sequenceId);
         }

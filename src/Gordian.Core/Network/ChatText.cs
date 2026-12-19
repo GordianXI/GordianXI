@@ -22,8 +22,14 @@ public readonly record struct ChatPhraseSpan(int Start, int Length, uint Key);
 /// </summary>
 public sealed class ChatText
 {
-    // LSB C2S 0x0B5 Str[128] / 0x0B6 Mes[128]: keep the terminating NUL inside the field.
-    public const int MaxEncodedBytes = 127;
+    /// <summary>
+    /// The longest message C2S 0x0B5 / 0x0B6 carries, in bytes before its NUL: the body of the longest line the chat
+    /// input takes, 150 characters less the shortest command ("/s "). The retail client sends that much (a 156-byte
+    /// 0x0B5 with 147 bytes of text, local LSB, 2026-12-19, #1419). <b>Differs from LandSandBoat</b>, whose structs give
+    /// <c>Str[128]</c> / <c>Mes[128]</c>: it drops a say packet over 136 bytes and a tell over 152, as it does the
+    /// retail client's.
+    /// </summary>
+    public const int MaxEncodedBytes = 147;
     public string Text { get; }
     public IReadOnlyList<ChatPhraseSpan> Phrases { get; }
     private static readonly Encoding Encoding = CreateEncoding();
@@ -69,7 +75,7 @@ public sealed class ChatText
         foreach (var p in Phrases.Reverse()) { text.Insert(p.Start + p.Length, '}'); text.Insert(p.Start, '{'); }
         return text.ToString();
     }
-    /// <summary>Atomic encoding: validates the entire 127-byte content budget before writing any destination bytes.</summary>
+    /// <summary>Atomic encoding: validates the entire <see cref="MaxEncodedBytes"/> content budget before writing any destination bytes.</summary>
     public int Encode(Span<byte> destination)
     {
         int size = 0, pos = 0;
@@ -96,9 +102,9 @@ public sealed class ChatText
     {
         foreach (char c in text) if (char.IsControl(c)) throw new ArgumentException("Chat contains a control character.");
         int size = Encoding.GetByteCount(text);
-        if (size <= 128)
+        if (size <= MaxEncodedBytes)
         {
-            Span<byte> check = stackalloc byte[128];
+            Span<byte> check = stackalloc byte[MaxEncodedBytes];
             int written = Encoding.GetBytes(text, check);
             if (check[..written].Contains((byte)0xFD)) throw new ArgumentException("Plain text cannot contain a wire marker.");
         }

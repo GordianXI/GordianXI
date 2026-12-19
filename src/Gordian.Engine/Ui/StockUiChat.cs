@@ -120,7 +120,7 @@ namespace Gordian.Engine.Ui
                 // A !command goes out as typed, as on the plain-text path.
                 if (ExpandTokens is { } expand && !serverCommand) body = body.TransformPlain(expand);
                 // Check after expansion, before any send; no marker or multibyte text is truncated.
-                body.Encode(new byte[128]);
+                body.Encode(new byte[ChatText.MaxEncodedBytes]);
                 if (parsed.Kind == ChatCommandResultKind.LocalEcho) { AddPhraseLine(ChatLogChannel.Echo, body.Display, body); return; }
                 if (ExecuteRich == null) { Log.Add(ChatLogChannel.Error, "Auto-translate sending is unavailable."); return; }
                 var result = await ExecuteRich(parsed, body).ConfigureAwait(false);
@@ -131,7 +131,7 @@ namespace Gordian.Engine.Ui
                 if (!command && mode == ChatInputMode.Shout) Input.SetMode(ChatInputMode.Say);
             }
             catch (Exception ex) when (ex is ArgumentException or System.Text.EncoderFallbackException)
-            { Log.Add(ChatLogChannel.Error, "Chat cannot be encoded within the 127-byte content limit."); }
+            { Log.Add(ChatLogChannel.Error, $"Chat cannot be encoded within the {ChatText.MaxEncodedBytes}-byte content limit."); }
             catch (Exception ex)
             { GordianLog.Error(LogCategories.ChatUi, "Auto-translate send failed.", ex); Log.Add(ChatLogChannel.Error, "Could not send chat."); }
         }

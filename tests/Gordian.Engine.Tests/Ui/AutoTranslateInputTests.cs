@@ -22,6 +22,36 @@ public class AutoTranslateInputTests
     }
 
     [Theory]
+    [InlineData("/s ")]
+    [InlineData("")]
+    public void ALineWithAPhraseStopsAt120CommandOrNot(string command)
+    {
+        // Retail: "/s ", "All right!" and 107 characters went out, and the phrase and 110 without a command; a phrase
+        // counts by its label (local LSB, 2026-12-19, #1419).
+        var input = new StockUiChatInput { Catalog = Catalog() };
+        input.Open(); input.InsertText(command + "Syn"); input.HandleKey(GordianKey.Tab, InputModifiers.None);
+        Assert.Single(input.RichText.Phrases);
+        input.InsertText(new string('x', 200));
+        Assert.Equal(StockUiChatInput.MaxLength, input.Text.Length);
+    }
+
+    [Fact]
+    public void APhraseIsNotAddedPastTheCapAndEditingItAwayGivesTheCommandItsLengthBack()
+    {
+        var input = new StockUiChatInput { Catalog = Catalog() };
+        input.Open(); input.InsertText("/s " + new string('x', 120) + " Syn");
+        input.HandleKey(GordianKey.Tab, InputModifiers.None);
+        Assert.Empty(input.RichText.Phrases);
+        Assert.EndsWith(" Syn", input.Text);
+
+        input.Close(); input.Open(); input.InsertText("/s Syn"); input.HandleKey(GordianKey.Tab, InputModifiers.None);
+        input.HandleKey(GordianKey.Backspace, InputModifiers.None);
+        Assert.Empty(input.RichText.Phrases);
+        input.InsertText(new string('x', 200));
+        Assert.Equal(StockUiChatInput.CommandMaxLength, input.Text.Length);
+    }
+
+    [Theory]
     [InlineData("/p Syn", 6)]
     [InlineData("/tell Fixture Syn", 21)]
     [InlineData("!zone Syn", 12)]

@@ -111,7 +111,7 @@ viewport session is added, not a live dictionary reload feature.
 
 Core `AutoTranslateTests` independently check synthetic dictionary boundaries,
 identity and packet bytes, incoming decoding, CP932 injection rejection and the
-127-byte content budget. Engine `AutoTranslateInputTests` and `PhraseCommandTests`
+147-byte content budget. Engine `AutoTranslateInputTests` and `PhraseCommandTests`
 check completion, editing/history, body slicing, expansion and command safety;
 App `AutoTranslateMenuTests` check completion menu layout. Run `dotnet build
 GordianXI.slnx` and `dotnet test GordianXI.slnx --no-build` with a private absolute

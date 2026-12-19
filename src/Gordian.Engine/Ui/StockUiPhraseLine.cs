@@ -34,6 +34,14 @@ namespace Gordian.Engine.Ui
         public int MaxLength { get; set; } = int.MaxValue;
 
         /// <summary>
+        /// The longest line that starts with a slash (a command) and holds no phrase, when it differs from
+        /// <see cref="MaxLength"/>: the chat line holds more for such a command than for plain text or a line with a
+        /// phrase. Typing or deleting the slash changes which one applies; a line already past the new cap keeps its
+        /// text and only stops taking more, and a phrase that would take it past <see cref="MaxLength"/> is not added.
+        /// </summary>
+        public int? CommandMaxLength { get; set; }
+
+        /// <summary>
         /// What a phrase counts towards <see cref="MaxLength"/>: 0 for its label's characters (the chat line), else this many
         /// (the macro editor: a phrase's 6 bytes, as the retail file stores it).
         /// </summary>
@@ -105,7 +113,7 @@ namespace Gordian.Engine.Ui
         /// <summary>Types one character at the caret, unless it is not printable ASCII or the line is full; returns whether it did.</summary>
         public bool Insert(char c)
         {
-            if (c < 0x20 || c > 0x7E || LengthAfter(1, 0) > MaxLength) return false;
+            if (c < 0x20 || c > 0x7E || LengthAfter(1, 0) > MaxLengthFor(_caret == 0 ? c : _text[0])) return false;
             EditSpans(_caret, 0, 1);
             _text.Insert(_caret++, c);
             return true;
@@ -177,6 +185,10 @@ namespace Gordian.Engine.Ui
                     return false;
             }
         }
+
+        /// <summary>The cap for a line with no phrase whose first character is <paramref name="first"/>.</summary>
+        private int MaxLengthFor(char first) =>
+            first == '/' && _phrases.Count == 0 && CommandMaxLength is { } command ? command : MaxLength;
 
         // The line's length with `addedChars` more characters and `addedLabel` more characters of a new phrase's label (0: none).
         private int LengthAfter(int addedChars, int addedPhraseLabel, int removedRange = 0)

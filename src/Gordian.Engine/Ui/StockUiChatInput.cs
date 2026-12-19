@@ -38,17 +38,27 @@ namespace Gordian.Engine.Ui
     public sealed class StockUiChatInput
     {
         /// <summary>
-        /// Longest line accepted, in characters: C2S 0x0B5 carries at most 128 bytes of text, and retail's input
-        /// line stops at about this length.
+        /// Longest plain-text line (one that does not start with a slash), in characters, a leading space included, and
+        /// longest line holding an auto-translate phrase (counted by its label), command or not: the retail client's line
+        /// stops at 120 and sends that ("/s ", "All right!" and 107 characters; the phrase and 110; local LSB, 2026-12-19,
+        /// #1419).
         /// </summary>
         public const int MaxLength = 120;
+
+        /// <summary>
+        /// Longest line that starts with a slash and holds no phrase, the command and any name included: retail's line
+        /// holds 150 ("/s " and 147, "/t Divider " and 139, "/tell Divider " and 136, "/say " and 145 went out in C2S
+        /// 0x0B5 / 0x0B6; "/echo " and 144 printed; local LSB, 2026-12-19, #1419). The longest body, 147 bytes, is
+        /// <see cref="ChatText.MaxEncodedBytes"/>.
+        /// </summary>
+        public const int CommandMaxLength = 150;
 
         /// <summary>Sent lines kept for Up/Down recall.</summary>
         public const int HistoryCapacity = 100;
 
 
         private readonly object _sync = new();
-        private readonly StockUiPhraseLine _line = new() { MaxLength = MaxLength };
+        private readonly StockUiPhraseLine _line = new() { MaxLength = MaxLength, CommandMaxLength = CommandMaxLength };
         private readonly List<ChatText> _history = new();
         public AutoTranslateCatalog Catalog { get { lock (_sync) return _line.Catalog; } set { lock (_sync) _line.Catalog = value; } }
         public ChatText RichText { get { lock (_sync) return _line.ToChatText(); } }

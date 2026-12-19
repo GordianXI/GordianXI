@@ -203,6 +203,54 @@ namespace Gordian.Engine.Tests.Ui
             Assert.False(sent);
         }
 
+        [Theory]
+        [InlineData("/s ", 147)]
+        [InlineData("/t Divider ", 139)]
+        [InlineData("/tell Divider ", 136)]
+        [InlineData("/say ", 145)]
+        public void Input_HoldsRetailsLongerLineForACommand(string command, int body)
+        {
+            // Retail's line holds 150 characters when it starts with a slash, the command and name included, and 120 when
+            // it does not (local LSB, 2026-12-19, #1419): these bodies are what it sent.
+            var input = new StockUiChatInput();
+            input.Open();
+            input.InsertText(command + new string('x', 200));
+            Assert.Equal(StockUiChatInput.CommandMaxLength, input.Text.Length);
+            Assert.Equal(body, input.Text.Length - command.Length);
+        }
+
+        [Fact]
+        public void Input_PlainLineStopsAt120LeadingSpaceIncluded()
+        {
+            var input = new StockUiChatInput();
+            input.Open();
+            input.InsertText(" " + new string('x', 200));
+            Assert.Equal(StockUiChatInput.MaxLength, input.Text.Length);
+        }
+
+        [Fact]
+        public void Input_TypingASlashFirstLetsAFullPlainLineGrow()
+        {
+            var input = new StockUiChatInput();
+            input.Open();
+            input.InsertText(new string('x', 200));
+            Assert.Equal(StockUiChatInput.MaxLength, input.Text.Length);
+            input.HandleKey(GordianKey.Home, InputModifiers.None);
+            input.InsertText("/");
+            Assert.Equal(StockUiChatInput.MaxLength + 1, input.Text.Length);
+            input.HandleKey(GordianKey.End, InputModifiers.None);
+            input.InsertText(new string('y', 200));
+            Assert.Equal(StockUiChatInput.CommandMaxLength, input.Text.Length);
+
+            // Deleting the slash keeps the text but takes no more of it.
+            input.HandleKey(GordianKey.Home, InputModifiers.None);
+            input.HandleKey(GordianKey.Delete, InputModifiers.None);
+            Assert.Equal(StockUiChatInput.CommandMaxLength - 1, input.Text.Length);
+            input.InsertText("z");
+            Assert.Equal(StockUiChatInput.CommandMaxLength - 1, input.Text.Length);
+            Assert.DoesNotContain('z', input.Text);
+        }
+
         [Fact]
         public void Input_RecallsHistory()
         {
