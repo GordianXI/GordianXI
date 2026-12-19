@@ -35,7 +35,7 @@ jobs:
           screencapture -x shots/1.png || true
           click 223 172
           sleep 2; screencapture -x shots/2.png || true
-          click 130 236
+          click 39 248
           sleep 12; screencapture -x shots/3.png || true
           pgrep -lf GordianXI.app || echo "NOT RUNNING"
           lsof -p "$(pgrep -f GordianXI.app | head -1)" | grep -oE '[^/]+\.dylib$' | sort -u || true
