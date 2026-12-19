@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key>
+  <string>GordianXI</string>
+  <key>CFBundleDisplayName</key>
+  <string>GordianXI</string>
+  <key>CFBundleIdentifier</key>
+  <string>org.gordianxi.GordianXI</string>
+  <key>CFBundleExecutable</key>
+  <string>GordianXI</string>
+  <key>CFBundleIconFile</key>
+  <string>GordianXI</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
+  <!-- build-app.sh replaces both versions: macOS takes digits only here, so 0.1.0-rc.1 becomes 0.1.0. -->
+  <key>CFBundleShortVersionString</key>
+  <string>0.0.0</string>
+  <key>CFBundleVersion</key>
+  <string>0.0.0</string>
+  <!-- The highest minimum among the bundled native libraries (cimgui.dylib). -->
+  <key>LSMinimumSystemVersion</key>
+  <string>15.0</string>
+  <key>LSApplicationCategoryType</key>
+  <string>public.app-category.role-playing-games</string>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+  <key>NSPrincipalClass</key>
+  <string>NSApplication</string>
+  <!-- Shown when macOS asks before the app reaches a server on the player's own network. -->
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>GordianXI connects to game servers, including ones on your local network.</string>
+</dict>
+</plist>

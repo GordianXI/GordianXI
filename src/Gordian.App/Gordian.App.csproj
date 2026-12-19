@@ -3,6 +3,8 @@
     <OutputType>WinExe</OutputType>
     <!-- The shipped exe is GordianXI.exe; the project and namespaces stay Gordian.App. -->
     <AssemblyName>GordianXI</AssemblyName>
+    <!-- Local builds. A release passes its own with -p:Version (package-release.yml, #1404). -->
+    <Version>0.0.0-dev</Version>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ApplicationManifest>app.manifest</ApplicationManifest>

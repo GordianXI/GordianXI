@@ -1,9 +1,27 @@
 name: Package Release
 
+# Draft, build, attach, publish (#1404): nothing is public until every download is attached. Steps for a release are in
+# docs/design/distribution.md (Making a release).
+#
+# With a tag, it builds main for the draft release that has that tag (Release Drafter's) and attaches the downloads; it
+# publishes only when "publish" is ticked. With no tag, it is a trial from any branch: it attaches the same files to a draft
+# of its own that it never publishes. That draft is a prerelease, which Release Drafter ignores when it looks for its draft.
 on:
-  release:
-    types: [published]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Draft release to build, e.g. v0.1.0 (main only). Empty: a trial build with its own draft.'
+        type: string
+        default: ''
+      publish:
+        description: 'Publish the release once every download is attached. Unticked: leave the draft to check first.'
+        type: boolean
+        default: false
+
+# One run at a time: two runs for the same draft would replace each other's files.
+concurrency:
+  group: package-release
+  cancel-in-progress: false
 
 permissions: {}
 
@@ -12,132 +30,80 @@ env:
   CYCLONEDX_VERSION: '6.2.0'
 
 jobs:
-  package-windows:
-    name: Package Windows (x64)
-    runs-on: windows-latest
-    permissions:
-      contents: write          # upload release assets
-      id-token: write          # Sigstore signing certificate for attestations
-      attestations: write      # store build provenance and SBOM attestations
-      artifact-metadata: write # artifact storage records for attestations
-    if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && github.ref_type == 'tag')
-    steps:
-      - name: Determine target release tag
-        id: vars
-        shell: bash
-        run: |
-          if [ "${{ github.event_name }}" = "release" ]; then
-            TAG="${{ github.event.release.tag_name }}"
-          else
-            TAG="${{ github.ref_name }}"
-          fi
-          echo "tag=${TAG}" >> $GITHUB_OUTPUT
-
-      - name: Check out repository
-        uses: actions/checkout@v7
-        with:
-          ref: ${{ steps.vars.outputs.tag }}
-          persist-credentials: false
-
-      - name: Setup .NET SDK
-        uses: actions/setup-dotnet@v6
-        with:
-          dotnet-version: '10.0.x'
-
-      # Single file: GordianXI plus its managed dependencies and the .NET runtime in one executable, with
-      # symbols embedded. The native libraries (SDL3, OpenAL Soft, cimgui, SkiaSharp, SPIRV) stay beside it:
-      # bundling them (IncludeNativeLibrariesForSelfExtract) breaks OpenAL and ImGui, whose loaders look next
-      # to the executable rather than in the extraction folder. Native packages' own .pdb files are dropped.
-      - name: Publish GordianXI (win-x64, self-contained, single file)
-        shell: bash
-        run: |
-          dotnet publish src/Gordian.App/Gordian.App.csproj -c Release -r win-x64 --self-contained true -p:PublishReadyToRun=true -p:PublishSingleFile=true -p:DebugType=embedded -o staging/GordianXI
-          rm -f staging/GordianXI/*.pdb
-
-      - name: Assemble Portable Folder Structure
-        shell: bash
-        run: |
-          mkdir -p staging/GordianXI/addons
-          mkdir -p staging/GordianXI/scripts
-          mkdir -p staging/GordianXI/profiles
-          mkdir -p staging/GordianXI/logs
-
-          # Place gitkeep files so empty directories are preserved in the archive
-          touch staging/GordianXI/addons/.gitkeep
-          touch staging/GordianXI/scripts/.gitkeep
-          touch staging/GordianXI/profiles/.gitkeep
-          touch staging/GordianXI/logs/.gitkeep
-
-      - name: Create Zip Archive and SHA256
-        id: archive
-        shell: bash
-        env:
-          TAG: ${{ steps.vars.outputs.tag }}
-        run: |
-          mkdir -p dist
-          ARCHIVE_NAME="GordianXI-${TAG}-win-x64.zip"
-          # The Windows runner has no `zip` in Git Bash; 7-Zip ships with the image.
-          SEVENZIP="$(command -v 7z || echo '/c/Program Files/7-Zip/7z.exe')"
-          (cd staging && "$SEVENZIP" a -tzip -mx=9 "../dist/${ARCHIVE_NAME}" GordianXI)
-          (cd dist && sha256sum "${ARCHIVE_NAME}" > "${ARCHIVE_NAME}.sha256")
-          echo "archive=dist/${ARCHIVE_NAME}" >> $GITHUB_OUTPUT
-          echo "sbom=dist/GordianXI-${TAG}-win-x64.cdx.json" >> $GITHUB_OUTPUT
-
-      - name: Generate SBOM (CycloneDX)
-        shell: bash
-        env:
-          TAG: ${{ steps.vars.outputs.tag }}
-        run: |
-          dotnet tool install CycloneDX --version "$CYCLONEDX_VERSION" --tool-path .tools
-          ./.tools/dotnet-CycloneDX src/Gordian.App/Gordian.App.csproj --recursive --include-project-references \
-            --exclude-dev --configuration Release --runtime win-x64 --framework net10.0 \
-            --set-name GordianXI --set-version "$TAG" --output-format Json \
-            --output dist --filename "GordianXI-${TAG}-win-x64.cdx.json"
-
-      - name: Attest build provenance
-        uses: actions/attest@v4
-        with:
-          subject-path: ${{ steps.archive.outputs.archive }}
-
-      - name: Attest SBOM
-        uses: actions/attest@v4
-        with:
-          subject-path: ${{ steps.archive.outputs.archive }}
-          sbom-path: ${{ steps.archive.outputs.sbom }}
-
-      - name: Upload Release Assets
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ steps.vars.outputs.tag }}
-        run: |
-          gh release upload "$TAG" dist/* --clobber
-
-  package-linux:
-    name: Package Linux (x64)
+  prepare:
+    name: Find the draft release
     runs-on: ubuntu-latest
     permissions:
-      contents: write          # upload release assets
+      contents: write # draft releases are only visible with write access; this job changes nothing
+    outputs:
+      tag: ${{ steps.vars.outputs.tag }}
+      version: ${{ steps.vars.outputs.version }}
+      release_id: ${{ steps.vars.outputs.release_id }} # empty for a trial
+    steps:
+      - name: Check the tag and its draft
+        id: vars
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+
+          if [ -z "$TAG" ]; then
+            [ "$PUBLISH" != "true" ] || fail "A trial build is never published: give the draft release's tag."
+            {
+              echo "tag=trial-${GITHUB_RUN_NUMBER}"
+              echo "version=0.0.0-trial.${GITHUB_RUN_NUMBER}"
+              echo "release_id="
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          [ "$GITHUB_REF" = "refs/heads/main" ] || fail "A release is built from main, not $GITHUB_REF."
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || fail "'$TAG' is not a version tag such as v0.1.0."
+          # An existing tag would stay where it is, whatever commit was built.
+          [ -z "$(gh api "repos/$GH_REPO/git/matching-refs/tags/$TAG" --jq '.[] | select(.ref == "refs/tags/" + env.TAG) | .ref')" ] \
+            || fail "The tag $TAG already exists."
+          releases=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | "\(.id) \(.draft)"')
+          [[ "$releases" =~ ^([0-9]+)\ true$ ]] || fail "Expected one draft release with the tag $TAG, found: ${releases:-none}."
+          {
+            echo "tag=$TAG"
+            echo "version=${TAG#v}"
+            echo "release_id=${BASH_REMATCH[1]}"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Package ${{ matrix.rid }}
+    needs: prepare
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
       id-token: write          # Sigstore signing certificate for attestations
       attestations: write      # store build provenance and SBOM attestations
       artifact-metadata: write # artifact storage records for attestations
-    if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && github.ref_type == 'tag')
-    steps:
-      - name: Determine target release tag
-        id: vars
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { rid: win-x64, os: windows-latest }
+          - { rid: linux-x64, os: ubuntu-latest }
+          - { rid: osx-arm64, os: macos-latest }
+          # An Intel runner, so the start check below runs the Intel build natively.
+          - { rid: osx-x64, os: macos-15-intel }
+    env:
+      RID: ${{ matrix.rid }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+    defaults:
+      run:
         shell: bash
-        run: |
-          if [ "${{ github.event_name }}" = "release" ]; then
-            TAG="${{ github.event.release.tag_name }}"
-          else
-            TAG="${{ github.ref_name }}"
-          fi
-          echo "tag=${TAG}" >> $GITHUB_OUTPUT
-
+    steps:
       - name: Check out repository
         uses: actions/checkout@v7
         with:
-          ref: ${{ steps.vars.outputs.tag }}
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Setup .NET SDK
@@ -149,64 +115,189 @@ jobs:
       # symbols embedded. The native libraries (SDL3, OpenAL Soft, cimgui, SkiaSharp, SPIRV) stay beside it:
       # bundling them (IncludeNativeLibrariesForSelfExtract) breaks OpenAL and ImGui, whose loaders look next
       # to the executable rather than in the extraction folder. Native packages' own .pdb files are dropped.
-      - name: Publish GordianXI (linux-x64, self-contained, single file)
-        shell: bash
+      - name: Publish GordianXI (self-contained, single file)
         run: |
-          dotnet publish src/Gordian.App/Gordian.App.csproj -c Release -r linux-x64 --self-contained true -p:PublishReadyToRun=true -p:PublishSingleFile=true -p:DebugType=embedded -o staging/GordianXI
+          dotnet publish src/Gordian.App/Gordian.App.csproj -c Release -r "$RID" --self-contained true -p:PublishReadyToRun=true -p:PublishSingleFile=true -p:DebugType=embedded -p:Version="$VERSION" -o staging/GordianXI
           rm -f staging/GordianXI/*.pdb
 
       - name: Assemble Portable Folder Structure
-        shell: bash
+        if: runner.os != 'macOS'
         run: |
-          mkdir -p staging/GordianXI/addons
-          mkdir -p staging/GordianXI/scripts
-          mkdir -p staging/GordianXI/profiles
-          mkdir -p staging/GordianXI/logs
+          # .gitkeep files preserve the empty directories in the archive
+          for folder in addons scripts profiles logs; do
+            mkdir -p "staging/GordianXI/$folder"
+            touch "staging/GordianXI/$folder/.gitkeep"
+          done
 
-          touch staging/GordianXI/addons/.gitkeep
-          touch staging/GordianXI/scripts/.gitkeep
-          touch staging/GordianXI/profiles/.gitkeep
-          touch staging/GordianXI/logs/.gitkeep
+      # A bundle keeps its data in ~/Library/Application Support/GordianXI (#567), so it has no data folders.
+      - name: Assemble and sign GordianXI.app
+        if: runner.os == 'macOS'
+        run: bash packaging/macos/build-app.sh staging/GordianXI "$VERSION" staging
 
-      - name: Create Tarball Archive and SHA256
+      - name: Create archive and SHA256
         id: archive
-        shell: bash
-        env:
-          TAG: ${{ steps.vars.outputs.tag }}
         run: |
           mkdir -p dist
-          ARCHIVE_NAME="GordianXI-${TAG}-linux-x64.tar.gz"
-          tar -czvf "dist/${ARCHIVE_NAME}" -C staging GordianXI
-          (cd dist && sha256sum "${ARCHIVE_NAME}" > "${ARCHIVE_NAME}.sha256")
-          echo "archive=dist/${ARCHIVE_NAME}" >> $GITHUB_OUTPUT
-          echo "sbom=dist/GordianXI-${TAG}-linux-x64.cdx.json" >> $GITHUB_OUTPUT
+          name="GordianXI-${TAG}-${RID}"
+          case "$RID" in
+            win-*)
+              archive="$name.zip"
+              # The Windows runner has no `zip` in Git Bash; 7-Zip ships with the image.
+              sevenzip="$(command -v 7z || echo '/c/Program Files/7-Zip/7z.exe')"
+              (cd staging && "$sevenzip" a -tzip -mx=9 "../dist/$archive" GordianXI)
+              ;;
+            linux-*)
+              archive="$name.tar.gz"
+              tar -czvf "dist/$archive" -C staging GordianXI
+              ;;
+            osx-*)
+              # ditto keeps the executable bit, and Finder opens a zip with a double-click.
+              archive="$name.zip"
+              ditto -c -k --norsrc --noextattr --keepParent staging/GordianXI.app "dist/$archive"
+              ;;
+          esac
+          (cd dist && if command -v sha256sum > /dev/null; then sha256sum "$archive"; else shasum -a 256 "$archive"; fi > "$archive.sha256")
+          {
+            echo "archive=dist/$archive"
+            echo "sbom=dist/$name.cdx.json"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Generate SBOM (CycloneDX)
-        shell: bash
-        env:
-          TAG: ${{ steps.vars.outputs.tag }}
         run: |
           dotnet tool install CycloneDX --version "$CYCLONEDX_VERSION" --tool-path .tools
           ./.tools/dotnet-CycloneDX src/Gordian.App/Gordian.App.csproj --recursive --include-project-references \
-            --exclude-dev --configuration Release --runtime linux-x64 --framework net10.0 \
+            --exclude-dev --configuration Release --runtime "$RID" --framework net10.0 \
             --set-name GordianXI --set-version "$TAG" --output-format Json \
-            --output dist --filename "GordianXI-${TAG}-linux-x64.cdx.json"
+            --output dist --filename "GordianXI-${TAG}-${RID}.cdx.json"
 
+      # The download as a player gets it: unpacked into an empty folder, then started.
+      - name: Start the packaged app
+        timeout-minutes: 5
+        env:
+          ARCHIVE: ${{ steps.archive.outputs.archive }}
+        run: |
+          mkdir unpacked
+          case "$RID" in
+            win-*)
+              7z x "$ARCHIVE" -ounpacked > /dev/null
+              bash packaging/check-start.sh unpacked/GordianXI/GordianXI.exe unpacked/GordianXI "$VERSION"
+              ;;
+            linux-*)
+              tar -xzf "$ARCHIVE" -C unpacked
+              xvfb-run -a bash packaging/check-start.sh unpacked/GordianXI/GordianXI unpacked/GordianXI "$VERSION"
+              ;;
+            osx-*)
+              ditto -x -k "$ARCHIVE" unpacked
+              codesign --verify --deep --strict --verbose=2 unpacked/GordianXI.app
+              bash packaging/check-start.sh unpacked/GordianXI.app/Contents/MacOS/GordianXI "$HOME/Library/Application Support/GordianXI" "$VERSION"
+              # Running it must not have written into the bundle.
+              codesign --verify --deep --strict unpacked/GordianXI.app
+              ;;
+          esac
+
+      # Attestations are public and permanent, so a trial build makes none.
       - name: Attest build provenance
+        if: needs.prepare.outputs.release_id != ''
         uses: actions/attest@v4
         with:
           subject-path: ${{ steps.archive.outputs.archive }}
 
       - name: Attest SBOM
+        if: needs.prepare.outputs.release_id != ''
         uses: actions/attest@v4
         with:
           subject-path: ${{ steps.archive.outputs.archive }}
           sbom-path: ${{ steps.archive.outputs.sbom }}
 
-      - name: Upload Release Assets
+      - name: Hand the files to the release job
+        uses: actions/upload-artifact@v7
+        with:
+          name: package-${{ matrix.rid }}
+          path: dist/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  release:
+    name: Attach to the draft and publish
+    needs: [prepare, build] # every platform, or nothing
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # upload the release assets, then publish
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+      RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
+    defaults:
+      run:
         shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ steps.vars.outputs.tag }}
+    steps:
+      - name: Collect the files
+        uses: actions/download-artifact@v8
+        with:
+          pattern: package-*
+          path: dist
+          merge-multiple: true
+
+      - name: Check that every file is here
         run: |
-          gh release upload "$TAG" dist/* --clobber
+          for archive in win-x64.zip linux-x64.tar.gz osx-arm64.zip osx-x64.zip; do
+            rid=${archive%%.*}
+            echo "GordianXI-$TAG-$archive"
+            echo "GordianXI-$TAG-$archive.sha256"
+            echo "GordianXI-$TAG-$rid.cdx.json"
+          done | sort > expected.txt
+          ls dist | sort | diff expected.txt -
+          (cd dist && sha256sum --check ./*.sha256)
+
+      - name: Create the trial draft
+        if: env.RELEASE_ID == ''
+        run: |
+          gh release create "$TAG" --draft --prerelease --latest=false --target "$GITHUB_SHA" \
+            --title "Trial build $GITHUB_RUN_NUMBER (do not publish)" \
+            --notes "A test of the release workflow, not a release: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID. Built from $GITHUB_SHA. No attestations. Delete it when done."
+
+      - name: Attach the files to the draft
+        run: |
+          if [ -n "$RELEASE_ID" ]; then
+            # Still the same draft? Release Drafter may have moved it to another version during the build.
+            [ "$(gh api "repos/$GH_REPO/releases/$RELEASE_ID" --jq '"\(.tag_name) \(.draft)"')" = "$TAG true" ] \
+              || { echo "::error::Release $RELEASE_ID is no longer the draft for $TAG."; exit 1; }
+            # A run that failed half-way, or an earlier build of this draft, left files: replace them.
+            gh api --paginate "repos/$GH_REPO/releases/$RELEASE_ID/assets?per_page=100" --jq '.[].id' |
+              while read -r asset; do gh api -X DELETE "repos/$GH_REPO/releases/assets/$asset"; done
+          fi
+          gh release upload "$TAG" dist/*
+          gh release view "$TAG" --json assets --jq '.assets[] | select(.state == "uploaded") | .name' | sort | diff expected.txt -
+
+      # Release Drafter points its draft back at main on every merge, so the built commit is set here, in the same call
+      # that publishes and so creates the tag.
+      - name: Publish the release
+        if: inputs.publish && env.RELEASE_ID != '' && github.ref == 'refs/heads/main'
+        run: |
+          gh api -X PATCH "repos/$GH_REPO/releases/$RELEASE_ID" -f target_commitish="$GITHUB_SHA" -F draft=false --jq .html_url
+          [ "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$GITHUB_SHA" ] \
+            || { echo "::error::$TAG does not point at the built commit $GITHUB_SHA."; exit 1; }
+
+      - name: Say what is next
+        env:
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          {
+            echo "## $TAG, built from $GITHUB_SHA"
+            echo
+            sed 's/^/- /' expected.txt
+            echo
+            if [ -z "$RELEASE_ID" ]; then
+              echo "Trial build: delete the draft \`$TAG\` when done. Do not publish it."
+            elif [ "$PUBLISH" = "true" ]; then
+              echo "Published."
+            else
+              echo "Still a draft. Check the downloads, then publish with this command, not the web page: it puts the tag on the commit that was built."
+              echo
+              echo '```'
+              echo "gh release edit $TAG -R $GH_REPO --target $GITHUB_SHA --draft=false"
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
