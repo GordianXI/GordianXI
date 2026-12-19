@@ -91,11 +91,12 @@ namespace Gordian.Engine.Tests.Network
             [27] = Msg(Caster, " claps ", HisHer, " hands.", Prompt),
         });
 
-        /// <summary>System messages 7 (logout countdown, two lines) and 10 (the 0x7F 0x86 plural) of the retail table.</summary>
-        private static byte[] SystemTable() => SparseTable(12, new Dictionary<int, byte[]>
+        /// <summary>System messages 7 (logout countdown, two lines), 10 (the 0x7F 0x86 plural) and 19 (string 0, a chest's gil) of the retail table.</summary>
+        private static byte[] SystemTable() => SparseTable(20, new Dictionary<int, byte[]>
         {
             [7] = Msg(0x1F, 0x88, "Executing logout in ", 0x12, 0x00, " seconds.", 0x07, "Cancel healing to remain logged in.", Prompt),
             [10] = Msg(0x1F, (byte)'y', 0x12, 0x00, " ", 0x7F, 0x86, 0x00, "[second/seconds] until position reset.", Prompt),
+            [19] = Msg(0x1F, 0x7F, 0x1C, 0x00, " obtains ", 0x7F, 0xB4, 0x00, ".", Prompt),
         });
 
         private static ClientMessageTables Tables() => new(id => id switch
@@ -682,6 +683,7 @@ namespace Gordian.Engine.Tests.Network
             Receive(dispatcher, 0x053, SystemMes(7, 30, 0));
             Receive(dispatcher, 0x053, SystemMes(10, 1, 0));
             Receive(dispatcher, 0x053, SystemMes(10, 5, 0));
+            Receive(dispatcher, 0x053, SystemMes(19, 1320, 0));
 
             Assert.Equal(new[]
             {
@@ -689,6 +691,7 @@ namespace Gordian.Engine.Tests.Network
                 "Cancel healing to remain logged in.",
                 "1 second until position reset.",
                 "5 seconds until position reset.",
+                "Cybin obtains 1,320 gil.",
             }, lines.Select(l => l.Text));
             Assert.All(lines, l => Assert.Equal(ChatLogChannel.System, l.Channel));
         }
@@ -848,6 +851,7 @@ namespace Gordian.Engine.Tests.Network
             Receive(dispatcher, 0x053, SystemMes(117, 0, 0));
             Receive(dispatcher, 0x053, SystemMes(10, 1, 0));
             Receive(dispatcher, 0x053, SystemMes(239, 12, 34));
+            Receive(dispatcher, 0x053, SystemMes(19, 1320, 0));
 
             Assert.Equal(new[]
             {
@@ -857,6 +861,7 @@ namespace Gordian.Engine.Tests.Network
                 "Event skipped.",
                 "1 second until position reset.",
                 "The compass reads: X:12 Y:34 Z:0 (0).",
+                "Cybin obtains 1,320 gil.",
             }, lines.Select(l => l.Text));
         }
 

@@ -74,7 +74,13 @@ namespace Gordian.Engine.Events
         /// <summary>The lines of a system message, or the standard message text when the table is not available.</summary>
         public IReadOnlyList<string> FormatSystemMessage(SystemMessageInfo message) => FormatSystemMessageRich(message).ConvertAll(l => l.Text);
 
-        /// <summary><see cref="FormatSystemMessage"/> with each line's styled runs (the table's colour codes, #633).</summary>
+        /// <summary>
+        /// <see cref="FormatSystemMessage"/> with each line's styled runs (the table's colour codes, #633). The packet carries
+        /// no names, so string parameter 0 (the table's <c>1C 00</c>) is the player's own name: message 19, LSB's
+        /// <c>OBTAINS_GIL</c> for a treasure chest's gil, is "{string0} obtains {gil}." and retail prints the player's name
+        /// there (#1421). Messages 24-26 use <c>1C 00</c> for another player's name, but those are the trade lines, which the
+        /// trade window prints from S2C 0x021 / 0x022, not from this packet.
+        /// </summary>
         public List<ChatLogText> FormatSystemMessageRich(SystemMessageInfo message)
         {
             var decoded = _tables.SystemMessages?.GetMessage(message.MessageId);
@@ -83,8 +89,12 @@ namespace Gordian.Engine.Events
                 // No DAT (tests, a broken install): the few standard texts the client knows, else the id.
                 return new List<ChatLogText> { ChatLogText.Plain(StandardMessages.TryGetMessage(message.MessageId, out string known) ? known : $"Msg#{message.MessageId}") };
             }
-            var context = new SimpleMessageContext(new[] { unchecked((int)message.Para), unchecked((int)message.Para2) }, _playerName(), string.Empty,
-                EventDialogController.NameResolver);
+            string playerName = _playerName();
+            var context = new SimpleMessageContext(new[] { unchecked((int)message.Para), unchecked((int)message.Para2) }, playerName, string.Empty,
+                EventDialogController.NameResolver)
+            {
+                Strings = new[] { playerName },
+            };
             return EventMessageFormatter.FormatRichLines(decoded, context);
         }
 
