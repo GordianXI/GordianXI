@@ -30,38 +30,12 @@ jobs:
           spctl --assess --type execute -vv app/GordianXI.app || true
           open app/GordianXI.app
           sleep 12
-          cat > find.applescript <<'A'
-          on run argv
-            tell application "System Events" to tell process "GordianXI"
-              set frontmost to true
-              repeat with e in (entire contents of window 1)
-                try
-                  set t to ""
-                  try
-                    set t to (name of e) as text
-                  end try
-                  if t is "missing value" or t is "" then
-                    try
-                      set t to (value of e) as text
-                    end try
-                  end if
-                  if t contains (item 1 of argv) then
-                    set {x, y} to position of e
-                    set {w, h} to size of e
-                    click at {x + w div 2, y + h div 2}
-                    return "clicked " & t & " at " & x & "," & y & " " & w & "x" & h
-                  end if
-                end try
-              end repeat
-              return "not found: " & (item 1 of argv)
-            end tell
-          end run
-          A
+          click() { osascript -e 'tell application "System Events" to tell process "GordianXI" to set frontmost to true' -e "tell application \"System Events\" to click at {$1, $2}" || true; }
           mkdir shots
           screencapture -x shots/1.png || true
-          perl -e 'alarm 100; exec @ARGV' osascript find.applescript "Graphics & Viewport" || true
+          click 223 172
           sleep 2; screencapture -x shots/2.png || true
-          perl -e 'alarm 100; exec @ARGV' osascript find.applescript "Launch 3D Viewport" || true
+          click 130 236
           sleep 12; screencapture -x shots/3.png || true
           pgrep -lf GordianXI.app || echo "NOT RUNNING"
           lsof -p "$(pgrep -f GordianXI.app | head -1)" | grep -oE '[^/]+\.dylib$' | sort -u || true
