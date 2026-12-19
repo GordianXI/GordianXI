@@ -30,10 +30,23 @@ namespace Gordian.Engine.Ui
         /// <summary>
         /// "X uses &lt;ability&gt;.": battle messages 100 (a player's job ability), 101 (a monster's, such as a two-hour) and 115
         /// ("uses Berserk." with its effect line). White in retail's log for a player and a monster alike (local LSB,
-        /// 2026-12-11, #1041). Which white row and Log page type retail files them under is not checked, so they keep the
-        /// Standard battle messages type.
+        /// 2026-12-11, #1041). Phantom Roll and Double-Up's lines (420-427, the bust and its "loses the effect of" too) and
+        /// 441 ("uses Random Deal. Y receives the effect of Random Deal.") likewise, on yourself and a party member (local
+        /// LSB, 2026-12-18 and 19, #1422: (255, 255, 255) peaks on retail, (255, 255, 99-115) here before; 422, 423 and 425, a roll's
+        /// "No effect on X.", were not seen and are taken to match). Which white row and Log page type retail files them under
+        /// is not checked, so they keep the Standard battle messages type.
         /// </summary>
         Ability,
+        /// <summary>
+        /// A status effect coming or going on its own (S2C 0x029, not an action's line): battle messages 204 ("X is no longer
+        /// poisoned."), 206 ("X's Double-Up Chance effect wears off.") and 280 ("X gains the effect of Haste.", as LandSandBoat
+        /// sends a GM's <c>!addeffect</c>). White in retail's log on yourself and a party member alike (local LSB, 2026-12-19,
+        /// #1422: (255, 255, 255) peaks on retail, (255, 255, 89-115) here before; Haste, poison, paralysis and Double-Up
+        /// Chance). PROVISIONAL for a monster's: LandSandBoat sends its wear-off only to the one who applied the effect, and
+        /// retail's line was not measured. As for <see cref="Ability"/>, which white row and Log page type retail files them
+        /// under is not checked, so they keep the Standard battle messages type.
+        /// </summary>
+        StatusChange,
         /// <summary>
         /// "X defeats Y.": the standard battle yellow when you defeat it, a For Others row when someone else does (#1016).
         /// PROVISIONAL for a monster's kill: only your own and a party member's were compared with retail.
@@ -86,6 +99,10 @@ namespace Gordian.Engine.Ui
             // "gains the effect of" / "receives the effect of".
             Add(CombatLogEffect.Beneficial, 186, 194, 230, 266, 319);
             Add(CombatLogEffect.Ability, 100, 101, 115);
+            // Phantom Roll and Double-Up (420-427: the roll's total, its effect or no effect on each target, the bust) and
+            // "uses X. Y receives the effect of X." (441, Random Deal): white in retail too (#1422).
+            Add(CombatLogEffect.Ability, 420, 421, 422, 423, 424, 425, 426, 427, 441);
+            Add(CombatLogEffect.StatusChange, 204, 206, 280);
             Add(CombatLogEffect.Detrimental, 236, 237, 242, 270, 277, 278, 279);
             // "resists the spell", "no effect", "fails to take effect".
             Add(CombatLogEffect.Resist, 75, 85, 114, 189, 284, 655, 656);
@@ -123,7 +140,7 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// The Font Colors row for an effect on yourself or on someone else (for a defeat, whether you are the one who
-        /// defeats); null for check, ability and KO lines (white, or a KO's fixed pink: <see cref="TintOf"/>).
+        /// defeats); null for check, ability, status change and KO lines (white, or a KO's fixed pink: <see cref="TintOf"/>).
         /// </summary>
         public static StockUiFontColorId? FontColorOf(CombatLogEffect effect, bool self) => effect switch
         {
@@ -135,7 +152,7 @@ namespace Gordian.Engine.Ui
             CombatLogEffect.Evade => self ? StockUiFontColorId.SelfMiss : StockUiFontColorId.OthersMiss,
             CombatLogEffect.CallForHelp => StockUiFontColorId.CallForHelp,
             CombatLogEffect.SkillUp or CombatLogEffect.Experience => StockUiFontColorId.BasicSystem,
-            CombatLogEffect.Check or CombatLogEffect.Ability or CombatLogEffect.KnockedOut => null,
+            CombatLogEffect.Check or CombatLogEffect.Ability or CombatLogEffect.StatusChange or CombatLogEffect.KnockedOut => null,
             // Retail on local LSB (2026-12-10, #1016, default Font Colors, a party of two): your own kill is the standard
             // battle yellow, a party member's paler, (255, 255, 210) against (255, 255, 120) over the same log. With the
             // backdrop added (#849), that is the Effects others resist row's (255, 255, 128), not Basic system's 160.

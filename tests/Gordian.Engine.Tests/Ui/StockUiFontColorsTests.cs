@@ -360,6 +360,21 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal((null, ChatLogType.StandardBattle), (twoHourLine.FontColor, twoHourLine.Type));
             Assert.Null(StockUiCombatLog.LineFor("Me uses Divine Seal.", 100, me, me, me, DateTime.Now).FontColor);
             Assert.Null(StockUiCombatLog.LineFor("Friend uses Berserk.", 115, friend, friend, me, DateTime.Now).FontColor);
+            // Phantom Roll, Double-Up (bust included) and Random Deal are white too, on yourself and a party member (#1422).
+            foreach (ushort id in new ushort[] { 420, 421, 422, 423, 424, 425, 426, 427, 441 })
+            {
+                var roll = new CombatLogLine("Me uses Fighter's Roll. The total comes to 3!", me, friend, id, ActionCategory.AbilityFinish, ActionResolution.Hit, CombatLogLinePart.Primary);
+                var rollLine = StockUiCombatLog.LineFor(roll, me, DateTime.Now);
+                Assert.Equal((null, ChatLogType.StandardBattle), (rollLine.FontColor, rollLine.Type));
+                Assert.Null(StockUiCombatLog.LineFor(roll with { TargetId = me }, me, DateTime.Now).FontColor);
+            }
+            // So is a status effect coming or going on its own (0x029): gains, no longer, wears off (#1422).
+            foreach (ushort id in new ushort[] { 204, 206, 280 })
+            {
+                var status = StockUiCombatLog.LineFor("Me's Double-Up Chance effect wears off.", id, me, me, me, DateTime.Now);
+                Assert.Equal((null, ChatLogType.StandardBattle), (status.FontColor, status.Type));
+                Assert.Null(StockUiCombatLog.LineFor("Friend gains the effect of Haste.", id, friend, friend, me, DateTime.Now).FontColor);
+            }
             var help = StockUiCombatLog.LineFor("Me calls for help!", 19, me, 0, me, DateTime.Now);
             Assert.Equal(StockUiFontColorId.CallForHelp, help.FontColor);
             Assert.Equal(ChatLogType.CallsForHelp, help.Type);
