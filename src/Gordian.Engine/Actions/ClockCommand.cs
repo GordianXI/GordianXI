@@ -34,9 +34,16 @@ namespace Gordian.Engine.Actions
             var (year, month, dayOfMonth, weekday, hour, minute) = VanaTime.GetDate(vanadielSeconds);
             string vana = $"Vana'diel: {year}/{month}/{dayOfMonth}, {VanaTime.WeekdayNames[weekday]}, {hour}:{minute:00}";
             string moon = $"{new string(' ', MoonIndentSpaces)}{MoonPhaseName(moonPercent, moonDirection)} ({moonPercent}%)";
-            string earth = $"Earth: {earthLocal.Year}, {Months[earthLocal.Month - 1]} {earthLocal.Day} {earthLocal.Hour}:{earthLocal.Minute:00}:{earthLocal.Second:00}";
+            string earth = $"Earth: {EarthTime(earthLocal)}";
             return $"{vana}\n{moon}\n{earth}";
         }
+
+        /// <summary>
+        /// A local Earth time as retail writes it: "2026, Dec. 11 21:20:49" (hours not zero-padded). <c>/clock</c> and the
+        /// linkshell message's posting time ("Survey message one (2026, Dec. 19 12:39:22)", local LSB, 2026-12-19, #1417) use it.
+        /// </summary>
+        public static string EarthTime(DateTime local) =>
+            $"{local.Year}, {Months[local.Month - 1]} {local.Day} {local.Hour}:{local.Minute:00}:{local.Second:00}";
 
         /// <summary>
         /// The moon phase's name for its percent and direction (1 waning, 2 waxing). Retail called 60% waning "Last Quarter

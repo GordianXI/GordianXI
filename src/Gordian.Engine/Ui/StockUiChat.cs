@@ -48,6 +48,24 @@ namespace Gordian.Engine.Ui
         /// <summary>Your character's server id: combat lines about it take the Font Colors "For Self" rows.</summary>
         public Func<uint> LocalPlayerId { get; set; } = () => 0;
 
+        /// <summary>The zone you are in, for the area of your own yells.</summary>
+        public Func<int> CurrentZoneId { get; set; } = () => 0;
+
+        /// <summary>A zone's compact name (ROM/165/85: "LowJeuno", "BastokMark"), the area a yell line names; null when not known.</summary>
+        public Func<int, string?>? ZoneCompactName { get; set; }
+
+        /// <summary>
+        /// Whether linkshell slot 1 or 2 holds a linkshell item. When it says no, <c>/l</c> or <c>/l2</c> is echoed, then
+        /// refused with <see cref="NoLinkshellText"/> and nothing is sent (#1418). Null: no check.
+        /// </summary>
+        public Func<int, bool>? HasLinkshell { get; set; }
+
+        /// <summary>
+        /// What retail prints, in the error colour after echoing the line, for <c>/l</c> or <c>/l2</c> with nothing in that
+        /// slot; the client sends nothing (local LSB, 2026-12-18 and 2026-12-19, #1418).
+        /// </summary>
+        public const string NoLinkshellText = "You do not have a linkshell item equipped.";
+
         /// <summary>Lines a log window shows (1 or 2), which is how far a page scroll moves.</summary>
         public Func<int, int> PageSize { get; set; } = _ => 8;
 
@@ -122,12 +140,22 @@ namespace Gordian.Engine.Ui
                 // Check after expansion, before any send; no marker or multibyte text is truncated.
                 body.Encode(new byte[128]);
                 if (parsed.Kind == ChatCommandResultKind.LocalEcho) { AddPhraseLine(ChatLogChannel.Echo, body.Display, body); return; }
+                if (LacksLinkshell(parsed))
+                {
+                    AddPhraseLine(ChannelOf(parsed.SpeechKind), FormatOutgoing(parsed.SpeechKind, CharacterName(), body.Display), body);
+                    Log.Add(ChatLogChannel.Error, NoLinkshellText);
+                    return;
+                }
                 if (ExecuteRich == null) { Log.Add(ChatLogChannel.Error, "Auto-translate sending is unavailable."); return; }
                 var result = await ExecuteRich(parsed, body).ConfigureAwait(false);
                 if (!result.Success) { Log.Add(ChatLogChannel.Error, result.Message); return; }
                 if (parsed.Kind == ChatCommandResultKind.SendTell)
-                { Input.TellTarget = parsed.Recipient; AddPhraseLine(ChatLogChannel.Tell, $">>{parsed.Recipient} : {body.Display}", body); }
-                else AddPhraseLine(ChannelOf(parsed.SpeechKind), FormatOutgoing(parsed.SpeechKind, CharacterName(), body.Display), body);
+                {
+                    string recipient = PlayerName(parsed.Recipient);
+                    Input.TellTarget = recipient;
+                    AddPhraseLine(ChatLogChannel.Tell, $">>{recipient} : {body.Display}", body);
+                }
+                else AddPhraseLine(ChannelOf(parsed.SpeechKind), FormatOutgoing(parsed.SpeechKind, CharacterName(), body.Display, OwnArea(parsed.SpeechKind)), body);
                 if (!command && mode == ChatInputMode.Shout) Input.SetMode(ChatInputMode.Say);
             }
             catch (Exception ex) when (ex is ArgumentException or System.Text.EncoderFallbackException)
@@ -603,9 +631,8 @@ namespace Gordian.Engine.Ui
             };
             chat.LinkshellMessageReceived += msg =>
             {
-                if (string.IsNullOrEmpty(msg.Message)) return;
-                Log.Add(msg.Slot == LinkshellSlot.LS1 ? ChatLogChannel.Linkshell : ChatLogChannel.Linkshell2,
-                    $"[{msg.LinkshellName}] {msg.Message}");
+                var channel = msg.Slot == LinkshellSlot.LS1 ? ChatLogChannel.Linkshell : ChatLogChannel.Linkshell2;
+                foreach (string line in LinkshellMessageLines(msg)) Log.Add(channel, line);
             };
             // The server message (S2C 0x04D fragments, asked for at login and by /servmes), one log line per text line.
             chat.ServerMessageReceived += message =>
@@ -743,7 +770,8 @@ namespace Gordian.Engine.Ui
             if (HasSystemBanner(msg.Type)) Log.Add(channel, SystemMessageBanner);
             if (lines == null)
             {
-                Log.Add(new ChatLogLine(channel, PhraseText(FormatIncoming(msg.Type, msg.Sender, msg.Message), msg.Message, msg.Phrases), DateTime.Now, fontColor));
+                string? area = msg.Type == ChatMessageType.Yell ? ZoneCompactName?.Invoke(msg.ZoneId) : null;
+                Log.Add(new ChatLogLine(channel, PhraseText(FormatIncoming(msg.Type, msg.Sender, msg.Message, area), msg.Message, msg.Phrases), DateTime.Now, fontColor));
                 return;
             }
             foreach (string line in lines) Log.Add(new ChatLogLine(channel, line, DateTime.Now, fontColor));
@@ -784,6 +812,12 @@ namespace Gordian.Engine.Ui
                 }
             }
             if (parsed.Kind == ChatCommandResultKind.SendChat && string.IsNullOrWhiteSpace(parsed.Message)) return;
+            if (LacksLinkshell(parsed))
+            {
+                Log.Add(ChannelOf(parsed.SpeechKind), FormatOutgoing(parsed.SpeechKind, CharacterName(), parsed.Message));
+                Log.Add(ChatLogChannel.Error, NoLinkshellText);
+                return;
+            }
 
             var execute = Execute;
             if (execute == null) return;
@@ -804,13 +838,14 @@ namespace Gordian.Engine.Ui
             if (!command && mode == ChatInputMode.Shout) Input.SetMode(ChatInputMode.Say);
             if (result.Success && parsed.Kind == ChatCommandResultKind.SendChat)
             {
-                Log.Add(ChannelOf(parsed.SpeechKind), FormatOutgoing(parsed.SpeechKind, me, parsed.Message));
+                Log.Add(ChannelOf(parsed.SpeechKind), FormatOutgoing(parsed.SpeechKind, me, parsed.Message, OwnArea(parsed.SpeechKind)));
                 return;
             }
             if (result.Success && parsed.Kind == ChatCommandResultKind.SendTell)
             {
-                Input.TellTarget = parsed.Recipient;
-                Log.Add(ChatLogChannel.Tell, $">>{parsed.Recipient} : {parsed.Message}");
+                string recipient = PlayerName(parsed.Recipient);
+                Input.TellTarget = recipient;
+                Log.Add(ChatLogChannel.Tell, $">>{recipient} : {parsed.Message}");
                 return;
             }
             if (result.Success && parsed.Kind == ChatCommandResultKind.ServerCommand)
@@ -1137,20 +1172,24 @@ namespace Gordian.Engine.Ui
         };
 
         /// <summary>
-        /// An incoming line in the retail log format: <c>Name : text</c> (say, shout, yell, assist),
-        /// <c>Name&gt;&gt; text</c> (tell), <c>(Name) text</c> (party), <c>&lt;Name&gt; text</c> (linkshell;
-        /// <c>[2]&lt;Name&gt;</c> for the second), <c>{Name} text</c> (Unity), <c>Name text</c> (a free-text emote: retail
-        /// printed someone's <c>/em looks around</c> as "Metronome looks around", 2026-12-10, #1019); system text as sent,
-        /// as are the speakerless variants.
+        /// An incoming line in the retail log format: <c>Name : text</c> (say, shout, assist), <c>Name[Area]: text</c>
+        /// (yell, with the sender's area, <paramref name="area"/>: "Astrolabe[LowJeuno]: text"; <c>Name : text</c> when it
+        /// is not known), <c>Name&gt;&gt; text</c> (tell), <c>(Name) text</c> (party), <c>[1]&lt;Name&gt; text</c> and
+        /// <c>[2]&lt;Name&gt; text</c> (linkshell 1 and 2; retail shows the <c>[1]</c> with or without a second pearl, local
+        /// LSB, 2026-12-18, #1418), <c>{Name} text</c> (Unity), <c>Name text</c> (a free-text emote: retail printed
+        /// someone's <c>/em looks around</c> as "Metronome looks around", 2026-12-10, #1019); system text as sent, as are
+        /// the speakerless variants.
         /// </summary>
-        public static string FormatIncoming(ChatMessageType type, string sender, string message)
+        public static string FormatIncoming(ChatMessageType type, string sender, string message, string? area = null)
         {
             if (string.IsNullOrEmpty(sender)) return message;
             return type switch
             {
                 ChatMessageType.Tell => $"{sender}>> {message}",
                 ChatMessageType.Party => $"({sender}) {message}",
-                ChatMessageType.Linkshell or ChatMessageType.Linkshell3 => $"<{sender}> {message}",
+                ChatMessageType.Yell when !string.IsNullOrEmpty(area) => $"{sender}[{area}]: {message}",
+                ChatMessageType.Linkshell => $"[1]<{sender}> {message}",
+                ChatMessageType.Linkshell3 => $"<{sender}> {message}",
                 ChatMessageType.Linkshell2 => $"[2]<{sender}> {message}",
                 ChatMessageType.Unity => $"{{{sender}}} {message}",
                 ChatMessageType.Say or ChatMessageType.SayCopy24 or ChatMessageType.SayCopy25 or ChatMessageType.Shout
@@ -1180,16 +1219,57 @@ namespace Gordian.Engine.Ui
         private void AddPhraseLine(ChatLogChannel channel, string line, ChatText body) =>
             Log.Add(new ChatLogLine(channel, PhraseText(line, body.Display, body.DisplayPhrases), DateTime.Now));
 
-        /// <summary>Your own line as the log shows it (the incoming format with your name).</summary>
-        public static string FormatOutgoing(ChatSendKind kind, string name, string message) => kind switch
+        /// <summary>Your own line as the log shows it (the incoming format with your name; a yell with your <paramref name="area"/>).</summary>
+        public static string FormatOutgoing(ChatSendKind kind, string name, string message, string? area = null) => kind switch
         {
             ChatSendKind.Party => $"({name}) {message}",
-            ChatSendKind.Linkshell1 or ChatSendKind.LinkshellPvp => $"<{name}> {message}",
+            ChatSendKind.Yell when !string.IsNullOrEmpty(area) => $"{name}[{area}]: {message}",
+            ChatSendKind.Linkshell1 => $"[1]<{name}> {message}",
+            ChatSendKind.LinkshellPvp => $"<{name}> {message}",
             ChatSendKind.Linkshell2 => $"[2]<{name}> {message}",
             ChatSendKind.Unity => $"{{{name}}} {message}",
             ChatSendKind.Emote => $"{name} {message}",
             _ => $"{name} : {message}",
         };
 
+        /// <summary>The area your own line names: your zone's compact name for a yell, null for anything else.</summary>
+        private string? OwnArea(ChatSendKind kind) => kind == ChatSendKind.Yell ? ZoneCompactName?.Invoke(CurrentZoneId()) : null;
+
+        /// <summary>A <c>/l</c> or <c>/l2</c> line (or a plain line in those modes) whose slot holds no linkshell item.</summary>
+        private bool LacksLinkshell(ChatCommandResult parsed) =>
+            parsed.Kind == ChatCommandResultKind.SendChat && HasLinkshell is { } has
+            && parsed.SpeechKind switch
+            {
+                ChatSendKind.Linkshell1 => !has(1),
+                ChatSendKind.Linkshell2 => !has(2),
+                _ => false,
+            };
+
+        /// <summary>
+        /// A player's name as retail writes it in your tell's echo: the first letter capital, the rest small, however it was
+        /// typed (<c>/t fathom</c>, <c>/t FATHOM</c> and <c>/t fAtHoM</c> all echo <c>&gt;&gt;Fathom : ...</c>, local LSB,
+        /// 2026-12-19, #1418).
+        /// </summary>
+        public static string PlayerName(string typed) =>
+            typed.Length == 0 ? typed
+                : char.ToUpperInvariant(typed[0]) + typed[1..].ToLowerInvariant();
+
+        /// <summary>
+        /// The log lines of a linkshell message (S2C 0x0CC), as retail prints it at login, on equipping the shell and when
+        /// the message changes: the shell and who posted it, then the message indented two spaces with its posting time in
+        /// local time (local LSB, 2026-12-19, #1417):
+        /// <code>
+        /// [1]&lt; Chatmodes: Caliper &gt;
+        ///   Survey message one (2026, Dec. 19 12:39:22)
+        /// </code>
+        /// <c>[2]</c> for the second slot. None for an empty message (the server's answers to a denied or level change).
+        /// </summary>
+        public static IReadOnlyList<string> LinkshellMessageLines(LinkshellMessage msg)
+        {
+            if (string.IsNullOrEmpty(msg.Message)) return [];
+            int slot = msg.Slot == LinkshellSlot.LS1 ? 1 : 2;
+            string posted = ClockCommand.EarthTime(msg.UpdateDateTime.ToLocalTime().DateTime);
+            return [$"[{slot}]< {msg.LinkshellName}: {msg.Modifier} >", $"  {msg.Message} ({posted})"];
+        }
     }
 }

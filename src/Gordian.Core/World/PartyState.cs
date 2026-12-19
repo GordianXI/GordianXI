@@ -212,7 +212,7 @@ namespace Gordian.Core.World
 
         /// <summary>
         /// Records whether linkshell slot 1 or 2 holds a linkshell: S2C 0x0E0 (Group Comlink) on equip and unequip,
-        /// and a 0x0CC linkshell message naming one (sent on zone-in for each equipped linkshell).
+        /// and a 0x0CC linkshell message naming one (the answer to C2S 0x0E1 after login or an equip, or a changed message).
         /// </summary>
         public void SetLinkshellEquipped(int slot, bool equipped)
         {
@@ -227,12 +227,24 @@ namespace Gordian.Core.World
         public void SetLinkshellItem(int slot, byte itemIndex, ContainerId container)
         {
             if (slot is not (1 or 2)) return;
+            bool newlyWorn;
             lock (_lock)
             {
-                _linkshellEquipped[slot - 1] = itemIndex != 0;
-                _linkshellItems[slot - 1] = itemIndex != 0 ? new LinkshellItemLocation(itemIndex, container) : null;
+                var item = itemIndex != 0 ? new LinkshellItemLocation(itemIndex, container) : null;
+                newlyWorn = item != null && item != _linkshellItems[slot - 1];
+                _linkshellEquipped[slot - 1] = item != null;
+                _linkshellItems[slot - 1] = item;
             }
+
+            if (newlyWorn) LinkshellItemEquipped?.Invoke(slot);
         }
+
+        /// <summary>
+        /// Raised with the slot (1 or 2) when S2C 0x0E0 puts a linkshell item there that the slot did not already hold: the
+        /// first 0x0E0 after login and an equip, not the same item sent again at a later zone-in. The retail client asks for
+        /// the shell's message (C2S 0x0E1) at exactly these times (local LSB, 2026-12-19, #1417).
+        /// </summary>
+        public event Action<int>? LinkshellItemEquipped;
 
         /// <summary>The container and index of the linkshell item in slot 1 or 2, or null when unknown or unequipped.</summary>
         public LinkshellItemLocation? GetLinkshellItem(int slot)

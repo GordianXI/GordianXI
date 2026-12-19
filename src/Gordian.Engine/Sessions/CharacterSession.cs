@@ -362,6 +362,10 @@ namespace Gordian.Engine.Sessions
 
             Chat.CharacterName = () => CharacterName;
             Chat.LocalPlayerId = () => LocalPlayer.ServerId;
+            // Yells name the sender's area (#1418); "You do not have a linkshell item equipped." for /l and /l2 on an empty slot.
+            Chat.CurrentZoneId = () => World.CurrentZoneId;
+            Chat.ZoneCompactName = zone => ActionService.Menus.ZoneCompactName?.Invoke(zone);
+            Chat.HasLinkshell = Party.HasLinkshell;
             Chat.StatusIds = () => LocalPlayer.GetStatusEffectIds();
             Chat.CharacterId = () => CharacterId;
             Chat.Settings = () => ActionService.UiSettings;
@@ -436,6 +440,8 @@ namespace Gordian.Engine.Sessions
             {
                 if (!string.IsNullOrEmpty(msg.LinkshellName)) Party.SetLinkshellEquipped(msg.Slot == LinkshellSlot.LS1 ? 1 : 2, true);
             };
+            // The shell's message, asked for when a linkshell item goes on (at login and on equipping one), as retail does (#1417).
+            Party.LinkshellItemEquipped += slot => _ = ChatModule.RequestLinkshellMessageAsync(slot == 1 ? LinkshellSlot.LS1 : LinkshellSlot.LS2);
             Locomotion.Chat = Chat;
             // /campose (#766): the command sets the character's camera override; its reports print to the chat log too.
             ActionService.CameraOverride = Locomotion.CameraOverride;

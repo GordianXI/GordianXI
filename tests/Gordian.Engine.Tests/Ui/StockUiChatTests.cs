@@ -280,13 +280,99 @@ namespace Gordian.Engine.Tests.Ui
         [InlineData(ChatMessageType.Shout, "Cybin : hello")]
         [InlineData(ChatMessageType.Tell, "Cybin>> hello")]
         [InlineData(ChatMessageType.Party, "(Cybin) hello")]
-        [InlineData(ChatMessageType.Linkshell, "<Cybin> hello")]
+        [InlineData(ChatMessageType.Linkshell, "[1]<Cybin> hello")]
         [InlineData(ChatMessageType.Linkshell2, "[2]<Cybin> hello")]
         [InlineData(ChatMessageType.Unity, "{Cybin} hello")]
         [InlineData(ChatMessageType.Emotion, "Cybin hello")]
         public void FormatsIncomingLinesLikeRetail(ChatMessageType type, string expected)
         {
             Assert.Equal(expected, StockUiChat.FormatIncoming(type, "Cybin", "hello"));
+        }
+
+        /// <summary>#1418: a yell names the sender's area by its compact zone name, as retail's "Astrolabe[LowJeuno]: text".</summary>
+        [Fact]
+        public void FormatsYellWithTheArea()
+        {
+            Assert.Equal("Cybin[LowJeuno]: hello", StockUiChat.FormatIncoming(ChatMessageType.Yell, "Cybin", "hello", "LowJeuno"));
+            Assert.Equal("Cybin : hello", StockUiChat.FormatIncoming(ChatMessageType.Yell, "Cybin", "hello"));
+            Assert.Equal("Cybin[UpJeuno]: hi", StockUiChat.FormatOutgoing(ChatSendKind.Yell, "Cybin", "hi", "UpJeuno"));
+            Assert.Equal("[1]<Cybin> hi", StockUiChat.FormatOutgoing(ChatSendKind.Linkshell1, "Cybin", "hi"));
+        }
+
+        /// <summary>#1418: an incoming yell takes the area from its zone id; your own from the zone you are in.</summary>
+        [Fact]
+        public async Task Chat_YellLinesNameTheArea()
+        {
+            var chat = new StockUiChat
+            {
+                CharacterName = () => "Gordian",
+                CurrentZoneId = () => 235,
+                ZoneCompactName = zone => zone switch { 245 => "LowJeuno", 235 => "BastokMark", _ => null },
+                Execute = (_, _) => Task.FromResult(PlayerActionResult.Ok("sent")),
+            };
+
+            chat.OnChatMessage(new ChatMessage(ChatMessageType.Yell, "Cybin", "over here", 245, false, 0, 0, DateTime.UtcNow, false));
+            await chat.SubmitAsync("/yell coming", ChatInputMode.Say);
+
+            Assert.Equal(new[] { "Cybin[LowJeuno]: over here", "Gordian[BastokMark]: coming" }, Texts(chat.Log, 1));
+        }
+
+        /// <summary>
+        /// #1418: <c>/l</c> or <c>/l2</c> with nothing in that slot echoes the line, then prints retail's refusal in the error
+        /// colour, and sends nothing.
+        /// </summary>
+        [Theory]
+        [InlineData("/l2 anyone?", ChatInputMode.Say, "[2]<Gordian> anyone?", ChatLogChannel.Linkshell2)]
+        [InlineData("anyone?", ChatInputMode.Linkshell, "[1]<Gordian> anyone?", ChatLogChannel.Linkshell)]
+        public async Task Chat_LinkshellLineWithNoShell_IsRefusedAfterTheEcho(string line, ChatInputMode mode, string echo, ChatLogChannel channel)
+        {
+            int sent = 0;
+            var chat = new StockUiChat
+            {
+                CharacterName = () => "Gordian",
+                HasLinkshell = slot => slot == 1 && mode != ChatInputMode.Linkshell,
+                Execute = (_, _) => { sent++; return Task.FromResult(PlayerActionResult.Ok("sent")); },
+            };
+
+            await chat.SubmitAsync(line, mode);
+
+            Assert.Equal(0, sent);
+            var lines = new List<ChatLogLine>();
+            chat.Log.CopyVisible(1, 100, lines);
+            Assert.Equal(new[] { echo, StockUiChat.NoLinkshellText }, lines.Select(l => l.Text));
+            Assert.Equal(channel, lines[0].Channel);
+            Assert.Equal(ChatLogChannel.Error, lines[1].Channel);
+        }
+
+        /// <summary>#1418: the tell echo writes the name as retail does, however it was typed.</summary>
+        [Theory]
+        [InlineData("/t fathom hi")]
+        [InlineData("/t FATHOM hi")]
+        [InlineData("/tell fAtHoM hi")]
+        public async Task Chat_TellEcho_CapitalisesTheName(string line)
+        {
+            var chat = new StockUiChat { Execute = (_, _) => Task.FromResult(PlayerActionResult.Ok("sent")) };
+
+            await chat.SubmitAsync(line, ChatInputMode.Say);
+
+            Assert.Equal(new[] { ">>Fathom : hi" }, Texts(chat.Log, 1));
+            Assert.Equal("Fathom", chat.Input.TellTarget);
+        }
+
+        /// <summary>
+        /// #1417: a linkshell message prints as retail's two lines, the shell and its poster, then the message indented two
+        /// spaces with its posting time in local time.
+        /// </summary>
+        [Fact]
+        public void LinkshellMessage_PrintsTheShellPosterAndTime()
+        {
+            var posted = new DateTimeOffset(new DateTime(2026, 12, 19, 12, 39, 22, DateTimeKind.Local));
+            var msg = new LinkshellMessage(LinkshellSlot.LS1, "Survey message one", "Caliper", "Chatmodes", posted, 2, 0, 0, 2, DateTime.UtcNow);
+
+            Assert.Equal(new[] { "[1]< Chatmodes: Caliper >", "  Survey message one (2026, Dec. 19 12:39:22)" },
+                StockUiChat.LinkshellMessageLines(msg));
+            Assert.Equal("[2]< Chatmodes: Caliper >", StockUiChat.LinkshellMessageLines(msg with { Slot = LinkshellSlot.LS2 })[0]);
+            Assert.Empty(StockUiChat.LinkshellMessageLines(msg with { Message = "" }));
         }
 
         /// <summary>Your own <c>/em</c> line names you, as retail prints it ("Metronome looks around", 2026-12-10, #1019).</summary>
@@ -474,7 +560,7 @@ namespace Gordian.Engine.Tests.Ui
             chat.Log.CopyVisible(1, 100, lines);
             Assert.Equal(new[]
             {
-                "(Gordian) hello", "<Gordian> hi all", ">>Cybin : psst", "Position: 1, 2, 3", "Unknown command.", ">>Cybin : again",
+                "(Gordian) hello", "[1]<Gordian> hi all", ">>Cybin : psst", "Position: 1, 2, 3", "Unknown command.", ">>Cybin : again",
             }, lines.Select(l => l.Text));
             Assert.Equal(ChatLogChannel.Party, lines[0].Channel);
             Assert.Equal(ChatLogChannel.Notice, lines[3].Channel);
