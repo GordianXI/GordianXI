@@ -10,6 +10,8 @@ namespace Gordian.App.Tests.Graphics
     /// The "Draw full zone (ignore culling tables)" graphics option (#500): off by default for retail parity, saved with
     /// the other viewport options, and copied to the process-wide render settings every viewport window reads.
     /// </summary>
+    // Every view model another test builds applies its settings file to the same statics (#1397).
+    [Collection(ViewportRenderSettingsCollection.Name)]
     public class DrawFullZoneSettingTests
     {
         [Fact]
