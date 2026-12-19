@@ -93,9 +93,10 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Whether Unity chat is on. The server does not report it (LandSandBoat's C2S 0x118 handler answers with the character
-        /// packets only), so the client keeps what was last chosen; on until changed (PROVISIONAL default).
+        /// packets only), so the client keeps what was last chosen, per character in <see cref="Settings"/>
+        /// (<see cref="StockUiSettingKey.UnityChat"/>); on until changed (PROVISIONAL default).
         /// </summary>
-        public bool UnityChatActive { get; private set; } = true;
+        public bool UnityChatActive => Settings.IsOn(StockUiSettingKey.UnityChat);
 
         /// <summary>The Records of Eminence tables (ROM/307/16, ROM/307/24); null without the game's DATs. Set by the HUD.</summary>
         public Func<RecordsOfEminenceTables?>? RoeTables { get; set; }
@@ -595,8 +596,18 @@ namespace Gordian.Engine.Ui
                 return;
             }
             _ = send(active);
-            UnityChatActive = active;
+            Settings.SetValue(StockUiSettingKey.UnityChat, active ? 1 : 0);
             OnStatusPointsChanged();
+        }
+
+        /// <summary>
+        /// A zone-in completed (login included): sends the Unity chat setting again (C2S 0x118). The server drops the
+        /// character from Unity chat on every zone change, and retail sends the setting by itself at each zone-in, mode 1
+        /// while Active and 0 while Inactive (the retail client on local LandSandBoat, 2026-12-18 and 2026-12-19, #1413).
+        /// </summary>
+        public void OnZoneIn()
+        {
+            if (UnityChatChanged is { } send) _ = send(UnityChatActive);
         }
 
         /// <summary>The Quests window's rows: Current, Completed, and Records of Eminence's Current ("11/30") and Objective List.</summary>

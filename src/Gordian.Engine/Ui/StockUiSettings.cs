@@ -160,6 +160,12 @@ namespace Gordian.Engine.Ui
         FontColorEditRed,
         FontColorEditGreen,
         FontColorEditBlue,
+
+        /// <summary>
+        /// Unity Info's "Unity chat settings:" (#94): 1 Active, 0 Inactive. Not a config-menu row. The server forgets it at
+        /// every zone-in, so the session sends it again at each one (C2S 0x118, #1413).
+        /// </summary>
+        UnityChat,
     }
 
     /// <summary>A setting's range, default and scope; <see cref="Step"/> is a slider's increment per key press.</summary>
@@ -278,6 +284,7 @@ namespace Gordian.Engine.Ui
             Add(StockUiSettingKey.FontColorEditRed, 0x80, 0, 255, StockUiSettingScope.Transient, FontColorStep);
             Add(StockUiSettingKey.FontColorEditGreen, 0x80, 0, 255, StockUiSettingScope.Transient, FontColorStep);
             Add(StockUiSettingKey.FontColorEditBlue, 0x80, 0, 255, StockUiSettingScope.Transient, FontColorStep);
+            Toggle(StockUiSettingKey.UnityChat, true);
             return d;
         }
 

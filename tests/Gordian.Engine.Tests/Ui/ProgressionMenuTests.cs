@@ -455,6 +455,50 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
+        public void Unity_ChatSettingIsSentAgainAtEveryZoneIn()
+        {
+            // #1413: the server drops Unity chat at every zone change; retail sends C2S 0x118 with the setting at each zone-in.
+            var h = new Harness();
+            h.Menus.OnZoneIn();
+            h.Menus.OnZoneIn();
+            Assert.Equal(new[] { true, true }, h.UnityChat);
+
+            // Unity Info > Inactive: zone-ins send 0, and the choice is kept in the character's settings.
+            Assert.True(h.Menus.Open(StockUiStatusPages.UnityMenu));
+            h.Menus.Activate(); // Unity Info
+            h.Menus.Move(InputAction.MenuDown); // Inactive
+            h.Menus.Activate();
+            h.UnityChat.Clear();
+            h.Menus.OnZoneIn();
+            Assert.Equal(new[] { false }, h.UnityChat);
+            Assert.False(h.Menus.Settings.IsOn(StockUiSettingKey.UnityChat));
+
+            string path = Path.Combine(Path.GetTempPath(), $"gordian-unity-chat-{Guid.NewGuid():N}.json");
+            try
+            {
+                h.Menus.Settings.SaveToFile(path);
+                var next = new Harness();
+                next.Menus.Settings = StockUiSettings.LoadOrDefault(path);
+                Assert.False(next.Menus.UnityChatActive);
+                next.Menus.OnZoneIn();
+                Assert.Equal(new[] { false }, next.UnityChat);
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+
+            // Active again: the next zone-in sends 1.
+            Assert.True(h.Menus.Open(StockUiStatusPages.UnityMenu));
+            h.Menus.Activate();
+            h.Menus.Move(InputAction.MenuUp); // Active
+            h.Menus.Activate();
+            h.UnityChat.Clear();
+            h.Menus.OnZoneIn();
+            Assert.Equal(new[] { true }, h.UnityChat);
+        }
+
+        [Fact]
         public void Unity_InfoTogglesChat_RankingsTurn_ListsSearch()
         {
             var h = new Harness();

@@ -527,6 +527,8 @@ namespace Gordian.Engine.Sessions
             ActionService.Menus.UnityMenuOpened = () => _ = ProgressionModule.SendUnityMenuAsync();
             ActionService.Menus.UnityQuestRequested = () => _ = ProgressionModule.SendUnityQuestAsync();
             ActionService.Menus.UnityChatChanged = active => ProgressionModule.SendUnityToggleAsync(active);
+            // Unity chat is dropped on every zone change; each zone-in sends the setting again, as retail does (#1413).
+            NetworkManager.Parser.HandshakeCompleted += ActionService.Menus.OnZoneIn;
             ActionService.Menus.UnityInfo = UnityInfo;
             ActionService.Menus.RoeState = RoeState;
             ActionService.Menus.RoeTotals = RoeTotals;
