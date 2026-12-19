@@ -159,14 +159,14 @@ Some tests read the local game data and are skipped when no Final Fantasy XI ins
 
 ## 📦 Downloads
 
-Published versions are on the [Releases page](https://github.com/GordianXI/GordianXI/releases). Releases before v0.1.0 (Alpha) have Windows and Linux files only; from v0.1.0 on, each release has:
+Published versions are on the [Releases page](https://github.com/GordianXI/GordianXI/releases). Releases before v0.1.0 (Alpha) have Windows and Linux files only; from v0.1.0 on, each release has these four (the "Source code" files GitHub adds are not the app):
 
 | System | File | Start it |
 |---|---|---|
-| Windows (x64) | `GordianXI-<version>-win-x64.zip` | Unzip it to its own folder and run `GordianXI.exe` |
-| Linux (x64) | `GordianXI-<version>-linux-x64.tar.gz` | Unpack it to its own folder and run `./GordianXI` |
-| macOS 15 or later, Apple silicon | `GordianXI-<version>-osx-arm64.zip` | Unzip it, move `GordianXI.app` to Applications, then see below |
-| macOS 15 or later, Intel (**untested**: nobody has played on one yet) | `GordianXI-<version>-osx-x64.zip` | As above |
+| Windows (x64) | `GordianXI-<version>-Windows.zip` | Unzip it to its own folder and run `GordianXI.exe` |
+| Linux (x64) | `GordianXI-<version>-Linux.tar.gz` | Unpack it to its own folder and run `./GordianXI` |
+| macOS 15 or later, Apple silicon | `GordianXI-<version>-macOS-AppleSilicon.zip` | Unzip it, move `GordianXI.app` to Applications, then see below |
+| macOS 15 or later, Intel (**untested**: nobody has played on one yet) | `GordianXI-<version>-macOS-Intel.zip` | As above |
 
 Nothing else needs installing except the game itself. Windows and Linux copies keep their profiles, settings and logs in their own folder; on a Mac they are in `~/Library/Application Support/GordianXI`, so replacing the app keeps them.
 
@@ -180,11 +180,13 @@ A new version asks again. macOS may also ask whether GordianXI can use its Keych
 **First start on Windows.** SmartScreen warns because the program is not code-signed yet (#279): choose **More info > Run anyway**.
 
 ### Verifying a Release Download
-Every release archive comes with signed build provenance and a CycloneDX SBOM (`*.cdx.json`, every package and native library inside). Both are attested by the release workflow, so you can check that a download was built from this repository:
+From v0.1.0 on, the release notes end with a **Verify your download** section that lists each file's SHA-256. Every download also has signed build provenance, so you can check with the [GitHub CLI](https://cli.github.com/) that it was built from this repository:
 ```bash
-gh attestation verify GordianXI-<version>-win-x64.zip -R GordianXI/GordianXI
+gh attestation verify GordianXI-<version>-Windows.zip -R GordianXI/GordianXI
 ```
-Add `--predicate-type https://cyclonedx.org/bom` to verify the SBOM attestation instead. Releases made before the repository moved to the GordianXI organization were signed under its old name: verify those with `-R jimmy58663/GordianXI`.
+Add `--predicate-type https://cyclonedx.org/bom --format json` to verify and print the signed SBOM (CycloneDX: every package inside) instead.
+
+Attestations stay under the account that signed them. Releases up to v0.0.5 were made before the repository moved to the GordianXI organization, so look those up with `--owner jimmy58663` in place of `-R GordianXI/GordianXI`.
 
 ## 📊 Performance & Telemetry Reference
 

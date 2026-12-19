@@ -50,18 +50,29 @@ Both come from the same attributes, so the reference and the editor hints cannot
 The release workflow ([package-release.yml](../../.github/workflows/package-release.yml), #1404) goes draft, build, attach, publish. Nothing builds on a merge, and publishing a release by hand builds nothing: every file must be on the draft first.
 
 1. **Draft.** Release Drafter keeps one draft up to date on every merge. Its version is the next patch, or the next minor when a merged PR carries `release: minor` ([release-targets.md](../release-targets.md#version-numbers)). Hold other merges until the release is out: the notes list every merged PR, including ones merged after the build started.
-2. **Build and attach.** Actions > Package Release > Run workflow on `main`, with the draft's tag (`v0.1.0`) and *publish* unticked. It stops before building if the tag exists or has no draft. Each platform is built, started once from its unpacked archive, and attested; the draft gets the files only when all four succeed. Running it again replaces them.
-3. **Check** the downloads from the draft: start each from a clean folder and log in.
-4. **Publish** with the command in the run's summary (`gh release edit <tag> --target <sha> --draft=false`). Not from the web page: Release Drafter sets the draft's target back to `main` on every merge, and the command puts the tag on the commit that was built. Ticking *publish* in step 2 does steps 2 and 4 in one run, with no check between. If a workflow file changed on `main` during that run, GitHub refuses the publish (403, the job's token may not tag such a commit) and leaves the draft complete: publish it with the command.
+2. **Build and attach.** Actions > Package Release > Run workflow on `main`, with the draft's tag (`v0.1.0`) and *publish* unticked. It stops before building if the tag exists or has no draft. Each platform is built, started once from its unpacked archive, and attested. Only when all four succeed does the draft get the files, and the notes their checksums. Running it again replaces both.
+3. **Check** the downloads from the draft: start each from a clean folder and log in. The links in the notes' table work only once the release is published; use the files under Assets.
+4. **Publish** with the command in the run's summary, not from the web page. It publishes only if the notes still hold this build's checksums, and it puts the tag on the commit that was built (Release Drafter sets the draft's target back to `main` on every merge).
+   - *No checksums:* a merge made Release Drafter rewrite the notes. In the same run, rerun only the job "Attach to the draft and publish": it takes the files already built (kept for 30 days), puts the section back, and needs no new build. Then publish.
 
-**Trial.** The same workflow with no tag, on any branch, runs everything except the attestations (public and permanent) and the publish, and leaves the files on a draft of its own named "Trial build N (do not publish)". The draft is marked as a prerelease because Release Drafter, as configured here, only updates a draft that is not one. Delete it when done. Command: `gh workflow run package-release.yml --ref <branch>`.
+Ticking *publish* in step 2 does steps 2 and 4 in one run, with no check between; it writes the checksums again in the same call that publishes. If a workflow file changed on `main` during that run, GitHub refuses the publish (403, the job's token may not tag such a commit) and leaves the draft complete: publish it with the command.
 
-| Download | Built on | Contents |
+**Trial.** The same workflow with no tag, on any branch, runs everything except the attestations (public and permanent) and the publish. Its files go to a draft of its own named "Trial build N (do not publish)", with the notes a release would have. The draft is marked as a prerelease because Release Drafter, as configured here, only updates a draft that is not one. Delete it when done. Command: `gh workflow run package-release.yml --ref <branch>`. Only maintainers see a draft, so outside testers download the run's artifacts instead.
+
+| Download (`GordianXI-<tag>-...`) | Build | Contents |
 |---|---|---|
-| `win-x64.zip`, `linux-x64.tar.gz` | Windows, Ubuntu | A portable `GordianXI` folder: the single-file executable, its native libraries, and empty data folders |
-| `osx-arm64.zip`, `osx-x64.zip` | macOS (Apple silicon), macOS 15 (Intel) | `GordianXI.app`, from [build-app.sh](../../packaging/macos/build-app.sh) |
+| `Windows.zip` | `win-x64` on Windows | A portable `GordianXI` folder: the single-file executable, its native libraries, and empty data folders |
+| `Linux.tar.gz` | `linux-x64` on Ubuntu | The same |
+| `macOS-AppleSilicon.zip` | `osx-arm64` on macOS (Apple silicon) | `GordianXI.app`, from [build-app.sh](../../packaging/macos/build-app.sh) |
+| `macOS-Intel.zip` | `osx-x64` on macOS 15 (Intel) | The same |
 
-Each has a `.sha256` and a CycloneDX SBOM (`.cdx.json`). The version goes into the binaries with `-p:Version`; the first log line and the files' properties show it, followed by the commit. A local build is `0.0.0-dev`.
+**Only those four are attached**, so a player has one file to choose. What was attached beside them up to v0.0.5 is elsewhere:
+- **Checksums** are in the notes, in the collapsed "Verify your download" section that [release_notes.py](../../packaging/release_notes.py) writes between two comment markers. A rerun replaces what is between the markers and leaves the rest of the notes alone. After the upload, the workflow compares the SHA-256 GitHub reports for each file with the one its build runner computed.
+- **SBOMs** (CycloneDX) are in the signed attestations, whole: `gh attestation verify <file> -R GordianXI/GordianXI --predicate-type https://cyclonedx.org/bom --format json`. Attestations stay under the account that signed them, so releases made before the move to the organization (up to v0.0.5) are found with `--owner jimmy58663` instead of `-R`. `-R jimmy58663/GordianXI` does not work: GitHub redirects it to the organization's repository.
+
+The table in the notes comes from [release-drafter.yml](../../.github/release-drafter.yml); its names, the workflow's and the README's must match.
+
+The version goes into the binaries with `-p:Version`; the first log line and the files' properties show it, followed by the commit. A local build is `0.0.0-dev`.
 
 **The macOS bundle.**
 - The executable and every `.dylib` are in `Contents/MacOS`, because the OpenAL and ImGui loaders look next to the executable. codesign wants every file there to be signed code, so nothing else goes in it.
