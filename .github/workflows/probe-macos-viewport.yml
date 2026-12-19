@@ -28,6 +28,8 @@ jobs:
           file app/GordianXI.app/Contents/MacOS/GordianXI; ls -l app/GordianXI.app/Contents/MacOS
           plutil -p app/GordianXI.app/Contents/Info.plist
           spctl --assess --type execute -vv app/GordianXI.app || true
+          mkdir -p "$HOME/Library/Application Support/GordianXI/settings"
+          echo '{ "PerformanceOverlay": 2 }' > "$HOME/Library/Application Support/GordianXI/settings/viewport_settings.json"
           open app/GordianXI.app
           sleep 12
           click() { osascript -e 'tell application "System Events" to tell process "GordianXI" to set frontmost to true' -e "tell application \"System Events\" to click at {$1, $2}" || true; }
@@ -36,7 +38,7 @@ jobs:
           click 223 172
           sleep 2; screencapture -x shots/2.png || true
           click 39 248
-          sleep 12; screencapture -x shots/3.png || true
+          sleep 25; screencapture -x shots/3.png || true
           pgrep -lf GordianXI.app || echo "NOT RUNNING"
           lsof -p "$(pgrep -f GordianXI.app | head -1)" | grep -oE '[^/]+\.dylib$' | sort -u || true
           cat "$HOME/Library/Application Support/GordianXI/logs/system/"*
