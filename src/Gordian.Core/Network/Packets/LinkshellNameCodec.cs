@@ -38,7 +38,8 @@ namespace Gordian.Core.Network.Packets
 
         /// <summary>
         /// Packs <paramref name="name"/> into <paramref name="target"/> (cleared first), followed by ones up to the byte boundary
-        /// as the retail client packs it, or by a whole terminator, when it fits, after a last character that ends on one. Characters outside a-z, A-Z and 0-9 are skipped. Returns false when the name is longer than
+        /// as the retail client packs it, or by a whole terminator, when it fits, after a last character that ends on one.
+        /// Characters outside a-z, A-Z and 0-9 are skipped. Returns false when the name is longer than
         /// <see cref="MaxLength"/> or does not fit.
         /// </summary>
         public static bool TryEncode(string name, Span<byte> target)

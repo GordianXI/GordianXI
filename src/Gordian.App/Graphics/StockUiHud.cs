@@ -1568,7 +1568,7 @@ namespace Gordian.App.Graphics
             var input = chat.Input;
             // An event's password is typed in its own window (passinpu) in the chat line's place, not stretched (#1321).
             bool hasInline = library.TryGetMenu("inline", out var inline);
-            bool passwordEntry = input.IsPasswordEntry && library.TryGetMenu(StockUiChatWindow.PasswordMenu, out inline);
+            bool passwordEntry = input.IsPasswordEntry && library.TryGetMenu(StockUiChatWindow.PasswordMenu, out var passwordLine) && (inline = passwordLine) != null;
             bool inputOpen = input.IsOpen && hasInline;
 
             // The input line sits over the bottom of Window 1 (retail) unless the player has placed it ("chat")
