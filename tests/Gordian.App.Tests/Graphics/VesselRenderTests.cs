@@ -67,11 +67,9 @@ namespace Gordian.App.Tests.Graphics
                 var ship = new WorldEntity(0x01001054, 0x54, EntityType.Ship) { ShipNumber = 16, Position = new Vector3(-125.042f, 0f, 72.786f), Direction = 160 };
                 camera.Update(new Vector3(125.042f, 0f, 72.786f), 60f, 0f, 40f, (float)Width / Height);
                 var entities = new[] { ship };
-                for (int frame = 0; frame < 200 && renderer.TransportVesselsDrawn == 0; frame++)
-                {
-                    renderer.Render(camera, env, 0.016f, Width, Height, entities, rm, present: false, targetFramebuffer: fb);
-                    if (renderer.TransportVesselsDrawn == 0) Thread.Sleep(25);
-                }
+                // The barge is read on a worker task: wait for the read itself (#1446).
+                BackgroundWork.RenderThroughLoads(renderer,
+                    () => renderer.Render(camera, env, 0.016f, Width, Height, entities, rm, present: false, targetFramebuffer: fb));
                 Assert.Equal(1, renderer.TransportVesselsDrawn);
 
                 // #585: a second window at the dock draws the same GPU copy of the barge on its first frame, with no upload.

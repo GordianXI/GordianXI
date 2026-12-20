@@ -17,8 +17,6 @@ namespace Gordian.App.Tests.Graphics
     {
         private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
         private const uint Width = 320, Height = 180;
-        // How long a window waits for an interior its worker task reads (a full test run took 2 s and more under load).
-        private static readonly TimeSpan LoadTimeout = TimeSpan.FromSeconds(20);
 
         [Fact]
         public void Meadhouse_RunsItsLampHalos()
@@ -47,15 +45,12 @@ namespace Gordian.App.Tests.Graphics
                 var camera = new ViewportCamera { FarClip = 5000f, AspectRatio = (float)Width / Height };
                 renderer.LoadZone(zone!, textures!);
                 renderer.SubAreaOverride = [462];
-                // The interior is read on a worker task: wait by time, not frames, so a busy machine (a full test run
-                // beside other work) still sees it come in.
-                var waited = System.Diagnostics.Stopwatch.StartNew();
-                for (int frame = 0; (frame < 300 || waited.Elapsed < LoadTimeout) && renderer.InteriorEffectParticleCount == 0; frame++)
-                {
-                    camera.SetLookAt(new Vector3(25.6f, 1.7f, -60.2f), new Vector3(23.2f, 2.0f, -65.5f));
-                    renderer.Render(camera, env, 0.016f, Width, Height, null, rm, present: false, targetFramebuffer: fb);
-                    if (renderer.InteriorsDrawn == 0) Thread.Sleep(20);
-                }
+                camera.SetLookAt(new Vector3(25.6f, 1.7f, -60.2f), new Vector3(23.2f, 2.0f, -65.5f));
+                void Render(ZoneTerrainRenderer window) =>
+                    window.Render(camera, env, 0.016f, Width, Height, null, rm, present: false, targetFramebuffer: fb);
+                // The interior is read on a worker task: wait for the read itself (#1446), then give the halos frames to start.
+                BackgroundWork.RenderThroughLoads(renderer, () => Render(renderer));
+                for (int frame = 0; frame < 300 && renderer.InteriorEffectParticleCount == 0; frame++) Render(renderer);
                 Assert.Equal(1, renderer.InteriorsDrawn);
                 Assert.True(renderer.InteriorEffectParticleCount >= 3, "a halo at each of the three wall lamps");
 
@@ -68,12 +63,7 @@ namespace Gordian.App.Tests.Graphics
                 {
                     second.LoadZone(zone!, textures!);
                     second.SubAreaOverride = [462];
-                    waited.Restart();
-                    while (waited.Elapsed < LoadTimeout && second.InteriorsDrawn == 0)
-                    {
-                        second.Render(camera, env, 0.016f, Width, Height, null, rm, present: false, targetFramebuffer: fb);
-                        if (second.InteriorsDrawn == 0) Thread.Sleep(20);
-                    }
+                    BackgroundWork.RenderThroughLoads(second, () => Render(second));
                     Assert.Equal(1, second.InteriorsDrawn);
                     Assert.Equal(1, models.Uploads);
                 }
@@ -84,12 +74,7 @@ namespace Gordian.App.Tests.Graphics
                 Assert.Equal(1, models.Purge([245], [462]));
                 renderer.LoadZone(zone!, textures!);
                 renderer.SubAreaOverride = [462];
-                waited.Restart();
-                for (int frame = 0; waited.Elapsed < LoadTimeout && (frame == 0 || renderer.InteriorsDrawn == 0); frame++)
-                {
-                    renderer.Render(camera, env, 0.016f, Width, Height, null, rm, present: false, targetFramebuffer: fb);
-                    if (renderer.InteriorsDrawn == 0) Thread.Sleep(20);
-                }
+                BackgroundWork.RenderThroughLoads(renderer, () => Render(renderer));
                 Assert.Equal(1, renderer.InteriorsDrawn);
                 Assert.Equal(2, models.Uploads);
                 Assert.True(rm.TryLoadSubAreaInterior(462, out var reread, out _));

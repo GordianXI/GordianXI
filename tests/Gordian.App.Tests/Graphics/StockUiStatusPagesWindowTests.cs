@@ -193,7 +193,7 @@ namespace Gordian.App.Tests.Graphics
             menus.Activate();
             menus.Top!.SelectedButtonId = 1;
             menus.Activate();
-            for (int i = 0; i < 1000 && menus.Top?.Message == null; i++) System.Threading.Thread.Sleep(10);
+            BackgroundWork.WaitUntil(() => menus.Top?.Message != null, "the question in words");
             Assert.StartsWith("Use ", menus.Top!.Message);
             shot = RenderOpen(screen, menus, "gpu_status_merit_question_words.png");
             Assert.True(Enumerable.Range((int)screen.Height - 448 + 208, 30).Any(y => screen.HasLightPixel(shot, 16 + 6, 16 + 120, y, threshold: 150)), "no question text");

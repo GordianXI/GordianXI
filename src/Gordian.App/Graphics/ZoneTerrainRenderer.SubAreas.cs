@@ -98,6 +98,13 @@ namespace Gordian.App.Graphics
         /// <summary>Interiors drawn this frame (tests and diagnostics).</summary>
         internal int InteriorsDrawn { get; private set; }
 
+        /// <summary>
+        /// Completes when the interiors and ship models this renderer is reading in the background are read (the next frame
+        /// draws them); null with none being read. Offscreen tests wait for it.
+        /// </summary>
+        internal Task? PendingModelLoads =>
+            _interiorLoads.Count + _transportLoads.Count == 0 ? null : Task.WhenAll([.. _interiorLoads.Values, .. _transportLoads.Values]);
+
         /// <summary>Takes this frame's near interiors (<see cref="SubAreaOverride"/>, else the displayed world's).</summary>
         private void ResolveShownInteriors() =>
             _shownSubAreas = SubAreaOverride ?? World?.SubAreas.NearSubAreas ?? (IReadOnlyList<int>)Array.Empty<int>();
