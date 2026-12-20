@@ -1,23 +1,29 @@
 ﻿name-template: 'v$RESOLVED_VERSION'
 tag-template: 'v$RESOLVED_VERSION'
+# A pull request is listed once, in the first category below that has one of its labels (exclusive).
 categories:
   - title: '🆕 Features & Enhancements'
+    exclusive: true
     labels:
       - 'feature'
       - 'enhancement'
   - title: '🐛 Bug Fixes'
+    exclusive: true
     labels:
       - 'bug'
       - 'fix'
   - title: '⚡ Performance & Protocol'
+    exclusive: true
     labels:
       - 'performance'
       - 'protocol'
       - 'network'
   - title: '📚 Documentation'
+    exclusive: true
     labels:
       - 'documentation'
   - title: '🧹 Maintenance & Dependencies'
+    exclusive: true
     labels:
       - 'chore'
       - 'dependencies'
