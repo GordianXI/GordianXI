@@ -158,27 +158,26 @@ namespace Gordian.Core.World.Collision
 
         /// <summary>
         /// Whether this interior takes the place of a zone triangle inside its bounds (#1408); never where it has no floor over
-        /// or under the triangle's centroid. A ceiling always goes. A zone floor goes when some part of it is in a room
-        /// (<see cref="IsInRoom"/>), so one over a room's ceiling (a landing over the ground floor's room) or well below the
-        /// interior's floors (a street under an upper room) stays. A wall stays only over a room's ceiling, where such a
-        /// landing's own walls are.
+        /// or under the triangle's centroid. A floor or wall stays only over a room's ceiling (a landing over the ground
+        /// floor's room, and the landing's own walls), and a floor only when no part of it is in a room
+        /// (<see cref="IsInRoom"/>). Everything else goes, ceilings and the ground under the interior included: Ro'Maeve's
+        /// terrain under its side areas (interiors 522 and 523), left in, let the player step off their edges onto it.
         /// </summary>
         private bool Replaces(in CollisionTriangle triangle, Vector3 centroid)
         {
             if (!TryGetNearestGround(centroid.X, centroid.Z, centroid.Y, out _)) return false;
             if (triangle.Normal.Y > MinFloorNormalY) return true;
-            if (triangle.Normal.Y >= -MinFloorNormalY)
-            {
-                float top = MathF.Min(triangle.A.Y, MathF.Min(triangle.B.Y, triangle.C.Y)); // internal -Y is up
-                float bottom = MathF.Max(triangle.A.Y, MathF.Max(triangle.B.Y, triangle.C.Y));
-                return IsInRoom(centroid.X, centroid.Z, top, bottom, out bool overRoom) || !overRoom;
-            }
+            bool isFloor = triangle.Normal.Y < -MinFloorNormalY;
+            // A floor is judged at points on it, a wall over its whole height (internal -Y is up).
+            float top = isFloor ? centroid.Y : MathF.Min(triangle.A.Y, MathF.Min(triangle.B.Y, triangle.C.Y));
+            float bottom = isFloor ? centroid.Y : MathF.Max(triangle.A.Y, MathF.Max(triangle.B.Y, triangle.C.Y));
+            if (IsInRoom(centroid.X, centroid.Z, top, bottom, out bool overRoom) || !overRoom) return true;
+            if (!isFloor) return false;
 
             // The centroid alone is not enough: a large triangle can have it outside and a corner in the room (Bastok Mines'
             // interior 261). Near the corners and the middles of the sides, a little in from the edge, as well.
             const float Inset = 0.9f;
-            return FloorPointInRoom(centroid)
-                || FloorPointInRoom(Vector3.Lerp(centroid, triangle.A, Inset))
+            return FloorPointInRoom(Vector3.Lerp(centroid, triangle.A, Inset))
                 || FloorPointInRoom(Vector3.Lerp(centroid, triangle.B, Inset))
                 || FloorPointInRoom(Vector3.Lerp(centroid, triangle.C, Inset))
                 || FloorPointInRoom(Vector3.Lerp(centroid, (triangle.A + triangle.B) * 0.5f, Inset))
@@ -215,7 +214,7 @@ namespace Gordian.Core.World.Collision
                 }
             }
             if (floorBelow == float.MaxValue) return false;
-            overRoom = ceilingBelow <= floorBelow;
+            overRoom = ceilingBelow < floorBelow - 0.1f; // the underside of a thin slab is not a ceiling over its top
             return !overRoom;
         }
 
@@ -237,8 +236,7 @@ namespace Gordian.Core.World.Collision
         /// stables have zone walls running through the room the interior opens (round 3: blocked at (-87.19, -0.10,
         /// -186.15) where the stables interior has floor), so collision switches with the drawing, as the issue's format
         /// notes say it must. Walls on the footprint's edge (the shop fronts, the doorway) stay, and so does anything over
-        /// ground the interior has no floor for, over a room's ceiling, or well below the interior's floors
-        /// (<see cref="Replaces"/>): Mhaura's hotel (interior 491) has two storeys, and the zone's landing at -16 outside the
+        /// ground the interior has no floor for or over a room's ceiling (<see cref="Replaces"/>): Mhaura's hotel (interior 491) has two storeys, and the zone's landing at -16 outside the
         /// second floor's door is over the ground floor's room at -8, so it went and the player fell 8 yalms (#1408). So do
         /// the zone's floors above the interior's top: Bastok Metalworks' interior 310 (<c>m6li</c>) is a room 0.56 to 8 yalms
         /// below the street, and the yalm to spare above it took the street's floor over it, so the player fell through to

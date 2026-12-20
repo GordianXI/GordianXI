@@ -270,13 +270,36 @@ namespace Gordian.Core.Tests.World
             Assert.InRange(stairs.Height, -5f, -4f);
         }
 
+        /// <summary>
+        /// Ro'Maeve's side area behind the eastern moon door (interior 522) ends at edges with no floor beyond them, which stop
+        /// the player. The zone's own terrain lies 6.5 yalms under these two; round 1 of #1408 kept it, so the player stepped
+        /// off onto it.
+        /// </summary>
+        [Theory]
+        [InlineData(275.16f, -2.49f, -37.16f, 275.96f, -37.16f)]
+        [InlineData(144.78f, -2.51f, 77.35f, 144.22f, 76.78f)]
+        public void RoMaeve_SideAreasEdge_HasNoZoneTerrainBeyondIt(float x, float y, float z, float beyondX, float beyondZ)
+        {
+            RetailData.SkipIfMissing();
+            var rm = new ResourceManager(GameDirectory);
+            rm.InitializeFileTable();
+            var zone = rm.TryLoadZoneCollision(122)!;
+            var merged = ZoneCollisionMesh.Merge(zone, new[] { rm.TryLoadSubAreaCollision(522)! });
+            Assert.True(merged.TryGetGround(new Vector3(x, y, z), 0.1f, 0.1f, out var edge));
+            Assert.True(merged.Triangles[edge.TriangleIndex].Interior);
+
+            var beyond = new Vector3(beyondX, y, beyondZ);
+            Assert.True(zone.TryGetGround(beyond, EntityGrounding.StepUpHeight, 60f, out _), "the zone has terrain there");
+            Assert.False(merged.TryGetGround(beyond, EntityGrounding.StepUpHeight, 60f, out var below), $"ground at {below.Height}");
+        }
+
         /// <summary>The rule of #1408 on a room with a floor at 0 and a ceiling at -4 over its western half only.</summary>
         [Theory]
         [InlineData(4f, -8f, true)]   // a landing over the ceiling
         [InlineData(14f, -8f, false)] // the closed building's upper floor over the open stairwell
         [InlineData(4f, -1f, false)]  // the closed building's floor, a yalm off the room's
         [InlineData(4f, 1f, false)]
-        [InlineData(4f, 6f, true)]    // a street under the room
+        [InlineData(4f, 6f, false)]   // the ground under the room (Ro'Maeve)
         [InlineData(9f, -8f, false)]  // centroid over the ceiling, a corner over the stairwell
         public void Merge_KeepsAZoneFloor_OnlyOutsideTheRoom(float x, float y, bool stays)
         {
