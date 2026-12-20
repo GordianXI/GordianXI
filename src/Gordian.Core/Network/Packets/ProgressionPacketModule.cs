@@ -471,6 +471,14 @@ namespace Gordian.Core.Network.Packets
             return _sendChunkCallback(packet, true);
         }
 
+        /// <summary>Sends 0x060: the text typed for the running event (opcode 0x71 sub 0x01), answered by 0x052 modes 1 and 3.</summary>
+        public Task SendPasswordAsync(uint uniqueNo, ushort actIndex, string text)
+        {
+            byte[] packet = ProgressionPacketBuilder.BuildPassword(uniqueNo, actIndex, text, NextSequence());
+            LogOutbound(0x060, packet);
+            return _sendChunkCallback(packet, true);
+        }
+
         /// <summary>Sends 0x05C mode 1: a position update the script waits on (a same-zone warp), answered by 0x052 mode 1.</summary>
         public Task SendEventUpdateXzyAsync(Vector3 position, uint uniqueNo, uint endPara, ushort eventNum, ushort eventPara, ushort actIndex, sbyte dir)
         {

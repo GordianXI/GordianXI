@@ -1588,7 +1588,14 @@ namespace Gordian.App.Graphics
             _logTextWidth[0] = width1 - StockUiChatWindow.TextLeft - StockUiChatWindow.TextRight;
 
             var input = chat.Input;
+            // An event's password is typed in its own window (passinpu) in the chat line's place, not stretched (#1321).
             bool hasInline = library.TryGetMenu("inline", out var inline);
+            bool passwordEntry = false;
+            if (input.IsPasswordEntry && library.TryGetMenu(StockUiChatWindow.PasswordMenu, out var passwordLine))
+            {
+                passwordEntry = true;
+                inline = passwordLine;
+            }
             bool inputOpen = input.IsOpen && hasInline;
 
             // The input line sits over the bottom of Window 1 (retail) unless the player has placed it ("chat")
@@ -1709,7 +1716,7 @@ namespace Gordian.App.Graphics
                 if (!hasInline || inputPlacement.Hidden) return;
                 float inputScale = inputPlacement.Scale;
                 // Window 1's width, never wider than the screen at the line's own scale when it was moved (#621 round 4).
-                float inputWidth = Math.Min(width1, width / inputScale);
+                float inputWidth = passwordEntry ? inline.Frame.Width : Math.Min(width1, width / inputScale);
                 if (inputMoved) inputPlacement = inputPlacement with { X = Math.Clamp(inputPlacement.X, 0, Math.Max(0, width - inputWidth * inputScale)) };
                 float stripHeight = inline.Frame.Height;
                 if (!inputOpen || logFont == null)

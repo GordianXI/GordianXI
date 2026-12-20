@@ -262,6 +262,22 @@ namespace Gordian.Engine.Events
         int NumberInputResult => 0;
 
         /// <summary>
+        /// Opcode 0x71 sub 0x00 (XiEvents OpCodes/0x0071): opens the password window for up to <paramref name="maxLength"/>
+        /// characters, and marks the server's answer as awaited (<see cref="PasswordAnswerPending"/>). Default: none, so the
+        /// text reads as empty and no answer is awaited.
+        /// </summary>
+        void OpenPasswordInput(int maxLength) { }
+
+        /// <summary>Opcode 0x71 sub 0x01: whether the password window is still open. Default: no.</summary>
+        bool PasswordInputPending => false;
+
+        /// <summary>Opcode 0x71 sub 0x01: sends what was typed (C2S 0x060), also when the window was cancelled. Default: nothing.</summary>
+        void SendPassword() { }
+
+        /// <summary>Opcode 0x71 sub 0x02: whether the server has yet to answer the text (S2C 0x052 mode 3). Default: no.</summary>
+        bool PasswordAnswerPending => false;
+
+        /// <summary>
         /// Opcode 0x8C subs 0 and 2-5: sends a guild NPC recipe request (C2S 0x058) with the mode and the six values the
         /// sub names; modes 1-4 mark the S2C 0x031 answer pending (retail's <c>RecRecipeFlag</c>; mode 5 does not). False
         /// when it could not be queued, and the opcode tries again next frame. Default: done, nothing pending.

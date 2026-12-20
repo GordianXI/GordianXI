@@ -2004,17 +2004,31 @@ namespace Gordian.Engine.Events
         }
 
         /// <summary>
-        /// 0x71 (XiEvents OpCodes/0x0071, <c>CodeOPENPASSWIN</c>), the number input subs. Sub 0x10 (<c>71 10 digits:work</c>)
+        /// 0x71 (XiEvents OpCodes/0x0071, <c>CodeOPENPASSWIN</c>), the password and number input subs. Sub 0x00 (<c>71 00</c>)
+        /// opens the password window for 16 characters, sub 0x01 yields while it is open, then sends the text (C2S 0x060), and
+        /// sub 0x02 yields until the server has answered (S2C 0x052 mode 3): Castle Oztroja's Brass Statue (#1321). Sub 0x10 (<c>71 10 digits:work</c>)
         /// opens the number input window for up to eight digits; sub 0x12 (<c>71 12 size:work digits:work</c>) for up to the
         /// second value's digits (a treasure casket's combination: 2). Subs 0x11 and 0x13 (<c>71 1x dest:work</c>) yield
         /// while the window is open, then store the number (0 when cancelled) and go on by 4. Every sub yields a frame
-        /// (RetFlag). The text, linkshell concierge and unknown subs are stepped over.
+        /// (RetFlag). The other text, linkshell concierge and unknown subs are stepped over.
         /// </summary>
         private void ExecInputWindow()
         {
             _retFlag = true;
             switch (Code8(1))
             {
+                case 0x00:
+                    _host.OpenPasswordInput(Gordian.Core.Network.Packets.ProgressionPacketBuilder.PasswordLength);
+                    _pc += 2;
+                    return;
+                case 0x01:
+                    if (_host.PasswordInputPending) return;
+                    _host.SendPassword();
+                    _pc += 2;
+                    return;
+                case 0x02:
+                    if (!_host.PasswordAnswerPending) _pc += 2;
+                    return;
                 case 0x10:
                     _host.OpenNumberInput(8);
                     _pc += 4;

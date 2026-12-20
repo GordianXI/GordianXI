@@ -563,9 +563,9 @@ When a change makes an opcode run, update its row and detail section in the same
 
 | Sub | Bytes | Events | Meaning (XiEvents OpCodes/0x0071) | GordianXI |
 |---|---|---|---|---|
-| 0x00 | 2 | 21 | Open the text (password) window, 16 characters | stepped |
-| 0x01 | 2 | 23 | Wait for the text, then send it with C2S 0x060 | stepped |
-| 0x02 | 2 | 17 | Wait for the server's answer | stepped |
+| 0x00 | 2 | 21 | Open the text (password) window, 16 characters | runs: the password window `passinpu` (`IEventVmHost.OpenPasswordInput`) |
+| 0x01 | 2 | 23 | Wait for the text, then send it with C2S 0x060 | runs: yields while the window is open, then sends the text, cancelled or not (`SendPassword`) |
+| 0x02 | 2 | 17 | Wait for the server's answer | runs: yields until S2C 0x052 mode 3 (`PasswordAnswerPending`) |
 | 0x03 | 4 | 5 | Run the text through the vulgar-word filter, store the result | stepped |
 | 0x10 | 4 | 254 | Open the number window (digits from a work value) | runs: up to 8 digits typed in the chat input line (`IEventVmHost.OpenNumberInput`) |
 | 0x11 | 4 | 254 | Wait for the number, store it | runs: yields while the line is open, stores the number, 0 when cancelled |
@@ -583,7 +583,8 @@ When a change makes an opcode run, update its row and detail section in the same
 | 0x55 | 4 | 0 | Unknown menu call with one work value | stepped |
 
 - The open and wait subs come in pairs in the corpus (0x10 / 0x11 and 0x12 / 0x13 have equal counts).
-- Stepping means no input window opens and no 0x060 / 0x0D8 packet is sent, so the server never receives the player's input.
+- Stepping (subs 0x03, 0x20-0x55) means no input window opens and no 0x0D8 packet is sent, so the server never receives the player's input. Subs 0x03, 0x30-0x32 and 0x50-0x55 are [#1450](https://github.com/GordianXI/GordianXI/issues/1450).
+- The password subs ([#1321](https://github.com/GordianXI/GordianXI/issues/1321), 2026-12-18): Castle Oztroja's last Brass Statue (zone 151, event 13, LandSandBoat `Brass_Statue.lua`) asks for three words, each `71 00`, `71 01`, `71 02`, then reads the answer's first number (S2C 0x05C: 1, 2, 3). Retail on local LSB: Enter and Escape both send what was typed (Escape with "Ab" sent "Ab"; an empty line sends an empty string), a wrong word prints "Incorrect." and ends the event, and the third right word opens the trap door. The 0x05C comes before the 0x052, so sub 0x02 also waits until the next tick has put its numbers in the work zone. The three words open the door from GordianXI too (the maintainer's in-game test, 2026-12-19). A server that never sends mode 3 leaves the script waiting, as retail's. Tests: `EventPasswordTests`, `MultiEntityEventTests.CastleOztrojaStatue_SendsThreePasswords`, `StockUiChatTests.Input_TakesAnEventPassword`.
 - The number subs (#582 rounds 2-3, 2026-11-15) open the chat input line for a number (`StockUiChatInput.OpenNumber`): retail takes a casket's combination typed into the chat input line, not in a window (the maintainer's retail check, round 3). Only digits are typed, up to the subs' digit count; Enter answers (an empty line reads as 0, as retail's `atoi` reads an empty buffer, XiEvents), and Escape, or anything else closing the line, cancels, which also stores 0. The line is not sent as chat and is kept out of the Up / Down history. Round 2's stand-in (the quantity window `itemctrl` with no item) is gone. A treasure casket's event 1002 (Valkurm Dunes, actor 0x01073201) then ends with the number in the top 16 bits (`0x002A0101` for 42), which LandSandBoat `scripts/globals/caskets.lua` reads as `option >> 16`; stepped over, the work value stayed 0, the script turned it into 9999 (`0x270F0101` in the maintainer's retail log) and the server answered "You were unable to enter a combination". Whether retail shows a prompt or a different mode tab on the line is not checked. Tests: `MultiEntityEventTests.TreasureCasketCombination_SendsTheNumberEntered`, `StockUiChatTests.Input_TakesAnEventNumber`.
 - `EventOpcodeTable` has XiEvents' 0x54 = 10 and 0x55 = 4 bytes ([#201](https://github.com/GordianXI/GordianXI/issues/201), 2026-10-03); before, the one 0x54 event ended at that opcode. The corpus walk lands one more entry with them (207,658 of 209,144).
 
@@ -735,14 +736,14 @@ When a change makes an opcode run, update its row and detail section in the same
 | Sub | Bytes | Events | Layout and meaning (XiEvents OpCodes/0x009D) | GordianXI |
 |---|---|---|---|---|
 | 0x00 | 8 | 1,630 | `table:u16 dest:work index:work`: dest = entry | runs |
-| 0x01 | 8 | 6 | Copy a 16-byte string from the table into a work string | stepped |
+| 0x01 | 8 | 6 | Copy a 16-byte string from the table into a work string | stepped ([#1450](https://github.com/GordianXI/GordianXI/issues/1450)) |
 | 0x02 | 6 | 37 | `table:u16 slot:work`: share the table in zone pointer slot 0-63 | runs |
 | 0x03 | 8 | 107 | `slot:work dest:work index:work`: read through a shared slot | runs |
 | 0x04 | 8 | 0 | String read through a shared slot | stepped |
 | 0x05 | 8 | 806 | `table:u16 value:work index:work`: write value through the entry | runs |
 | 0x06 | 8 | 0 | String write through a table | stepped |
 | 0x07 | 6 | 5 | `table:u16 index:work`: call the entry's offset (pushes the return like 0x1A) | runs |
-| 0x08 | 23 | 10 | Compare a work string with an inline 16-byte string, branch | stepped (falls through) |
+| 0x08 | 23 | 10 | Compare a work string with an inline 16-byte string, branch | stepped (falls through; [#1450](https://github.com/GordianXI/GordianXI/issues/1450)) |
 | 0x09 | 9 | 0 | Compare two work strings, branch | stepped (falls through) |
 | 0x0A | 10 | 119 | 0x00 with a bound: an index at or past a non-zero bound reads entry 0 | runs |
 | 0x0B | 10 | 0 | 0x01 with a bound | stepped |

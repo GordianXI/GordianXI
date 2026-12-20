@@ -155,6 +155,13 @@ namespace Gordian.Engine.Events
         private StockUiChatInput? _numberInput;
         private volatile bool _numberPending;
         private int _numberResult;
+
+        // The password window (opcode 0x71 subs 0x00-0x02): the line typed in, what was typed, and whether the server has
+        // yet to answer (retail's PassBuffRecFlag and RecPassWdWindowFlag).
+        private StockUiChatInput? _passwordInput;
+        private volatile bool _passwordPending;
+        private volatile bool _passwordAnswerPending;
+        private string _passwordText = string.Empty;
         private int _queryStart;
         private volatile EventMapState _eventMap = EventMapState.Closed;
 
@@ -359,6 +366,7 @@ namespace Gordian.Engine.Events
                 lock (_sync) _pendingStart = info;
             };
             progression.EventUpdateAcknowledged += () => _receivePending = false;
+            progression.EventInputCancelled += () => _passwordAnswerPending = false;
             progression.EventCancelledByServer += () => _cancelRequested = true;
             progression.DialogMessageReceived += OnDialogMessage;
             progression.EventNumbersUpdated += numbers =>
@@ -685,6 +693,7 @@ namespace Gordian.Engine.Events
             foreach (var v in scene.Actors) blocks.Add(v.CarriesEvent ? $"0x{v.EntityServerId:X8}" : $"0x{v.EntityServerId:X8} (catch-all)");
             GordianLog.Info(LogCategories.Event, $"Running event {info.EventPara} of actor 0x{info.UniqueNo:X8} on {scene.Actors.Count} entities: {string.Join(", ", blocks)}.");
             _receivePending = false;
+            _passwordAnswerPending = false;
             _recipePending = false;
             _scene = scene;
             _dialogMessageId = null;
@@ -1509,6 +1518,10 @@ namespace Gordian.Engine.Events
             _numberInput = null;
             _numberPending = false;
             if (number != null && number.IsNumberEntry) number.Close();
+            var password = _passwordInput;
+            _passwordInput = null;
+            _passwordPending = false;
+            if (password != null && password.IsPasswordEntry) password.Close();
         }
 
         void IEventVmHost.OpenNumberInput(int maxDigits)
@@ -1536,6 +1549,51 @@ namespace Gordian.Engine.Events
         bool IEventVmHost.NumberInputPending => _numberPending;
 
         int IEventVmHost.NumberInputResult => _numberResult;
+
+        void IEventVmHost.OpenPasswordInput(int maxLength)
+        {
+            _passwordText = string.Empty;
+            _passwordPending = false;
+            _passwordAnswerPending = _module != null;
+            var chat = _chat;
+            if (chat == null)
+            {
+                GordianLog.Warn(LogCategories.Dialog, "The chat input line is not available; the password input is cancelled.");
+                return;
+            }
+            _passwordPending = true;
+            _passwordInput = chat.Input;
+            chat.Input.OpenPassword(maxLength, text =>
+            {
+                _passwordText = text;
+                _passwordPending = false;
+                _passwordInput = null;
+                GordianLog.Info(LogCategories.Dialog, $"Password input: '{text}'.");
+            });
+        }
+
+        bool IEventVmHost.PasswordInputPending => _passwordPending;
+
+        void IEventVmHost.SendPassword()
+        {
+            var info = _info;
+            if (info == null || _module == null)
+            {
+                _passwordAnswerPending = false;
+                return;
+            }
+            _ = _module.SendPasswordAsync(info.UniqueNo, info.ActIndex, _passwordText);
+        }
+
+        /// <summary>The answer's numbers (S2C 0x05C) come before its 0x052, so the script waits until the next tick has them in the work zone.</summary>
+        bool IEventVmHost.PasswordAnswerPending
+        {
+            get
+            {
+                if (_passwordAnswerPending) return true;
+                lock (_sync) return _pendingNumbers != null;
+            }
+        }
 
         void IEventVmHost.SendEventUpdate(uint endParameter)
         {

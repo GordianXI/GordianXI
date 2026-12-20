@@ -360,7 +360,7 @@ Findings. The quest/mission ports each carry 8 words of a bit table (`MissionPor
 | C2S 0x03C / 0x03D, S2C 0x041 / 0x042 | blacklist request (zeros), edit (name at 8, mode at 24), pages of 12 x (id, name) with `Stat` bit 0 first / bit 1 last, edit answers | `BlacklistState` | S2C 0x009 filtering (`ChatPacketModule.IsBlacklisted`), `/blacklist add\|delete\|list` |
 | C2S 0x01B, S2C 0x059 | world pass steps, uses/hours/price/pass/type | `SocialState.LastFriendPass` | nothing yet |
 | C2S 0x02C, S2C 0x049 | language + 64-byte name; item id, async flag, echoed name | `SocialState.LastItemSearch` | `/itemsearch <name>` lists the containers holding the item |
-| C2S 0x0C3 / 0x0C4 | make a linkpearl; equip, unequip or create a linkshell (6-bit packed name) | | `SocialPacketModule` linkshell methods; no caller |
+| C2S 0x0C3 / 0x0C4 | make a linkpearl; equip, unequip or create a linkshell (6-bit packed name) | | `SocialPacketModule` linkshell methods, sent by the Linkshell window ([stock-ui.md](../ui/stock-ui.md)) |
 | C2S 0x078, S2C 0x0E1 | party group id request / answer | `SocialState.GroupId` | the search server's party member list ([#119](https://github.com/GordianXI/GordianXI/issues/119)) |
 | C2S 0x0D2, S2C 0x0A0 | zone id; one member position per packet | `SocialState.SnapshotMapGroup` | the map window |
 | S2C 0x048 | linkshell concierge, header and record forms | `SocialState` (`ConciergeOwnSlot`, `GetConciergeLinkshell`) | nothing yet |

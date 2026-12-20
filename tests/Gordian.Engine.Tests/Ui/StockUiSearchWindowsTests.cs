@@ -47,6 +47,8 @@ namespace Gordian.Engine.Tests.Ui
                 List(StockUiSearch.HolderOverSackMenu, 1, 2, 3),
                 List(StockUiSearch.SackMenu, 1, 2),
                 List(StockUiSearch.LinkshellMemberMenu, 1),
+                List(StockUiSearch.NewLinkshellMenu, 1, 2),
+                NamingDefinition(),
                 List(StockUiSearch.CommunicationMenu, 1, 2),
                 List(StockUiSearch.FriendMenu, 1, 2, 3),
                 PeopleList(StockUiSearch.FriendListMenu),
@@ -569,11 +571,112 @@ namespace Gordian.Engine.Tests.Ui
             Choose(menus, 9);
             menus.Activate();
             Choose(menus, 2); // Drop
-            Assert.Equal("Drop Sentinels?", menus.Top!.Message);
+            Assert.Equal("Dispose of this item?", menus.Top!.Message);
             menus.Move(InputAction.MenuUp);
             menus.Activate();
             await Until(() => dropped != null);
             Assert.Equal((ContainerId.Inventory, (byte)9, 1u), dropped!.Value);
+        }
+
+        /// <summary><c>link11</c>'s buttons and links as the retail DAT has them (ROM/119/51).</summary>
+        private static UiMenuDefinition NamingDefinition()
+        {
+            static UiMenuButton Button(short id, short x, short y, short w, short h, sbyte up, sbyte down, sbyte left, sbyte right) =>
+                new() { ButtonId = id, X = x, Y = y, Width = w, Height = h, NavUp = up, NavDown = down, NavLeft = left, NavRight = right };
+            return new UiMenuDefinition
+            {
+                Category = "menu",
+                Name = StockUiSearch.NamingMenu,
+                Frame = new UiMenuFrame { X = 16, Y = 48, Width = 366, Height = 56 },
+                Buttons = new[]
+                {
+                    Button(1, 42, 16, 166, 24, 1, 1, 1, 2), Button(2, 210, 14, 82, 11, 4, 3, 1, 5), Button(3, 210, 24, 82, 12, 2, 4, 1, 5),
+                    Button(4, 210, 34, 82, 11, 3, 2, 1, 5), Button(5, 292, 11, 34, 34, 5, 5, 4, 6), Button(6, 328, 11, 34, 34, 6, 6, 5, 6),
+                },
+            };
+        }
+
+        private static StockUiMenuController OpenNamingWindow(FakeSocial social)
+        {
+            social.Linkshells.Add(new StockUiLinkshellItem(string.Empty, StockUiLinkshellKind.NewLinkshell, 0, 23, 0, 0));
+            var menus = Controller(social);
+            menus.Open(StockUiMenuEntries.MainMenu);
+            Choose(menus, 9);
+            menus.Activate();
+            Assert.Equal(StockUiSearch.NewLinkshellMenu, menus.Top!.Name);
+            Choose(menus, 1); // Name Link
+            return menus;
+        }
+
+        [Fact]
+        public async Task NewLinkshell_IsNamedAndColoured_AsRetail()
+        {
+            // #1164, retail on local LSB 2026-12-18.
+            var social = new FakeSocial();
+            var menus = OpenNamingWindow(social);
+            var window = menus.Top!;
+            Assert.Equal((StockUiSearch.NamingMenu, 1), (window.Name, window.SelectedButtonId));
+            Assert.Equal(StockUiSearch.LinkshellItemMenu, window.Parent!.Name); // the options closed
+            Assert.False(window.Parent.ShowsLinkshellHeader);
+            Assert.DoesNotContain(menus.OpenMenus, m => m.Name == StockUiSearch.NewLinkshellMenu);
+            Assert.Equal(0x777, window.Naming!.Color);
+            Assert.False(menus.MacroField.IsOpen);
+
+            menus.Activate(); // Confirm on the field types
+            Assert.True(menus.MacroField.IsOpen);
+            menus.MacroField.InsertText("Ab 1_-9cdefghijklmnopqrstuv");
+            Assert.Equal("Abcdefghijklmnopqrs", menus.MacroField.Text);
+            menus.MacroField.HandleKey(GordianKey.Escape, InputModifiers.None); // keeps the text
+            Assert.Equal("Abcdefghijklmnopqrs", window.Naming.Name);
+
+            menus.Move(InputAction.MenuRight);
+            Assert.Equal(2, window.SelectedButtonId);
+            menus.Activate();
+            menus.Move(InputAction.MenuRight);
+            menus.Move(InputAction.MenuRight);
+            menus.Move(InputAction.MenuRight);
+            menus.Move(InputAction.MenuDown); // nothing while a colour is set
+            Assert.Equal((2, 0x77A), (window.SelectedButtonId, window.Naming.Color));
+            Assert.Equal(10 / 15f, window.SliderFractions[2], 4);
+            menus.Activate();
+            menus.Move(InputAction.MenuDown);
+            menus.Activate();
+            for (int i = 0; i < 20; i++) menus.Move(InputAction.MenuLeft);
+            Assert.Equal(0x70A, window.Naming.Color);
+            menus.CloseTop(); // Cancel puts the level back and keeps the window
+            Assert.Equal((0x77A, window), (window.Naming.Color, menus.Top));
+
+            menus.Move(InputAction.MenuRight);
+            Assert.Equal(StockUiSearch.NamingOkButton, window.SelectedButtonId);
+            menus.Activate();
+            await Until(() => social.Named.Count == 1);
+            Assert.Equal(("Abcdefghijklmnopqrs", (byte)10, (byte)7, (byte)7), (social.Named[0].Name, social.Named[0].Red, social.Named[0].Green, social.Named[0].Blue));
+            Assert.Equal(23, social.Named[0].Item.Index);
+            Assert.Equal(StockUiSearch.LinkshellItemMenu, menus.Top!.Name);
+            Assert.True(menus.Top.ShowsLinkshellHeader);
+
+            // The server's item update turns the row into the linkshell, under the open window.
+            social.Linkshells[0] = new StockUiLinkshellItem("Abcdefghijklmnopqrs", StockUiLinkshellKind.Linkshell, 0, 23, 7, 0, 0x77A);
+            menus.OnInventoryChanged();
+            Assert.Equal("Abcdefghijklmnopqrs", Assert.Single(menus.Top.Rows).Text);
+            Assert.Equal(StockUiLinkshellKind.Linkshell, menus.Top.LinkshellItems[0].Kind);
+        }
+
+        [Fact]
+        public void NamingWindow_OkWithoutAName_DoesNothing_CancelCloses()
+        {
+            var social = new FakeSocial();
+            var menus = OpenNamingWindow(social);
+            menus.Move(InputAction.MenuRight);
+            menus.Move(InputAction.MenuRight);
+            Assert.Equal(StockUiSearch.NamingOkButton, menus.Top!.SelectedButtonId);
+            menus.Activate();
+            Assert.Equal(StockUiSearch.NamingMenu, menus.Top!.Name);
+            menus.Move(InputAction.MenuRight);
+            Assert.Equal(StockUiSearch.NamingCancelButton, menus.Top.SelectedButtonId);
+            menus.Activate();
+            Assert.Equal(StockUiSearch.LinkshellItemMenu, menus.Top!.Name);
+            Assert.Empty(social.Named);
         }
 
         [Fact]
@@ -691,7 +794,7 @@ namespace Gordian.Engine.Tests.Ui
                 StockUiSearch.SearchMenu, StockUiSearch.JobMenu, StockUiSearch.NationMenu, StockUiSearch.RaceMenu, StockUiSearch.LevelMenu,
                 StockUiSearch.RankMenu, StockUiSearch.NameMenu, StockUiSearch.CommentTypeMenu, StockUiSearch.PartyCommentMenu,
                 StockUiSearch.ItemCommentMenu, StockUiSearch.LinkshellCommentMenu, StockUiSearch.LinkshellMenu, StockUiSearch.PearlsackMenu,
-                StockUiSearch.LinkpearlMenu, StockUiSearch.UnwornMenu, StockUiSearch.HolderOverPearlMenu, StockUiSearch.HolderOverSackMenu,
+                StockUiSearch.LinkpearlMenu, StockUiSearch.UnwornMenu, StockUiSearch.NewLinkshellMenu, StockUiSearch.NamingMenu, StockUiSearch.HolderOverPearlMenu, StockUiSearch.HolderOverSackMenu,
                 StockUiSearch.SackMenu, StockUiSearch.LinkshellMemberMenu, StockUiSearch.CommunicationMenu, StockUiSearch.FriendMenu,
                 StockUiSearch.OnlineStatusMenu,
             })

@@ -7,7 +7,10 @@ namespace Gordian.Core.Network.Packets
     /// <summary>
     /// The 6-bit packed linkshell name used in S2C 0x0CC <c>encodedLsName</c> (and 0x0C9 <c>sComLinkName</c>): up to 20
     /// characters in an MSB-first bit stream, 6 bits each. 1-26 are a-z, 27-52 A-Z, 53-62 0-9; 63 (all ones) or 0 ends
-    /// the name. The retail client unpacks it with <c>FromCompressStr</c>.
+    /// the name. The ones after the last character may stop at the byte boundary, with zeros after them: the retail client
+    /// packs "Gordbtest" as <c>84 F4 84 09 41 53 53 00 ...</c> (C2S 0x0C4, capture on local LandSandBoat, 2026-12-18, #1164) and
+    /// LandSandBoat its own names of 2, 6, 10, 14 and 18 characters the same way. <b>Beyond XiPackets</b>, which gives only the
+    /// all-ones terminator. The retail client unpacks it with <c>FromCompressStr</c>.
     /// Format referenced from XiPackets (https://github.com/atom0s/XiPackets/tree/main/world/server/0x00CC and 0x00C9) and
     /// LandSandBoat (https://github.com/LandSandBoat/server, src/common/utils.cpp EncodeStringLinkshell, whose output
     /// linkshell.cpp LoadLinkshell stores as the name 0x0CC sends).
@@ -26,7 +29,7 @@ namespace Gordian.Core.Network.Packets
             for (int i = 0; i < MaxLength && (i + 1) * BitsPerChar <= totalBits; i++)
             {
                 int value = ReadBits(encoded, i * BitsPerChar);
-                if (value is 0 or Terminator) break;
+                if (value is 0 or Terminator || IsPadding(encoded, i * BitsPerChar)) break;
                 char c = ToChar(value);
                 if (c != '\0') chars[count++] = c;
             }
@@ -34,8 +37,9 @@ namespace Gordian.Core.Network.Packets
         }
 
         /// <summary>
-        /// Packs <paramref name="name"/> into <paramref name="target"/> (cleared first), followed by a terminator when
-        /// it fits. Characters outside a-z, A-Z and 0-9 are skipped. Returns false when the name is longer than
+        /// Packs <paramref name="name"/> into <paramref name="target"/> (cleared first), followed by ones up to the byte boundary
+        /// as the retail client packs it, or by a whole terminator, when it fits, after a last character that ends on one.
+        /// Characters outside a-z, A-Z and 0-9 are skipped. Returns false when the name is longer than
         /// <see cref="MaxLength"/> or does not fit.
         /// </summary>
         public static bool TryEncode(string name, Span<byte> target)
@@ -52,8 +56,21 @@ namespace Gordian.Core.Network.Packets
                 bit += BitsPerChar;
                 written++;
             }
-            if (bit + BitsPerChar <= target.Length * 8) WriteBits(target, bit, Terminator);
+            int padding = PaddingBits(bit);
+            if (padding != 0) target[bit >> 3] |= (byte)((1 << padding) - 1);
+            else if (bit + BitsPerChar <= target.Length * 8) WriteBits(target, bit, Terminator);
             return true;
+        }
+
+        private static int PaddingBits(int bit) => (8 - (bit & 7)) & 7;
+
+        /// <summary>Whether the name ended before <paramref name="bit"/>: ones up to the byte boundary, then nothing but zeros.</summary>
+        private static bool IsPadding(ReadOnlySpan<byte> data, int bit)
+        {
+            int padding = PaddingBits(bit);
+            if (padding == 0) return false;
+            int mask = (1 << padding) - 1;
+            return (data[bit >> 3] & mask) == mask && !data[((bit >> 3) + 1)..].ContainsAnyExcept((byte)0);
         }
 
         private static char ToChar(int value) => value switch

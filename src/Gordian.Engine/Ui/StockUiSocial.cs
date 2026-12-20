@@ -236,7 +236,7 @@ namespace Gordian.Engine.Ui
         /// <summary>The members of a linkshell by its id (a linkshell item's extra data).</summary>
         Task<StockUiPeopleResult> LinkshellMembersByIdAsync(uint groupId);
 
-        /// <summary>The linkshell items the character holds (inventory and wardrobes), worn ones first.</summary>
+        /// <summary>The linkshell items the character holds (inventory and wardrobes), by item id (New Linkshells first), then worn ones first.</summary>
         IReadOnlyList<StockUiLinkshellItem> LinkshellItems();
 
         /// <summary>The linkshell item worn in slot 1 or 2, or null when none is or the server hasn't said where it is.</summary>
@@ -254,6 +254,9 @@ namespace Gordian.Engine.Ui
         /// (C2S 0x0C3).
         /// </summary>
         Task<string?> LinkshellAsync(StockUiLinkshellItem item, StockUiSearchAction action, int slot = 0);
+
+        /// <summary>Makes a linkshell of a New Linkshell item (C2S 0x0C4 with the packed name; the colour 0-15 a channel, #1164).</summary>
+        Task<string?> NameLinkshellAsync(StockUiLinkshellItem item, string name, byte red, byte green, byte blue) => Task.FromResult<string?>(null);
 
         /// <summary>The zone the character is in, for the searches of this area.</summary>
         ushort CurrentZone { get; }

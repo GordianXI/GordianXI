@@ -73,7 +73,9 @@ namespace Gordian.Engine.Tests.Events
                 }
                 return bank?.GetRoutineFrames(routine) ?? 0;
             };
-            var scene = new EventScene(new EventWorkZone()) { PlayerServerId = PlayerId };
+            var zone = new EventWorkZone();
+            host.WorkZone = zone;
+            var scene = new EventScene(zone) { PlayerServerId = PlayerId };
             var run = new Run { Scene = scene, Host = host, Dialog = dialog };
             foreach (var block in script.Blocks)
             {
@@ -131,6 +133,24 @@ namespace Gordian.Engine.Tests.Events
             });
             Assert.Equal(new[] { 2 }, run.Host.NumberInputs);
             Assert.Equal(endParameter, run.Scene.EndParameter);
+        }
+
+        /// <summary>
+        /// Castle Oztroja (151), event 13: the last Brass Statue (LandSandBoat <c>Brass_Statue.lua</c>, #1321) asks for three
+        /// words, sending each and waiting for the server's answer, whose first number (1, 2, 3) says it was right.
+        /// </summary>
+        [Fact]
+        public void CastleOztrojaStatue_SendsThreePasswords()
+        {
+            var rm = OpenGame();
+            if (rm == null) return;
+            var run = RunScene(rm, 151, 13, host =>
+            {
+                host.PasswordSent = () => host.WorkZone?.SetParameters(new[] { host.PasswordsSent, 0, 0, 0, 0, 0, 0, 0 });
+            });
+            Assert.Equal(new[] { 16, 16, 16 }, run.Host.PasswordInputs);
+            Assert.Equal(3, run.Host.PasswordsSent);
+            Assert.DoesNotContain((byte)0x71, run.Host.Skipped);
         }
 
         /// <summary>

@@ -42,6 +42,14 @@ namespace Gordian.App.Graphics
         /// </summary>
         public const float InputTextLeft = 2;
 
+        /// <summary>
+        /// The password window an event opens (opcode 0x71 sub 0x00): the chat line's strip with the DAT's "Password:" label, its
+        /// own 366 px wide. The text starts 80 px in, 1 px lower than the chat line's (retail on local LSB, 2026-12-18, UI 1:1:
+        /// "Buxu" is lit from screen x 98, y 1409, where the chat line's is from 20, 1408; #1321).
+        /// </summary>
+        public const string PasswordMenu = "passinpu";
+        private const float PasswordTextLeft = 80, PasswordTextDrop = 1;
+
         // The caret is a 1-px bar from the pale texel of the "gauge" strip (the chat filter scrollbar's thumb colour).
         private const string CaretTexture = "gauge";
         private const float CaretSourceX = 30, CaretSourceY = 12, CaretHeight = 13;
@@ -505,27 +513,29 @@ namespace Gordian.App.Graphics
             StockUiMenuController? menus = null)
         {
             float s = placement.Scale;
-            renderer.DrawMenu(inline, placement, includeButtons: false, frameWidth, opaqueBody: true);
+            bool password = inline.Name.Equals(PasswordMenu, StringComparison.OrdinalIgnoreCase);
+            float textLeft = password ? PasswordTextLeft : InputTextLeft;
+            renderer.DrawMenu(inline, placement, includeButtons: password, frameWidth, opaqueBody: true);
 
             var view = input.View;
             string text = view.Text;
-            var tab = StockUiChatInput.TabModeFor(text, input.Mode);
+            var tab = password ? null : StockUiChatInput.TabModeFor(text, input.Mode);
             if (tab is { } shown && library.TryGetGroup("fep", out var fep) && (int)shown < fep.Images.Count)
             {
                 renderer.DrawImage(fep.Images[(int)shown], placement.X + TabLeft * s, placement.Y + TabTop * s, s);
             }
-            if (font != null && menus?.ChatInputTarget(tab) is { } target)
+            if (!password && font != null && menus?.ChatInputTarget(tab) is { } target)
                 DrawTarget(renderer, font, menus.ItemLookup, target, placement.X + TabLeft * s, placement.Y + TabTop * s, s);
 
             int caret = Math.Clamp(view.Caret, 0, text.Length);
-            float available = frameWidth - InputTextLeft - TextRight;
+            float available = frameWidth - textLeft - TextRight;
             int start = VisibleStart(logFont, text, caret, available);
             int end = start;
             float width = 0;
             while (end < text.Length && width + logFont.GetAdvance(text[end]) <= available) width += logFont.GetAdvance(text[end++]);
 
-            float textX = placement.X + InputTextLeft * s;
-            float rowY = placement.Y + (inline.Frame.Height - StockUiLogFont.CellHeight) * 0.5f * s;
+            float textX = placement.X + textLeft * s;
+            float rowY = placement.Y + ((inline.Frame.Height - StockUiLogFont.CellHeight) * 0.5f + (password ? PasswordTextDrop : 0)) * s;
             UiColor plain = StockUiFontColors.FixedColor(ChatLogChannel.Say);
             float x = textX;
             for (int i = start; i < end;)
