@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Reflection;
 using System.Runtime;
 using System.Threading.Tasks;
 using Avalonia;
@@ -33,6 +34,13 @@ namespace Gordian.App
         /// <summary>Whether a Wayland compositor's socket was found at startup (Linux only).</summary>
         internal static bool WaylandCompositorAvailable { get; private set; }
 
+        /// <summary>
+        /// This build's version: the release's (<c>package-release.yml</c> passes it to the publish) or <c>0.0.0-dev</c>, then
+        /// <c>+</c> and the commit it was built from.
+        /// </summary>
+        internal static string Version { get; } =
+            typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
+
         private static bool _relaunchRequested;
 
         // Initialization code. Don't use any Avalonia, third-party APIs or any
@@ -49,7 +57,7 @@ namespace Gordian.App
             IReadOnlyList<StorageMigrationNote> storageNotes = RunStorageMigrations();
             AppSettingsLoad appSettings = LoadAppSettings();
             InitializeLogging(appSettings.Settings.Logging);
-            GordianLog.Info(LogCategories.App, $"GordianXI starting. GC: ServerGC={GCSettings.IsServerGC}, LatencyMode={GCSettings.LatencyMode}. Logs: {GordianLog.LogsDirectory}");
+            GordianLog.Info(LogCategories.App, $"GordianXI {Version} starting. GC: ServerGC={GCSettings.IsServerGC}, LatencyMode={GCSettings.LatencyMode}. Logs: {GordianLog.LogsDirectory}");
             LogStorage(storageNotes, appSettings.Notes);
             LobbySettingsStore.Initialize(appSettings.Settings.Lobby);
 

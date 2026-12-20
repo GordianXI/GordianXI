@@ -37,6 +37,15 @@ namespace Gordian.Core.Tests.Network
             return server;
         }
 
+        /// <summary>
+        /// .NET has no TLS 1.3 server on macOS: the Network.framework switch the app ships with
+        /// (<c>System.Net.Security.UseNetworkFramework</c>) covers client streams only, so the stand-in cannot finish a
+        /// handshake there. The client itself was checked on macOS against an OpenSSL TLS 1.3 server (#850,
+        /// docs/network/session-and-packets.md).
+        /// </summary>
+        private static void SkipWithoutATls13Server() =>
+            Assert.SkipWhen(OperatingSystem.IsMacOS(), "The stand-in server needs TLS 1.3, which .NET cannot serve on macOS.");
+
         [Theory]
         [InlineData(3, 0, LsbLobbyTransport.Auto, true)]
         [InlineData(4, 1, LsbLobbyTransport.Auto, true)]
@@ -69,6 +78,7 @@ namespace Gordian.Core.Tests.Network
         [Fact]
         public async Task TlsLobby_SelectsACharacterOverBothChannels()
         {
+            SkipWithoutATls13Server();
             using var certificate = SelfSigned();
             using var server = Server(certificate);
             var client = new LsbLoginClient();
@@ -82,6 +92,7 @@ namespace Gordian.Core.Tests.Network
         [Fact]
         public async Task TlsLobby_SelectsACharacter_WhenTheServerWritesFinishLate()
         {
+            SkipWithoutATls13Server();
             // #1254: the client answers a data prompt before the server's TLS write of it has finished, and the server
             // writes the same channel again from its other loop. The stand-in must not lose that write.
             using var certificate = SelfSigned();
@@ -95,6 +106,7 @@ namespace Gordian.Core.Tests.Network
         [Fact]
         public async Task TlsLobby_RefusesAServerWithAnotherKey()
         {
+            SkipWithoutATls13Server();
             using var certificate = SelfSigned();
             using var impostor = SelfSigned();
             using var server = Server(impostor);
