@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Gordian.Core.Diagnostics;
 
@@ -52,15 +53,16 @@ namespace Gordian.App.Services
         /// <summary>
         /// Runs every group at once, group <c>i</c> starting <c>i × offset</c> after the first, each group's launches
         /// one after another. A launch that throws is logged and the rest go on. Completes when every launch has.
-        /// <paramref name="delay"/> waits (tests replace <see cref="Task.Delay(TimeSpan)"/>).
+        /// <paramref name="delay"/> waits and <paramref name="scheduler"/> starts the groups; tests replace
+        /// <see cref="Task.Delay(TimeSpan)"/> and the thread pool with them.
         /// </summary>
         public static Task RunAsync<T>(IReadOnlyList<IReadOnlyList<T>> groups, TimeSpan offset, Func<T, Task> launch,
-            Func<TimeSpan, Task>? delay = null)
+            Func<TimeSpan, Task>? delay = null, TaskScheduler? scheduler = null)
         {
             ArgumentNullException.ThrowIfNull(groups);
             ArgumentNullException.ThrowIfNull(launch);
             delay ??= Task.Delay;
-            return Task.WhenAll(groups.Select((group, index) => Task.Run(async () =>
+            return Task.WhenAll(groups.Select((group, index) => Task.Factory.StartNew(async () =>
             {
                 if (index > 0) await delay(offset * index).ConfigureAwait(false);
                 foreach (var item in group)
@@ -74,7 +76,7 @@ namespace Gordian.App.Services
                         GordianLog.Error(LogCategories.Session, "A launch failed", ex);
                     }
                 }
-            })));
+            }, CancellationToken.None, TaskCreationOptions.DenyChildAttach, scheduler ?? TaskScheduler.Default).Unwrap()));
         }
     }
 }

@@ -1,6 +1,5 @@
 // tests/Gordian.App.Tests/Services/LaunchScheduleTests.cs
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -38,69 +37,87 @@ namespace Gordian.App.Tests.Services
         }
 
         [Fact]
-        public async Task RunAsync_StartsEachGroupAnOffsetAfterTheOneBefore_WithoutWaitingForIt()
+        public void RunAsync_StartsEachGroupAnOffsetAfterTheOneBefore_WithoutWaitingForIt()
         {
             var groups = LaunchSchedule.ByAccount([new Launch("a", "A"), new Launch("b", "B"), new Launch("c", "C")], l => l.Account);
-            var waits = new ConcurrentDictionary<TimeSpan, byte>();
-            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var started = new ConcurrentQueue<string>();
+            var waits = new Dictionary<TimeSpan, TaskCompletionSource>();
+            var logins = new Dictionary<string, TaskCompletionSource>(); // no login finishes until the test says so
 
-            var run = LaunchSchedule.RunAsync<Launch>(groups, TimeSpan.FromSeconds(2), async l =>
-            {
-                started.Enqueue(l.Name);
-                await release.Task; // no launch finishes until all three have started
-            }, wait =>
-            {
-                waits[wait] = 0;
-                return Task.CompletedTask;
-            });
+            var run = Run(groups, TimeSpan.FromSeconds(2), l => Pending(logins, l.Name), wait => Pending(waits, wait));
 
-            Assert.True(SpinWait.SpinUntil(() => started.Count == 3, TimeSpan.FromSeconds(10)), $"started: {string.Join(", ", started)}");
-            release.SetResult();
-            await run.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
             Assert.Equal([TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(4)], waits.Keys.Order());
+            Assert.Equal(["a"], logins.Keys);
+            waits[TimeSpan.FromSeconds(2)].SetResult();
+            Assert.Equal(["a", "b"], logins.Keys.Order());
+            waits[TimeSpan.FromSeconds(4)].SetResult();
+            Assert.Equal(["a", "b", "c"], logins.Keys.Order());
+
+            logins["a"].SetResult();
+            logins["b"].SetResult();
+            Assert.False(run.IsCompleted, "c is still logging in");
+            logins["c"].SetResult();
+            Assert.True(run.IsCompletedSuccessfully, $"the run is {run.Status}");
         }
 
         [Fact]
-        public async Task RunAsync_RunsOneAccountsProfilesOneAfterAnother()
+        public void RunAsync_RunsOneAccountsProfilesOneAfterAnother()
         {
             var groups = LaunchSchedule.ByAccount([new Launch("a1", "A"), new Launch("a2", "A"), new Launch("a3", "A")], l => l.Account);
-            int running = 0, most = 0;
-            var order = new ConcurrentQueue<string>();
+            var logins = new Dictionary<string, TaskCompletionSource>();
 
-            await LaunchSchedule.RunAsync<Launch>(groups, TimeSpan.FromSeconds(2), async l =>
-            {
-                int now = Interlocked.Increment(ref running);
-                InterlockedMax(ref most, now);
-                order.Enqueue(l.Name);
-                await Task.Delay(20, TestContext.Current.CancellationToken);
-                Interlocked.Decrement(ref running);
-            }, _ => Task.CompletedTask).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+            var run = Run(groups, TimeSpan.FromSeconds(2), l => Pending(logins, l.Name), _ => Task.CompletedTask);
 
-            Assert.Equal(1, most);
-            Assert.Equal(["a1", "a2", "a3"], order);
+            Assert.Equal(["a1"], logins.Keys);
+            logins["a1"].SetResult();
+            Assert.Equal(["a1", "a2"], logins.Keys.Order());
+            logins["a2"].SetResult();
+            Assert.Equal(["a1", "a2", "a3"], logins.Keys.Order());
+            Assert.False(run.IsCompleted, "a3 is still logging in");
+            logins["a3"].SetResult();
+            Assert.True(run.IsCompletedSuccessfully, $"the run is {run.Status}");
         }
 
         [Fact]
-        public async Task RunAsync_GoesOnAfterALaunchThrows()
+        public void RunAsync_GoesOnAfterALaunchThrows()
         {
             var groups = LaunchSchedule.ByAccount([new Launch("a1", "A"), new Launch("a2", "A"), new Launch("b", "B")], l => l.Account);
-            var done = new ConcurrentQueue<string>();
+            var done = new List<string>();
 
-            await LaunchSchedule.RunAsync<Launch>(groups, TimeSpan.Zero, l =>
+            var run = Run(groups, TimeSpan.Zero, l =>
             {
                 if (l.Name == "a1") throw new InvalidOperationException("login refused");
-                done.Enqueue(l.Name);
+                done.Add(l.Name);
                 return Task.CompletedTask;
-            }, _ => Task.CompletedTask).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+            }, _ => Task.CompletedTask);
 
+            Assert.True(run.IsCompletedSuccessfully, $"the run is {run.Status}");
             Assert.Equal(["a2", "b"], done.Order());
         }
 
-        private static void InterlockedMax(ref int target, int value)
+        /// <summary>
+        /// Runs the schedule on the test's own thread: every step is done when the call that caused it returns. On the
+        /// thread pool a start waited for a free thread, which the long render tests beside it can keep for over 10 s (#1449).
+        /// </summary>
+        private static Task Run(IReadOnlyList<IReadOnlyList<Launch>> groups, TimeSpan offset, Func<Launch, Task> launch, Func<TimeSpan, Task> delay)
         {
-            int seen;
-            while ((seen = Volatile.Read(ref target)) < value && Interlocked.CompareExchange(ref target, value, seen) != seen) { }
+            // A completed wait or login goes on inline only with no synchronization context.
+            SynchronizationContext.SetSynchronizationContext(null);
+            return LaunchSchedule.RunAsync(groups, offset, launch, delay, new InlineScheduler());
+        }
+
+        /// <summary>A task under <paramref name="key"/> that the test completes.</summary>
+        private static Task Pending<TKey>(Dictionary<TKey, TaskCompletionSource> pending, TKey key) where TKey : notnull
+        {
+            var source = new TaskCompletionSource();
+            pending.Add(key, source);
+            return source.Task;
+        }
+
+        private sealed class InlineScheduler : TaskScheduler
+        {
+            protected override void QueueTask(Task task) => TryExecuteTask(task);
+            protected override bool TryExecuteTaskInline(Task task, bool taskWasPreviouslyQueued) => TryExecuteTask(task);
+            protected override IEnumerable<Task> GetScheduledTasks() => [];
         }
     }
 }
