@@ -703,7 +703,7 @@ namespace Gordian.Engine.Ui
                 StockUiItemListKind.Usable => CommandMenuRows(),
                 StockUiItemListKind.Crystals => StockUiSynthesis.CrystalRows(OrderedRows(ContainerId.Inventory)),
                 StockUiItemListKind.SynthesisMaterials when menu.Parent is { IsSynthesisGrid: true } grid =>
-                    StockUiSynthesis.MaterialRows(OrderedRows(ContainerId.Inventory), grid.SynthesisCrystal, grid.SynthesisSlots),
+                    StockUiSynthesis.MaterialRows(OrderedRows(ContainerId.Inventory), grid.SynthesisCrystal, grid.SynthesisSlots, ItemLookup),
                 StockUiItemListKind.SynthesisHistory => StockUiSynthesis.HistoryRows(HistoryEntries(), ItemLookup),
                 StockUiItemListKind.AuctionSell => AuctionSellRows(),
                 StockUiItemListKind.Picker when menu.Picker is { } picker => picker.Rows(OrderedRows(ContainerId.Inventory)),

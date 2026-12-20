@@ -32,7 +32,7 @@ All formats described here were researched clean-room from public sources (LandS
 | Audio | [audio/atrac3.md](audio/atrac3.md) | ATRAC3 decoding spec (clean-room): FFXI's frame obfuscation and loop points, bitstream, tables, IMDCT, gain control, QMF, reference harness |
 | Design | [design/post-mvp.md](design/post-mvp.md) | Phases 6-10 |
 | Project | [release-targets.md](release-targets.md) | Alpha, Beta, 1.0: what each release takes, impact labels, triage |
-| Design | [design/distribution.md](design/distribution.md) | Docs site, client updater, addon registry, patch diffs (preliminary) |
+| Design | [design/distribution.md](design/distribution.md) | Making a release (workflow, trial builds, the macOS bundle); plans for the docs site, client updater, addon registry and patch diffs |
 | Perf | [PERFORMANCE_TELEMETRY.md](PERFORMANCE_TELEMETRY.md) | Runtime performance counters |
 
 ## Reference registries

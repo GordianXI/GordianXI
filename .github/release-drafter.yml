@@ -1,40 +1,52 @@
 ﻿name-template: 'v$RESOLVED_VERSION'
 tag-template: 'v$RESOLVED_VERSION'
+# A pull request is listed once, in the first category below that has one of its labels (exclusive).
 categories:
   - title: '🆕 Features & Enhancements'
+    exclusive: true
     labels:
       - 'feature'
       - 'enhancement'
   - title: '🐛 Bug Fixes'
+    exclusive: true
     labels:
       - 'bug'
       - 'fix'
   - title: '⚡ Performance & Protocol'
+    exclusive: true
     labels:
       - 'performance'
       - 'protocol'
       - 'network'
   - title: '📚 Documentation'
+    exclusive: true
     labels:
       - 'documentation'
   - title: '🧹 Maintenance & Dependencies'
+    exclusive: true
     labels:
       - 'chore'
       - 'dependencies'
 change-template: '- $TITLE (#$NUMBER) @$AUTHOR'
 no-changes-template: '- No changes'
+# package-release.yml adds the "Verify your download" section (checksums, attestations) when it attaches the files, and
+# builds a trial's notes from this template (packaging/release_notes.py).
 template: |
+  ## Which file
+  | Your computer | Download |
+  |---|---|
+  | Windows | [GordianXI-v$RESOLVED_VERSION-Windows.zip](https://github.com/GordianXI/GordianXI/releases/download/v$RESOLVED_VERSION/GordianXI-v$RESOLVED_VERSION-Windows.zip) |
+  | Linux (x64) | [GordianXI-v$RESOLVED_VERSION-Linux.tar.gz](https://github.com/GordianXI/GordianXI/releases/download/v$RESOLVED_VERSION/GordianXI-v$RESOLVED_VERSION-Linux.tar.gz) |
+  | Mac with Apple silicon (M1 or later), macOS 15+ | [GordianXI-v$RESOLVED_VERSION-macOS-AppleSilicon.zip](https://github.com/GordianXI/GordianXI/releases/download/v$RESOLVED_VERSION/GordianXI-v$RESOLVED_VERSION-macOS-AppleSilicon.zip) |
+  | Mac with an Intel processor, macOS 15+ (**untested**) | [GordianXI-v$RESOLVED_VERSION-macOS-Intel.zip](https://github.com/GordianXI/GordianXI/releases/download/v$RESOLVED_VERSION/GordianXI-v$RESOLVED_VERSION-macOS-Intel.zip) |
+
+  The "Source code" files that GitHub adds below are not the app.
+
+  **First start on a Mac:** the app is not notarized, so macOS blocks it. Open it once, then use **System Settings > Privacy & Security > Open Anyway** ([steps](https://github.com/GordianXI/GordianXI#-downloads)).
+
   ## What's Changed
 
   $CHANGES
-
-  ## Verify your download
-  Each archive has build provenance and a CycloneDX SBOM (`*.cdx.json`), signed by this repository's release workflow. With the [GitHub CLI](https://cli.github.com/):
-  ```
-  gh attestation verify <archive> -R GordianXI/GordianXI
-  gh attestation verify <archive> -R GordianXI/GordianXI --predicate-type https://cyclonedx.org/bom
-  ```
-  The `.sha256` files give plain checksums. These are not code signatures: Windows SmartScreen still warns until the binaries are code-signed (#279).
 
 version-resolver:
   major:

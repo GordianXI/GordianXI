@@ -339,7 +339,9 @@ namespace Gordian.App.Graphics
             if (!zoning) DrawEventMap(renderer, library, session, width, height);
             if (zoning)
             {
-                // Nothing but the black and the loading sprite below.
+                // Nothing but the black and the loading sprite below. A result box up as the zone began doesn't collapse after it
+                // (PR #1388 review).
+                _synthesisResultEffect.Reset();
             }
             else if (!cutscene)
             {
@@ -375,6 +377,7 @@ namespace Gordian.App.Graphics
                 DrawMogHouseLayout(renderer, library, menus, width, height);
                 DrawMenus(renderer, library, session, menus, width, height);
                 if ((_hiddenElements & StockUiElement.Menus) == 0) DrawEventWindows(renderer, library, session, menus, width, height);
+                else _synthesisResultEffect.Reset();
                 if (!cutscene && (_hiddenElements & StockUiElement.Menus) == 0) DrawActionHelpBar(renderer, library, session, width, height);
                 if (!cutscene) DrawMacros(renderer, library, session, width, height);
                 if (!cutscene && (_hiddenElements & StockUiElement.Menus) == 0)
@@ -396,7 +399,10 @@ namespace Gordian.App.Graphics
                 if (!cutscene && (_hiddenElements & StockUiElement.Compass) == 0 && !session.LocalPlayer.IsServerFrozen && !_mapDrawn
                     && !session.Chat.FullLogOpen)
                 {
+                    // Under the window effect panels drawn this frame, which cover it (PR #1388 review).
+                    int compassFrom = renderer.Mark();
                     DrawCompass(renderer, library, session, coverFrom, width, height);
+                    if (renderer.EffectPanelsFrom is { } panels) renderer.MoveUnder(compassFrom, panels);
                 }
             }
             // The windows drawn this frame that have a size but no place of their own get their resize handles (#621 round 2).
@@ -1281,26 +1287,38 @@ namespace Gordian.App.Graphics
         /// when it names an item, else the item the script opened (opcode 0x93), above the query or else on the log's top edge
         /// at its left (#1033; retail has the one item window: the Sparks exchange's list, and its "Are you sure" line 2 px above
         /// the log), and the event timer (opcode 0xB4, #1035). The synthesis result's item info (#1156) stands in the item
-        /// window's place on the log.
+        /// window's place on the log, opening and closing with the window effect as retail's (#1337).
         /// </summary>
         private void DrawEventWindows(StockUiRenderer renderer, UiResourceLibrary library, CharacterSession session, StockUiMenuController menus,
             uint width, uint height)
         {
             if (_font is not { } font) return;
             var query = _menuPlacements.LastOrDefault(p => p.Menu is { IsQuery: true });
-            var described = query.Menu is { ShownDescriptionPage: not null } ? query.Menu : menus.EventItemWindow ?? menus.SynthesisResultWindow;
+            var synthesisResult = menus.SynthesisResultWindow;
+            var described = query.Menu is { ShownDescriptionPage: not null } ? query.Menu : menus.EventItemWindow ?? synthesisResult;
             // Beside a query still opening, the item window comes with the query's contents (#698).
             bool queryOpening = query.Menu != null
                 && !_windowEffects.Opening(query.Menu, Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency).ShowsContents;
-            if (!queryOpening && described?.ShownDescriptionPage is { } page)
+            var page = queryOpening ? null : described?.ShownDescriptionPage;
+            // A result box hidden for a query's opening stays shown: it neither collapses nor opens again (PR #1388 review).
+            var shownResult = synthesisResult is { ShownDescriptionPage: not null } && ReferenceEquals(described, synthesisResult) ? synthesisResult : null;
+            var resultEffect = _synthesisResultEffect.Update(shownResult, Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency,
+                session.ActionService.UiSettings.IsOn(StockUiSettingKey.WindowEffect));
+            if (page != null)
             {
                 float s = query.Menu != null ? query.Scale : Layout.EffectiveScale;
                 float h = StockUiItemInfoWindow.HeightOf(library, page, StockUiItemInfoWindow.ScaleOf(renderer, s));
                 float x = query.Menu != null ? query.X : _window1Left.X;
                 float bottom = query.Menu != null ? query.Y : StockUiWindowPlacement.BottomOf(new StockUiScreen(width, height, _logTop), s);
                 var at = new StockUiPlacement(x, Math.Max(0, bottom - StockUiMenuWindow.QueryItemInfoGap * s - h), s, false);
-                StockUiItemInfoWindow.Draw(renderer, library, font, _logFont, described, at, fixedCorner: UiAnchor.BottomLeft);
+                if (shownResult != null && StockUiItemInfoWindow.FrameOf(library, page) is { } box)
+                    _synthesisResultBox = (box, at with { Scale = StockUiItemInfoWindow.ScaleOf(renderer, s) });
+                if (shownResult == null || resultEffect.ShowsContents)
+                    StockUiItemInfoWindow.Draw(renderer, library, font, _logFont, described!, at, fixedCorner: UiAnchor.BottomLeft);
             }
+            // The result's box opening, or collapsing where it was last drawn.
+            if ((shownResult == null || (page != null && !resultEffect.ShowsContents)) && _synthesisResultBox is { } last)
+                StockUiWindowEffectView.Draw(renderer, last.Box, last.At, resultEffect);
             if (session.Events.EventTimerFrames is int frames && library.TryGetMenu(StockUiEventTimer.MenuName, out var timer))
             {
                 var f = timer.Frame;
@@ -1308,6 +1326,10 @@ namespace Gordian.App.Graphics
                 StockUiEventTimerWindow.Draw(renderer, font, timer, at, frames);
             }
         }
+
+        /// <summary>The synthesis result's item info box's window effect (#1337), and its frame and place when last drawn.</summary>
+        private readonly StockUiTransientWindowEffect _synthesisResultEffect = new();
+        private (UiMenuDefinition Box, StockUiPlacement At)? _synthesisResultBox;
 
         /// <summary>The target window's (or, with no target, the party window's) left and top edge: the action info window sits on it.</summary>
         private (float X, float Top)? _actionInfoAnchor;

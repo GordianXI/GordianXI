@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Threading;
 using Gordian.Core.Diagnostics;
 using Gordian.Core.Resources;
+using Gordian.Core.Resources.Graphics;
 using Gordian.Core.Resources.Models;
 using Gordian.Core.World;
 using NeoVeldrid;
@@ -138,11 +139,12 @@ namespace Gordian.App.Graphics
 
         private long _lastEntityModelSweep;
         private readonly HashSet<EntityModel> _liveModels = new(ReferenceEqualityComparer.Instance);
+        private readonly HashSet<DecodedTexture> _usedTextures = new(ReferenceEqualityComparer.Instance);
 
         /// <summary>
         /// Drops entity models no entity has used for <see cref="ResourceManager.EntityModelIdleSeconds"/> (#572), at most every
         /// <see cref="EntityModelSweepInterval"/> whichever window calls it: first from the resource manager's cache, then the
-        /// GPU copies, disposing their buffers. A GPU copy counts as used when drawn or when its model is worn by one of the entities
+        /// GPU copies, disposing their buffers, then the textures no remaining GPU copy has (#1409). A GPU copy counts as used when drawn or when its model is worn by one of the entities
         /// <paramref name="liveEntities"/> lists (every logged-in character's world, so actors off screen or in a character not
         /// on screen keep theirs). Rider and chair copies are not in the resource manager's cache and go when not drawn.
         /// Call under <see cref="GpuLock"/>, from a render loop.
@@ -195,11 +197,33 @@ namespace Gordian.App.Graphics
                 }
             }
 
-            if (evicted > 0 || released > 0)
+            int freedTextures = FreeUnusedEntityTextures();
+
+            if (evicted > 0 || released > 0 || freedTextures > 0)
             {
                 GordianLog.Debug(LogCategories.Graphics,
-                    $"Entity model sweep: dropped {evicted} cached models, {released} GPU models and {freedPieces} GPU pieces; {resources?.CachedEntityModelCount ?? 0} cached, {EntityModels.Count} GPU models, {EntityMeshes.Count} GPU pieces.");
+                    $"Entity model sweep: dropped {evicted} cached models, {released} GPU models, {freedPieces} GPU pieces and {freedTextures} textures; {resources?.CachedEntityModelCount ?? 0} cached, {EntityModels.Count} GPU models, {EntityMeshes.Count} GPU pieces, {EntityTextures.UploadCount} textures.");
             }
+        }
+
+        /// <summary>
+        /// Drops the entity textures no GPU model has (#1409). Every drawn model is in <see cref="EntityModels"/>, so one
+        /// drawn again later uploads its textures again. Returns how many uploads were dropped.
+        /// </summary>
+        internal int FreeUnusedEntityTextures()
+        {
+            _usedTextures.Clear();
+            foreach (var model in EntityModels.Values)
+            {
+                if (model.Textures == null) continue;
+                foreach (var texture in model.Textures.Values)
+                {
+                    if (texture != null) _usedTextures.Add(texture);
+                }
+            }
+            int freed = EntityTextures.RetainOnly(_usedTextures);
+            _usedTextures.Clear();
+            return freed;
         }
 
         /// <summary>Frees the GPU copies of every entity model (a VFS reload rebuilt the models from the new files).</summary>

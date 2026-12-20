@@ -554,6 +554,68 @@ namespace Gordian.App.Tests.Graphics
                 DestroyWindow(hwnd);
             }
         }
+
+        /// <summary>
+        /// #1409: the entity sweep frees the textures of models that left, keeps one a remaining model shares, and a look
+        /// dropped and built again (new decoded instances of the same sources) does not add to the cache each time.
+        /// </summary>
+        [Fact]
+        public void EntitySweep_FreesTheTexturesOfModelsThatLeft()
+        {
+            if (!OperatingSystem.IsWindows()) return;
+            IntPtr hwnd = HiddenWindow();
+            var devices = new VeldridDeviceManager();
+            try
+            {
+                devices.Initialize(NeoVeldrid.SwapchainSource.CreateWin32(hwnd, IntPtr.Zero), 64, 64, GraphicsBackendPreference.Direct3D11, vsync: false);
+                using var shared = new GpuSharedResources(devices.Device!);
+                var cache = shared.EntityTextures;
+
+                // Someone stays, wearing gloves that those who come and go also wear.
+                var stays = AddDrawnModel(shared, "gloves");
+                var glovesSet = cache.GetOrCreateResourceSet(stays.Textures["gloves"]);
+                for (int i = 0; i < 5; i++)
+                {
+                    var passerBy = AddDrawnModel(shared, "gloves", "hat");
+                    Assert.Equal(3, cache.TextureCount);
+                    Assert.Equal(2, cache.UploadCount);
+                    Assert.Same(glovesSet, cache.GetOrCreateResourceSet(passerBy.Textures["gloves"]));
+
+                    shared.EntityModels.TryRemove(passerBy, out _);
+                    Assert.Equal(1, shared.FreeUnusedEntityTextures());
+                    Assert.Equal(1, cache.TextureCount);
+                    Assert.Equal(1, cache.UploadCount);
+                    Assert.Equal(1, cache.RetiredCount); // only the last hat: the one before is disposed
+                }
+                Assert.Same(glovesSet, cache.GetOrCreateResourceSet(stays.Textures["gloves"]));
+
+                // The sweep itself: the last model was dropped by the resource manager, so its textures go with it.
+                stays.IsReleased = true;
+                shared.SweepEntityModels(null, () => Array.Empty<Gordian.Core.World.WorldEntity>());
+                Assert.Empty(shared.EntityModels);
+                Assert.Equal(0, cache.TextureCount);
+                Assert.Equal(0, cache.UploadCount);
+            }
+            finally
+            {
+                devices.Dispose();
+                DestroyWindow(hwnd);
+            }
+        }
+
+        /// <summary>A model with newly decoded textures of these names, on the GPU and drawn once.</summary>
+        private static EntityModel AddDrawnModel(GpuSharedResources shared, params string[] textures)
+        {
+            var model = new EntityModel();
+            foreach (string name in textures)
+            {
+                var texture = new DecodedTexture(name, 2, 2, new byte[16]) { Source = name + "@0" };
+                model.Textures[name] = texture;
+                shared.EntityTextures.GetOrCreateResourceSet(texture);
+            }
+            shared.EntityModels[model] = new EntityRenderer.GpuEntityModel { Textures = model.Textures };
+            return model;
+        }
     }
 
     /// <summary>

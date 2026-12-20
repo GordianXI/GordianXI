@@ -17,6 +17,45 @@ namespace Gordian.App.Tests.Graphics
         private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         [Fact]
+        public void MoveRange_PutsTheLastDrawnUnderTheMark_InOrder()
+        {
+            // The compass (4, 5) drawn last goes under the window effect panels (2, 3) (PR #1388 review).
+            var batches = new System.Collections.Generic.List<int> { 0, 1, 2, 3, 4, 5 };
+            StockUiRenderer.MoveRange(batches, from: 4, to: 2);
+            Assert.Equal(new[] { 0, 1, 4, 5, 2, 3 }, batches);
+
+            StockUiRenderer.MoveRange(batches, from: 6, to: 2);
+            Assert.Equal(new[] { 0, 1, 4, 5, 2, 3 }, batches);
+        }
+
+        /// <summary>
+        /// A quad drawn after <see cref="StockUiRenderer.MoveUnder"/> with the same texture, blend and clip as the batch now
+        /// last still draws: joined to that batch it would draw the moved quad's vertices again instead (PR #1388 review).
+        /// </summary>
+        [Fact]
+        public void MoveUnder_TheNextQuadStillDraws()
+        {
+            using var ui = StockUiOffscreen.TryCreate(256, 128);
+            if (ui == null) return;
+            var shot = ui.Render(r =>
+            {
+                int panels = r.Mark();
+                r.FillRect(10, 10, 40, 40, new UiColor(0x80, 0, 0, 0x80));
+                int compass = r.Mark();
+                r.FillRect(30, 10, 40, 40, new UiColor(0, 0, 0x80, 0x80));
+                r.MoveUnder(compass, panels);
+                r.FillRect(100, 10, 40, 40, new UiColor(0x80, 0x80, 0x80, 0x80));
+            });
+
+            var overlap = ui.Pixel(shot, 40, 30);
+            Assert.True(overlap.R > 200 && overlap.B < 60, $"the panel covers the moved quad: {overlap}");
+            var moved = ui.Pixel(shot, 60, 30);
+            Assert.True(moved.B > 200 && moved.R < 60, $"the moved quad shows beside the panel: {moved}");
+            var next = ui.Pixel(shot, 120, 30);
+            Assert.True(next.R > 200 && next.G > 200 && next.B > 200, $"the quad drawn after the move: {next}");
+        }
+
+        [Fact]
         public void NormalizeAlpha_DoublesHalfScaleTexturesOnly()
         {
             var half = new byte[] { 10, 20, 30, 0x88, 1, 2, 3, 0x40 };
