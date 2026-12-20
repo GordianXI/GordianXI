@@ -23,6 +23,60 @@ What each live run showed, and the spec version or change that fixed it:
 
 The map session logs its first 20 datagrams each way (headers and sub-packets), and again from each zone-line request, under the `WIRE` category in `logs/network/`, written when the network packet log is on (Logs tab settings, or `GORDIAN_LOG_NETWORK_DISK=1`; see [logging](../app/logging.md)). So do the login's hex dumps (the `0x26` packet, key requests, AuthCode inputs).
 
+## Idle lobby, reconnect and the licence-page timeout (#1401)
+
+Evidence: three maintainer captures of the retail client, read for timing, sizes, TCP flags and byte equality only; nothing was decrypted. **A** = `ffxi_pol_login_and_lobby_reconnects` (2026-12-19, every PlayOnline and lobby port, no map traffic), **B** = `ffxi_lobby_long_session` and **C** = `ffxi_lobby_license_timeout` (2026-12-18, lobby port only). The captures hold account secrets and stay private. Not implemented yet.
+
+**Calibrated values**
+
+| Value | Measured | Meaning |
+|---|---|---|
+| Lobby idle close | 300.002 s (A), 300.006 s (B) | From the server's last reply (`0x23`) to its FIN. It counts from the last lobby traffic, not from the connect. |
+| Core `PING` | 113.0 s and 116.7 s after the login's last Core line (A) | The next one came 145.7 s after the client's `PONG`, so the interval is not exact. |
+| Core ping timeout | 120.02 s (A) | From an unanswered `PING` (19 bytes) to a last 58-byte line and the server's FIN. |
+
+**Lobby left idle, then a character is picked.** The server closes at 300 s; the client closes its side and stays on the title menu with no connection and no traffic. On the player's action (14 s later in A, 365 s in B) it opens a new connection and runs the whole lobby login, then the request:
+
+| A, from the new connect | Packet |
+|---|---|
+| +0.24 s | `0x26`, answered by `0x05` |
+| +0.54 s | `0x1F`, answered by `0x20` |
+| +0.77 s | `0x24`, answered by `0x23` |
+| +1.00 s | `0x07`, answered by `0x0B` at +1.18 s with the server's FIN |
+| +1.62 s | the usual `:51220` key request after the lobby closes (the spec's third key) |
+
+- **The lobby key and AuthCode are reused.** All 152 bytes of `0x26` are identical on both connections, in A and in B, and A shows no `:51220` request between the idle close and the new `0x26` (the first login made one just before its `0x26`). No PlayOnline login, account login or one-time code is involved.
+- **The modifier starts over.** The new `0x05` carries a new seed, and the `0x1F` and `0x24` hashes differ from the first connection's.
+- **The AuthCode did not expire** in the 11 minutes B covers (first `0x26` at 1.1 s, accepted again at 666.7 s).
+- The Core session was up throughout in A: both `PING`s were answered, about 2 s later.
+
+**Licence page left too long (POL-0512).** What expires is the PlayOnline Core session, not a lobby value:
+
+| A | Event |
+|---|---|
+| 32.3 s | FFXI version check; the licence page follows |
+| 124.7 s | Core server sends `PING`. **The client never answers** |
+| 244.7 s | Core server sends its last line and closes. The client does not react |
+| 435.5 s | Accept: the client connects to the lobby and sends nothing |
+| 435.9 s | It asks `:51220` for the lobby key. The `0x81` greeting comes back with `0xE8` at `+0x01` (zero in every accepted exchange checked) and the server closes at once |
+| 440.0 s | The client closes the lobby connection, still without a `0x26`; at 442.9 s it resets the dead Core connection |
+| 468.7 s | The player logs in again from the start: version check, new Core session, account login. Accept about 8 s after the second FFXI version check works |
+
+- So the licence page lasts until the first unanswered `PING` plus 120 s: 212 s after the FFXI version check in A. *Inference:* the client does not service the Core connection while the licence page is up; on the title menu of the second login it answered both `PING`s.
+- *Inference:* C is the same failure (a lobby connection with no `0x26`). It closed after 24.7 s rather than 4.5 s, and C has no PlayOnline traffic to say why.
+- **Beyond the spec** ([retail-login-spec.md](retail-login-spec.md) section 4.3.2 calls `+0x01..+0x13` reserved zeros): greeting byte `+0x01` acts as a status, as it does in the `0x83` reply. `0xE8` was seen once, for a session whose Core connection had gone.
+
+**What this means for GordianXI**
+
+- `PolCoreSession` answers `PING`s from its own task, and the lobby key is fetched before the licence page shows, so the licence timeout does not apply. The 300 s lobby close does, licence page included, since our lobby connection is already open behind it.
+- `RetailAccountSession.OpenLobbyAsync` fetches a fresh key each time. A reconnect should keep the handoff's key and resend the same `0x26`, then seed the modifier from the new `0x05`. A fresh key is right after a Log Out (spec section 4.6.5); for a reconnect it is untested.
+- `TcpClient.Connected` stays true after the server's FIN, so `LobbySession` has to test the socket before each request. Reconnect when the close is found **before** sending; do not blindly resend a creation, deletion or rename whose reply was lost.
+- `PolPresencePackets.TryReadChallenge` ignores greeting byte `+0x01`. A non-zero value should fail with that status and a "log in to PlayOnline again" message; today the next read fails as a closed connection.
+
+**LandSandBoat** (read from `src/login` at `d6d45051f5`, not tested): the view and data servers have no idle timeout, only TCP keepalive (first probe at 60 s, 5 probes 60 s apart). The session hash lives while either channel is open; when the second one closes it is erased at once (`handle_error`). The 15-minute cleanup only covers logins that never opened a channel. A packet with an unknown hash gets no reply, only a server warning. So a reconnect can reuse the hash if just one channel dropped; if both did, it must log in to the auth server again, which needs a new one-time code on an account with an authenticator unless a trust token is used (`trust_token`, 30 days; GordianXI sends it empty).
+
+**Still open:** whether reconnecting has a hard limit (nothing past 11 minutes is captured; leave the title menu 30 minutes or more, then pick a character), and whether the lobby accepts a reused AuthCode after the Core session has died.
+
 ## Pieces (`src/Gordian.Core/Network/Retail`)
 
 | Stage (spec section 2) | Class | Status |
