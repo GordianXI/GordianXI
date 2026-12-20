@@ -80,6 +80,8 @@ namespace Gordian.Engine.Ui
         private string _swallowText = string.Empty;
         private Action<int>? _numberEntered;
         private int _numberMaxDigits;
+        private Action<string>? _passwordEntered;
+        private int _passwordMaxLength;
 
         /// <summary>True while the input line is open (it owns the keyboard).</summary>
         public bool IsOpen { get; private set; }
@@ -91,6 +93,18 @@ namespace Gordian.Engine.Ui
         {
             get { lock (_sync) return _numberEntered != null; }
         }
+
+        /// <summary>
+        /// True while the line takes an event's password (<see cref="OpenPassword"/>): it is drawn as retail's password window
+        /// (<c>passinpu</c>) and not as the chat line.
+        /// </summary>
+        public bool IsPasswordEntry
+        {
+            get { lock (_sync) return _passwordEntered != null; }
+        }
+
+        /// <summary>An event's number or password is typed: no chat history, auto-translate or chat mode. Call under the lock.</summary>
+        private bool IsEventEntry => _numberEntered != null || _passwordEntered != null;
 
 
         public ChatInputMode Mode { get; private set; } = ChatInputMode.Say;
@@ -216,13 +230,37 @@ namespace Gordian.Engine.Ui
             Open();
         }
 
+        /// <summary>
+        /// Opens the line for an event's password (opcode 0x71 sub 0x00, XiEvents OpCodes/0x0071: Castle Oztroja's last Brass
+        /// Statue), at most <paramref name="maxLength"/> characters, spaces and digits included. Enter answers with what was typed
+        /// (an empty line too), and so does Escape or anything else that closes the line: retail sends the typed text either
+        /// way (retail on local LSB, 2026-12-18, #1321). The text is not sent as chat and is kept out of the history. A chat
+        /// line being typed is dropped.
+        /// </summary>
+        public void OpenPassword(int maxLength, Action<string> completed)
+        {
+            ArgumentNullException.ThrowIfNull(completed);
+            Close();
+            lock (_sync)
+            {
+                _passwordEntered = completed;
+                _passwordMaxLength = Math.Clamp(maxLength, 1, MaxLength);
+            }
+            Open();
+        }
+
         public void Close()
         {
             Action<int>? numberEntered;
+            Action<string>? passwordEntered;
+            string password;
             lock (_sync)
             {
                 numberEntered = _numberEntered;
                 _numberEntered = null;
+                passwordEntered = _passwordEntered;
+                _passwordEntered = null;
+                password = _line.Text;
                 if (!IsOpen) return;
                 IsOpen = false;
                 _line.Clear();
@@ -230,6 +268,7 @@ namespace Gordian.Engine.Ui
             }
             OpenChanged?.Invoke(false);
             numberEntered?.Invoke(-1);
+            passwordEntered?.Invoke(password);
         }
 
 
@@ -291,6 +330,7 @@ namespace Gordian.Engine.Ui
             foreach (char c in text)
             {
                 if (_numberEntered != null && (c < '0' || c > '9' || _line.Text.Length >= _numberMaxDigits)) continue;
+                if (_passwordEntered != null && _line.Text.Length >= _passwordMaxLength) continue;
                 _line.Insert(c);
             }
         }
@@ -316,7 +356,7 @@ namespace Gordian.Engine.Ui
                 submittedMode = Mode;
                 bool ctrl = (modifiers & InputModifiers.Control) != 0;
 
-                if (_numberEntered == null && !ctrl && _line.HandleCompletionKey(key, modifiers)) return true;
+                if (!IsEventEntry && !ctrl && _line.HandleCompletionKey(key, modifiers)) return true;
                 switch (key)
                 {
                     case GordianKey.Enter or GordianKey.NumPadEnter when _numberEntered != null:
@@ -324,6 +364,9 @@ namespace Gordian.Engine.Ui
                         _numberEntered = null;
                         number = int.TryParse(_line.Text, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int typed) ? typed : 0;
                         close = true;
+                        break;
+                    case GordianKey.Enter or GordianKey.NumPadEnter when _passwordEntered != null:
+                        close = true; // Close answers with the text
                         break;
                     case GordianKey.Enter or GordianKey.NumPadEnter:
                         string full = _line.Text;
@@ -347,10 +390,10 @@ namespace Gordian.Engine.Ui
                     case GordianKey.Backspace or GordianKey.Delete or GordianKey.Left or GordianKey.Right or GordianKey.Home or GordianKey.End:
                         _line.HandleEditKey(key);
                         break;
-                    case GordianKey.Up when _numberEntered == null:
+                    case GordianKey.Up when !IsEventEntry:
                         RecallHistory(-1);
                         break;
-                    case GordianKey.Down when _numberEntered == null:
+                    case GordianKey.Down when !IsEventEntry:
                         RecallHistory(1);
                         break;
                     case GordianKey.PageUp:

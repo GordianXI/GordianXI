@@ -25,6 +25,7 @@ namespace Gordian.Engine.Ui
         private readonly StockUiPhraseLine _line = new();
         private Action<ChatText, int>? _commit;
         private bool _rich;
+        private Func<char, bool>? _accepts;
 
         /// <summary>True while the field is being edited.</summary>
         public bool IsOpen { get; private set; }
@@ -97,14 +98,15 @@ namespace Gordian.Engine.Ui
         /// <summary>
         /// Starts editing <paramref name="text"/> with the caret at its end. <paramref name="commit"/> gets the kept text and
         /// a step: <paramref name="enterStep"/> for Enter (0 for Escape), -1 / +1 for Up / Down. <paramref name="passGameKeys"/>
-        /// leaves the arrow keys and "/" to the game (<see cref="PassesGameKeys"/>).
+        /// leaves the arrow keys and "/" to the game (<see cref="PassesGameKeys"/>). <paramref name="accepts"/> drops the typed
+        /// characters it refuses (a linkshell's name takes letters only, #1164).
         /// </summary>
         public void Open(string text, int maxLength, Action<string, int> commit, bool escapeKeepsText = true, bool verticalMoves = true,
-            bool passGameKeys = false, int enterStep = 0)
+            bool passGameKeys = false, int enterStep = 0, Func<char, bool>? accepts = null)
         {
             ArgumentNullException.ThrowIfNull(commit);
             OpenCore(new ChatText(string.Empty), text ?? string.Empty, maxLength, 0, AutoTranslateCatalog.Empty, false,
-                (line, step) => commit(line.Text, step), escapeKeepsText, verticalMoves, passGameKeys, enterStep);
+                (line, step) => commit(line.Text, step), escapeKeepsText, verticalMoves, passGameKeys, enterStep, accepts);
         }
 
         /// <summary>
@@ -122,7 +124,8 @@ namespace Gordian.Engine.Ui
         }
 
         private void OpenCore(ChatText line, string? plain, int maxLength, int phraseLength, AutoTranslateCatalog catalog, bool rich,
-            Action<ChatText, int> commit, bool escapeKeepsText, bool verticalMoves, bool passGameKeys, int enterStep)
+            Action<ChatText, int> commit, bool escapeKeepsText, bool verticalMoves, bool passGameKeys, int enterStep,
+            Func<char, bool>? accepts = null)
         {
             lock (_sync)
             {
@@ -132,6 +135,7 @@ namespace Gordian.Engine.Ui
                 PassesGameKeys = passGameKeys;
                 MaxLength = Math.Max(1, maxLength);
                 _rich = rich;
+                _accepts = accepts;
                 _line.MaxLength = MaxLength;
                 _line.PhraseLength = phraseLength;
                 _line.Catalog = catalog;
@@ -203,6 +207,7 @@ namespace Gordian.Engine.Ui
             lock (_sync)
             {
                 if (!IsOpen) return;
+                if (_accepts is { } accepts) text = string.Concat(System.Linq.Enumerable.Where(text, accepts));
                 _line.InsertText(text);
             }
         }

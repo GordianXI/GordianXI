@@ -71,6 +71,14 @@ namespace Gordian.Engine.Tests.Ui
                 return Task.FromResult<string?>(null);
             }
 
+            public List<(StockUiLinkshellItem Item, string Name, byte Red, byte Green, byte Blue)> Named { get; } = new();
+
+            public Task<string?> NameLinkshellAsync(StockUiLinkshellItem item, string name, byte red, byte green, byte blue)
+            {
+                lock (Named) Named.Add((item, name, red, green, blue));
+                return Task.FromResult<string?>(null);
+            }
+
             public Task<string?> RunAsync(StockUiSocialCommand command, StockUiPerson person = default, int argument = 0)
             {
                 lock (Runs) Runs.Add((command, person, argument));

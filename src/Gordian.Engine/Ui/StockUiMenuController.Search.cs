@@ -19,6 +19,15 @@ namespace Gordian.Engine.Ui
         /// <summary>The linkshell item an item's options or a member list is for (drawn in <c>link6</c> above them).</summary>
         public StockUiLinkshellItem? LinkshellItem { get; internal set; }
 
+        /// <summary>What the linkshell naming window (<c>link11</c>, #1164) is set to; null for other menus.</summary>
+        public StockUiLinkshellNaming? Naming { get; internal set; }
+
+        /// <summary>The naming window opened over this Linkshell window, which takes <c>link6</c>'s place while it is open.</summary>
+        internal StockUiOpenMenu? NamingWindow { get; set; }
+
+        /// <summary>Whether <c>link6</c> shows above this linkshell list: not while the naming window stands in its place (retail, #1164).</summary>
+        public bool ShowsLinkshellHeader => NamingWindow is null or { Cancelled: true };
+
         /// <summary>The text field drawn in this window (Search by Name's name, a level, the search comment); null for none.</summary>
         public StockUiTextField? SocialField { get; internal set; }
 
@@ -31,9 +40,10 @@ namespace Gordian.Engine.Ui
         /// <summary>
         /// Whether this window leaves its pointer out while a window opened over it has the cursor: the main menu under the
         /// Linkshell window and the Search menu under its lists and results keep their selected row orange but show no
-        /// pointer (retail client on local LSB, 2026-12-14, #1260).
+        /// pointer (retail client on local LSB, 2026-12-14, #1260). The Linkshell window under an item's options, the naming
+        /// window or a Link List shows neither its pointer nor its row's bar (2026-12-18, #1164).
         /// </summary>
-        public bool HidesPointerUnderChild => PageRing.Count > 0 || Name.Equals(StockUiSearch.SearchMenu, StringComparison.OrdinalIgnoreCase);
+        public bool HidesPointerUnderChild => PageRing.Count > 0 || PeoplePurpose == StockUiPeoplePurpose.LinkshellItems || Name.Equals(StockUiSearch.SearchMenu, StringComparison.OrdinalIgnoreCase);
 
         /// <summary>Search by Level's range (<c>scchar</c>), drawn in its two fields.</summary>
         public byte LevelMin { get; internal set; }
@@ -138,6 +148,26 @@ namespace Gordian.Engine.Ui
                     CloseAll();
                     _ = RunLinkshellAsync(item, action, value);
                     break;
+                case StockUiSearchAction.ItemName when from.LinkshellItem is { } item:
+                    OpenNaming(from, item);
+                    break;
+                case StockUiSearchAction.NamingField when from.Naming is { } naming:
+                    naming.EndAdjusting(keep: true);
+                    BeginLinkshellName(from, naming);
+                    break;
+                case StockUiSearchAction.NamingColor when from.Naming is { } naming:
+                    naming.Adjust(value);
+                    Changed?.Invoke();
+                    break;
+                case StockUiSearchAction.NamingOk when from.Naming is { } naming:
+                    naming.EndAdjusting(keep: true);
+                    if (naming.Name.Length == 0) break; // retail's OK does nothing without a name (#1164)
+                    CloseMenu(from);
+                    _ = NameLinkshellAsync(naming);
+                    break;
+                case StockUiSearchAction.NamingCancel:
+                    CloseMenu(from);
+                    break;
                 case StockUiSearchAction.ItemDrop when from.LinkshellItem is { } item:
                     _ = DropLinkshellItemAsync(item);
                     break;
@@ -215,6 +245,13 @@ namespace Gordian.Engine.Ui
                         texts[button] = new StockUiSideText(level.ToString(CultureInfo.InvariantCulture), field.X + LevelTextInset);
                 }
                 menu.SideTexts = texts;
+            }
+            else if (menu.Naming is { } naming)
+            {
+                var fractions = new Dictionary<int, float>();
+                for (int channel = 0; channel < 3; channel++)
+                    fractions[StockUiSearch.NamingRedButton + channel] = naming.Level(channel) / (float)StockUiLinkshellNaming.MaxLevel;
+                menu.SliderFractions = fractions;
             }
             else if (name == StockUiSearch.OnlineStatusMenu) menu.SetMarks(new HashSet<int> { _onlineStatus });
             else if (name == StockUiSearch.SackMenu && menu.Parent?.SelectedPerson is { } member && !StockUiSearch.SackCanKick(member.LinkshellRank))
@@ -514,6 +551,84 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
+        /// The character's items changed under the open Linkshell window: its rows again, the cursor where it was (a New
+        /// Linkshell just named becomes its Linkshell in place, #1164). Call under the lock.
+        /// </summary>
+        private void RefreshLinkshellItems(StockUiOpenMenu list)
+        {
+            if (Social is not { } social) return;
+            var items = social.LinkshellItems();
+            list.LinkshellItems = items;
+            list.People = items.Select(i => new StockUiPerson(i.Name)).ToList();
+            list.Rows = items.Select((item, i) => new StockUiListRow(i + 1, item.Name, false)).ToList();
+            list.EmptyText = items.Count == 0 ? StockUiSearch.NoLinkshellItemsText : null;
+            list.HelpLineId = items.Count == 0 ? -1 : StockUiSearch.LinkshellItemsHelp;
+            list.FirstRow = Math.Clamp(list.FirstRow, 0, Math.Max(0, items.Count - list.VisibleRows));
+            list.ScrollFrom = list.FirstRow;
+            list.SelectedButtonId = Math.Clamp(list.SelectedButtonId, 1, Math.Max(1, Math.Min(items.Count, list.VisibleRows)));
+        }
+
+        /// <summary>
+        /// Name Link (#1164): the naming window (<c>link11</c>) opens over the Linkshell window in <c>link6</c>'s place and the
+        /// options close, so the main menu shows again (retail on local LSB, 2026-12-18). The cursor starts on the name field,
+        /// which Confirm types in.
+        /// </summary>
+        private void OpenNaming(StockUiOpenMenu options, StockUiLinkshellItem item)
+        {
+            if (options.Parent is not { } list) return;
+            CloseMenu(options);
+            lock (_sync)
+            {
+                if (Array.IndexOf(_open, list) < 0 || Push(StockUiSearch.NamingMenu, list, Array.Empty<string>(), null, null) is not { } window) return;
+                window.Naming = new StockUiLinkshellNaming(item);
+                window.SelectedButtonId = StockUiSearch.NamingFieldButton;
+                list.NamingWindow = window;
+                Refresh(window);
+            }
+            Changed?.Invoke();
+        }
+
+        /// <summary>The linkshell's name: letters only, at most 19; Enter and Escape both keep what was typed (retail, #1164).</summary>
+        private void BeginLinkshellName(StockUiOpenMenu window, StockUiLinkshellNaming naming)
+        {
+            if (MacroField.IsOpen) MacroField.Commit();
+            lock (_sync) window.SocialField = MacroField;
+            MacroField.Open(naming.Name, StockUiSearch.MaxLinkshellNameLength, (typed, _) =>
+            {
+                naming.Name = typed;
+                Changed?.Invoke();
+            }, verticalMoves: false, accepts: char.IsAsciiLetter);
+            Changed?.Invoke();
+        }
+
+        /// <summary>Cancel while a colour slider is being set puts its level back and keeps the naming window; false otherwise.</summary>
+        private bool TryEndNamingColor()
+        {
+            lock (_sync)
+            {
+                if (Top is not { Naming: { Adjusting: not null } naming } window) return false;
+                naming.EndAdjusting(keep: false);
+                Refresh(window);
+            }
+            Changed?.Invoke();
+            return true;
+        }
+
+        private async Task NameLinkshellAsync(StockUiLinkshellNaming naming)
+        {
+            if (Social is not { } social) return;
+            try
+            {
+                string? notice = await social.NameLinkshellAsync(naming.Item, naming.Name, naming.Level(0), naming.Level(1), naming.Level(2)).ConfigureAwait(false);
+                if (notice is { Length: > 0 }) NoticePosted?.Invoke(notice);
+            }
+            catch (Exception ex)
+            {
+                NoticePosted?.Invoke($"Linkshell: {ex.Message}");
+            }
+        }
+
+        /// <summary>
         /// Confirm on a Linkshell row: an unworn item's options (<c>link13</c>: Set as No. 1 / No. 2, Drop; image-31), a worn
         /// one's by kind (<c>link2</c> / <c>link3</c>: Link List, Unequip, Create Pearl; <c>link4</c>: Link List, Unequip;
         /// image-32). Call under the lock.
@@ -566,11 +681,13 @@ namespace Gordian.Engine.Ui
             }
         }
 
-        /// <summary>Drop on an unworn linkshell item: asks, then throws it away (C2S 0x028, as the Items window's Drop). <b>Provisional</b> wording.</summary>
+        /// <summary>
+        /// Drop on an unworn linkshell item: asks "Dispose of this item?" with the cursor on No (retail on local LSB, 2026-12-18,
+        /// #1164), then throws it away (C2S 0x028, as the Items window's Drop).
+        /// </summary>
         private async Task DropLinkshellItemAsync(StockUiLinkshellItem item)
         {
-            string what = item.Name.Length > 0 ? item.Name : item.Kind.ToString();
-            if (!await PromptYesNoAsync($"Drop {what}?", defaultYes: false).ConfigureAwait(false)) return;
+            if (!await PromptYesNoAsync("Dispose of this item?", defaultYes: false).ConfigureAwait(false)) return;
             CloseAll();
             try
             {

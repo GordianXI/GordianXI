@@ -20,7 +20,7 @@ namespace Gordian.Engine.Ui
     /// kind 1 (party languages; XiPackets <c>world/client/0x00DB</c>), C2S 0x077 GROUP_CHANGE2 kind 0 with change kinds 4
     /// SetQuartermaster, 5 SetLottery, 6 SetLevelSync and 7 DisableLevelSync (LandSandBoat
     /// <c>packets/c2s/0x077_group_change2.h</c> and <c>CParty::AssignPartyRole</c>) and C2S 0x11C PARTY_REQUEST (XiPackets
-    /// <c>world/client/0x011C</c>; LandSandBoat's handler only logs it). The Linkshell window: C2S 0x0C4 (wear / unwear),
+    /// <c>world/client/0x011C</c>; LandSandBoat's handler only logs it). The Linkshell window: C2S 0x0C4 (wear / unwear, and name a New Linkshell),
     /// 0x0C3 (make a linkpearl), 0x077 with the worn slot as its kind and change kinds 2 PearlToSack / 3 SackToPearl, and
     /// 0x071 with the slot as its kind to remove a member (LandSandBoat <c>0x077_group_change2.h</c>,
     /// <c>0x071_group_strike.cpp</c>). https://github.com/atom0s/XiPackets, https://github.com/LandSandBoat/server.
@@ -193,7 +193,9 @@ namespace Gordian.Engine.Ui
         };
 
         /// <summary>
-        /// The linkshells, pearlsacks and linkpearls held. The extra data is LandSandBoat's <c>Exdata::Linkshell</c>
+        /// The new linkshells, linkshells, pearlsacks and linkpearls held, in item id order as retail lists them (local LSB,
+        /// 2026-12-18, #1164: New Linkshell, two unworn Linkshells, then a worn and an unworn Pearlsack; within one kind the two
+        /// Pearlsacks swapped places between two openings, so worn ones stay first there). The extra data is LandSandBoat's <c>Exdata::Linkshell</c>
         /// (<c>src/map/items/exdata/linkshell.h</c>, https://github.com/LandSandBoat/server): the group id (u32) at 0, the key
         /// (u16) at 4, the colour (u16: 4 bits each of R, G, B, A from the low end) at 6, the flag at 8, and the 6-bit packed
         /// name (15 bytes) at 9.
@@ -216,7 +218,7 @@ namespace Gordian.Engine.Ui
                     if (Describe(item, slot) is { } shell) items.Add(shell);
                 }
             }
-            return items.OrderBy(i => i.WornSlot == 0 ? 3 : i.WornSlot).ToList();
+            return items.OrderBy(i => i.Kind).ThenBy(i => i.WornSlot == 0 ? 3 : i.WornSlot).ToList();
         }
 
         /// <summary>
@@ -242,7 +244,7 @@ namespace Gordian.Engine.Ui
         /// <summary>A held item as a linkshell item (worn in <paramref name="wornSlot"/>, 0 when not), or null for any other item.</summary>
         private static StockUiLinkshellItem? Describe(InventoryItem item, int wornSlot)
         {
-            if (item.ItemId is < (ushort)StockUiLinkshellKind.Linkshell or > (ushort)StockUiLinkshellKind.Linkpearl || item.Slot == 0) return null;
+            if (item.ItemId is < (ushort)StockUiLinkshellKind.NewLinkshell or > (ushort)StockUiLinkshellKind.Linkpearl || item.Slot == 0) return null;
             byte[]? ext = item.ExtData;
             uint groupId = ext is { Length: >= 4 } ? System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(ext) : 0;
             string name = ext is { Length: >= 24 } ? LinkshellNameCodec.Decode(ext.AsSpan(9, 15)) : string.Empty;
@@ -274,6 +276,15 @@ namespace Gordian.Engine.Ui
                 default:
                     return null;
             }
+        }
+
+        public async Task<string?> NameLinkshellAsync(StockUiLinkshellItem item, string name, byte red, byte green, byte blue)
+        {
+            if (_actions.SocialModule is not { } module) return "Linkshell is unavailable in this session.";
+            // Retail names slot 1 here whatever is worn (capture on local LSB, 2026-12-18). The server answers with the item's
+            // new record, or S2C 0x009 message 112 when the name is taken.
+            await module.CreateLinkshellAsync(name, red, green, blue, 1, item.Index, (ContainerId)item.Container).ConfigureAwait(false);
+            return null;
         }
 
         public async Task<string?> RunAsync(StockUiSocialCommand command, StockUiPerson person = default, int argument = 0)

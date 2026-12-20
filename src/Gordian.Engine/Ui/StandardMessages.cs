@@ -31,6 +31,7 @@ namespace Gordian.Engine.Ui
             [108] = "Equip a linkshell, pearlsack, or linkpearl before using that command.",
             [109] = "You have been kicked out of the linkshell group.",
             [110] = "That linkshell group no longer exists.",
+            [112] = "The linkshell name you entered is already in use or otherwise unavailable. Please choose another name.",
             [117] = "Event skipped.",
             [125] = "Your tell was not received. The recipient is either offline or changing areas.",
             [142] = "You cannot use that command at the moment. Please try again later.",

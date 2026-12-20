@@ -60,6 +60,22 @@ namespace Gordian.Engine.Tests.Events
         public bool NumberInputPending => false;
         public int NumberInputResult => NumberAnswer;
 
+        /// <summary>The password window (opcode 0x71 subs 0x00-0x02): the lengths it opened with, the texts sent, and its two waits.</summary>
+        public List<int> PasswordInputs { get; } = new();
+        public int PasswordsSent { get; private set; }
+        public Action? PasswordSent { get; set; }
+
+        /// <summary>The scene's work zone, where a test puts the server's answer (S2C 0x05C).</summary>
+        public EventWorkZone? WorkZone { get; set; }
+        public bool PasswordInputPending { get; set; }
+        public bool PasswordAnswerPending { get; set; }
+        public void OpenPasswordInput(int maxLength) => PasswordInputs.Add(maxLength);
+        public void SendPassword()
+        {
+            PasswordsSent++;
+            PasswordSent?.Invoke();
+        }
+
         /// <summary>How long a prompt message stays open in these tests (long enough that only Confirm closes it).</summary>
         public double PromptSeconds { get; set; } = 60;
 
