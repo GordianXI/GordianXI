@@ -2,6 +2,7 @@
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
@@ -358,15 +359,20 @@ namespace Gordian.Engine.Tests.Ui
                 }
             }
 
-            /// <summary>Drop's or Return's question; its answer runs on another thread.</summary>
+            /// <summary>Drop's or Return's question; its answer runs on another thread, so Yes waits for the step it starts (#1398).</summary>
             public async Task Answer(bool yes)
             {
                 Assert.True(Menus.Top!.IsPrompt);
                 Assert.Equal(2, Menus.Top.SelectedButtonId); // No
-                int sent = Server.Log.Count;
+                var before = Menus.DeliveryWork;
                 Menus.Top.SelectedButtonId = yes ? 1 : 2;
                 Menus.Activate();
-                for (int i = 0; yes && i < 200 && Server.Log.Count == sent; i++) await Task.Delay(5, TestContext.Current.CancellationToken);
+                var waited = Stopwatch.StartNew();
+                while (yes && ReferenceEquals(before, Menus.DeliveryWork))
+                {
+                    Assert.True(waited.Elapsed < TimeSpan.FromSeconds(10), "Yes started no delivery step.");
+                    await Task.Delay(5, TestContext.Current.CancellationToken);
+                }
                 await Settle();
             }
         }
