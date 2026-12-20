@@ -1258,11 +1258,35 @@ namespace Gordian.Engine.Events
 
         /// <summary>
         /// How many lines each log window had received (<see cref="StockUiChatLog.AddedCount"/>) before the event line now waiting
-        /// for Confirm was printed: the lines after it are that dialog, which the log never shrinks below (#369).
+        /// for Confirm was printed: the lines after it are that dialog, which the log never shrinks below (#369). Only the event's
+        /// own lines move it; a zone message printed while the line waits (S2C 0x036 / 0x02A) does not (#1360).
         /// </summary>
         public (long Window1, long Window2) DialogLogMark => (Volatile.Read(ref _dialogMark1), Volatile.Read(ref _dialogMark2));
 
-        private long _dialogMark1, _dialogMark2;
+        /// <summary>
+        /// How many lines each log window had received once the event line now waiting for Confirm was printed: the lines after
+        /// this are the ones printed below it, and the newest line before it carries the page-wait arrow (#1360). Equal to
+        /// <see cref="DialogLogMark"/> in a window the line did not go to.
+        /// </summary>
+        public (long Window1, long Window2) DialogLogEnd => (Volatile.Read(ref _dialogEnd1), Volatile.Read(ref _dialogEnd2));
+
+        private long _dialogMark1, _dialogMark2, _dialogEnd1, _dialogEnd2;
+
+        /// <summary>
+        /// Prints the event's own line, marking where it starts and ends in each log window (<see cref="DialogLogMark"/>,
+        /// <see cref="DialogLogEnd"/>); with no lines (the event message mode shows the line on the screen) both marks
+        /// close on the log's newest line.
+        /// </summary>
+        private void PrintEventLines(IReadOnlyList<ChatLogText> lines, string? speaker)
+        {
+            var chat = _chat;
+            if (chat == null) return;
+            Volatile.Write(ref _dialogMark1, chat.Log.AddedCount(1));
+            Volatile.Write(ref _dialogMark2, chat.Log.AddedCount(2));
+            PrintLines(lines, speaker, ChatLogChannel.Dialog);
+            Volatile.Write(ref _dialogEnd1, chat.Log.AddedCount(1));
+            Volatile.Write(ref _dialogEnd2, chat.Log.AddedCount(2));
+        }
 
         /// <summary>
         /// Where a named speaker's line breaks, retail starts each following line two spaces in, under the name (#1014:
@@ -1275,11 +1299,6 @@ namespace Gordian.Engine.Events
         {
             var chat = _chat;
             if (chat == null) return;
-            if (_scene != null)
-            {
-                Volatile.Write(ref _dialogMark1, chat.Log.AddedCount(1));
-                Volatile.Write(ref _dialogMark2, chat.Log.AddedCount(2));
-            }
             bool named = !string.IsNullOrEmpty(speaker);
             for (int i = 0; i < lines.Count; i++)
             {
@@ -1349,10 +1368,12 @@ namespace Gordian.Engine.Events
                 // The line's own position (0x02 code), else the mode's values.
                 var (x, y) = decoded.Position ?? (_eventTextX, _eventTextY);
                 _eventText = new EventScreenText(shown, x, y);
+                // Nothing goes to the log: the marks close on its newest line, so no older line keeps the log's floor.
+                PrintEventLines(Array.Empty<ChatLogText>(), null);
             }
             else
             {
-                PrintLines(rich, speaker == EventSpeaker.Entity ? name : null, ChatLogChannel.Dialog);
+                PrintEventLines(rich, speaker == EventSpeaker.Entity ? name : null);
             }
             int length = 0;
             foreach (string line in lines) length += line.Length;

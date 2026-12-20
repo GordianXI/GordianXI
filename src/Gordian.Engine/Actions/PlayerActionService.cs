@@ -35,8 +35,8 @@ namespace Gordian.Engine.Actions
         CommandError,
 
         /// <summary>
-        /// A line the retail client prints itself for a command it carried out, white as the server's system lines:
-        /// "Equipment removed." after <c>/equip &lt;slot&gt;</c>, "Job mastery display (★) is enabled." (#1063).
+        /// A line the retail client prints itself for a command it carried out, in the Basic system messages row:
+        /// "Equipment removed." after <c>/equip &lt;slot&gt;</c>, "Job mastery display (★) is enabled." (#1063, #1358).
         /// </summary>
         System
     }
@@ -2280,7 +2280,7 @@ namespace Gordian.Engine.Actions
         }
 
         /// <summary>
-        /// Retail's lines after <c>/equip</c> changes a slot, from the menu message table (ROM/165/72), white: row 67
+        /// Retail's lines after <c>/equip</c> changes a slot, from the menu message table (ROM/165/72), in the Basic system messages row (#1358): row 67
         /// "Equipment changed." when it puts an item on (#1089) and row 68 "Equipment removed." when it takes one off (#1063;
         /// retail on local LSB, 2026-12-11 and 2026-12-13).
         /// </summary>
@@ -2964,8 +2964,8 @@ namespace Gordian.Engine.Actions
         /// blacklist." / "Failed to remove from blacklist." when the server refuses the edit (retail on local LSB, 2026-12-15,
         /// #1349: an unknown name, a name added twice and a name deleted twice are all refused). With no answer within
         /// <see cref="SocialReplyTimeout"/> nothing is printed. Only a 0x042 for this edit (its mode and name) or a refusal
-        /// answers it. The list isn't asked first: LSB's 0x041 carries character ids and its 0x042 account ids, so after a zone
-        /// the list can keep an entry the server already dropped (#1349 review). A refusal names no edit, so with two edits in
+        /// answers it. The list isn't asked first: the server refuses a duplicate add or a missing delete
+        /// itself (#1349 review). A refusal names no edit, so with two edits in
         /// flight it answers whichever is waiting.
         /// </summary>
         private async Task<PlayerActionResult> EditBlacklistAsync(SocialPacketModule module, string name, bool add)

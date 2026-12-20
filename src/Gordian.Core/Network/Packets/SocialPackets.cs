@@ -355,7 +355,10 @@ namespace Gordian.Core.Network.Packets
 
         public bool IsValid { get; }
 
-        /// <summary>The character id of the entry (payload 0).</summary>
+        /// <summary>
+        /// The entry's id (payload 0). XiPackets calls it the character id; LandSandBoat sends the account id here, unlike the
+        /// character id of its 0x041 pages, so <see cref="Gordian.Core.World.BlacklistState"/> applies an edit by name (#1359).
+        /// </summary>
         public uint Id { get; }
 
         public BlacklistEditMode Mode { get; }

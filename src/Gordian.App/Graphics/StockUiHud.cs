@@ -175,6 +175,7 @@ namespace Gordian.App.Graphics
             // In the event message mode the waiting line is on the screen, not in the log (#1192 round 1).
             _dialogWaiting = session.Events.IsWaitingForConfirm && !session.Events.IsCutsceneHud;
             _dialogMark = session.Events.DialogLogMark;
+            _dialogEnd = session.Events.DialogLogEnd;
             Layout = session.ActionService.UiLayout;
             Layout.DisplayScale = DisplayScale;
             Settings = session.ActionService.UiSettings;
@@ -1063,6 +1064,22 @@ namespace Gordian.App.Graphics
             for (int i = 0; i < open.Count; i++)
             {
                 var menu = open[i];
+                if (i > 0 && menu.PageRing.Count > 0)
+                {
+                    // The main menu opened over the target command menu takes its own place, not the command menu's offset, and
+                    // the pages it opens follow it as they do with no command menu under it: engaged, Config and Chat Filters sit
+                    // below the help bar, not raised by the command menu's drop onto the log (#1367). Before the covered check:
+                    // the page opened over it covers it.
+                    var own = ResolveWindow(StockUiWindowIds.MainMenu, menu.Menu.Frame, width, height, out bool ownMoved);
+                    if (!ownMoved) own = StockUiWindowPlacement.BelowHelpBar(renderer, menu.Menu.Frame, own, height);
+                    var f = menu.Menu.Frame;
+                    var ownAuthored = StockUiLayout.Place(f.Anchor, f.X, f.Y, f.Width, f.Height, own.Scale, width, height);
+                    root = own;
+                    rootMoved = ownMoved;
+                    rootOnLog = false;
+                    dx = mainDx = own.X - ownAuthored.X;
+                    dy = mainDy = own.Y - ownAuthored.Y;
+                }
                 bool covered = false;
                 for (int j = i + 1; j < open.Count && !covered; j++) covered = open[j].OverlapsAuthored(menu);
                 // A main-menu spell list puts its Options window where the Magic categories were (retail image-16), and Job Abil.,
@@ -1115,11 +1132,9 @@ namespace Gordian.App.Graphics
                     }
                     else if (menu.PageRing.Count > 0)
                     {
-                        // The main menu opened over the target command menu takes its own place, not the command menu's offset.
-                        var own = ResolveWindow(StockUiWindowIds.MainMenu, frame, width, height, out bool ownMoved);
-                        if (!ownMoved) own = StockUiWindowPlacement.BelowHelpBar(renderer, frame, own, height);
-                        x = own.X;
-                        y = own.Y;
+                        // The main menu over the command menu: its own place, taken as the root above.
+                        x = root.X;
+                        y = root.Y;
                     }
                     else if (menu.MacroView == StockUiMacroView.BookOptions && menu.Parent is { } bookList
                         && _menuPlacements.FirstOrDefault(p => ReferenceEquals(p.Menu, bookList)) is { Menu: not null } listAt
@@ -1703,7 +1718,7 @@ namespace Gordian.App.Graphics
             // for the rows that slide out of the top while new ones slide in.
             log.CopyVisible(window, rows + 2, _logLines);
             StockUiChatWindow.DrawLog(renderer, library, menu, logFont, _font, placement, frameWidth, frameHeight, rows, _logLines,
-                Settings.GetValue(StockUiSettingKey.LogTimestamp), log.ScrollOffset(window) > 0, title, selected, DialogWaitLines(log, window),
+                Settings.GetValue(StockUiSettingKey.LogTimestamp), log.ScrollOffset(window) > 0, title, selected, DialogWaitLine(log, window),
                 _logScroll[Math.Clamp(window - 1, 0, 1)], Settings, riseRows);
         }
 
@@ -1711,17 +1726,24 @@ namespace Gordian.App.Graphics
         private readonly StockUiChatWindow.LogScrollState[] _logScroll = { new(), new() };
 
         /// <summary>
-        /// How many of a log window's newest lines were printed since the event line waiting for Confirm (that line and the
-        /// ones after it), for its page-wait arrow; 0 when no line waits in the log.
+        /// Which of a log window's lines, counted from the newest (0), is the last line of the event line waiting for Confirm, for
+        /// its page-wait arrow: the number of lines printed below it (#1360); -1 when no line waits in this window.
         /// </summary>
-        private int DialogWaitLines(StockUiChatLog log, int window)
+        private int DialogWaitLine(StockUiChatLog log, int window) => !_dialogWaiting ? -1
+            : DialogWaitLine(log.AddedCount(window), window == 2 ? _dialogMark.Window2 : _dialogMark.Window1,
+                window == 2 ? _dialogEnd.Window2 : _dialogEnd.Window1);
+
+        /// <summary>
+        /// <see cref="DialogWaitLine(StockUiChatLog, int)"/> from a window's line count (<paramref name="added"/>) and the counts
+        /// before (<paramref name="mark"/>) and after (<paramref name="end"/>) the waiting event line printed.
+        /// </summary>
+        internal static int DialogWaitLine(long added, long mark, long end)
         {
-            if (!_dialogWaiting) return 0;
-            long added = log.AddedCount(window) - (window == 2 ? _dialogMark.Window2 : _dialogMark.Window1);
-            return (int)Math.Clamp(added, 0, int.MaxValue);
+            long below = added - end;
+            return below >= 0 && end > mark ? (int)Math.Min(below, int.MaxValue) : -1;
         }
 
-        private (long Window1, long Window2) _dialogMark;
+        private (long Window1, long Window2) _dialogMark, _dialogEnd;
 
         /// <summary>Whether the session's event dialog waits for Confirm this frame (the log then shows the wait arrow).</summary>
         private bool _dialogWaiting;

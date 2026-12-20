@@ -455,7 +455,7 @@ namespace Gordian.Engine.Tests.Network
         }
 
         /// <summary>
-        /// #1063: <c>/jobmasterdisp</c> sends C2S 0x11B and prints retail's own line for the new setting, white; with no
+        /// #1063: <c>/jobmasterdisp</c> sends C2S 0x11B and prints retail's own line for the new setting (a system line, in the Basic system messages row, #1358); with no
         /// argument it asks for the opposite of S2C 0x037's JobMasterFlag; asked for the setting it already has, it sends and
         /// prints nothing.
         /// </summary>

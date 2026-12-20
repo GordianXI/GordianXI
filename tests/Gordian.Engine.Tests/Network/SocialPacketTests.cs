@@ -255,11 +255,12 @@ namespace Gordian.Engine.Tests.Network
             Text(add, 4, "Zed");
             add[20] = (byte)BlacklistEditMode.Add;
             Receive(dispatcher, 0x042, add);
-            Assert.True(list.IsBlacklisted(3u));
+            Assert.True(list.IsBlacklisted("zed"));
+            Assert.False(list.IsBlacklisted(3u)); // the edit's id is LSB's account id, not the character's (#1359)
 
             add[20] = (byte)BlacklistEditMode.Delete;
             Receive(dispatcher, 0x042, add);
-            Assert.False(list.IsBlacklisted(3u));
+            Assert.False(list.IsBlacklisted("Zed"));
 
             bool failed = false;
             list.Edited += (mode, name) => failed = mode == BlacklistEditMode.Error && name.Length == 0;
@@ -301,6 +302,74 @@ namespace Gordian.Engine.Tests.Network
             Assert.Equal(new[] { Gordian.Engine.Ui.ChatLogChannel.Echo, Gordian.Engine.Ui.ChatLogChannel.System }, lines.Select(l => l.Channel));
             Assert.Equal(Gordian.Engine.Ui.ChatLogRunCategory.Item, Assert.Single(lines[0].Runs).Category);
             Assert.Equal("Event skipped.", lines[1].Text);
+        }
+
+        private static byte[] BlackEdit(BlacklistEditMode mode, uint id, string name)
+        {
+            var p = new byte[24];
+            U32(p, 0, id);
+            Text(p, 4, name);
+            p[20] = (byte)mode;
+            return p;
+        }
+
+        /// <summary>
+        /// #1359: LSB's list page carries the character id and its edit answer the account id, so an edit applies by name. A
+        /// delete after a zone removes the page's entry and a fresh add lists the name once.
+        /// </summary>
+        [Fact]
+        public void BlacklistEdits_MatchThePageByName_WhenTheIdsDiffer()
+        {
+            var parser = NewParser(out var dispatcher);
+            var list = parser.Blacklist;
+            Receive(dispatcher, 0x041, BlackListPage(0x03, (0x101, "Gemini"), (0x102, "Ayame")));
+
+            Receive(dispatcher, 0x042, BlackEdit(BlacklistEditMode.Delete, 0x3E9, "Gemini"));
+            Assert.False(list.IsBlacklisted("Gemini"));
+            Assert.False(list.IsBlacklisted(0x101u));
+
+            Receive(dispatcher, 0x042, BlackEdit(BlacklistEditMode.Add, 0x3E9, "Gemini"));
+            Receive(dispatcher, 0x042, BlackEdit(BlacklistEditMode.Add, 0x3E9, "GEMINI"));
+            Assert.Equal(new[] { "Ayame", "Gemini" }, list.Snapshot().Select(e => e.Name));
+
+            // Two characters of one account (one account id) are two entries.
+            Receive(dispatcher, 0x042, BlackEdit(BlacklistEditMode.Add, 0x3E9, "Castor"));
+            Assert.Equal(3, list.Count);
+
+            // An add of a listed name keeps the page's character id.
+            Receive(dispatcher, 0x042, BlackEdit(BlacklistEditMode.Add, 0x3EA, "Ayame"));
+            Assert.True(list.IsBlacklisted(0x102u));
+        }
+
+        /// <summary>#1359: a name added this session (no character id) still drops its player's messages, by the sender's name.</summary>
+        [Fact]
+        public void MessagesFromANameAddedThisSessionAreDropped()
+        {
+            var parser = NewParser(out var dispatcher);
+            var received = new List<SystemMessage>();
+            parser.ChatModule.SystemMessageReceived += received.Add;
+            parser.World.UpsertEntity(new WorldEntity(0x101, 0x101, EntityType.Player) { Name = "Gemini" });
+            parser.World.UpsertEntity(new WorldEntity(0x102, 0x102, EntityType.Player) { Name = "Ayame" });
+            Receive(dispatcher, 0x041, BlackListPage(0x03));
+            Receive(dispatcher, 0x042, BlackEdit(BlacklistEditMode.Add, 0x3E9, "Gemini"));
+
+            byte[] Message(uint sender)
+            {
+                var p = new byte[9 + 8];
+                U32(p, 0, sender);
+                U16(p, 6, 123);
+                p[8] = 0x10;
+                Text(p, 9, "Para0 1");
+                return p;
+            }
+
+            Receive(dispatcher, 0x009, Message(0x101));
+            Receive(dispatcher, 0x009, Message(0x102));
+            Assert.Equal(0x102u, Assert.Single(received).UniqueNo);
+
+            Receive(dispatcher, 0x042, BlackEdit(BlacklistEditMode.Delete, 0x3E9, "Gemini"));
+            Receive(dispatcher, 0x009, Message(0x101));
+            Assert.Equal(2, received.Count);
         }
 
         [Fact]

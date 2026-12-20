@@ -365,7 +365,7 @@ Findings. The quest/mission ports each carry 8 words of a bit table (`MissionPor
 | C2S 0x0D2, S2C 0x0A0 | zone id; one member position per packet | `SocialState.SnapshotMapGroup` | the map window |
 | S2C 0x048 | linkshell concierge, header and record forms | `SocialState` (`ConciergeOwnSlot`, `GetConciergeLinkshell`) | nothing yet |
 
-Findings. The blacklist's `ID` is the character id (S2C 0x009 `UniqueNo` carries the same), so the filter matches by it. LSB's C2S 0x0C4 rejects a colour alpha other than 15. LSB answers every delivery box command it accepts (a refused Set gets no answer), so `DeliveryBoxState` follows the answers; a finished Get / Clear / Reject comes back with an empty state, which empties the slot.
+Findings. The blacklist page's (S2C 0x041) `ID` is the character id (S2C 0x009 `UniqueNo` carries the same), so the filter matches by it; LSB's edit answer (S2C 0x042) carries the account id instead, so `BlacklistState` keys its entries by name and keeps only a page's id, and a name added since the last list is matched by the 0x009 sender's entity name ([#1359](https://github.com/GordianXI/GordianXI/issues/1359), local LSB 2026-12-15). LSB's C2S 0x0C4 rejects a colour alpha other than 15. LSB answers every delivery box command it accepts (a refused Set gets no answer), so `DeliveryBoxState` follows the answers; a finished Get / Clear / Reject comes back with an empty state, which empties the slot.
 
 ### Search (cache) server (#119)
 

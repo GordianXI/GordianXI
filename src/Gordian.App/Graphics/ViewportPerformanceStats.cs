@@ -87,13 +87,14 @@ namespace Gordian.App.Graphics
 
         /// <summary>GPU copies of entity mesh pieces (#573), sampled with the memory.</summary>
         public int GpuEntityPieces { get; set; }
-        public double AllocatedBytesPerSecond { get; private set; }
+        /// <summary>The managed allocation rate (<see cref="Gordian.Core.Diagnostics.AllocationRate"/>, #1383), sampled with the memory.</summary>
+        public double AllocatedBytesPerSecond => _allocationRate.BytesPerSecond;
         public int Gen0Collections { get; private set; }
         public int Gen1Collections { get; private set; }
         public int Gen2Collections { get; private set; }
 
         private long _lastMemorySample;
-        private long _lastAllocated;
+        private readonly Gordian.Core.Diagnostics.AllocationRate _allocationRate = new Gordian.Core.Diagnostics.AllocationRate();
 
         /// <summary>Records one frame's interval since the previous frame started (the pacing graph).</summary>
         public void RecordFrame(float intervalMs)
@@ -186,13 +187,7 @@ namespace Gordian.App.Graphics
         public void SampleMemory(long timestamp, double intervalSeconds = 0.5)
         {
             if (_lastMemorySample != 0 && (timestamp - _lastMemorySample) < intervalSeconds * System.Diagnostics.Stopwatch.Frequency) return;
-            long allocated = GC.GetTotalAllocatedBytes(false);
-            if (_lastMemorySample != 0)
-            {
-                double seconds = (timestamp - _lastMemorySample) / (double)System.Diagnostics.Stopwatch.Frequency;
-                AllocatedBytesPerSecond = seconds > 0 ? (allocated - _lastAllocated) / seconds : 0;
-            }
-            _lastAllocated = allocated;
+            _allocationRate.Sample(timestamp);
             _lastMemorySample = timestamp;
             HeapBytes = Gordian.Core.Diagnostics.ManagedHeap.SizeAtLastGc(GC.GetGCMemoryInfo(GCKind.Any));
             LiveHeapBytes = LiveHeapAfterLastGc();

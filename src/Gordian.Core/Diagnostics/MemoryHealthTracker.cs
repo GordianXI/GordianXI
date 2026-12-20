@@ -56,7 +56,7 @@ namespace Gordian.Core.Diagnostics
         private long _peakHeapSizeBytes;
 
         private long _lastSampleTicks;
-        private long _lastAllocatedBytes;
+        private readonly AllocationRate _allocationRate = new AllocationRate();
         private int _lastGen0;
         private int _lastGen1;
         private int _lastGen2;
@@ -71,7 +71,7 @@ namespace Gordian.Core.Diagnostics
         public MemoryHealthTracker()
         {
             _lastSampleTicks = Stopwatch.GetTimestamp();
-            _lastAllocatedBytes = GC.GetTotalAllocatedBytes(precise: false);
+            _allocationRate.Sample(_lastSampleTicks);
             _lastGen0 = GC.CollectionCount(0);
             _lastGen1 = GC.CollectionCount(1);
             _lastGen2 = GC.CollectionCount(2);
@@ -114,17 +114,16 @@ namespace Gordian.Core.Diagnostics
                 double elapsedSeconds = (double)(currentTicks - _lastSampleTicks) / Stopwatch.Frequency;
                 if (elapsedSeconds >= 0.25) // Update rate window every 250ms minimum
                 {
-                    long deltaAllocated = totalAllocated - _lastAllocatedBytes;
+                    _allocationRate.Sample(currentTicks); // not the total's own delta, which stalls under Server GC (#1383)
                     int deltaGen0 = gen0 - _lastGen0;
                     int deltaGen1 = gen1 - _lastGen1;
                     int deltaGen2 = gen2 - _lastGen2;
 
-                    _allocationRateBytesPerSec = deltaAllocated > 0 ? deltaAllocated / elapsedSeconds : 0.0;
+                    _allocationRateBytesPerSec = _allocationRate.BytesPerSecond;
                     _gen0RatePerSec = deltaGen0 > 0 ? deltaGen0 / elapsedSeconds : 0.0;
                     _gen1RatePerSec = deltaGen1 > 0 ? deltaGen1 / elapsedSeconds : 0.0;
                     _gen2RatePerSec = deltaGen2 > 0 ? deltaGen2 / elapsedSeconds : 0.0;
 
-                    _lastAllocatedBytes = totalAllocated;
                     _lastGen0 = gen0;
                     _lastGen1 = gen1;
                     _lastGen2 = gen2;

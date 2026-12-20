@@ -209,10 +209,15 @@ namespace Gordian.Core.World
     /// The character's blacklist (S2C 0x041 pages and 0x042 edits). LandSandBoat sends the list at every login; retail
     /// drops a player's message (S2C 0x009 with <c>Attr</c> 0x10) when the sender is on it.
     /// </summary>
+    /// <remarks>
+    /// Entries are keyed by name: LandSandBoat's 0x041 pages carry the character id but its 0x042 answers the account
+    /// id, so an id never ties an edit to a page's entry (#1359). The character id is kept only from a page; a name added
+    /// by an edit has none until the next list, and <c>PacketParser</c> matches a 0x009 sender by its entity's name.
+    /// </remarks>
     public sealed class BlacklistState
     {
         private readonly object _lock = new();
-        private readonly Dictionary<uint, string> _entries = new();
+        private readonly Dictionary<string, uint> _entries = new(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>Raised when the list changed.</summary>
         public event Action? Changed;
@@ -232,23 +237,24 @@ namespace Gordian.Core.World
             get { lock (_lock) return _entries.Count; }
         }
 
-        /// <summary>Whether the character with this id is blacklisted.</summary>
+        /// <summary>Whether the character with this id is on the list as a 0x041 page gave it.</summary>
         public bool IsBlacklisted(uint characterId)
         {
-            lock (_lock) return _entries.ContainsKey(characterId);
+            if (characterId == 0) return false;
+            lock (_lock) return _entries.ContainsValue(characterId);
         }
 
         /// <summary>Whether a character of this name (case-insensitive) is blacklisted.</summary>
         public bool IsBlacklisted(string name)
         {
             if (string.IsNullOrEmpty(name)) return false;
-            lock (_lock) return _entries.Values.Any(n => n.Equals(name, StringComparison.OrdinalIgnoreCase));
+            lock (_lock) return _entries.ContainsKey(name);
         }
 
-        /// <summary>A copy of the entries, sorted by name.</summary>
+        /// <summary>A copy of the entries, sorted by name; the id is 0 for a name added since the last list.</summary>
         public IReadOnlyList<(uint Id, string Name)> Snapshot()
         {
-            lock (_lock) return _entries.Select(e => (e.Key, e.Value)).OrderBy(e => e.Value, StringComparer.OrdinalIgnoreCase).ToArray();
+            lock (_lock) return _entries.Select(e => (e.Value, e.Key)).OrderBy(e => e.Key, StringComparer.OrdinalIgnoreCase).ToArray();
         }
 
         /// <summary>Applies an S2C 0x041 page.</summary>
@@ -265,14 +271,18 @@ namespace Gordian.Core.World
                 for (int i = 0; i < page.Count; i++)
                 {
                     uint id = page.GetId(i);
-                    if (id != 0) _entries[id] = page.GetName(i);
+                    string name = page.GetName(i);
+                    if (id != 0 && name.Length > 0) _entries[name] = id;
                 }
                 if (page.IsLastPage) IsComplete = true;
             }
             Changed?.Invoke();
         }
 
-        /// <summary>Applies an S2C 0x042 edit.</summary>
+        /// <summary>
+        /// Applies an S2C 0x042 edit by its name: an add lists the name once (keeping a page's character id), a delete
+        /// removes it. The edit's id is not used (LandSandBoat sends the account id there).
+        /// </summary>
         public void Apply(in S2C_0x042_BlackEdit edit)
         {
             if (!edit.IsValid) return;
@@ -283,10 +293,13 @@ namespace Gordian.Core.World
             }
 
             string name = edit.GetName();
-            lock (_lock)
+            if (name.Length > 0)
             {
-                if (edit.Mode == BlacklistEditMode.Add) _entries[edit.Id] = name;
-                else _entries.Remove(edit.Id);
+                lock (_lock)
+                {
+                    if (edit.Mode == BlacklistEditMode.Add) _entries.TryAdd(name, 0);
+                    else _entries.Remove(name);
+                }
             }
             Changed?.Invoke();
             Edited?.Invoke(edit.Mode, name);

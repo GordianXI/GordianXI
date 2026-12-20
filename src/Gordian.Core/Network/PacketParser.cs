@@ -146,7 +146,9 @@ namespace Gordian.Core.Network
             _entityModule.Register(_dispatcher);
 
             _chatModule = new ChatPacketModule(_sendChunkCallback, LogPacket);
-            _chatModule.IsBlacklisted = _blacklist.IsBlacklisted;
+            // By the page's character id, or by the sender's name: a name added this session has no character id (#1359).
+            _chatModule.IsBlacklisted = id => _blacklist.IsBlacklisted(id)
+                || (_blacklist.Count > 0 && _world.TryGetByServerId(id, out var sender) && _blacklist.IsBlacklisted(sender.Name));
             _chatModule.Register(_dispatcher);
 
             _partyModule = new PartyPacketModule(_party, _sendChunkCallback, LogPacket);
