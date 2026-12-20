@@ -35,6 +35,9 @@ plutil -replace CFBundleShortVersionString -string "$numeric" "$app/Contents/Inf
 plutil -replace CFBundleVersion -string "$numeric" "$app/Contents/Info.plist"
 plutil -lint "$app/Contents/Info.plist"
 
+# In Resources, and before signing: the signature covers them (#1451).
+cp "$here/../../LICENSE" "$here/../../THIRD_PARTY_NOTICES.md" "$app/Contents/Resources/"
+
 iconset=$(mktemp -d)/GordianXI.iconset
 mkdir "$iconset"
 for size in 16 32 128 256 512; do

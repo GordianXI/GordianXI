@@ -131,6 +131,7 @@ jobs:
             mkdir -p "staging/GordianXI/$folder"
             touch "staging/GordianXI/$folder/.gitkeep"
           done
+          cp LICENSE THIRD_PARTY_NOTICES.md staging/GordianXI/
 
       # A bundle keeps its data in ~/Library/Application Support/GordianXI (#567), so it has no data folders.
       - name: Assemble and sign GordianXI.app
@@ -170,24 +171,32 @@ jobs:
             --set-name GordianXI --set-version "$TAG" --output-format Json \
             --output dist --filename "GordianXI-${TAG}-${RID}.cdx.json"
 
-      # The download as a player gets it: unpacked into an empty folder, then started.
+      # The download as a player gets it: unpacked into an empty folder, checked for the licence files (#1451), then started.
       - name: Start the packaged app
         timeout-minutes: 5
         env:
           ARCHIVE: ${{ steps.archive.outputs.archive }}
         run: |
+          check_licences() {
+            for file in LICENSE THIRD_PARTY_NOTICES.md; do
+              cmp "$file" "$1/$file" || { echo "::error::$ARCHIVE has no $file, or not this commit's, in ${1#unpacked/}."; exit 1; }
+            done
+          }
           mkdir unpacked
           case "$RID" in
             win-*)
               7z x "$ARCHIVE" -ounpacked > /dev/null
+              check_licences unpacked/GordianXI
               bash packaging/check-start.sh unpacked/GordianXI/GordianXI.exe unpacked/GordianXI "$VERSION"
               ;;
             linux-*)
               tar -xzf "$ARCHIVE" -C unpacked
+              check_licences unpacked/GordianXI
               xvfb-run -a bash packaging/check-start.sh unpacked/GordianXI/GordianXI unpacked/GordianXI "$VERSION"
               ;;
             osx-*)
               ditto -x -k "$ARCHIVE" unpacked
+              check_licences unpacked/GordianXI.app/Contents/Resources
               codesign --verify --deep --strict --verbose=2 unpacked/GordianXI.app
               bash packaging/check-start.sh unpacked/GordianXI.app/Contents/MacOS/GordianXI "$HOME/Library/Application Support/GordianXI" "$VERSION"
               # Running it must not have written into the bundle.

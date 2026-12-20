@@ -61,10 +61,12 @@ Ticking *publish* in step 2 does steps 2 and 4 in one run, with no check between
 
 | Download (`GordianXI-<tag>-...`) | Build | Contents |
 |---|---|---|
-| `Windows.zip` | `win-x64` on Windows | A portable `GordianXI` folder: the single-file executable, its native libraries, and empty data folders |
+| `Windows.zip` | `win-x64` on Windows | A portable `GordianXI` folder: the single-file executable, its native libraries, empty data folders, `LICENSE` and `THIRD_PARTY_NOTICES.md` |
 | `Linux.tar.gz` | `linux-x64` on Ubuntu | The same |
-| `macOS-AppleSilicon.zip` | `osx-arm64` on macOS (Apple silicon) | `GordianXI.app`, from [build-app.sh](../../packaging/macos/build-app.sh) |
+| `macOS-AppleSilicon.zip` | `osx-arm64` on macOS (Apple silicon) | `GordianXI.app`, from [build-app.sh](../../packaging/macos/build-app.sh), with the two licence files in `Contents/Resources` |
 | `macOS-Intel.zip` | `osx-x64` on macOS 15 (Intel) | The same |
+
+**Licence files (#1451).** Each build job unpacks its finished archive and fails if `LICENSE` or `THIRD_PARTY_NOTICES.md` is missing from it or differs from the built commit's. The notices cover what ships, not only the direct package references: the .NET runtime is inside the executable, and several native libraries have others compiled in (`cimgui` has FreeType, libpng, zlib, bzip2 and Brotli; `shaderc` has glslang and SPIRV-Tools). Section 3 of the notices holds the long texts as the packages ship them. Compare it with the package's own file when the .NET runtime, Avalonia, SkiaSharp or Silk.NET changes version.
 
 **Only those four are attached**, so a player has one file to choose. What was attached beside them up to v0.0.5 is elsewhere:
 - **Checksums** are in the notes, in the collapsed "Verify your download" section that [release_notes.py](../../packaging/release_notes.py) writes between two comment markers. A rerun replaces what is between the markers and leaves the rest of the notes alone. After the upload, the workflow compares the SHA-256 GitHub reports for each file with the one its build runner computed.
@@ -75,7 +77,7 @@ The table in the notes comes from [release-drafter.yml](../../.github/release-dr
 The version goes into the binaries with `-p:Version`; the first log line and the files' properties show it, followed by the commit. A local build is `0.0.0-dev`.
 
 **The macOS bundle.**
-- The executable and every `.dylib` are in `Contents/MacOS`, because the OpenAL and ImGui loaders look next to the executable. codesign wants every file there to be signed code, so nothing else goes in it.
+- The executable and every `.dylib` are in `Contents/MacOS`, because the OpenAL and ImGui loaders look next to the executable. codesign wants every file there to be signed code, so nothing else goes in it. `LICENSE` and `THIRD_PARTY_NOTICES.md` are in `Contents/Resources`, copied before signing.
 - It is signed ad hoc, which Apple silicon needs to run it at all. That is not a Developer ID: Gatekeeper blocks the first start ([README](../../README.md#-downloads)), and since each build has another signature, macOS treats every version as a new app and can ask again about the Keychain item.
 - `LSMinimumSystemVersion` is 15.0, the highest minimum among the native libraries (`cimgui.dylib`).
 - The Intel build is built and started on a `macos-15-intel` runner, but nobody has played on it. macOS 26 is the last macOS for Intel Macs, and GitHub ends its Intel runners in 2027; `macos-latest` can cross-build `osx-x64`, without the native start check.
