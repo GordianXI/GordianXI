@@ -22,7 +22,7 @@ namespace Gordian.Engine.Tests.Ui
         private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
 
         private const ushort FireCrystal = 4096, WindCrystal = 4098, LightningCrystal = 4100, ZincOre = 642, Seashell = 1193,
-            ZincOxide = 4150, BronzeCap = 12448, ShellPowder = 4152, Chestnut = 639;
+            ZincOxide = 4150, BronzeCap = 12448, ShellPowder = 4152, Chestnut = 639, Pearlsack = 514, Linkpearl = 515, BeastmensSeal = 1126;
 
         private static readonly Dictionary<ushort, ItemRecord> Records = new()
         {
@@ -35,6 +35,9 @@ namespace Gordian.Engine.Tests.Ui
             [ShellPowder] = new ItemRecord { ItemId = ShellPowder, Name = "Shell Powder", LogName = "ponze of shell powder", StackSize = 12 },
             [BronzeCap] = new ItemRecord { ItemId = BronzeCap, Name = "Bronze Cap", LogName = "bronze cap", EquipSlotsMask = 1 << (int)EquipSlotId.Head, ItemType = 5 },
             [Chestnut] = new ItemRecord { ItemId = Chestnut, Name = "Ronfaure Chestnut", LogName = "Ronfaure chestnut", StackSize = 12 },
+            [Pearlsack] = new ItemRecord { ItemId = Pearlsack, Name = "Pearlsack", LogName = "pearlsack", ItemType = StockUiItems.ItemTypeLinkshell, Flags = 0x7140 },
+            [Linkpearl] = new ItemRecord { ItemId = Linkpearl, Name = "Linkpearl", LogName = "linkpearl", ItemType = StockUiItems.ItemTypeLinkshell, Flags = 0x3140 },
+            [BeastmensSeal] = new ItemRecord { ItemId = BeastmensSeal, Name = "Beastmen's Seal", LogName = "beastmen's seal", ItemType = 1, Flags = 0x7044, StackSize = 99 },
         };
 
         private static UiMenuDefinition List(string name, short x, short y, UiAnchor anchor, int count, short help = -1)
@@ -251,6 +254,39 @@ namespace Gordian.Engine.Tests.Ui
             Assert.True(wind.Greyed);
             Assert.False(grid.CompanionRows.Single(r => r.ItemId == FireCrystal).Greyed);
             Assert.True(grid.CompanionRows.Single(r => r.ItemId == BronzeCap).Greyed);
+        }
+
+        /// <summary>
+        /// #1337: retail greys only the stack the crystal comes from, and every linkshell item (the pearlsack worn or not, a
+        /// linkpearl), while an Ex item that is not a linkshell item stays white; confirm on a greyed row does nothing (local
+        /// LSB, 2026-12-17).
+        /// </summary>
+        [Fact]
+        public void MaterialList_GreysTheCrystalsOwnStackAndLinkshellItems_NotTheCrystalsOtherStacksOrExItems()
+        {
+            var h = new Harness();
+            h.Inventory.SetItem(ContainerId.Inventory, 8, WindCrystal, 2, ItemLockFlag.Normal);
+            h.Inventory.SetItem(ContainerId.Inventory, 9, Pearlsack, 1, ItemLockFlag.Linkshell);
+            h.Inventory.SetItem(ContainerId.Inventory, 10, Linkpearl, 1, ItemLockFlag.Normal);
+            h.Inventory.SetItem(ContainerId.Inventory, 11, BeastmensSeal, 3, ItemLockFlag.Normal);
+            var grid = h.OpenGrid(WindCrystal);
+            Assert.Equal(new StockUiSynthesisCrystal(WindCrystal, 2), grid.SynthesisCrystal);
+            var rows = grid.CompanionRows;
+            Assert.True(rows.Single(r => r.ItemId == WindCrystal && r.Slot == 2).Greyed);
+            Assert.False(rows.Single(r => r.ItemId == WindCrystal && r.Slot == 8).Greyed);
+            Assert.True(rows.Single(r => r.ItemId == Pearlsack).Greyed);
+            Assert.True(rows.Single(r => r.ItemId == Linkpearl).Greyed);
+            Assert.False(rows.Single(r => r.ItemId == BeastmensSeal).Greyed);
+
+            // Confirm on a greyed row does nothing and prints nothing, as retail's.
+            grid.SelectedButtonId = 1;
+            h.Menus.Activate();
+            var list = h.Menus.Top!;
+            Harness.Select(list, Pearlsack);
+            h.Menus.Activate();
+            Assert.Same(list, h.Menus.Top);
+            Assert.Empty(h.Notices);
+            Assert.Null(grid.SynthesisSlots[0]);
         }
 
         [Fact]

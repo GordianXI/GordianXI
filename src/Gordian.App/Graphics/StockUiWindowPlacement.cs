@@ -71,6 +71,15 @@ namespace Gordian.App.Graphics
         public const float CommandMenuLogGap = 2;
 
         /// <summary>
+        /// How far (layout px) an item window's item info box stands above the log's top edge: retail's bottom border 5 px
+        /// above the log's where GordianXI's stood 3 px above it, with Multi-window off, Horizontal and Vertical (retail on
+        /// local LSB at UI 1:1, the Items list, 2026-12-14 and 2026-12-17, #1338). Only the item box: the Check window's box
+        /// stands elsewhere on retail, and the event's item window and the synthesis result keep their own 2 px
+        /// (<c>StockUiMenuWindow.QueryItemInfoGap</c>). While the log is hidden the box keeps its place on the screen's bottom.
+        /// </summary>
+        public const float ItemInfoLogGap = 2;
+
+        /// <summary>
         /// Whether a root window the player has not moved stands with its bottom on the log's top edge, rising and falling
         /// with the log's line count: the command menu, the shop's Buy / Sell window, the moogle's menus and an event's
         /// question. The DAT authors them for the eight-line log only. Retail's question box (366 x 88) ends on the log's top
@@ -155,5 +164,12 @@ namespace Gordian.App.Graphics
                 : fallbackTop;
             return y < 0 ? 0 : y;
         }
+
+        /// <summary>
+        /// The top of an item window's item info box placed by its bottom: <see cref="ItemInfoLogGap"/> above the log's top
+        /// edge, else as <see cref="TopOnLog"/> (the screen's bottom while the log is hidden, or <paramref name="fallbackTop"/>).
+        /// </summary>
+        public static float ItemInfoTopOnLog(StockUiScreen screen, float scale, float height, float fallbackTop) =>
+            TopOnLog(screen, scale, height + (screen.LogTop != null ? ItemInfoLogGap * scale : 0), fallbackTop);
     }
 }

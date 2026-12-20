@@ -73,7 +73,19 @@ namespace Gordian.App.Graphics
         /// The <see cref="IdleMotion"/>s sampled for each skeleton, by idle clip: every look of a race (each gear set its own
         /// model) shares its race's skeleton and clips, so one sampling serves them all. Usually one entry per skeleton.
         /// </summary>
-        private readonly ConditionalWeakTable<Skeleton, List<(AnimationClip? Idle, IdleMotion Motion)>> _idleMotionBySkeleton = new();
+        private readonly ConditionalWeakTable<Skeleton, IdleMotionSamples> _idleMotionBySkeleton = new();
+
+        /// <summary>
+        /// One skeleton's samplings. The clips are held weakly (#1409): a race's skeleton lives as long as the client, but its
+        /// motion sets are dropped and built again with new clips, and a sampling must not keep the old ones.
+        /// </summary>
+        internal sealed class IdleMotionSamples
+        {
+            /// <summary>The sampling without an idle clip (the bind pose).</summary>
+            public StrongBox<IdleMotion>? WithoutIdle { get; set; }
+
+            public ConditionalWeakTable<AnimationClip, StrongBox<IdleMotion>> ByIdle { get; } = new();
+        }
 
         /// <summary>The pose the idle loop is sampled into (render thread only).</summary>
         private readonly SkeletonPoseEvaluator.PoseBuffer _idlePose = new();
@@ -100,15 +112,13 @@ namespace Gordian.App.Graphics
         /// <paramref name="sampled"/> (the skeleton's samplings, by idle clip), else sampled into <paramref name="pose"/> and
         /// added to it.
         /// </summary>
-        internal static IdleMotion SharedIdleMotion(List<(AnimationClip? Idle, IdleMotion Motion)> sampled, Skeleton skeleton,
+        internal static IdleMotion SharedIdleMotion(IdleMotionSamples sampled, Skeleton skeleton,
             AnimationClip? idle, SkeletonPoseEvaluator.PoseBuffer pose)
         {
-            foreach (var (clip, known) in sampled)
-            {
-                if (ReferenceEquals(clip, idle)) return known;
-            }
+            if (idle == null) return (sampled.WithoutIdle ??= new StrongBox<IdleMotion>(SampleIdleMotion(skeleton, null, pose))).Value;
+            if (sampled.ByIdle.TryGetValue(idle, out var known)) return known.Value;
             var motion = SampleIdleMotion(skeleton, idle, pose);
-            sampled.Add((idle, motion));
+            sampled.ByIdle.Add(idle, new StrongBox<IdleMotion>(motion));
             return motion;
         }
 

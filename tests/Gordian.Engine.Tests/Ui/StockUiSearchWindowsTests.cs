@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using Gordian.Core.Config;
+using Gordian.Core.Network;
 using Gordian.Core.Network.Packets;
 using Gordian.Core.Resources;
 using Gordian.Core.Resources.Tables;
@@ -307,6 +309,12 @@ namespace Gordian.Engine.Tests.Ui
             var replies = new List<string>();
             var menus = Controller(social, notices);
             menus.ReplyPosted += replies.Add;
+            // The log takes the count in the Basic system messages row, as retail draws it (#1358).
+            var parser = new PacketParser(new SessionProfile(), (_, _) => Task.CompletedTask);
+            var chat = new StockUiChat();
+            var logged = new List<ChatLogLine>();
+            chat.Log.LineAdded += logged.Add;
+            chat.Attach(parser.ChatModule, parser.Party, parser.Combat, menus, _ => null);
             menus.Open(StockUiSearch.SearchMenu);
             Choose(menus, 1);
             menus.Activate(); // Current Area
@@ -314,6 +322,7 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal("[0]", menus.Top!.Rows.Single().Value);
             await Until(() => replies.Count > 0);
             Assert.Equal("Search result: 0 people found in this area.", replies.Single());
+            Assert.Equal(StockUiFontColorId.BasicSystem, Assert.Single(logged).FontColor);
             Assert.Empty(notices);
 
             menus.CloseAll();

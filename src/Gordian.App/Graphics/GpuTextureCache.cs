@@ -33,6 +33,9 @@ namespace Gordian.App.Graphics
         /// <summary>Resource sets by decoded texture instance (<see cref="GetOrCreateResourceSet(DecodedTexture)"/>).</summary>
         private readonly ConcurrentDictionary<DecodedTexture, ResourceSet> _byTexture = new(ReferenceEqualityComparer.Instance);
 
+        /// <summary>Uploads <see cref="RetainOnly"/> dropped, disposed at its next call: a frame in flight may still read them.</summary>
+        private readonly List<(Texture Tex, TextureView View, ResourceSet Set)> _retired = new();
+
         private Texture _defaultTexture = null!;
         private TextureView _defaultTextureView = null!;
         private ResourceSet _defaultResourceSet = null!;
@@ -438,6 +441,55 @@ namespace Gordian.App.Graphics
             return freed;
         }
 
+        /// <summary>The number of decoded textures (and their pixels) the cache keeps alive.</summary>
+        internal int TextureCount => _byTexture.Count;
+
+        /// <summary>The number of uploads dropped by the last <see cref="RetainOnly"/> and not disposed yet.</summary>
+        internal int RetiredCount => _retired.Count;
+
+        /// <summary>
+        /// Forgets every decoded texture not in <paramref name="inUse"/>, and drops the uploads none of those draws with
+        /// (#1409: the textures of characters who left). A model built again decodes new instances of the same sources, so
+        /// the old instances go even while their upload stays. The dropped uploads are disposed at the next call, so calls
+        /// must be far enough apart that no frame in flight reads them then (the entity sweep's interval). Returns how many
+        /// uploads were dropped. Call under the device lock.
+        /// </summary>
+        public int RetainOnly(IReadOnlySet<DecodedTexture> inUse)
+        {
+            ArgumentNullException.ThrowIfNull(inUse);
+            DisposeRetired();
+
+            var keep = new HashSet<ResourceSet>(ReferenceEqualityComparer.Instance);
+            foreach (var texture in inUse)
+            {
+                if (UploadOf(texture) is { } set) keep.Add(set);
+            }
+            foreach (var (texture, _) in _byTexture)
+            {
+                if (!inUse.Contains(texture)) _byTexture.TryRemove(texture, out _);
+            }
+            foreach (var (source, entry) in _bySource)
+            {
+                if (!keep.Contains(entry.Set)) _bySource.TryRemove(source, out _);
+            }
+            foreach (var (set, _) in _uploads)
+            {
+                if (!keep.Contains(set) && _uploads.TryRemove(set, out var entry)) _retired.Add(entry);
+            }
+            return _retired.Count;
+        }
+
+        private void DisposeRetired()
+        {
+            foreach (var entry in _retired)
+            {
+                entry.Set.Dispose();
+                entry.View.Dispose();
+                entry.Tex.Dispose();
+            }
+            _retired.Clear();
+        }
+
         /// <summary>The upload a texture draws with (its own, else its source's current one), or null when it has none.</summary>
         private ResourceSet? UploadOf(DecodedTexture texture)
         {
@@ -448,6 +500,7 @@ namespace Gordian.App.Graphics
 
         public void Clear()
         {
+            DisposeRetired();
             foreach (var entry in _uploads.Values)
             {
                 entry.Set.Dispose();

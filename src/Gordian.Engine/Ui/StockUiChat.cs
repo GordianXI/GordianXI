@@ -641,7 +641,7 @@ namespace Gordian.Engine.Ui
             menus.EchoPosted += message => Log.Add(ChatLogChannel.Echo, message);
             menus.TintedNoticePosted += (message, tint) => Log.Add(new ChatLogLine(ChatLogChannel.Notice, message, DateTime.Now) { Tint = tint });
             menus.ErrorPosted += message => Log.Add(ChatLogChannel.Error, message);
-            menus.ReplyPosted += message => Log.Add(ChatLogChannel.System, message);
+            menus.ReplyPosted += message => Log.Add(new ChatLogLine(ChatLogChannel.System, message, DateTime.Now, StockUiFontColorId.BasicSystem));
             menus.TableLinePosted += (code, message) => Log.Add(StandardMessages.TableLine(code, ChatLogText.Plain(message), DateTime.Now));
             menus.SystemPosted += message => Log.Add(new ChatLogLine(ChatLogChannel.System, message, DateTime.Now, StockUiFontColorId.StandardBattle, ChatLogType.StandardBattle));
         }
@@ -836,17 +836,20 @@ namespace Gordian.Engine.Ui
                 return;
             }
             if (string.IsNullOrEmpty(result.Message)) return;
-            // Search, item search and the blacklist list are server answers retail prints as plain system text (white; the
-            // blacklist edit answers take the Basic system row, below); /echo, /recast and /clock print in the echo yellow ("/clock"'s three lines peak (255, 255,
-            // 213-247) in retail, as /echo's do, local LSB 2026-12-13, #1173); other client results keep GordianXI's notice colour.
+            // Item search and the blacklist list are logged as plain white system text, /sea's result in the Basic system row
+            // (below); /echo, /recast and /clock print in the echo yellow ("/clock"'s three lines peak (255, 255, 213-247) in
+            // retail, as /echo's do, local LSB 2026-12-13, #1173); other client results keep GordianXI's notice colour.
             var channel = result.Kind is PlayerActionResultKind.Warning or PlayerActionResultKind.Error
                 ? ChatLogChannel.Error
                 : result.Kind == PlayerActionResultKind.System || IsSystemReply(parsed.Kind) ? ChatLogChannel.System
                 : parsed.Kind is ChatCommandResultKind.LocalEcho or ChatCommandResultKind.Recast or ChatCommandResultKind.Clock ? ChatLogChannel.Echo
                 : ChatLogChannel.Notice;
-            // The blacklist edit answers take the Basic system messages row: retail's measure 1 : 1 : 0.42 at the glyph edges,
-            // the row's (192, 192, 80) (local LSB, 2026-12-15, #1349).
-            StockUiFontColorId? fontColor = parsed.Kind == ChatCommandResultKind.Blacklist && result.Kind == PlayerActionResultKind.System
+            // The client's own lines after a command (SystemLine: the blacklist edit answers, "Equipment changed." / "removed.",
+            // the /jobmasterdisp line) and /sea's "Search result: ..." take the Basic system messages row: retail's measure
+            // 1 : 1 : 0.42 at the glyph edges, the row's (192, 192, 80) (local LSB, 2026-12-15, #1349; the /equip, /jobmasterdisp
+            // and /sea lines peak (255, 255, 230-247) on both clients side by side, 2026-12-18, #1358).
+            StockUiFontColorId? fontColor = result.Kind == PlayerActionResultKind.System
+                || (channel == ChatLogChannel.System && parsed.Kind == ChatCommandResultKind.PlayerSearch)
                 ? StockUiFontColorId.BasicSystem
                 : null;
             foreach (var row in result.Message.Split('\n'))
@@ -1072,7 +1075,8 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// The commands whose replies are the server's answers (<c>/sea</c>, <c>/itemsearch</c>, <c>/blacklist</c>) or the
-        /// retail client's own lines (<c>/autotarget</c>), logged as system text. <c>/clock</c>'s are the echo yellow (#1173).
+        /// retail client's own lines (<c>/autotarget</c>), logged as system text (<c>/sea</c>'s result in the Basic system
+        /// messages row, #1358). <c>/clock</c>'s are the echo yellow (#1173).
         /// </summary>
         public static bool IsSystemReply(ChatCommandResultKind kind) =>
             kind is ChatCommandResultKind.PlayerSearch or ChatCommandResultKind.ItemSearch or ChatCommandResultKind.Blacklist
