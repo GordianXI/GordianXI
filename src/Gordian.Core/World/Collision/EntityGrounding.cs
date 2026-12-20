@@ -205,7 +205,7 @@ namespace Gordian.Core.World.Collision
             if (MovingPlatforms.TryGetPlatformUnder(platforms, position, stepUp, maxDrop, out var under) &&
                 (!found || under.Height <= ground.Height + MovingPlatforms.LevelTolerance))
             {
-                entity.RidingPlatformId = under.Platform.Id;
+                if (!under.Platform.IsTrapDoor) entity.RidingPlatformId = under.Platform.Id;
                 return under.Height;
             }
             return found ? ground.Height : position.Y;

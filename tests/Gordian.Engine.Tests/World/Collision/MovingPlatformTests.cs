@@ -265,11 +265,19 @@ namespace Gordian.Engine.Tests.World.Collision
             elevator.TransportStartSeconds = (uint)Math.Round(now - (progress * 8.0));
         }
 
-        [Fact]
-        public void Locomotion_StandingOnTheLiftRidesItUp()
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)] // resting with /heal: rooted, but the floor still carries it (#1448)
+        public void Locomotion_StandingOnTheLiftRidesItUp(bool resting)
         {
             var (world, elevator) = LiftWorld(2.0f);
             var player = new LocalPlayerState { ServerId = 0x1001 };
+            if (resting)
+            {
+                var status = new byte[0x60];
+                status[44] = Gordian.Core.Animation.RestPosture.StatusHealing;
+                player.UpdateFromCharStatus(new Gordian.Core.Network.Packets.S2C_0x037_CharStatus(status));
+            }
             var localEnt = new PlayerEntity(player.ServerId, 1) { Position = new Vector3(-56, 2.0f, -12), IsSpawned = true };
             world.UpsertEntity(localEnt);
             var controller = new Gordian.Engine.Input.PlayerLocomotionController(new Gordian.Engine.Input.InputState(),

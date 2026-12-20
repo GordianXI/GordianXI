@@ -1488,10 +1488,11 @@ namespace Gordian.Engine.Input
                 return;
             }
 
-            // Locked by the server (an event) or charmed (the server drives the character): no input movement. Resting or
-            // sitting, and standing up from either, roots the player in place too (#343).
-            if (_localPlayer.IsMovementLocked || (localEnt is PlayerEntity { IsCharmed: true })
-                || _seatedHold.IsRooted(_localPlayer.ServerStatus, localEnt.Animation, System.Diagnostics.Stopwatch.GetTimestamp() / (double)System.Diagnostics.Stopwatch.Frequency))
+            // Locked by the server (an event) or charmed (the server drives the character): no input movement.
+            bool serverDriven = _localPlayer.IsMovementLocked || localEnt is PlayerEntity { IsCharmed: true };
+            bool seated = !serverDriven
+                && _seatedHold.IsRooted(_localPlayer.ServerStatus, localEnt.Animation, System.Diagnostics.Stopwatch.GetTimestamp() / (double)System.Diagnostics.Stopwatch.Frequency);
+            if (serverDriven)
             {
                 localEnt.Speed = 0;
                 LocomotionUpdated?.Invoke(localEnt.Position, localEnt.Direction, localEnt.Speed);
@@ -1504,9 +1505,19 @@ namespace Gordian.Engine.Input
             ZoneDoors.EvaluateClosed(_world.Collision, _world, _closedDoors);
             LogPlatformJumps(previousPlatforms, platformClock);
             RideMovingPlatform(localEnt);
+            DropThroughOpenedTrapDoor(localEnt);
 
             // A fall, once started by stepping off a height, continues whether or not the player keeps moving.
             if (_airborne) FallStep(localEnt, dt);
+
+            // Resting or sitting, and standing up from either, roots the player in place (#343), but the floor still moves it: a
+            // lift carries it, and it falls through a trap door that opens under it (retail, /heal on Castle Oztroja's _478, #1448).
+            if (seated)
+            {
+                localEnt.Speed = 0;
+                LocomotionUpdated?.Invoke(localEnt.Position, localEnt.Direction, localEnt.Speed);
+                return;
+            }
 
             // A knockback slides the player on top of whatever it does itself.
             StepKnockback(localEnt, dt);
@@ -2023,7 +2034,7 @@ namespace Gordian.Engine.Input
             if (_platforms.Length == 0 || _airborne || (EffectiveCollision & CollisionLayers.Ground) == 0) return;
             var feet = localEnt.Position;
             string riding = string.Empty;
-            if (MovingPlatforms.TryGetPlatformUnder(_platforms, feet, StepUpHeight, StepUpHeight, out var platform))
+            if (MovingPlatforms.TryGetPlatformUnder(_platforms, feet, StepUpHeight, StepUpHeight, out var platform) && !platform.Platform.IsTrapDoor)
             {
                 localEnt.Position = feet with { Y = platform.Height };
                 riding = platform.Platform.Id;
@@ -2042,6 +2053,26 @@ namespace Gordian.Engine.Input
             }
         }
 
+        /// <summary>
+        /// Starts the fall of a player standing on a trap door as it opens (#1448), moving or not: a height is otherwise only
+        /// settled when the player moves.
+        /// </summary>
+        private void DropThroughOpenedTrapDoor(WorldEntity localEnt)
+        {
+            string standingOn = string.Empty;
+            if (!_airborne && (EffectiveCollision & CollisionLayers.Ground) != 0
+                && MovingPlatforms.TryGetPlatformUnder(_platforms, localEnt.Position, MovingPlatforms.LevelTolerance, MovingPlatforms.LevelTolerance, out var floor)
+                && floor.Platform.IsTrapDoor)
+            {
+                standingOn = floor.Platform.Id;
+            }
+            if (_trapDoorId.Length > 0 && standingOn.Length == 0 && !_airborne) SnapToGround(localEnt);
+            _trapDoorId = standingOn;
+        }
+
+        /// <summary>The closed trap door the player stood on at the last tick; empty for none.</summary>
+        private string _trapDoorId = string.Empty;
+
         private string _ridingPlatformId = string.Empty;
 
         /// <summary>
@@ -2058,6 +2089,7 @@ namespace Gordian.Engine.Input
             if (previous.Length != _platforms.Length) return;
             for (int i = 0; i < _platforms.Length; i++)
             {
+                if (_platforms[i].Platform.IsTrapDoor) continue;
                 float moved = MathF.Abs(_platforms[i].Height - previous[i].Height);
                 if (moved <= 0.3f) continue;
                 string detail = "no elevator";

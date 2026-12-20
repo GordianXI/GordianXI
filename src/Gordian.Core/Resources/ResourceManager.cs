@@ -583,7 +583,7 @@ namespace Gordian.Core.Resources
                         var allInteractions = ZoneInteractionDecoder.DecodeAllFromDat(datBytes);
                         collision.MovingPlatforms = ZoneDataLoader.CreateMovingPlatforms(datBytes, _keyTable1, _keyTable2 ?? Array.Empty<byte>(), placements, collision,
                                                                                          allInteractions);
-                        collision.Doors = World.Collision.ZoneDoors.CreateBlockers(ZoneInteractionDecoder.DecodeDoorTablesFromDat(datBytes));
+                        collision.Doors = World.Collision.ZoneDoors.CreateBlockers(ZoneInteractionDecoder.DecodeDoorTablesFromDat(datBytes), collision);
                         collision.ZoneLineVolumes = MogHouseRooms.ZoneLineVolumes(zoneId, allInteractions);
                         collision.SubAreaVolumes = World.Collision.ZoneSubAreas.Select(allInteractions);
                     }

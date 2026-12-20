@@ -13,6 +13,12 @@ namespace Gordian.Core.World.Collision
     /// </summary>
     public sealed record DoorBlocker(string Id, Vector3 Center, float RotationY, Vector3 Size)
     {
+        /// <summary>
+        /// The floor a trap door is while it is closed (<see cref="ZoneDoors.CreateTrapFloor"/>, #1448): the top of its box.
+        /// Null for an ordinary door.
+        /// </summary>
+        public MovingPlatform? TrapFloor { get; init; }
+
         /// <summary>The box's width axis (its local X) in the XZ plane.</summary>
         public Vector2 WidthAxis => new(MathF.Cos(RotationY), -MathF.Sin(RotationY));
 
@@ -65,6 +71,86 @@ namespace Gordian.Core.World.Collision
                 blockers.Add(new DoorBlocker(record.Id, record.Center, record.RotationY, record.Size));
             }
             return blockers;
+        }
+
+        /// <summary>The door blockers of a zone, its trap doors with their floor (<see cref="CreateTrapFloor"/>).</summary>
+        public static List<DoorBlocker> CreateBlockers(IEnumerable<ZoneInteraction> interactions, ZoneCollisionMesh collision)
+        {
+            var blockers = CreateBlockers(interactions);
+            for (int i = 0; i < blockers.Count; i++)
+            {
+                if (CreateTrapFloor(blockers[i], collision) is { } floor) blockers[i] = blockers[i] with { TrapFloor = floor };
+            }
+            return blockers;
+        }
+
+        /// <summary>Thickest box (yalms) that can be a trap door: Pso'Xja's are 1.0, the others 0.15 to 0.33.</summary>
+        public const float TrapDoorMaxThickness = 1.0f;
+
+        /// <summary>How far a trap door's top may lie under the floor beside it: 0.145 for Castle Oztroja's <c>_47d</c>, in a rim.</summary>
+        public const float TrapDoorMaxRecess = 0.2f;
+
+        /// <summary>How far a trap door's top may stand out of the floor beside it: 0.04 for one in Bostaunieux Oubliette.</summary>
+        public const float TrapDoorMaxRise = 0.05f;
+
+        /// <summary>The shallowest drop (yalms) under a trap door. The zone's own are 15 yalms and more.</summary>
+        public const float TrapDoorMinDrop = 2.0f;
+
+        /// <summary>How far outside a trap door's sides (yalms) the floor beside it is looked for.</summary>
+        private const float TrapDoorSideProbe = 0.4f;
+
+        /// <summary>
+        /// The floor of a trap door, or null for any other door (#1448). Nothing in the Section 0x36 record tells the two apart,
+        /// so it is read from the box and the zone's own floors: a lying slab (no thicker than
+        /// <see cref="TrapDoorMaxThickness"/> and less than half as thick as it is wide and deep) over a hole (no floor within
+        /// <see cref="TrapDoorMinDrop"/> under its top, but one further down), its top level with the floor on at least one side.
+        /// *Inference* from the retail data of every zone: it picks the trap doors of Castle Oztroja (151 and 99) and
+        /// Bostaunieux Oubliette, and the falling floors of Pso'Xja and The Shrouded Maw, and no upright door.
+        /// </summary>
+        public static MovingPlatform? CreateTrapFloor(DoorBlocker door, ZoneCollisionMesh collision)
+        {
+            ArgumentNullException.ThrowIfNull(door);
+            ArgumentNullException.ThrowIfNull(collision);
+            var size = door.Size;
+            if (size.Y <= 0.0f || size.Y > TrapDoorMaxThickness || size.Y * 2.0f >= MathF.Min(size.X, size.Z)) return null;
+
+            float top = door.Center.Y - (size.Y * 0.5f); // internal -Y is up
+            var center = new Vector2(door.Center.X, door.Center.Z);
+            if (!collision.TryGetGround(new Vector3(center.X, top, center.Y), EntityGrounding.StepUpHeight, EntityGrounding.MaxFallDistance, out var below)
+                || below.Height < top + TrapDoorMinDrop) return null;
+
+            var alongWidth = door.WidthAxis * ((size.X * 0.5f) + TrapDoorSideProbe);
+            var alongDepth = door.DepthAxis * ((size.Z * 0.5f) + TrapDoorSideProbe);
+            if (!IsLevel(center + alongWidth) && !IsLevel(center - alongWidth) && !IsLevel(center + alongDepth) && !IsLevel(center - alongDepth)) return null;
+
+            // Every retail trap door is turned by a multiple of 90 degrees, so its bounds are the box itself.
+            Vector2 w = door.WidthAxis * (size.X * 0.5f), d = door.DepthAxis * (size.Z * 0.5f);
+            var half = new Vector2(MathF.Abs(w.X) + MathF.Abs(d.X), MathF.Abs(w.Y) + MathF.Abs(d.Y));
+            return new MovingPlatform(door.Id, center - half, center + half, top, top, top, IsTrapDoor: true);
+
+            bool IsLevel(Vector2 at) =>
+                collision.TryGetGround(new Vector3(at.X, top, at.Y), TrapDoorMaxRecess, TrapDoorMaxRise, out _);
+        }
+
+        /// <summary>
+        /// Writes the floors of the zone's closed trap doors to <paramref name="into"/> (not cleared). A trap door is closed
+        /// unless its entity is here and open: one the server has not sent yet (or never sends) holds, so nobody falls through
+        /// it on zoning in.
+        /// </summary>
+        public static void AddClosedTrapFloors(ZoneCollisionMesh? collision, WorldState world, List<PlatformHeight> into)
+        {
+            ArgumentNullException.ThrowIfNull(into);
+            if (collision == null) return;
+            Dictionary<string, WorldEntity>? entities = null;
+            for (int i = 0; i < collision.Doors.Count; i++)
+            {
+                var door = collision.Doors[i];
+                if (door.TrapFloor is not { } floor) continue;
+                entities ??= DoorEntities(world, t_doors ??= new Dictionary<string, WorldEntity>(StringComparer.Ordinal));
+                if (entities.TryGetValue(door.Id, out var entity) && StatusOf(entity) == StatusOpen) continue;
+                into.Add(new PlatformHeight(floor, floor.AuthoredHeight));
+            }
+            entities?.Clear();
         }
 
         /// <summary>The status that drives a door entity: the event's while it set one, else the server's.</summary>

@@ -424,5 +424,110 @@ namespace Gordian.Engine.Tests.World.Collision
                 Assert.Equal(sides[0], sides[1]);
             }
         }
+
+        private static ZoneCollisionMesh? LoadZone(int zoneId)
+        {
+            RetailData.SkipIfMissing();
+            var rm = new ResourceManager(GameDirectory);
+            rm.InitializeFileTable();
+            return rm.TryLoadZoneCollision(zoneId);
+        }
+
+        /// <summary>
+        /// The trap doors found in the retail data (#1448): Castle Oztroja (and its [S] zone), the pressure plates of Bostaunieux
+        /// Oubliette and the falling floors of Pso'Xja and The Shrouded Maw. Metalworks, Alzadaal's flat boxes (72) and
+        /// Promyvion's streams (18) have none. The Oztroja heights are retail's (2026-12-19): -72.753, 0.248 and 24.092.
+        /// </summary>
+        [Theory]
+        [InlineData(151, 3)]
+        [InlineData(99, 3)]
+        [InlineData(167, 26)]
+        [InlineData(9, 3)]
+        [InlineData(10, 24)]
+        [InlineData(237, 0)]
+        [InlineData(72, 0)]
+        [InlineData(18, 0)]
+        [InlineData(158, 0)]
+        public void TrapDoors_AreToldFromOtherDoors(int zoneId, int count)
+        {
+            var zone = LoadZone(zoneId)!;
+            Assert.NotEmpty(zone.Doors);
+            Assert.Equal(count, zone.Doors.Count(d => d.TrapFloor != null));
+            if (zoneId != 151) return;
+            foreach (var (id, height) in new[] { ("_478", -72.753f), ("_47a", 0.248f), ("_47d", 24.092f) })
+                Assert.Equal(height, zone.Doors.Single(d => d.Id == id).TrapFloor!.AuthoredHeight, 0.01f);
+        }
+
+        /// <summary>
+        /// Castle Oztroja's <c>_478</c> (#1448), as retail does it (2026-12-19): it holds a player while it is closed, drops one
+        /// standing still when its status turns to 8, and holds again once it has closed.
+        /// </summary>
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)] // resting: retail drops a player with /heal on too
+        public void TrapDoor_HoldsWhileClosed_AndDropsAStandingPlayerAsItOpens(bool resting)
+        {
+            var zone = LoadZone(151)!;
+            var world = new WorldState { Collision = zone };
+            var start = new Vector3(-100f, -72.75f, -20f);
+            var me = new PlayerEntity(1, 1) { Position = start, IsSpawned = true };
+            world.UpsertEntity(me);
+            var player = new LocalPlayerState { ServerId = 1 };
+            var input = new Gordian.Engine.Input.InputState();
+            var controller = new Gordian.Engine.Input.PlayerLocomotionController(input, Gordian.Engine.Input.InputProfile.CreateCompact(), world, player);
+            void Run(int ticks) { for (int i = 0; i < ticks; i++) controller.Update(TimeSpan.FromSeconds(1.0 / 60)); }
+
+            // Before the server has sent the door, and while it is closed, also walking about on it.
+            Run(5);
+            Assert.Equal(-72.75f, me.Position.Y, 0.02f);
+            var door = new WorldEntity(0x1097000, 0x100, EntityType.Door) { TransportId = "_478", AnimationState = ZoneDoors.StatusClosed, IsSpawned = true };
+            world.UpsertEntity(door);
+            input.SetKeyDown(Gordian.Engine.Input.GordianKey.W);
+            Run(10);
+            input.SetKeyUp(Gordian.Engine.Input.GordianKey.W);
+            Run(5);
+            Assert.True(Vector3.Distance(start, me.Position) > 0.3f);
+            Assert.Equal(-72.75f, me.Position.Y, 0.02f);
+
+            if (resting)
+            {
+                var status = new byte[0x60];
+                status[44] = Gordian.Core.Animation.RestPosture.StatusHealing;
+                player.UpdateFromCharStatus(new S2C_0x037_CharStatus(status));
+            }
+            door.AnimationState = ZoneDoors.StatusOpen;
+            Run(120);
+            Assert.Equal(-55.75f, me.Position.Y, 0.2f);
+            if (resting) return;
+
+            // Closed again: it neither lifts the player below nor keeps it from walking under the door, and holds one on top.
+            door.AnimationState = ZoneDoors.StatusClosed;
+            me.Position = new Vector3(-100f, -55.75f, -24f);
+            controller.CameraYaw = 270f; // north, +Z
+            input.SetKeyDown(Gordian.Engine.Input.GordianKey.W);
+            Run(60);
+            input.SetKeyUp(Gordian.Engine.Input.GordianKey.W);
+            Assert.True(me.Position.Z > -22f, $"{me.Position}");
+            Assert.Equal(-55.75f, me.Position.Y, 0.3f);
+            me.Position = start;
+            Run(60);
+            Assert.Equal(-72.75f, me.Position.Y, 0.02f);
+        }
+
+        /// <summary>Another character on a closed trap door is drawn on it, not on the floor below, and falls with it open.</summary>
+        [Fact]
+        public void TrapDoor_HoldsOtherCharacters_OnlyWhileClosed()
+        {
+            var zone = LoadZone(151)!;
+            var world = new WorldState { Collision = zone };
+            var door = new WorldEntity(0x1097000, 0x100, EntityType.Door) { TransportId = "_478", AnimationState = ZoneDoors.StatusClosed, IsSpawned = true };
+            world.UpsertEntity(door);
+            var other = new WorldEntity(2, 2, EntityType.Npc) { Position = new Vector3(-100f, -72.75f, -20f), IsSpawned = true };
+
+            Assert.Equal(-72.75f, EntityGrounding.GetDisplayHeight(other, zone, MovingPlatforms.Evaluate(zone, world, 0.0)), 0.02f);
+            Assert.Equal(string.Empty, other.RidingPlatformId);
+            door.AnimationState = ZoneDoors.StatusOpen;
+            Assert.Equal(-55.75f, EntityGrounding.GetDisplayHeight(other, zone, MovingPlatforms.Evaluate(zone, world, 0.0)), 0.05f);
+        }
     }
 }

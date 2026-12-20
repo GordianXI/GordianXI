@@ -1511,7 +1511,7 @@ namespace Gordian.Core.Resources
                 if (zone.Collision != null)
                 {
                     zone.Collision.MovingPlatforms = CreateMovingPlatforms(placements, zone.MovingPlatformGroups, zone.Collision, allInteractions);
-                    zone.Collision.Doors = ZoneDoors.CreateBlockers(interactions);
+                    zone.Collision.Doors = ZoneDoors.CreateBlockers(interactions, zone.Collision);
                     zone.Collision.ZoneLineVolumes = World.MogHouseRooms.ZoneLineVolumes(zoneId, allInteractions);
                     zone.Collision.SubAreaVolumes = ZoneSubAreas.Select(allInteractions);
                 }

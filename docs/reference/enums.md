@@ -195,7 +195,7 @@ Two LandSandBoat enumerations are both called "status"; they travel in different
 | 4 | event | |
 | 5 | chocobo | `MountAppearance.StatusChocobo`: riding a chocobo (rental, personal or the Noble Chocobo), drawn on the chocobo race model ([#87](https://github.com/GordianXI/GordianXI/issues/87)) |
 | 6 | fishing | |
-| 8 / 9 | open_door / close_door | `ZoneDoors.StatusOpen` / `StatusClosed`: `DoorAnimator` plays the door's routines and `ZoneDoors` blocks the doorway while not 8 (#15); events set them as `WorldEntity.EventStatus` (0x4C / 0x4D, #200) |
+| 8 / 9 | open_door / close_door | `ZoneDoors.StatusOpen` / `StatusClosed`: `DoorAnimator` plays the door's routines and `ZoneDoors` blocks the doorway while not 8 (#15), and a trap door is a floor while not 8 (#1448); events set them as `WorldEntity.EventStatus` (0x4C / 0x4D, #200) |
 | 10 / 11 | elevator_up / elevator_down | `MovingPlatforms.AnimationUp` / `AnimationDown` pick the leg direction |
 | 33 | healing | `RestPosture.StatusHealing`: `AnimationStateClassifier` plays the resting posture (`res0` / `res1` / `res2`, #343); the player's own comes from 0x037 onto its entity; moving sends /heal off (`PlayerLocomotionController.UpdateHealCancel`) |
 | 44 | synth | `RestPosture.StatusSynthesis`: drawn with the Healing posture (`res0` / `res2`), as a retail video shows the crafter sit and stand up (Tarutaru `rx2`'s roll onto the back); also S2C 0x030's `Status`, put on the crafter by `SynthesisAnimationController` ([#315](https://github.com/GordianXI/GordianXI/issues/315)) |
