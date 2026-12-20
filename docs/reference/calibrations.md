@@ -377,7 +377,7 @@ Dates in the evidence column are the dates the docs give.
 | Effects page default: nothing filtered | `StockUiSettingKey.EffectFilters` | guessed | | [ui](../ui/stock-ui.md#log-and-effects-pages-49-20) |
 | Font Colors slider step 4 (0-255) | `StockUiSettings.FontColorStep` | guessed | reaches every fresh default but 0xFF / 0x3F / 0xAF | [ui](../ui/stock-ui.md#font-colors-53-20) |
 | new rows slide in over 0.3 s | `StockUiChatWindow.RowSlideSeconds` | measured | the maintainer's recording: about ten 30 fps frames a row | [ui](../ui/stock-ui.md#chat-and-log-windows-chunk-5) |
-| 120-character input line | `StockUiChatInput.MaxLength` | estimated | C2S 0x0B5 carries 128 bytes; retail stops "at about this length" | [ui](../ui/stock-ui.md#chat-and-log-windows-chunk-5) |
+| 120-character input line, command and name included | `StockUiChatInput.MaxLength` | measured | typed into the retail client's own input line on local LSB, 2026-12-20: every line stopped at 120 in all ([#1419](https://github.com/GordianXI/GordianXI/issues/1419)) | [ui](../ui/stock-ui.md#chat-and-log-windows-chunk-5) |
 | 0.5 s caret blink | `StockUiChatWindow` (input line caret) | guessed | | [ui](../ui/stock-ui.md#chat-and-log-windows-chunk-5) |
 | page-wait arrow 2 px after the line, 3 px below the row top | `StockUiChatWindow.WaitArrowGap`, `WaitArrowTop` | measured | the retail recording shows it centred on the text height | [ui](../ui/stock-ui.md#dialog-text-chunk-6) |
 | query window: question 14 px in at y 8, 16 px pitch, options 37 px in, three rows | `StockUiMenuWindow.QueryComment*`, `StockUiMenuController.QueryMaxRows` | measured | the maintainer's recording of the home point menu, 2026-09-28 | [ui](../ui/stock-ui.md#dialog-text-chunk-6) |
