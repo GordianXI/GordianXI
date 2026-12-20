@@ -111,11 +111,23 @@ namespace Gordian.Core.Network.Retail
             routingToken[..6].CopyTo(hello[6..]);
         }
 
-        /// <summary>The challenge seed of a 24-byte <c>0x81</c> greeting; false when it is not one.</summary>
-        public static bool TryReadChallenge(ReadOnlySpan<byte> greeting, out uint seed)
+        /// <summary>
+        /// The only greeting status seen: the key request of a client whose Core session the server had closed (maintainer
+        /// capture, 2026-12-19, docs/network/retail-login.md, "Idle lobby").
+        /// </summary>
+        public const byte GreetingStatusSessionEnded = 0xE8;
+
+        /// <summary>
+        /// The challenge seed and the status (+0x01) of a 24-byte <c>0x81</c> greeting; false when it is not one. The status
+        /// is zero in every accepted exchange; with any other the server closes at once, so no request may follow. It goes
+        /// beyond the spec, whose section 4.3.2 calls +0x01..+0x13 reserved zeros.
+        /// </summary>
+        public static bool TryReadChallenge(ReadOnlySpan<byte> greeting, out uint seed, out byte status)
         {
             seed = 0;
+            status = 0;
             if (greeting.Length < ChallengeSize || greeting[0] != ChallengeType) return false;
+            status = greeting[1];
             seed = BinaryPrimitives.ReadUInt32LittleEndian(greeting[0x14..]);
             return true;
         }
@@ -218,7 +230,7 @@ namespace Gordian.Core.Network.Retail
                 result = await ExchangeAsync(host, port, PolPresencePackets.CommandAuthenticate, payload,
                     expectPayload: false, "account", ct).ConfigureAwait(false);
             }
-            catch (RetailLoginException ex) when (ex.Code != 0)
+            catch (RetailLoginException ex) when (ex.Code != 0 && !ex.SessionEnded)
             {
                 // 0x6F covers at least a wrong ID and a wrong password digest, and no other status has been seen: any
                 // non-zero status means the ID, password or one-time code was rejected (spec v2.1.21 section 7). The
@@ -266,8 +278,12 @@ namespace Gordian.Core.Network.Retail
 
             byte[] greeting = new byte[PolPresencePackets.ChallengeSize];
             await stream.ReadExactlyAsync(greeting, token).ConfigureAwait(false);
-            if (!PolPresencePackets.TryReadChallenge(greeting, out uint seed))
+            if (!PolPresencePackets.TryReadChallenge(greeting, out uint seed, out byte refusal))
                 throw new RetailLoginException(stage, $"{host}:{port} did not send a challenge (type 0x{greeting[0]:X2}).");
+            if (refusal != 0)
+                throw new RetailLoginException(stage,
+                    $"The server refused the connection (greeting status 0x{refusal:X2}): the PlayOnline session has ended. Log in to PlayOnline again.", refusal)
+                { SessionEnded = true };
 
             // Header (reset_iv = 1) and payload (continuing) as one write.
             byte[] request = new byte[PolPresencePackets.RequestHeaderSize + payload.Length];

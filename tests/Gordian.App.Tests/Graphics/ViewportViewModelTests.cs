@@ -329,6 +329,57 @@ namespace Gordian.App.Tests.Graphics
         }
 
         /// <summary>
+        /// #1401: the character select screens of one launch (#1385), each on its own retail lobby connection: the one on
+        /// show, parked behind a character with Ctrl+Tab, and the ones queued behind it. All are left far past the server's
+        /// 300 s, and each still logs its character in when the player gets to it.
+        /// </summary>
+        [Fact]
+        public async Task IdleCharacterSelectScreens_ShownParkedAndQueued_StillLogIn()
+        {
+            var vm = new ViewportViewModel(enableAutoSave: false);
+            var servers = new[] { new FakeRetailLobby(), new FakeRetailLobby(), new FakeRetailLobby() };
+            var sessions = new List<Gordian.Core.Network.Lobby.LobbySession>();
+            var tickets = new System.Collections.Concurrent.ConcurrentQueue<string>();
+            try
+            {
+                for (int i = 0; i < servers.Length; i++)
+                {
+                    servers[i].Characters[0] = servers[i].Characters[0] with { Name = $"Char{(char)('a' + i)}" };
+                    sessions.Add(await servers[i].ConnectAsync());
+                    var lobby = new Gordian.Engine.Ui.Lobby.LobbyController(sessions[i], null, null, showLicence: false);
+                    lobby.CharacterSelected += ticket => tickets.Enqueue(ticket.CharacterName);
+                    vm.AddLobby(lobby);
+                }
+                var shown = vm.ShownLobby!;
+                shown.HandleInput(Gordian.Engine.Ui.Lobby.LobbyInput.Confirm); // left on its character list
+                vm.AddSession(NewSession("Gordian", 3));
+                vm.CyclePreviousCharacter(); // Ctrl+Shift+Tab: behind a character
+                Assert.True(vm.IsLobbyParked);
+                Assert.Equal(3, vm.Lobbies.Count);
+
+                foreach (var server in servers) server.Advance(TimeSpan.FromMinutes(30));
+
+                vm.CycleNextCharacter();
+                for (int i = 0; i < servers.Length; i++)
+                {
+                    var lobby = vm.ShownLobby!;
+                    if (lobby.Screen == Gordian.Engine.Ui.Lobby.LobbyScreen.MainMenu) lobby.HandleInput(Gordian.Engine.Ui.Lobby.LobbyInput.Confirm);
+                    lobby.HandleInput(Gordian.Engine.Ui.Lobby.LobbyInput.Confirm);
+                    Assert.True(SpinWait.SpinUntil(() => tickets.Count > i || lobby.Prompt is { HasButtons: true }, TimeSpan.FromSeconds(30)));
+                    Assert.Equal(i + 1, tickets.Count);
+                    vm.RemoveLobby(lobby); // the next one comes up
+                }
+                Assert.Equal(new[] { "Chara", "Charb", "Charc" }, tickets.ToArray());
+                Assert.All(servers, server => Assert.Equal(2, server.Connections.Length));
+            }
+            finally
+            {
+                foreach (var session in sessions) await session.DisposeAsync();
+                foreach (var server in servers) await server.DisposeAsync();
+            }
+        }
+
+        /// <summary>
         /// #553 round 1: from the lobby Ctrl+Tab moves on to the characters, the lobby kept open behind them, and past the last
         /// character (or before the first) it comes back.
         /// </summary>

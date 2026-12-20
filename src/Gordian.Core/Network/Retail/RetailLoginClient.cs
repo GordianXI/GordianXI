@@ -51,7 +51,8 @@ namespace Gordian.Core.Network.Retail
 
         /// <summary>
         /// Stages 9-13: connects to the FFXI lobby (the same <see cref="LobbySession"/> LandSandBoat uses) with this
-        /// session as its pol.exe side, a fresh lobby key, and reads the character list.
+        /// session as its pol.exe side, a fresh lobby key, and reads the character list. When the lobby closes the idle
+        /// connection, <see cref="LobbySession"/> reconnects with that same key, as retail does (#1401).
         /// </summary>
         public Task<LobbySession> OpenLobbyAsync(CancellationToken ct = default,
             string host = PolLobbyHandoff.Host, int port = PolLobbyHandoff.Port)

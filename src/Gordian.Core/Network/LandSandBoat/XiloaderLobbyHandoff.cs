@@ -50,30 +50,37 @@ namespace Gordian.Core.Network.LandSandBoat
 
         private readonly string _host;
         private readonly int _dataPort;
-        private readonly uint _accountId;
-        private readonly byte[] _sessionHash;
+        private uint _accountId;
+        private byte[] _sessionHash;
         private readonly byte[] _baseKey;
         private readonly Action<PacketLogEntry>? _log;
-        private readonly TcpClient _dataClient = new();
+        private readonly Func<CancellationToken, Task<LsbAuthentication>>? _renewLogin;
+        private TcpClient _dataClient = new();
         private readonly LobbyKeyCounter _keyCounter = new();
-        private readonly string? _serverKey;
+        private string? _serverKey;
         private Stream? _data;
-        private readonly System.Threading.Channels.Channel<byte[]> _messages = System.Threading.Channels.Channel.CreateUnbounded<byte[]>(
-            new System.Threading.Channels.UnboundedChannelOptions { SingleReader = true, SingleWriter = true });
+        private System.Threading.Channels.Channel<byte[]> _messages = CreateQueue();
         private Task? _pump;
         private bool _justCreatedCharacter;
         private int _keyIncrement;
         private uint _counterAtKey;
         private bool _broken;
-        private bool _disposed;
+        private volatile bool _disposed;
+
+        private static System.Threading.Channels.Channel<byte[]> CreateQueue() => System.Threading.Channels.Channel.CreateUnbounded<byte[]>(
+            new System.Threading.Channels.UnboundedChannelOptions { SingleReader = true, SingleWriter = true });
 
         /// <param name="serverKey">
         /// The auth server's key fingerprint when the data channel runs over TLS (<see cref="LsbAuthentication.LobbyServerKey"/>),
         /// or null for plain TCP (LandSandBoat before xiloader 3.0).
         /// </param>
+        /// <param name="renewLogin">
+        /// Logs in to the auth server again for a reconnect after LandSandBoat dropped the session hash
+        /// (<see cref="RenewLoginAsync"/>), or null when the caller cannot.
+        /// </param>
         public XiloaderLobbyHandoff(string host, int dataPort, uint accountId, byte[] sessionHash, byte[]? customKey = null,
             string clientVersion = DefaultClientVersion, Action<PacketLogEntry>? log = null, TimeSpan? timeout = null,
-            string? serverKey = null)
+            string? serverKey = null, Func<CancellationToken, Task<LsbAuthentication>>? renewLogin = null)
         {
             ArgumentNullException.ThrowIfNull(host);
             ArgumentNullException.ThrowIfNull(sessionHash);
@@ -86,6 +93,7 @@ namespace Gordian.Core.Network.LandSandBoat
             if (customKey is { Length: 20 }) customKey.CopyTo(_baseKey, 0);
             ClientVersion = clientVersion;
             _serverKey = serverKey;
+            _renewLogin = renewLogin;
             _log = log;
             Timeout = timeout ?? TimeSpan.FromSeconds(10);
         }
@@ -95,7 +103,10 @@ namespace Gordian.Core.Network.LandSandBoat
         /// <summary>How long a data channel message may take.</summary>
         public TimeSpan Timeout { get; }
 
-        public bool IsConnected => !_broken && !_disposed && _dataClient.Connected;
+        /// <summary>Whether the data channel is open. Its reader is always waiting, so it ends as soon as the server closes.</summary>
+        public bool IsConnected => !_broken && !_disposed && _pump is { IsCompleted: false };
+
+        public bool CanRenewLogin => _renewLogin != null && !_disposed;
 
         /// <summary>The body hashes use the session hash as the lobby key; LandSandBoat does not check them.</summary>
         public byte[] LobbyKey => _sessionHash;
@@ -114,6 +125,9 @@ namespace Gordian.Core.Network.LandSandBoat
         /// <summary>Whether the data channel runs over TLS (LandSandBoat since xiloader 3.0, <see cref="LsbLobbyTls"/>).</summary>
         public bool UsesTls => _serverKey != null;
 
+        /// <summary>The key fingerprint both lobby servers must present, or null for plain TCP; a renewed login can change it.</summary>
+        public string? ServerKey => _serverKey;
+
         /// <summary>
         /// Connects xi_data (over TLS when the server needs it, checked against the auth server's key) and sends 0xFE with
         /// the session hash, as xiloader does when the client starts.
@@ -124,10 +138,61 @@ namespace Gordian.Core.Network.LandSandBoat
             _data = _serverKey == null
                 ? _dataClient.GetStream()
                 : await LsbLobbyTls.AuthenticateAsync(_dataClient.GetStream(), _host, _dataPort, "data", _serverKey, Timeout, ct).ConfigureAwait(false);
-            _pump = Task.Run(() => PumpDataAsync(_data));
+            if (_disposed)
+            {
+                // Disposed while connecting (the player left the lobby during a reconnect).
+                _data.Dispose();
+                _dataClient.Dispose();
+                throw new ObjectDisposedException(nameof(XiloaderLobbyHandoff));
+            }
+            var (stream, writer) = (_data, _messages.Writer);
+            _pump = Task.Run(() => PumpDataAsync(stream, writer));
             var packet = new byte[LobbyPackets.DataPacketSize];
             LobbyPackets.WriteDataSessionHash(packet, _sessionHash);
             await SendDataAsync(packet, "GP_LOBBY_CONNECT", ct).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Opens the data channel again with the session hash it has, when it closed. LandSandBoat keeps the hash while the
+        /// data or the view channel is open and drops it at once when both have closed (src/login/data_session.cpp and
+        /// view_session.cpp <c>handle_error</c>). With the channel still open only its leftover messages are dropped.
+        /// </summary>
+        public async Task ReopenAsync(CancellationToken ct)
+        {
+            if (IsConnected)
+            {
+                while (_messages.Reader.TryRead(out _)) { }
+                return;
+            }
+            await CloseDataAsync().ConfigureAwait(false);
+            _dataClient = new TcpClient();
+            _messages = CreateQueue();
+            _broken = false;
+            await OpenAsync(ct).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Logs in to the auth server again: a new session hash, on an account with an authenticator for a new one-time
+        /// code. LandSandBoat's old key accounting starts over with it.
+        /// </summary>
+        public async Task RenewLoginAsync(CancellationToken ct)
+        {
+            if (_renewLogin == null) throw new InvalidOperationException("This lobby cannot log in again.");
+            await CloseDataAsync().ConfigureAwait(false);
+            var auth = await _renewLogin(ct).ConfigureAwait(false);
+            _accountId = auth.AccountId;
+            _sessionHash = auth.SessionHash;
+            _serverKey = auth.LobbyServerKey;
+            _keyIncrement = 0;
+            _justCreatedCharacter = false;
+            _counterAtKey = 0;
+        }
+
+        private async Task CloseDataAsync()
+        {
+            try { _data?.Dispose(); } catch { }
+            _dataClient.Dispose();
+            if (_pump != null) await _pump.ConfigureAwait(false);
         }
 
         /// <summary>LandSandBoat ignores the 0x26 AuthCode.</summary>
@@ -257,7 +322,7 @@ namespace Gordian.Core.Network.LandSandBoat
             }
             catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException)
             {
-                throw Broken(new LobbyRequestException(name, 0, $"Lobby data connection lost while sending {name}.", ex));
+                throw Broken(new LobbyRequestException(name, 0, $"Lobby data connection lost while sending {name}.", ex) { ConnectionClosed = true });
             }
             Log(PacketDirection.Outbound, packet.Span, name);
         }
@@ -280,7 +345,7 @@ namespace Gordian.Core.Network.LandSandBoat
                 {
                     // Waiting on the queue can time out safely; the socket read behind it is never cancelled.
                     if (!await _messages.Reader.WaitToReadAsync(cts.Token).ConfigureAwait(false) || !_messages.Reader.TryRead(out var message))
-                        throw Broken(new LobbyRequestException(request, 0, $"Lobby {request}: the data server closed the connection without responding."));
+                        throw Broken(new LobbyRequestException(request, 0, $"Lobby {request}: the data server closed the connection without responding.") { ConnectionClosed = true });
                     // Each account prompt answers one 0x1F the view server read, a late duplicate included.
                     if (message[0] == LobbyDataCommand.RequestAccount) _keyCounter.ConfirmDeferredRequest();
                     if (message[0] == 0x24 && message.Length >= 34 && LobbyPackets.ReadCommand(message) == LobbyCommand.ResponseError)
@@ -300,7 +365,7 @@ namespace Gordian.Core.Network.LandSandBoat
             }
             catch (Exception ex) when (ex is IOException or SocketException)
             {
-                throw Broken(new LobbyRequestException(request, 0, $"Lobby {request}: data connection lost ({ex.Message}).", ex));
+                throw Broken(new LobbyRequestException(request, 0, $"Lobby {request}: data connection lost ({ex.Message}).", ex) { ConnectionClosed = true });
             }
         }
 
@@ -309,7 +374,7 @@ namespace Gordian.Core.Network.LandSandBoat
         /// ends. A cancelled socket read can lose bytes that were arriving, so reads here are never cancelled: the
         /// timeouts apply to the queue instead.
         /// </summary>
-        private async Task PumpDataAsync(Stream stream)
+        private async Task PumpDataAsync(Stream stream, System.Threading.Channels.ChannelWriter<byte[]> messages)
         {
             try
             {
@@ -326,7 +391,7 @@ namespace Gordian.Core.Network.LandSandBoat
                         if (!await ReadExactlyAsync(stream, message.AsMemory(1), CancellationToken.None).ConfigureAwait(false)) break;
                     }
                     Log(PacketDirection.Inbound, message, DataPacketName(message[0]));
-                    _messages.Writer.TryWrite(message);
+                    messages.TryWrite(message);
                 }
             }
             catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException)
@@ -335,7 +400,7 @@ namespace Gordian.Core.Network.LandSandBoat
             }
             finally
             {
-                _messages.Writer.TryComplete();
+                messages.TryComplete();
             }
         }
 
@@ -378,9 +443,7 @@ namespace Gordian.Core.Network.LandSandBoat
         {
             if (_disposed) return;
             _disposed = true;
-            try { _data?.Dispose(); } catch { }
-            _dataClient.Dispose();
-            if (_pump != null) await _pump.ConfigureAwait(false);
+            await CloseDataAsync().ConfigureAwait(false);
         }
     }
 }

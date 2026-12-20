@@ -1922,7 +1922,7 @@ namespace Gordian.App.ViewModels
         /// and "New two-factor code ready" goes to the status box and the log once the next one can be used; the player
         /// launches again then (maintainer, #652).
         /// </summary>
-        private Func<CancellationToken, Task<string>>? LsbOneTimeCode(AccountProfile profile)
+        private Func<CancellationToken, Task<string>>? LsbOneTimeCode(AccountProfile profile, string retry = "launch again then")
         {
             if (profile.EffectiveTwoFactorMode != TwoFactorMode.AuthenticatorKey || !TotpEngine.IsValidSecret(profile.OtpSeed)) return null;
             string account = TotpCodeLedger.AccountKey(profile.EffectiveServerHost, profile.EffectiveServerPort, profile.Username);
@@ -1933,9 +1933,25 @@ namespace Gordian.App.ViewModels
                 if (code != null) return Task.FromResult(code);
                 NoticeWhenCodeReady(profile.ProfileName, account, wait);
                 throw new TwoFactorCodeNotReadyException(
-                    $"the last two-factor codes for this account were just used. A new code is ready in {Math.Ceiling(wait.TotalSeconds):0} s; launch again then.");
+                    $"the last two-factor codes for this account were just used. A new code is ready in {Math.Ceiling(wait.TotalSeconds):0} s; {retry}.");
             };
         }
+
+        /// <summary>
+        /// The one-time code for an open character select screen that has to log in again (#1401: LandSandBoat forgets the
+        /// login when both lobby connections close). The stored authenticator key makes one; a code typed on the card is
+        /// taken from there, and without one the screen asks for it and stays open.
+        /// </summary>
+        private Func<CancellationToken, Task<string>> LsbReconnectCode(AccountProfile profile) => ct =>
+        {
+            if (profile.EffectiveTwoFactorMode == TwoFactorMode.EnterAtLaunch && !AccountProfile.IsValidOneTimeCode(profile.ResolveOneTimeCode()))
+            {
+                Avalonia.Threading.Dispatcher.UIThread.Post(() => StatusMessage =
+                    $"[{profile.ProfileName}] The server closed the character select connection: enter a new one-time code on the profile's card, then choose again.");
+                throw Gordian.Core.Network.Lobby.LobbyRequestException.NewCodeNeeded();
+            }
+            return LsbOneTimeCode(profile, "try again then") is { } make ? make(ct) : Task.FromResult(TakeOneTimeCode(profile));
+        };
 
         /// <summary>Writes "New two-factor code ready" to the status box and the log after <paramref name="wait"/>, once per account.</summary>
         private void NoticeWhenCodeReady(string profileName, string account, TimeSpan wait)
@@ -2257,7 +2273,7 @@ namespace Gordian.App.ViewModels
             bool showLicence = true)
         {
             var lobbySession = await client.LoginToLobbyAsync(serverHost, profile.Username, profile.Password, otp, connectPort, dataPort, viewPort,
-                transport: profile.LobbyTransport, oneTimeCode: LsbOneTimeCode(profile)).ConfigureAwait(false);
+                transport: profile.LobbyTransport, oneTimeCode: LsbOneTimeCode(profile), reconnectCode: LsbReconnectCode(profile)).ConfigureAwait(false);
             var resources = AppResourceManager.Instance;
             var library = resources != null ? Gordian.Core.Resources.Ui.UiResourceLibrary.LoadLobby(resources) : null;
             var text = resources != null ? Gordian.Core.Resources.Tables.LobbyTextTables.Load(resources.LoadDatBytes) : null;

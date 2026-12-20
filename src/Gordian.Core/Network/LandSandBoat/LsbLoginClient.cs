@@ -419,24 +419,30 @@ namespace Gordian.Core.Network.LandSandBoat
         /// Opens a lobby session (the character select screen's connection) for an account that has authenticated:
         /// the data and view channels with the character list read. The caller owns and disposes it. With
         /// <paramref name="lobbyServerKey"/> (<see cref="LsbAuthentication.LobbyServerKey"/>) both channels run over TLS
-        /// and must present that key; without it they are plain TCP.
+        /// and must present that key; without it they are plain TCP. <paramref name="renewLogin"/> logs in again for a
+        /// reconnect once LandSandBoat has dropped the session hash (<see cref="XiloaderLobbyHandoff.RenewLoginAsync"/>);
+        /// without it such a session stays closed.
         /// </summary>
         public Task<LobbySession> OpenLobbyAsync(string host, int dataPort, int viewPort, uint accountId, byte[] sessionHash,
-            byte[]? customBlowfishKey = null, CancellationToken ct = default, string? lobbyServerKey = null)
+            byte[]? customBlowfishKey = null, CancellationToken ct = default, string? lobbyServerKey = null,
+            Func<CancellationToken, Task<LsbAuthentication>>? renewLogin = null)
         {
             Action<PacketLogEntry> log = entry => PacketInspected?.Invoke(this, entry);
             var handoff = new XiloaderLobbyHandoff(host, dataPort, accountId, sessionHash, customBlowfishKey, ClientVersion, log,
-                serverKey: lobbyServerKey);
-            Func<Stream, CancellationToken, Task<Stream>>? secure = lobbyServerKey == null ? null
-                : (stream, token) => LsbLobbyTls.AuthenticateAsync(stream, host, viewPort, "view", lobbyServerKey, handoff.Timeout, token);
-            return LobbySession.ConnectAsync(host, viewPort, handoff, log, ct: ct, secure: secure);
+                serverKey: lobbyServerKey, renewLogin: renewLogin);
+            // Read per connection: a renewed login names the key again.
+            Task<Stream> Secure(Stream stream, CancellationToken token) => handoff.ServerKey is { } key
+                ? LsbLobbyTls.AuthenticateAsync(stream, host, viewPort, "view", key, handoff.Timeout, token)
+                : Task.FromResult(stream);
+            return LobbySession.ConnectAsync(host, viewPort, handoff, log, ct: ct, secure: Secure);
         }
 
         /// <summary>Opens the lobby for <paramref name="auth"/>, over TLS when it says so (see the overload taking the account id).</summary>
-        public Task<LobbySession> OpenLobbyAsync(string host, int dataPort, int viewPort, LsbAuthentication auth, CancellationToken ct = default)
+        public Task<LobbySession> OpenLobbyAsync(string host, int dataPort, int viewPort, LsbAuthentication auth, CancellationToken ct = default,
+            Func<CancellationToken, Task<LsbAuthentication>>? renewLogin = null)
         {
             ArgumentNullException.ThrowIfNull(auth);
-            return OpenLobbyAsync(host, dataPort, viewPort, auth.AccountId, auth.SessionHash, null, ct, auth.LobbyServerKey);
+            return OpenLobbyAsync(host, dataPort, viewPort, auth.AccountId, auth.SessionHash, null, ct, auth.LobbyServerKey, renewLogin);
         }
 
         /// <summary>
@@ -444,6 +450,8 @@ namespace Gordian.Core.Network.LandSandBoat
         /// failure as <see cref="LoginAndSelectAsync"/> does.
         /// <paramref name="oneTimeCode"/>, when given, makes the two-factor code for each attempt (a retry must not resend
         /// a code the server already accepted, see <c>TotpCodeLedger</c>); otherwise <paramref name="otp"/> is sent.
+        /// <paramref name="reconnectCode"/> makes the code when the open lobby has to log in again (#1401): LandSandBoat takes
+        /// each code once, so <paramref name="otp"/> is not sent twice. Without it <paramref name="oneTimeCode"/> is used.
         /// </summary>
         public async Task<LobbySession> LoginToLobbyAsync(
             string host,
@@ -455,8 +463,17 @@ namespace Gordian.Core.Network.LandSandBoat
             int viewPort = DefaultViewPort,
             CancellationToken ct = default,
             LsbLobbyTransport transport = LsbLobbyTransport.Auto,
-            Func<CancellationToken, Task<string>>? oneTimeCode = null)
+            Func<CancellationToken, Task<string>>? oneTimeCode = null,
+            Func<CancellationToken, Task<string>>? reconnectCode = null)
         {
+            var renewCode = reconnectCode ?? oneTimeCode;
+            async Task<LsbAuthentication> RenewLoginAsync(CancellationToken token)
+            {
+                if (renewCode == null && !string.IsNullOrEmpty(otp)) throw LobbyRequestException.NewCodeNeeded();
+                string code = renewCode != null ? await renewCode(token).ConfigureAwait(false) : string.Empty;
+                return await AuthenticateAsync(host, connectPort, username, password, code, token, transport).ConfigureAwait(false);
+            }
+
             const int maxAttempts = 2;
             for (int attempt = 1; attempt <= maxAttempts; attempt++)
             {
@@ -464,7 +481,7 @@ namespace Gordian.Core.Network.LandSandBoat
                 {
                     string code = oneTimeCode != null ? await oneTimeCode(ct).ConfigureAwait(false) : otp;
                     var auth = await AuthenticateAsync(host, connectPort, username, password, code, ct, transport).ConfigureAwait(false);
-                    return await OpenLobbyAsync(host, dataPort, viewPort, auth, ct).ConfigureAwait(false);
+                    return await OpenLobbyAsync(host, dataPort, viewPort, auth, ct, RenewLoginAsync).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (attempt < maxAttempts && IsTransientLobbyException(ex) && !ct.IsCancellationRequested)
                 {

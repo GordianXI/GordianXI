@@ -554,6 +554,52 @@ namespace Gordian.Core.Tests.Network.Retail
             Assert.Equal(sessionKey, key);
         }
 
+        [Fact]
+        public void Presence_GreetingCarriesItsSeedAndStatus()
+        {
+            byte[] greeting = new byte[24];
+            greeting[0] = 0x81;
+            BinaryPrimitives.WriteUInt32LittleEndian(greeting.AsSpan(0x14), 0x6AF0F350);
+            Assert.True(PolPresencePackets.TryReadChallenge(greeting, out uint seed, out byte status));
+            Assert.Equal((0x6AF0F350u, (byte)0), (seed, status));
+            greeting[1] = PolPresencePackets.GreetingStatusSessionEnded;
+            Assert.True(PolPresencePackets.TryReadChallenge(greeting, out _, out status));
+            Assert.Equal(0xE8, status);
+            greeting[0] = 0x83;
+            Assert.False(PolPresencePackets.TryReadChallenge(greeting, out _, out _));
+        }
+
+        /// <summary>
+        /// #1401: a <c>:51220</c> server that no longer knows the PlayOnline session greets with 0xE8 at +0x01 and closes.
+        /// That is reported as an ended session, not as a closed connection or a wrong Square Enix password.
+        /// </summary>
+        [Fact]
+        public async Task Presence_ARefusingGreeting_SaysThePlayOnlineSessionEnded()
+        {
+            await using var core = new FakeCore();
+            await using var session = await PolCoreSession.LoginAsync("ABCD1234", "password", Ct, "127.0.0.1", core.GatePort);
+            await core.Run;
+            using var pp = new TcpListener(IPAddress.Loopback, 0);
+            pp.Start();
+
+            var refusing = Task.Run(async () =>
+            {
+                using var c = await pp.AcceptTcpClientAsync(Ct);
+                var s = c.GetStream();
+                await s.ReadExactlyAsync(new byte[40], Ct);
+                byte[] greet = new byte[24];
+                greet[0] = 0x81;
+                greet[1] = PolPresencePackets.GreetingStatusSessionEnded;
+                await s.WriteAsync(greet, Ct);
+            }, Ct);
+            var ex = await Assert.ThrowsAsync<RetailLoginException>(() =>
+                new PolPresenceClient(session).AuthenticateAsync("seid", "SecretPass123", "", Ct, "127.0.0.1", ((IPEndPoint)pp.LocalEndpoint).Port));
+            await refusing;
+            Assert.True(ex.SessionEnded);
+            Assert.Equal(0xE8, ex.Code);
+            Assert.Contains("Log in to PlayOnline again", ex.Message);
+        }
+
         // ----- Lobby -----
 
         private static readonly byte[] AuthToken = Enumerable.Range(1, 52).Select(i => (byte)i).ToArray();

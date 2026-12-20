@@ -48,7 +48,11 @@ namespace Gordian.Core.Network.Retail
 
         public string Name => "PlayOnline";
 
+        /// <summary>There is no connection of its own to lose: the Core session is the account session's.</summary>
         public bool IsConnected => true;
+
+        /// <summary>A reconnect needs no new login (see <see cref="ReopenAsync"/>); once the lobby refuses it, only a new PlayOnline login helps.</summary>
+        public bool CanRenewLogin => false;
 
         public byte[] LobbyKey => _key ?? throw new InvalidOperationException("The lobby key has not been fetched yet.");
 
@@ -62,6 +66,15 @@ namespace Gordian.Core.Network.Retail
             if (key.Length != 16) throw new RetailLoginException("lobby", "The lobby session key is not 16 bytes.");
             _key = key;
         }
+
+        /// <summary>
+        /// Nothing to do: retail reconnects with the lobby key it has, so the new 0x26 is byte for byte the first one
+        /// (maintainer captures, 2026-12-18 and 2026-12-19, docs/network/retail-login.md, "Idle lobby"). A Log Out opens a
+        /// new lobby with a new handoff, which fetches a fresh key.
+        /// </summary>
+        public Task ReopenAsync(CancellationToken ct) => Task.CompletedTask;
+
+        public Task RenewLoginAsync(CancellationToken ct) => throw new NotSupportedException("A retail lobby reconnects with the key it has.");
 
         /// <summary>The AuthCode token for 0x26 (spec section 4.5.2): from the lobby key, the greeting's server time and K8.</summary>
         public byte[] CreateAuthCode()

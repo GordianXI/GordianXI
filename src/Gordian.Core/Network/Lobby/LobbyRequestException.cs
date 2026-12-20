@@ -71,6 +71,25 @@ namespace Gordian.Core.Network.Lobby
         /// <summary>Whether the server answered with an error code (as opposed to a lost connection).</summary>
         public bool IsServerError => ErrorCode != 0;
 
+        /// <summary>
+        /// Whether the server closed the connection instead of answering (as opposed to a timeout or an unexpected reply):
+        /// a request that changes nothing can then be sent again on a new connection (#1401).
+        /// </summary>
+        public bool ConnectionClosed { get; init; }
+
+        /// <summary>
+        /// What the message window says for a failure that is neither a server code nor simply a lost connection (a new
+        /// one-time code is needed, the character list changed); null for the usual "connection lost" text.
+        /// </summary>
+        public string? PlayerMessage { get; init; }
+
+        /// <summary>The lobby has to log in again and the account's one-time code was used already (#1401): the player must give a new one.</summary>
+        public static LobbyRequestException NewCodeNeeded() =>
+            new("reconnect", 0, "The lobby connection was closed and this account needs a new one-time code to log in again.")
+            {
+                PlayerMessage = "The server closed the connection. Enter a new one-time code on this profile's card in the launcher, then try again.",
+            };
+
         public static LobbyRequestException FromServer(string request, int code) =>
             new(request, code, $"Lobby {request} failed: server returned error code {code} ({LobbyErrorCode.Describe(code)}, FFXI-{LobbyErrorCode.DisplayCode(code)}).");
     }

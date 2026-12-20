@@ -21,7 +21,8 @@ namespace Gordian.Core.Tests.Network
     /// A loopback stand-in for LandSandBoat's xi_data / xi_view lobby services, written from the wire behaviour
     /// documented in docs/network/session-and-packets.md (LandSandBoat src/login/view_session.cpp and
     /// data_session.cpp): which channel answers which request, the free-slot convention, the error replies, the
-    /// connections it drops and the session-key accounting. One client session at a time. Given a certificate it serves
+    /// connections it drops, the session-key accounting, and a session hash that is forgotten once both channels have
+    /// closed (<c>handle_error</c>); a packet with an unknown hash gets no answer. One client session at a time. Given a certificate it serves
     /// both channels over TLS 1.3 as LandSandBoat does since 778b74294a (xiloader 3.0).
     /// </summary>
     internal sealed class FakeLsbLobbyServer : IDisposable
@@ -41,7 +42,8 @@ namespace Gordian.Core.Tests.Network
         private readonly CancellationTokenSource _cts = new();
         private readonly X509Certificate2? _tlsCertificate;
         private Stream? _dataStream, _viewStream;
-        private TcpClient? _viewClient;
+        private TcpClient? _viewClient, _dataClient;
+        private bool _hashKnown = true;
         private uint _requestedCharacter;
         private string _requestedNewName = string.Empty;
         private bool _justCreated;
@@ -61,7 +63,7 @@ namespace Gordian.Core.Tests.Network
         // Set once the data channel's 0xFE has been read: LandSandBoat prompts on the data session that 0xFE registered,
         // so the view loop waits for it (under load the data accept could otherwise lag behind the first 0x1F, and its
         // prompt would be dropped while the request was counted).
-        private readonly TaskCompletionSource _dataReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private TaskCompletionSource _dataReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public FakeLsbLobbyServer(uint accountId, byte[] sessionHash, X509Certificate2? tlsCertificate = null)
         {
@@ -75,7 +77,51 @@ namespace Gordian.Core.Tests.Network
         }
 
         public uint AccountId { get; }
-        public byte[] SessionHash { get; }
+        public byte[] SessionHash { get; private set; }
+
+        /// <summary>The auth server gave out a new session hash (a new login): the old one, and its key accounting, are gone.</summary>
+        public byte[] IssueSession(byte[] sessionHash)
+        {
+            lock (_sync)
+            {
+                SessionHash = sessionHash;
+                _hashKnown = true;
+                _increment = 0;
+                _justCreated = false;
+            }
+            return sessionHash;
+        }
+
+        /// <summary>The server forgets the hash although a channel is still open.</summary>
+        public void ForgetSession() { lock (_sync) _hashKnown = false; }
+
+        /// <summary>Closes the view and / or the data channel from the server's side.</summary>
+        public void CloseChannels(bool view = true, bool data = true)
+        {
+            // The state goes first: the loops only notice when their read ends, and the client may be back before that.
+            if (view && _viewStream is { } viewStream) ChannelClosed(viewStream);
+            if (data && _dataStream is { } dataStream) ChannelClosed(dataStream);
+            if (view) _viewClient?.Close();
+            if (data) _dataClient?.Close();
+        }
+
+        private bool HashIs(ReadOnlySpan<byte> hash) { lock (_sync) return _hashKnown && hash.SequenceEqual(SessionHash); }
+
+        /// <summary>LandSandBoat's handle_error: the hash goes with the second channel.</summary>
+        private void ChannelClosed(Stream stream)
+        {
+            lock (_sync)
+            {
+                if (ReferenceEquals(_viewStream, stream)) _viewStream = null;
+                else if (ReferenceEquals(_dataStream, stream))
+                {
+                    _dataStream = null;
+                    _dataReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                }
+                else return; // counted already: a new login may have a new hash by now
+                if (_viewStream == null && _dataStream == null) _hashKnown = false;
+            }
+        }
         public int DataPort => ((IPEndPoint)_data.LocalEndpoint).Port;
         public int ViewPort => ((IPEndPoint)_view.LocalEndpoint).Port;
         public int ContentIds { get; set; } = 4;
@@ -165,29 +211,41 @@ namespace Gordian.Core.Tests.Network
         {
             try
             {
-                var client = await _data.AcceptTcpClientAsync(_cts.Token);
-                _dataStream = await SecureAsync(client);
-                var buffer = new byte[28];
                 while (!_cts.IsCancellationRequested)
                 {
-                    if (!await ReadExactly(_dataStream, buffer)) return;
-                    lock (_sync) DataCommands.Add(buffer[0]);
-                    switch (buffer[0])
-                    {
-                        case 0xFE:
-                            _dataReady.TrySetResult();
-                            break;
-                        case 0xA1:
-                            if (BinaryPrimitives.ReadUInt32LittleEndian(buffer.AsSpan(1)) != AccountId) break;
-                            await SendCharacterListAsync();
-                            break;
-                        case 0xA2:
-                            await HandleKeyAsync(buffer);
-                            break;
-                    }
+                    _dataClient = await _data.AcceptTcpClientAsync(_cts.Token);
+                    Stream stream;
+                    try { _dataStream = stream = await SecureAsync(_dataClient); }
+                    catch (Exception) when (!_cts.IsCancellationRequested) { _dataClient.Dispose(); continue; }
+                    try { await ServeDataAsync(stream); }
+                    catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+                    ChannelClosed(stream);
                 }
             }
             catch (Exception ex) { RecordFault(ex); }
+        }
+
+        private async Task ServeDataAsync(Stream stream)
+        {
+            var buffer = new byte[28];
+            while (!_cts.IsCancellationRequested)
+            {
+                if (!await ReadExactly(stream, buffer)) return;
+                lock (_sync) DataCommands.Add(buffer[0]);
+                switch (buffer[0])
+                {
+                    case 0xFE:
+                        if (HashIs(buffer.AsSpan(12, 16))) _dataReady.TrySetResult();
+                        break;
+                    case 0xA1:
+                        if (BinaryPrimitives.ReadUInt32LittleEndian(buffer.AsSpan(1)) != AccountId) break;
+                        await SendCharacterListAsync();
+                        break;
+                    case 0xA2:
+                        await HandleKeyAsync(buffer);
+                        break;
+                }
+            }
         }
 
         private async Task AcceptViewAsync()
@@ -197,9 +255,12 @@ namespace Gordian.Core.Tests.Network
                 while (!_cts.IsCancellationRequested)
                 {
                     _viewClient = await _view.AcceptTcpClientAsync(_cts.Token);
-                    try { _viewStream = await SecureAsync(_viewClient); }
+                    Stream stream;
+                    try { _viewStream = stream = await SecureAsync(_viewClient); }
                     catch (Exception) when (!_cts.IsCancellationRequested) { _viewClient.Dispose(); continue; }
-                    await ServeViewAsync(_viewStream);
+                    try { await ServeViewAsync(stream); }
+                    catch (Exception ex) when (ex is IOException or ObjectDisposedException) { } // a channel closed under a reply
+                    ChannelClosed(stream);
                 }
             }
             catch (Exception ex) { RecordFault(ex); }
@@ -215,7 +276,7 @@ namespace Gordian.Core.Tests.Network
                 var packet = new byte[size];
                 header.CopyTo(packet, 0);
                 if (!await ReadExactly(stream, packet.AsMemory(4))) return;
-                if (!packet.AsSpan(12, 16).SequenceEqual(SessionHash)) return;
+                if (!HashIs(packet.AsSpan(12, 16))) continue; // "Session requested without valid sessionHash": no reply
                 await _dataReady.Task.WaitAsync(_cts.Token);
                 if (_delayNextRequest)
                 {
@@ -474,6 +535,7 @@ namespace Gordian.Core.Tests.Network
             _data.Stop();
             _view.Stop();
             _viewClient?.Dispose();
+            _dataClient?.Dispose();
             if (_fault != null) throw new InvalidOperationException($"The fake lobby server's loop failed: {_fault.Message}", _fault);
         }
 

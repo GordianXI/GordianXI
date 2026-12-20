@@ -490,7 +490,7 @@ namespace Gordian.Engine.Ui.Lobby
 
         /// <summary>
         /// Runs a lobby request with a status window up. A refusal shows the error (its DAT text and code) with an OK
-        /// button; a lost connection closes the lobby after the message.
+        /// button; a lobby that cannot reconnect (<see cref="ILobbyBackend.IsConnected"/>) closes after the message.
         /// </summary>
         private void RunRequest(string status, Func<CancellationToken, Task> request, Action? onError = null)
         {
@@ -532,7 +532,8 @@ namespace Gordian.Engine.Ui.Lobby
         private void ShowError(Exception ex, Action? onError = null)
         {
             int code = ex is LobbyRequestException { IsServerError: true } lobby ? lobby.ErrorCode : 0;
-            IReadOnlyList<string> lines = code != 0 && _text != null
+            IReadOnlyList<string> lines = (ex as LobbyRequestException)?.PlayerMessage is { } message ? WrapMessage(message)
+                : code != 0 && _text != null
                 ? _text.ErrorLines(code)
                 : code != 0 ? new[] { $"Error code: FFXI-{code + 3000:D4}" }
                 : _text?.ErrorLines(LobbyErrorCodeLostConnection) ?? new[] { ex.Message };
@@ -542,6 +543,28 @@ namespace Gordian.Engine.Ui.Lobby
                 if (!connected) Close(ex.Message);
                 else onError?.Invoke();
             });
+        }
+
+        /// <summary>How many characters of one of our own messages go on a line of the message window.</summary>
+        internal const int MessageLineLength = 48;
+
+        /// <summary>One of our own messages broken into window lines at spaces.</summary>
+        internal static IReadOnlyList<string> WrapMessage(string message)
+        {
+            var lines = new List<string>();
+            var line = new System.Text.StringBuilder();
+            foreach (string word in message.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (line.Length > 0 && line.Length + 1 + word.Length > MessageLineLength)
+                {
+                    lines.Add(line.ToString());
+                    line.Clear();
+                }
+                if (line.Length > 0) line.Append(' ');
+                line.Append(word);
+            }
+            if (line.Length > 0) lines.Add(line.ToString());
+            return lines;
         }
 
         /// <summary>The code whose message is "Connection to the FINAL FANTASY XI server lost." (3115).</summary>

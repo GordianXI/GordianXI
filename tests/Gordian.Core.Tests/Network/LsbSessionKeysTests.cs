@@ -424,6 +424,12 @@ namespace Gordian.Core.Tests.Network
             private readonly int _requiredMajor, _requiredMinor;
             public System.Collections.Concurrent.ConcurrentQueue<string> Versions { get; } = new();
 
+            /// <summary>The one-time code of each login, in order.</summary>
+            public System.Collections.Concurrent.ConcurrentQueue<string> Codes { get; } = new();
+
+            /// <summary>Makes each login's session hash; 1 .. 16 when not set.</summary>
+            public Func<byte[]>? IssueSession { get; init; }
+
             public FakeAuthServer(int requiredMajor = 2, int requiredMinor = 1)
             {
                 _requiredMajor = requiredMajor;
@@ -473,8 +479,10 @@ namespace Gordian.Core.Tests.Network
                 using var request = System.Text.Json.JsonDocument.Parse(buffer.AsMemory(0, n));
                 var v = request.RootElement.GetProperty("version").EnumerateArray().Select(e => e.GetInt32()).ToArray();
                 Versions.Enqueue($"{v[0]}.{v[1]}.{v[2]}");
-                string reply = v[0] == _requiredMajor && v[1] == _requiredMinor
-                    ? "{\"result\":1,\"account_id\":7,\"session_hash\":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]}"
+                bool accepted = v[0] == _requiredMajor && v[1] == _requiredMinor;
+                if (accepted) Codes.Enqueue(request.RootElement.GetProperty("otp").GetString()!);
+                string reply = accepted
+                    ? $"{{\"result\":1,\"account_id\":7,\"session_hash\":[{string.Join(",", IssueSession?.Invoke() ?? Hash)}]}}"
                     : System.Text.Json.JsonSerializer.Serialize(new { error_message = $"Unsupported xiloader version {v[0]}.{v[1]}.{v[2]}.\nThis server requires version {_requiredMajor}.{_requiredMinor}.x." });
                 await ssl.WriteAsync(Encoding.UTF8.GetBytes(reply), _cts.Token);
                 await ssl.FlushAsync(_cts.Token);

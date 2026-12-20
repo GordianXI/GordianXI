@@ -123,7 +123,7 @@ namespace Gordian.Core.Tests.Network
         }
 
         [Fact]
-        public async Task Create_RefusedParameters_DropTheConnection()
+        public async Task Create_RefusedParameters_DropTheConnection_AndTheScreenStays()
         {
             using var server = Server();
             await using var lobby = await Connect(server);
@@ -131,7 +131,10 @@ namespace Gordian.Core.Tests.Network
             var ex = await Assert.ThrowsAsync<LobbyRequestException>(() =>
                 lobby.CreateCharacterAsync(freeSlot, new LobbyCharacterCreation("Valid", Race: 9, 0, 0, 1, 0, 0), TestContext.Current.CancellationToken));
             Assert.False(ex.IsServerError);
-            Assert.False(lobby.IsConnected);
+            Assert.Contains("Check the character list", ex.PlayerMessage);
+            Assert.Equal(1, server.ViewCommands.Count(c => c == 0x21)); // not sent again
+            Assert.True(lobby.IsConnected);
+            Assert.DoesNotContain(lobby.Characters, c => c.Name == "Valid");
         }
 
         [Fact]
