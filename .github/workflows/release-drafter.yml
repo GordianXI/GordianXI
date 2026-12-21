@@ -26,6 +26,6 @@ jobs:
       pull-requests: read # read the merged PRs and their labels
     steps:
       - name: Update release draft
-        uses: release-drafter/release-drafter@v7
+        uses: release-drafter/release-drafter@v8
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
