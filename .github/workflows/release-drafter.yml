@@ -27,7 +27,5 @@ jobs:
     steps:
       - name: Update release draft
         uses: release-drafter/release-drafter@v8
-        with:
-          dry-run: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
