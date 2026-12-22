@@ -32,13 +32,9 @@ namespace Gordian.Core.Resources.Graphics
 
         public Dictionary<string, List<MeshGroup>> Templates { get; } = new(StringComparer.OrdinalIgnoreCase);
 
-        /// <summary>Keys that are some mesh's name (or name tail), not only a section id.</summary>
-        public HashSet<string> RealNames { get; } = new(StringComparer.OrdinalIgnoreCase);
-
         public void Register(string name, List<MeshGroup> meshes, int rank)
         {
             if (string.IsNullOrWhiteSpace(name)) return;
-            if (rank > SectionIdRank) RealNames.Add(name);
 
             if (Templates.TryGetValue(name, out var existing))
             {

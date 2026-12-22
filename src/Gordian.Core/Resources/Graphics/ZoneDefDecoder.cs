@@ -467,13 +467,12 @@ namespace Gordian.Core.Resources.Graphics
 
         /// <summary>
         /// Resolves a placement meshId to the best matching template mesh group list.
-        /// Handles LOD detail suffixes (_h, _m, _l), exact names, aliases, and normalized fuzzy matches.
+        /// Handles LOD detail suffixes (_h, _m, _l), exact names, aliases, and names that differ only in spaces and underscores.
         /// Clean-room implementation referencing xi-model-viewer (https://github.com/vekien/xi-model-viewer).
         /// </summary>
         public static List<MeshGroup>? ResolveTemplate(
             string meshId,
-            IReadOnlyDictionary<string, List<MeshGroup>> templates,
-            HashSet<string>? realMeshNames = null)
+            IReadOnlyDictionary<string, List<MeshGroup>> templates)
         {
             if (string.IsNullOrEmpty(meshId)) return null;
 
@@ -505,26 +504,10 @@ namespace Gordian.Core.Resources.Graphics
                 if (Norm(key) == want) return list;
             }
 
-            // 5. Fuzzy match on tail / endsWith (for MIN_FUZZ >= 4)
-            if (want.Length >= 4)
-            {
-                string lowId = meshId.ToLowerInvariant();
-                foreach (var (key, list) in templates)
-                {
-                    if (realMeshNames != null && !realMeshNames.Contains(key)) continue;
-
-                    string k = Norm(key);
-                    if (k.Length < 4) continue;
-
-                    if (k.EndsWith(want, StringComparison.OrdinalIgnoreCase)) return list;
-                    if (want.EndsWith(k, StringComparison.OrdinalIgnoreCase))
-                    {
-                        string rawTail = key.ToLowerInvariant().TrimStart('_', ' ');
-                        if (lowId.EndsWith(rawTail, StringComparison.OrdinalIgnoreCase)) return list;
-                    }
-                }
-            }
-
+            // No match by a name's ending. A placement whose mesh the DAT lacks draws nothing in the client: those are collision
+            // only, named after the mesh they back with id_, hit_, col_, atari_ ("hit") or x in front (about 5,900 submeshes over
+            // every retail zone, 2026-12-20). Matched by ending they drew that mesh a second time, and Ro'Maeve's id_door_mask
+            // drew an unrelated untextured box through the moon doors (#1447).
             return null;
         }
 
@@ -540,8 +523,7 @@ namespace Gordian.Core.Resources.Graphics
         /// </summary>
         public static List<(List<MeshGroup> Template, LodSlots Slots)> ResolveLodTemplates(
             string meshId,
-            IReadOnlyDictionary<string, List<MeshGroup>> templates,
-            HashSet<string>? realMeshNames = null)
+            IReadOnlyDictionary<string, List<MeshGroup>> templates)
         {
             var variants = new List<(List<MeshGroup> Template, LodSlots Slots)>(3);
             if (string.IsNullOrEmpty(meshId)) return variants;
@@ -564,7 +546,7 @@ namespace Gordian.Core.Resources.Graphics
                 }
             }
 
-            var single = ResolveTemplate(meshId, templates, realMeshNames);
+            var single = ResolveTemplate(meshId, templates);
             if (single != null) variants.Add((single, LodSlots.All));
             return variants;
 

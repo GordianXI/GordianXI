@@ -30,7 +30,7 @@ namespace Gordian.Core.Tests.Resources
             nameFirst.Register("saku", saku, ZoneMeshTemplates.NameRank);
             nameFirst.Register("saku", saku2, ZoneMeshTemplates.SectionIdRank);
             Assert.Same(saku, nameFirst.Templates["saku"]);
-            Assert.Same(saku, ZoneDefDecoder.ResolveTemplate("saku", nameFirst.Templates, nameFirst.RealNames));
+            Assert.Same(saku, ZoneDefDecoder.ResolveTemplate("saku", nameFirst.Templates));
         }
 
         [Fact]
@@ -42,10 +42,6 @@ namespace Gordian.Core.Tests.Resources
             templates.Register("door", small, ZoneMeshTemplates.NameRank);
             templates.Register("door", large, ZoneMeshTemplates.NameRank);
             Assert.Same(large, templates.Templates["door"]);
-
-            templates.Register("dr01", small, ZoneMeshTemplates.SectionIdRank);
-            Assert.DoesNotContain("dr01", templates.RealNames);
-            Assert.Contains("door", templates.RealNames);
         }
 
         [Fact]

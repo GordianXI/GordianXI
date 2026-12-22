@@ -370,8 +370,8 @@ namespace Gordian.Core.Resources
             foreach (var placement in ZoneDefDecoder.ParseZonePlacements(payload, nodeCount))
             {
                 if (ZoneDefDecoder.IsSkyMesh(placement.MeshId)) continue;
-                var template = ZoneDefDecoder.ResolveTemplate(placement.MeshId, vesselTemplates.Templates, vesselTemplates.RealNames)
-                               ?? ZoneDefDecoder.ResolveTemplate(placement.MeshId, zoneTemplates.Templates, zoneTemplates.RealNames);
+                var template = ZoneDefDecoder.ResolveTemplate(placement.MeshId, vesselTemplates.Templates)
+                               ?? ZoneDefDecoder.ResolveTemplate(placement.MeshId, zoneTemplates.Templates);
                 if (template == null) continue;
                 var trs = ZoneDefDecoder.CreateTrsMatrix(placement.Position, placement.Rotation, placement.Scale);
                 // A voyage zone's vessel doors swing with their door entities (the ships' cabin doors _640-_645, round 2 J9):
@@ -591,7 +591,6 @@ namespace Gordian.Core.Resources
             if (wanted.Count == 0) return new List<MovingPlatform>();
 
             var templates = new Dictionary<string, List<MeshGroup>>(StringComparer.OrdinalIgnoreCase);
-            var realNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var header in DatSectionWalker.ReadHeaders(datBytes))
             {
                 if (header.TypeCode != DatSectionType.ZoneMesh || header.DataOffset + header.DataSizeBytes > datBytes.Length) continue;
@@ -601,20 +600,18 @@ namespace Gordian.Core.Resources
                 if (submeshes.Count == 0) continue;
                 string name = submeshes[0].Name;
                 templates.TryAdd(name, submeshes);
-                realNames.Add(name);
                 int space = name.LastIndexOf(' ');
                 if (space >= 0 && space < name.Length - 1)
                 {
                     string tail = name.Substring(space + 1).Trim();
                     templates.TryAdd(tail, submeshes);
-                    realNames.Add(tail);
                 }
             }
 
             var partsById = new Dictionary<string, List<MeshGroup>>(StringComparer.Ordinal);
             foreach (var placement in wanted)
             {
-                var template = ZoneDefDecoder.ResolveTemplate(placement.MeshId, templates, realNames);
+                var template = ZoneDefDecoder.ResolveTemplate(placement.MeshId, templates);
                 if (template == null) continue;
                 var transform = ZoneDefDecoder.CreateTrsMatrix(placement.Position, placement.Rotation, placement.Scale);
                 if (!partsById.TryGetValue(placement.BlockId, out var parts)) partsById[placement.BlockId] = parts = new List<MeshGroup>();
@@ -726,7 +723,6 @@ namespace Gordian.Core.Resources
             int texCount = 0, meshSectionCount = 0;
             var meshTemplates = new ZoneMeshTemplates();
             var templates = meshTemplates.Templates;
-            var realMeshNames = meshTemplates.RealNames;
             var raw0x2ESubmeshes = new List<MeshGroup>();
             var containerTextures = new List<DecodedTexture>();
             var pendingSkyMeshes = new List<(string Name, string DatId, string? Weather, List<MeshGroup> Submeshes)>();
@@ -1429,7 +1425,7 @@ namespace Gordian.Core.Resources
                     }
 
                     // Every detail variant the placement can show (#70), each tagged with the slots it fills.
-                    var variants = ZoneDefDecoder.ResolveLodTemplates(placement.MeshId, templates, realMeshNames);
+                    var variants = ZoneDefDecoder.ResolveLodTemplates(placement.MeshId, templates);
                     if (variants.Count == 0 || variants.TrueForAll(v => v.Template.Count == 0)) continue;
 
                     var trsMatrix = ZoneDefDecoder.CreateTrsMatrix(placement.Position, placement.Rotation, placement.Scale);

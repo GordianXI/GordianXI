@@ -334,25 +334,42 @@ namespace Gordian.Core.Tests.Resources
                 ["category stone_pillar"] = new() { new MeshGroup { Name = "category stone_pillar" } },
             };
 
-            var realMeshNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-            {
-                "house_l", "house_m", "house_h", "bridge", "stone_pillar"
-            };
-
             // When requesting lower variant "house_l", should resolve to highest variant "house_h"
-            var resolvedHouse = ZoneDefDecoder.ResolveTemplate("house_l", templates, realMeshNames);
+            var resolvedHouse = ZoneDefDecoder.ResolveTemplate("house_l", templates);
             Assert.NotNull(resolvedHouse);
             Assert.Equal("house_h", resolvedHouse[0].Name);
 
             // Exact match for "bridge"
-            var resolvedBridge = ZoneDefDecoder.ResolveTemplate("bridge", templates, realMeshNames);
+            var resolvedBridge = ZoneDefDecoder.ResolveTemplate("bridge", templates);
             Assert.NotNull(resolvedBridge);
             Assert.Equal("bridge", resolvedBridge[0].Name);
 
             // Normalized match
-            var resolvedHouseNorm = ZoneDefDecoder.ResolveTemplate("HOUSE_M", templates, realMeshNames);
+            var resolvedHouseNorm = ZoneDefDecoder.ResolveTemplate("HOUSE_M", templates);
             Assert.NotNull(resolvedHouseNorm);
             Assert.Equal("house_h", resolvedHouseNorm[0].Name);
+        }
+
+        /// <summary>
+        /// A placement whose mesh the DAT lacks draws nothing (#1447): collision-only records are named after the mesh they back,
+        /// and Ro'Maeve's <c>id_door_mask</c> drew the unrelated mesh <c>mask</c>, a grey box, through the moon doors.
+        /// </summary>
+        [Theory]
+        [InlineData("id_bridge")]
+        [InlineData("hit_bridge")]
+        [InlineData("xbridge")]
+        [InlineData("id_door_mask")]
+        [InlineData("pillar")]
+        public void ResolveTemplate_DoesNotMatchByANamesEnding(string meshId)
+        {
+            var templates = new Dictionary<string, List<MeshGroup>>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["bridge"] = new() { new MeshGroup { Name = "bridge" } },
+                ["mask"] = new() { new MeshGroup { Name = "mask" } },
+                ["stone_pillar"] = new() { new MeshGroup { Name = "stone_pillar" } },
+            };
+            Assert.Null(ZoneDefDecoder.ResolveTemplate(meshId, templates));
+            Assert.Empty(ZoneDefDecoder.ResolveLodTemplates(meshId, templates));
         }
 
         [Theory]
