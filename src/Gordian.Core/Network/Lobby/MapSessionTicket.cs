@@ -50,6 +50,12 @@ namespace Gordian.Core.Network.Lobby
         /// </summary>
         public byte[]? RetailClientAddress { get; init; }
 
+        /// <summary>
+        /// The account's expansions from the lobby's S2C 0x05 (<see cref="LobbySession.ServerExpansions"/>), set by
+        /// <see cref="LobbySession"/> for either lobby. C2S 0x0E0 reports them back to the map server.
+        /// </summary>
+        public uint ServerExpansions { get; internal set; }
+
         /// <summary>The search server the lobby named (retail's 0x0B does), or null to use the map server's host.</summary>
         public string? SearchIp { get; init; }
 

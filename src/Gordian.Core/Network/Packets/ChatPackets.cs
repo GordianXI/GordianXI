@@ -904,8 +904,12 @@ namespace Gordian.Core.Network.Packets
 
         /// <summary>
         /// Builds C2S 0x0E0 (GP_CLI_COMMAND_SET_USERMSG): Set player search message / comment.
-        /// Protocol specification referenced from LandSandBoat (src/map/packets/c2s/0x0e0_set_usermsg.h).
+        /// Protocol specification referenced from LandSandBoat (src/map/packets/c2s/0x0e0_set_usermsg.h) and XiPackets
+        /// (https://github.com/atom0s/XiPackets, world/client/0x00E0).
         /// </summary>
+        /// <param name="installTime">The game install's time, from <c>SYS/ffxiusr.sys</c>.</param>
+        /// <param name="srvExCode">The account's expansions, as the lobby reported them.</param>
+        /// <param name="cliExCode">The installed expansions, as the lobby login reported them.</param>
         public static void BuildSetUserMsg(
             Span<byte> destination,
             SearchComment comment,
@@ -931,7 +935,7 @@ namespace Gordian.Core.Network.Packets
             destination[136] = (byte)'W';
             destination[137] = (byte)'I';
             destination[138] = (byte)'N';
-            destination[139] = 0;
+            destination[139] = 8; // the size of the install time file, which retail writes over the string's terminator
 
             BinaryPrimitives.WriteUInt32LittleEndian(destination.Slice(140, 4), srvExCode);
             BinaryPrimitives.WriteUInt32LittleEndian(destination.Slice(144, 4), cliExCode);

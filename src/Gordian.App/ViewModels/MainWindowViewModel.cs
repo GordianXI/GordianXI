@@ -2236,14 +2236,17 @@ namespace Gordian.App.ViewModels
             if (!trust) StatusMessage = "Login stopped: the server's certificate was not trusted.";
         }
 
+        /// <summary>The FFXI install <paramref name="profile"/> plays from: its own folder, else the app-wide default, else the registry's.</summary>
+        private static string? ProfileGameDirectory(AccountProfile profile) =>
+            string.IsNullOrWhiteSpace(profile.GameDirectory) ? GameDirectoryDetector.DetectGameDirectory() : profile.GameDirectory.Trim();
+
         /// <summary>
-        /// The FFXI version installed where <paramref name="profile"/> plays (its own folder, else the app-wide default,
-        /// else the registry's), from <c>patch.cfg</c>. The lobby login reports it as the legacy client does; without a
+        /// The FFXI version installed where <paramref name="profile"/> plays (<see cref="ProfileGameDirectory"/>), from <c>patch.cfg</c>. The lobby login reports it as the legacy client does; without a
         /// readable version the launch stops, so a profile always logs in with a real install behind it.
         /// </summary>
         private static string InstalledClientVersion(AccountProfile profile)
         {
-            string? root = string.IsNullOrWhiteSpace(profile.GameDirectory) ? GameDirectoryDetector.DetectGameDirectory() : profile.GameDirectory.Trim();
+            string? root = ProfileGameDirectory(profile);
             if (root == null)
                 throw new InvalidOperationException("No FFXI install found: set the default install folder (Profiles and Launch) or the profile's own folder.");
             try
@@ -2352,7 +2355,7 @@ namespace Gordian.App.ViewModels
         /// </summary>
         private async Task LaunchRetailAsync(AccountProfile profile)
         {
-            string? root = string.IsNullOrWhiteSpace(profile.GameDirectory) ? GameDirectoryDetector.DetectGameDirectory() : profile.GameDirectory.Trim();
+            string? root = ProfileGameDirectory(profile);
             if (string.IsNullOrWhiteSpace(root))
                 throw new InvalidOperationException("No FFXI install was found. Set the profile's game folder.");
 
@@ -2497,6 +2500,9 @@ namespace Gordian.App.ViewModels
             netManager.RetailMapProtocol = ticket.RetailMapProtocol;
             netManager.RetailClientAddress = ticket.RetailClientAddress;
             netManager.Profile.SendCycle = profile.SendCycle;
+            // What C2S 0x0E0 reports with the search comment on every zone-in (#1582).
+            netManager.Parser.ChatModule.InstallTime = InstallTimeStore.Get(ProfileGameDirectory(profile));
+            netManager.Parser.ChatModule.ServerExpansions = ticket.ServerExpansions;
             if (!string.IsNullOrWhiteSpace(ticket.SearchIp) && ticket.SearchPort > 0)
             {
                 netManager.Parser.Search.Configure(ticket.SearchIp, ticket.SearchPort, retail: ticket.RetailMapProtocol);

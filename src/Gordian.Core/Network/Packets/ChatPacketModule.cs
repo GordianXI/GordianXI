@@ -359,6 +359,12 @@ namespace Gordian.Core.Network.Packets
         /// <summary>The type <see cref="SearchComment"/> was last set under.</summary>
         private SearchMessageType _searchCommentType = SearchMessageType.Default;
 
+        /// <summary>The game install's time (Unix seconds) that C2S 0x0E0 reports: <see cref="Gordian.Core.Config.ClientInstallTime"/>, set at launch.</summary>
+        public uint InstallTime { get; set; }
+
+        /// <summary>The account's expansions as the lobby reported them (S2C 0x05), which C2S 0x0E0 repeats; set at launch.</summary>
+        public uint ServerExpansions { get; set; }
+
         /// <summary>Sets the search comment and sends it (C2S 0x0E0).</summary>
         public Task SetSearchMessageAsync(SearchComment comment, SearchMessageType type)
         {
@@ -376,7 +382,8 @@ namespace Gordian.Core.Network.Packets
         {
             ushort seq = ++_sequenceNumber;
             GordianLog.Info(LogCategories.Chat, $"Sent C2S 0x0E0 search comment: type=0x{(byte)_searchCommentType:X2} empty={SearchComment.IsEmpty}.");
-            byte[] packet = ChatOutboundPackets.BuildSetUserMsg(SearchComment, _searchCommentType, sequenceId: seq);
+            byte[] packet = ChatOutboundPackets.BuildSetUserMsg(SearchComment, _searchCommentType, InstallTime, ServerExpansions,
+                Lobby.LobbyClientPackets.ExpansionMask, seq);
 
             if (LogOutboundOnRoute)
             {

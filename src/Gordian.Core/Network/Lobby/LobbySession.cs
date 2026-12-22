@@ -681,6 +681,7 @@ namespace Gordian.Core.Network.Lobby
             _finished = true;
 
             var ticket = _handoff.CreateTicket(character, next, selectModifier);
+            ticket.ServerExpansions = ServerExpansions;
             GordianLog.Info(LogCategories.Lobby, $"Character '{ticket.CharacterName}' selected (content id {character.ContentId}): map server {ticket.ZoneIp}:{ticket.ZonePort}.");
             return ticket;
         }, ct);

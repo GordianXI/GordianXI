@@ -527,6 +527,9 @@ namespace Gordian.Core.Tests.Network
             Assert.Equal((byte)'W', packet[136]);
             Assert.Equal((byte)'I', packet[137]);
             Assert.Equal((byte)'N', packet[138]);
+            Assert.Equal(8, packet[139]);
+            Assert.Equal(1u, BinaryPrimitives.ReadUInt32LittleEndian(packet.AsSpan(140, 4)));
+            Assert.Equal(2u, BinaryPrimitives.ReadUInt32LittleEndian(packet.AsSpan(144, 4)));
             Assert.Equal((uint)SearchMessageType.EXPPartySeekParty, BinaryPrimitives.ReadUInt32LittleEndian(packet.AsSpan(148, 4)));
         }
 

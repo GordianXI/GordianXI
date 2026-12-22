@@ -68,6 +68,7 @@ namespace Gordian.Core.Tests.Network
 
             Assert.Equal((21900u, "Blm", "127.0.0.1", 54230), (ticket.CharacterId, ticket.CharacterName, ticket.ZoneIp, ticket.ZonePort));
             Assert.Equal("Gordian", ticket.WorldName);
+            Assert.Equal(0x0FFFu, ticket.ServerExpansions);
             Assert.Equal(XiloaderLobbyHandoff.CreateBaseKey(), ticket.BlowfishKey);
             Assert.Equal(server.StoredKey, ticket.BlowfishKey);
             Assert.False(lobby.IsConnected); // the server ends the lobby after 0x0B

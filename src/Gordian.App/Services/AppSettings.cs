@@ -45,6 +45,9 @@ namespace Gordian.App.Services
         /// <inheritdoc cref="WindowingBackendSection"/>
         public const string LobbySection = "lobby";
 
+        /// <inheritdoc cref="WindowingBackendSection"/>
+        public const string InstallTimeSection = "installTime";
+
         internal static readonly JsonSerializerOptions JsonOptions = new()
         {
             WriteIndented = true,
@@ -70,6 +73,12 @@ namespace Gordian.App.Services
 
         /// <summary>The character lobby's Config window settings (#554): title music, its volume and the Log Out destination.</summary>
         public LobbySettings Lobby { get; set; } = new();
+
+        /// <summary>
+        /// The install time (Unix seconds) generated for game folders that hold none, or null before one was needed
+        /// (<see cref="InstallTimeStore"/>, #1582).
+        /// </summary>
+        public uint? InstallTime { get; set; }
 
         /// <summary>The settings file's path.</summary>
         public static string DefaultPath => Path.Combine(GordianStorage.UserSettingsDirectory, FileName);
@@ -144,6 +153,14 @@ namespace Gordian.App.Services
                         else
                             notes.Add(new(LogLevel.Warn, $"'{path}': the {LobbySection} section could not be read; using the default lobby settings."));
                     }
+                    else if (property.Name.Equals(InstallTimeSection, StringComparison.OrdinalIgnoreCase))
+                    {
+                        present.Add(InstallTimeSection);
+                        if (TryRead(property.Value, out uint installTime) && installTime != 0)
+                            settings.InstallTime = installTime;
+                        else
+                            notes.Add(new(LogLevel.Warn, $"'{path}': the {InstallTimeSection} section could not be read; a new time is generated when one is needed."));
+                    }
                 }
             }
             return new AppSettingsLoad(settings, notes, present);
@@ -180,6 +197,10 @@ namespace Gordian.App.Services
             ArgumentNullException.ThrowIfNull(lobby);
             SaveSection(path, LobbySection, JsonSerializer.SerializeToNode(lobby, JsonOptions));
         }
+
+        /// <summary>Writes the <c>installTime</c> section of <paramref name="path"/>.</summary>
+        public static void SaveInstallTime(string path, uint installTime) =>
+            SaveSection(path, InstallTimeSection, JsonValue.Create(installTime));
 
         /// <summary>
         /// Replaces one top-level section of <paramref name="path"/> and keeps the others. A file that is not a JSON

@@ -72,5 +72,21 @@ namespace Gordian.Core.Tests.Network
             Assert.Equal(sent[1].AsSpan(4).ToArray(), sent[2].AsSpan(4).ToArray());
             Assert.Equal((byte)SearchMessageType.Others, sent[2][148]);
         }
+
+        [Fact]
+        public async Task Module_FillsTheInstallTimeAndExpansions()
+        {
+            byte[] sent = Array.Empty<byte>();
+            var module = new ChatPacketModule((chunk, _) => { sent = chunk.ToArray(); return Task.CompletedTask; })
+            {
+                InstallTime = 0x64D459AA,
+                ServerExpansions = 0x0001,
+            };
+
+            await module.SendSearchMessageAsync();
+
+            // Install time, "WIN" 08, the lobby's expansions, ours, type 0 (retail packet log on local LSB, 2026-12-22, #1582).
+            Assert.Equal("AA59D464" + "57494E08" + "01000000" + "FF0F0000" + "00000000", Convert.ToHexString(sent, 0x84, 20));
+        }
     }
 }
