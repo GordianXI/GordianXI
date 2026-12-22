@@ -27,7 +27,7 @@ categories:
     labels:
       - 'chore'
       - 'dependencies'
-change-template: '- $TITLE (#$NUMBER) @$AUTHOR'
+change-template: '- $CHANGE_TITLE ($CHANGE_REFERENCE) @$CHANGE_AUTHOR'
 no-changes-template: '- No changes'
 # package-release.yml adds the "Verify your download" section (checksums, attestations) when it attaches the files, and
 # builds a trial's notes from this template (packaging/release_notes.py).
