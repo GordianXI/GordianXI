@@ -10,8 +10,8 @@ This document establishes the runtime telemetry definitions, monitoring architec
 
 | Metric Display | Category | Description & Units | 🟢 Good (Optimal) | 🟡 Warning (Investigate) | 🔴 Bad (Critical Issue) |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **`IN` (Rate / Bandwidth)** | Network | Inbound chunk rate (`c/s`) and throughput (`KB/s`) | **4 – 30 c/s**<br>`< 25 KB/s` | **30 – 100 c/s**<br>`25 – 100 KB/s` | **> 150 c/s**<br>`> 250 KB/s` *(packet flood)* |
-| **`OUT` (Rate / Bandwidth)** | Network | Outbound chunk rate (`c/s`) and throughput (`KB/s`) | **4 – 15 c/s**<br>`< 10 KB/s` | **15 – 50 c/s**<br>`10 – 50 KB/s` | **> 80 c/s**<br>`> 100 KB/s` *(runaway queue)* |
+| **`IN` (Rate / Bandwidth)** | Network | Packets the server is sending us per second (`c/s`) and throughput (`KB/s`). *Traffic, not speed* | Follows the scene: more characters and combat nearby means more | High **in a quiet spot** for more than a moment | **> 150 c/s** sustained with little around *(server loop or flood)* |
+| **`OUT` (Rate / Bandwidth)** | Network | Packets we send per second (`c/s`) and throughput (`KB/s`). *Traffic, not speed* | **about 2.5 c/s** idle or running, **about 4** with PacketFlow; short bursts for actions and menus | **> 15 c/s** for more than a moment | **> 80 c/s** *(we are flooding the server)* |
 | **`DROPS`** | Network | Sequence number gaps & duplicate UDP chunks dropped | **0** | **1 – 5** / min *(sporadic UDP packet loss)* | **> 10** / min *(severe packet loss / desync)* |
 | **`LATENCY`** | Network / Dispatch | Microsecond duration to decode & dispatch packet opcode | **< 5 µs** | **10 – 50 µs** | **> 100 µs** *(stalling packet processing)* |
 | **`HEAP`** | Memory | Total live managed heap size in Megabytes (`MB`) | **250 – 500 MB** with one zone loaded; over 1 GB is normal with several *([heap size](#heap-size))* | **> 500 MB** with one zone loaded, or not back down a few minutes after leaving zones | **Keeps growing** with nothing new loading *(potential leak)* |
@@ -26,11 +26,13 @@ This document establishes the runtime telemetry definitions, monitoring architec
 ## 🔍 Metric Deep-Dive & Diagnostic Meaning
 
 ### 1. Network Throughput & Packet Rates (`IN` / `OUT`)
-* **What it measures:** Inbound and outbound datagram packet chunks (`0x0A` framed structures) and total throughput in Kilobytes per second (`KB/s`), calculated over a rolling 250ms window alongside a 30-second moving average.
+* **These are traffic readings, not a score.** They show how much the server and the client are saying, not how much GordianXI could process, so a higher number is neither better nor worse in itself. What matters is whether it fits the scene. How fast packets are handled is `LATENCY` (section 3), and packets lost are `DROPS`.
+* **What it measures:** Inbound and outbound datagram packet chunks (`0x0A` framed structures), per character and total throughput in Kilobytes per second (`KB/s`), calculated over a rolling 250ms window alongside a 30-second moving average.
 * **Interpretation:**
-  * Steady state (idle / running around): ~2.5 c/s at retail's 0.4 s send cycle, ~4 c/s at PacketFlow's 250 ms (one `0x015` per datagram, #991).
-  * Busy state (combat action bursts, party status updates): 15 – 30 c/s.
-  * Spikes above 150 c/s suggest an unhandled server packet loop or flooding bug.
+  * Sending, idle or running around: ~2.5 c/s at retail's 0.4 s send cycle, ~4 c/s at PacketFlow's 250 ms (one `0x015` per datagram, #991).
+  * A high `OUT` is the one to act on: the server sees it, and it means something of ours is sending every frame or resending.
+  * A high `IN` is normal in a crowd or a big fight. It is a problem only when the scene doesn't explain it, or when `LATENCY` or `DROPS` rise with it.
+  * The limits (15, 80 and 150 c/s) are estimates from early development, not measured.
 
 ### 2. Sequence Discrepancies (`DROPS`)
 * **What it measures:** Unacknowledged UDP sequence gaps and duplicate datagrams safely dropped by sequence sliding window deduplication.
