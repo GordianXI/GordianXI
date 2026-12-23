@@ -27,7 +27,7 @@ This document establishes the runtime telemetry definitions, monitoring architec
 
 ### 1. Network Throughput & Packet Rates (`IN` / `OUT`)
 * **These are traffic readings, not a score.** They show how much the server and the client are saying, not how much GordianXI could process, so a higher number is neither better nor worse in itself. What matters is whether it fits the scene. How fast packets are handled is `LATENCY` (section 3), and packets lost are `DROPS`.
-* **What it measures:** Inbound and outbound datagram packet chunks (`0x0A` framed structures), per character and total throughput in Kilobytes per second (`KB/s`), calculated over a rolling 250ms window alongside a 30-second moving average.
+* **What it measures:** Inbound and outbound datagram packet chunks (`0x0A` framed structures) per character, and total throughput in Kilobytes per second (`KB/s`), calculated over a rolling 250ms window alongside a 30-second moving average.
 * **Interpretation:**
   * Sending, idle or running around: ~2.5 c/s at retail's 0.4 s send cycle, ~4 c/s at PacketFlow's 250 ms (one `0x015` per datagram, #991).
   * A high `OUT` is the one to act on: the server sees it, and it means something of ours is sending every frame or resending.
