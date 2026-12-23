@@ -14,7 +14,7 @@ This document establishes the runtime telemetry definitions, monitoring architec
 | **`OUT` (Rate / Bandwidth)** | Network | Outbound chunk rate (`c/s`) and throughput (`KB/s`) | **4 – 15 c/s**<br>`< 10 KB/s` | **15 – 50 c/s**<br>`10 – 50 KB/s` | **> 80 c/s**<br>`> 100 KB/s` *(runaway queue)* |
 | **`DROPS`** | Network | Sequence number gaps & duplicate UDP chunks dropped | **0** | **1 – 5** / min *(sporadic UDP packet loss)* | **> 10** / min *(severe packet loss / desync)* |
 | **`LATENCY`** | Network / Dispatch | Microsecond duration to decode & dispatch packet opcode | **< 5 µs** | **10 – 50 µs** | **> 100 µs** *(stalling packet processing)* |
-| **`HEAP`** | Memory | Total live managed heap size in Megabytes (`MB`) | **25 – 150 MB** | **250 – 500 MB** | **> 1,000 MB (1 GB)** *(potential leak)* |
+| **`HEAP`** | Memory | Total live managed heap size in Megabytes (`MB`) | **250 – 500 MB** with one zone loaded; over 1 GB is normal with several *([heap size](#heap-size))* | **> 500 MB** with one zone loaded, or not back down a few minutes after leaving zones | **Keeps growing** with nothing new loading *(potential leak)* |
 | **`ALLOC RATE` (`+MB/s`)** | Memory | Heap allocation velocity in Megabytes per second | **< 3 MB/s** with one character in town *([targets](#allocation-targets))* | **3 – 10 MB/s** *(something allocates every frame)* | **> 10 MB/s** *(frequent collections, worse on slower machines)* |
 | **`GC(0/1/2)`** | Memory | Cumulative collections across Gen 0, Gen 1, and Gen 2 | **Gen 0: < 1 / s**<br>Gen 1: < 0.1 / s<br>**Gen 2: 0** | **Gen 0: 2 – 5 / s**<br>Gen 1: 0.5 – 1 / s<br>**Gen 2: > 0** *(rare)* | **Frequent Gen 1 / Gen 2 collections** *(causes micro-stutters)* |
 | **`PAUSE %`** | Memory | Ratio of wall-clock time spent in GC pause | **< 0.5%** | **1.0% – 3.0%** | **> 5.0%** *(noticeable frame hitches)* |
@@ -70,6 +70,14 @@ Set 2026-12-23 in place of "below 0.5 MB/s", which dated from basic 3D rendering
 - **Spend memory where it saves work, not where code can avoid it.** Caches and one-time loads are fine. Something rebuilt and thrown away every frame should be kept, pooled (`ArrayPool`) or run less often. Small short-lived objects handed between threads are fine when reusing them would need locking.
 - **Retail's allocation rate is not a target.** It is a native program without a garbage collector, so its allocations cause no such pauses. Compare memory, CPU, 1% lows and zoning time per character instead: [#394](https://github.com/GordianXI/GordianXI/issues/394) has the Windower baseline (820-850 MB private and about 0.6-1.2 cores a client at 60 fps).
 - **Not measured:** any low-end machine. Every figure here is from an i5-12600K with an RTX 3070 Ti, and a slower CPU takes longer over each collection.
+
+#### Heap size
+Set 2026-12-23 in place of 25-150 MB good and over 1 GB bad, which dated from basic 3D rendering. PROVISIONAL like the allocation targets.
+
+- **One zone loaded:** 250-500 MB is typical (the maintainer's figure; one character in Lower Jeuno read about 260-430 MB on 2026-12-01, #724, with the old `HEAP` reading).
+- **Several zones loaded** (characters apart, or just after zoning): over 1 GB is normal. Zones no character uses are dropped after 60 s idle, checked every 30 s ([the purge](rendering/viewport-and-terrain.md)), and the figure steps down only at a later collection, so allow a few minutes.
+- **Growth is the leak sign, not size.** Compare readings in the same place with the same zones loaded. The idle leak in [#572](https://github.com/GordianXI/GordianXI/issues/572) went from about 1,000 to 4,200 MB in 10 hours in one spot.
+- **Size still matters on modest hardware.** A machine with 8 GB of RAM and integrated graphics shares that memory with the GPU, so data nothing uses should be released. Not measured on one yet.
 
 #### Allocation sources in town (#724)
 In town with players around the client allocated a steady **~32 MB/s** (published release) and **~20 MB/s** (Debug), measured with `dotnet-counters` and a 30 s `dotnet-trace --profile gc-verbose` on 2026-11-30 (gen0 about 4 a second, 0.8 ms median pause). The rate scales with characters on screen times frames per second. #724 removed the sources that trace named:
