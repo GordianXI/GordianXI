@@ -583,7 +583,7 @@ bzip2/libbzip2 version 1.0.8 of 13 July 2019
 ```
 
 ### ppy.SDL3-CS
-* **Project:** [SDL3-CS](https://github.com/ppy/SDL3-CS) (ppy.SDL3-CS 2026.1002.1: C# bindings for SDL3, with the native SDL3 libraries below)
+* **Project:** [SDL3-CS](https://github.com/ppy/SDL3-CS) (ppy.SDL3-CS 2026.1217.0: C# bindings for SDL3, with the native SDL3 libraries below)
 * **License:** MIT License
 * **Copyright:** Copyright (c) 2024 ppy Pty Ltd
 * **Notice:**
