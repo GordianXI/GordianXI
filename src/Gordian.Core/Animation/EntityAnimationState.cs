@@ -323,6 +323,9 @@ namespace Gordian.Core.Animation
         /// </summary>
         private float _segmentClipOrigin;
 
+        /// <summary>The rate the current step's clip plays at: the step's own, or a raise's get-up fitted to its step (<see cref="GetUpSpeed"/>).</summary>
+        private float _segmentSpeed = 1f;
+
         /// <summary>One frame of the retail client's game clock (30 updates a second), in 60 Hz ticks.</summary>
         private const float RetailFrameTicks = 2f;
 
@@ -1303,12 +1306,15 @@ namespace Gordian.Core.Animation
         {
             _segmentIndex = index;
             var segment = ActiveRoutine!.Segments[index];
+            _segmentSpeed = segment.Speed;
             _segmentClipOrigin = segment.StartTick > 0 && _actionRequest is { IsScriptGesture: true }
                 ? MathF.Ceiling(segment.StartTick / RetailFrameTicks) * RetailFrameTicks - RetailFrameTicks
                 : segment.StartTick;
             AnimationClip? clip = null;
             if (_actionBank != null && _actionBank.Clips.TryGetValue(segment.ClipName, out var bankClip)) clip = bankClip;
             else if (!model.Animations.TryGetValue(segment.ClipName, out clip)) return;
+            if (_actionRequest is { IsRaiseAccept: true }) segment = segment with { Speed = GetUpSpeed(segment, clip) };
+            _segmentSpeed = segment.Speed;
             if (_actionAllowsLocomotion)
             {
                 // A moving swing plays on the upper body; the walk or run already playing keeps the lower body, on its own
@@ -1325,6 +1331,20 @@ namespace Gordian.Core.Animation
             }
             SwitchToClip(clip, segment.BlendInTicks / RoutineTicksPerSecond / _actionSpeed, previousLoops, restart: true);
             if (Trace != null) TraceClipEntered(clip, segment);
+        }
+
+        /// <summary>
+        /// The rate a raised character's get-up plays at (#1243): a clip shorter than its step plays slower, so it lasts the
+        /// step. <c>stnd</c> gives <c>std?</c> 200 ticks and every race's clip is about that long but the Elvaan male's (51
+        /// frames at 30 fps where the others have 15: 100 ticks), which retail plays at half speed. Retail client on
+        /// LandSandBoat, 2026-12-24, West Sarutabaruta: against the clip's own rate it runs at 0.48 for the Elvaan male and
+        /// 0.96-1.0 for the Hume male, Tarutaru male and Galka. Only this clip: a job ability's short clip is not stretched
+        /// (<see cref="LastClipEndTick"/>, #885), and the KO fall <c>ded?</c> plays at its own rate on retail too.
+        /// </summary>
+        private static float GetUpSpeed(MotionSegment segment, AnimationClip clip)
+        {
+            if (segment.Loops != 1 || segment.DurationTicks <= 0 || clip.DurationSeconds <= 0f) return segment.Speed;
+            return Math.Min(segment.Speed, clip.DurationSeconds * RoutineTicksPerSecond / segment.DurationTicks);
         }
 
         private AnimationClip? _underlayClip;
@@ -1430,7 +1450,7 @@ namespace Gordian.Core.Animation
             }
 
             var segment = routine.Segments[Math.Max(0, _segmentIndex)];
-            float clipSeconds = (_actionTicks - _segmentClipOrigin) / RoutineTicksPerSecond * segment.Speed;
+            float clipSeconds = (_actionTicks - _segmentClipOrigin) / RoutineTicksPerSecond * _segmentSpeed;
             if (segment.Loops == 1 && CurrentClip != null)
             {
                 clipSeconds = Math.Min(clipSeconds, CurrentClip.DurationSeconds); // play once, hold the last frame
