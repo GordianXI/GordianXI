@@ -2,7 +2,10 @@
 using System;
 using System.Collections.Generic;
 using System.Threading;
+using Gordian.Core.Diagnostics;
 using Gordian.Core.Network.Packets;
+using Gordian.Core.World;
+using Gordian.Engine.Animation;
 using Gordian.Engine.Ui;
 
 namespace Gordian.Engine.Sessions
@@ -26,6 +29,7 @@ namespace Gordian.Engine.Sessions
                 Interlocked.Exchange(ref _jobChangeAsked, 1);
                 return ProgressionModule.SendMyRoomJobChangeAsync(main, sub);
             };
+            menus.HomeJobChangeOpened += SpinMoogle;
             LocalPlayer.StatsUpdated += OnJobsShown;
 
             menus.DeliveryBoxCommands = new DeliveryBoxCommands(SocialModule);
@@ -49,7 +53,26 @@ namespace Gordian.Engine.Sessions
             if (jobs == _shownJobs) return;
             _shownJobs = jobs;
             if (Interlocked.Exchange(ref _jobChangeAsked, 0) == 0) return;
-            if (World.TryGetByServerId(LocalPlayer.ServerId, out var self) && self != null) LevelChangeEffects.PlayJobChange(self);
+            if (World.TryGetByServerId(LocalPlayer.ServerId, out var self) && self != null)
+            {
+                LevelChangeEffects.PlayJobChange(self, LevelChangeEffects.FindMoogle(self));
+            }
+        }
+
+        /// <summary>
+        /// The Mog House moogle spins from the moment Change Jobs opens, and starts over each time it is opened again; closing the menus
+        /// does not stop it (retail on local LSB, 2026-12-24, #1481: still spinning 30 s later). No packet asks for it.
+        /// </summary>
+        private void SpinMoogle()
+        {
+            if (!World.TryGetByServerId(LocalPlayer.ServerId, out var self) || self == null) return;
+            if (LevelChangeEffects.FindMoogle(self) is not { } moogle)
+            {
+                GordianLog.Debug(LogCategories.Anim, $"Change Jobs: no moogle with '{LevelChangeEffectController.MoogleRoutine}' within {LevelChangeEffectController.MoogleRange} yalms to spin.");
+                return;
+            }
+            SchedulerPlayback.PlayActor(new ActorSchedulerRequest(World.CurrentZoneId, LevelChangeEffectController.MoogleRoutine, 0,
+                moogle.ServerId, moogle.ServerId, moogle.TargetIndex, moogle.TargetIndex));
         }
 
         /// <summary>A delivery box line from the client's system table, in the colour its row opens with.</summary>

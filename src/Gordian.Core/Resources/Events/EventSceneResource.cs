@@ -301,8 +301,8 @@ namespace Gordian.Core.Resources.Events
         ActorColor,
 
         /// <summary>
-        /// Op 0x2E: keeps the actor's colour change (<see cref="ActorColor"/>) for the command's duration; when it ends the
-        /// actor is drawn as is again. <c>wp00</c> holds 150 frames (its whole length), <c>wp01</c> 120 (to the end of its
+        /// Op 0x2E: keeps the actor's colour change (<see cref="ActorColor"/>) for the command's duration; when it ends, or
+        /// when the routine's last fade does if that is later (#1481), the actor is drawn as is again. <c>wp00</c> holds 150 frames (its whole length), <c>wp01</c> 120 (to the end of its
         /// last fade). *Inference* from those two routines (#206); <c>kesu</c> has no 0x2E and its fade stays.
         /// </summary>
         ActorHold,

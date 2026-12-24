@@ -107,11 +107,15 @@ namespace Gordian.App.Graphics
         private void AddWeaponEffectDraws(ViewportCamera camera)
         {
             if (_entityRenderer == null) return;
-            foreach (var attached in _weaponEffects.Live) AddActorInstanceDraws(camera, attached.ServerId, attached.Instance);
+            // A body its routine colour hides takes its weapons' glow with it, as AddActorEffectDraws does its model's (#1481).
+            foreach (var attached in _weaponEffects.Live)
+            {
+                if (!_entityRenderer.IsHiddenByRoutine(attached.ServerId)) AddActorInstanceDraws(camera, attached.ServerId, attached.Instance);
+            }
             for (int i = 0; i < _weaponEffects.Stopping.Count; i++)
             {
                 var stopping = _weaponEffects.Stopping[i];
-                AddActorInstanceDraws(camera, stopping.ServerId, stopping.Instance);
+                if (!_entityRenderer.IsHiddenByRoutine(stopping.ServerId)) AddActorInstanceDraws(camera, stopping.ServerId, stopping.Instance);
             }
         }
     }

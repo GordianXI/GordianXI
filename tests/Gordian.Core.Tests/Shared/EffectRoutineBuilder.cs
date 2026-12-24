@@ -100,5 +100,12 @@ namespace Gordian.Tests.Shared
             bytes.AddRange(new byte[] { 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 });
             return bytes.ToArray();
         }
+
+        /// <summary>The colour commands of the job change effect (file 5038, 313 ticks, #1481): out over 145-210, a 250-tick hold, back in over 287-313.</summary>
+        internal static List<byte[]> JobChangeCommands() => new()
+        {
+            MotionRoutineBuilder.Command(0x2E, 2, 0, 250), Command(0x02, 145, 0, "g004"),
+            ColorCommand(0x29, 142, 65, 0x00808080), ColorCommand(0x29, 26, 26, 0x80808080),
+        };
     }
 }

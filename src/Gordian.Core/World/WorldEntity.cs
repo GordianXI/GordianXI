@@ -68,6 +68,13 @@ namespace Gordian.Core.World
         };
     }
 
+    /// <summary>
+    /// The job change effect playing on a character (#1481): it keeps <paramref name="OldLook"/> through the fade out until
+    /// <paramref name="LookUntil"/>, while it is hidden, and is back in the look the server gave it by <paramref name="EndsAt"/>
+    /// (both <see cref="SceneClock"/> seconds). It runs out by itself, so nothing has to end it.
+    /// </summary>
+    public sealed record JobChangeFade(EntityAppearance OldLook, double LookUntil, double EndsAt);
+
     public enum LocomotionDirection : byte
     {
         Forward = 0,
@@ -1042,11 +1049,25 @@ namespace Gordian.Core.World
             set => _eventAppearance = value;
         }
 
+        private volatile JobChangeFade? _jobChange;
+
+        /// <summary>The last job change effect played on the entity, or null; <see cref="IsChangingJob"/> says whether it still runs.</summary>
+        public JobChangeFade? JobChange
+        {
+            get => _jobChange;
+            set => _jobChange = value;
+        }
+
+        /// <summary>Whether a job change effect is playing on the entity: it keeps its name plate and shadow through the fades.</summary>
+        public bool IsChangingJob => _jobChange is { } change && SceneClock.Seconds < change.EndsAt;
+
         /// <summary>
         /// The look the entity is drawn and animated with: the running event's (<see cref="EventAppearance"/>) while one
-        /// dresses it, else the server's. Read it once per use, as an event can replace it between two reads.
+        /// dresses it, else the one it had before a job change until that lets go of it (<see cref="JobChange"/>), else the
+        /// server's. Read it once per use, as an event can replace it between two reads.
         /// </summary>
-        public EntityAppearance DrawnAppearance => _eventAppearance ?? Appearance;
+        public EntityAppearance DrawnAppearance =>
+            _eventAppearance ?? (_jobChange is { } change && SceneClock.Seconds < change.LookUntil ? change.OldLook : Appearance);
 
         private volatile float _eventModelScale;
 

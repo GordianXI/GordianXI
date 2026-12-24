@@ -1,8 +1,11 @@
 // src/Gordian.Engine/Animation/LevelChangeEffectController.cs
 using System;
+using System.Collections.Generic;
+using System.Numerics;
 using Gordian.Core.Animation;
 using Gordian.Core.Diagnostics;
 using Gordian.Core.Network.Packets;
+using Gordian.Core.Resources.Events;
 using Gordian.Core.World;
 
 namespace Gordian.Engine.Animation
@@ -43,9 +46,20 @@ namespace Gordian.Engine.Animation
         /// <summary>
         /// The job change effect file (<c>ROM/16/100</c>, xi-tools <c>mv/lists/effects.json</c> "Job Change"): white light and
         /// rings round the character, streaks and bubbles rising, about 4 s (retail on local LSB, 2026-12-15, #1284). No packet
-        /// carries it: retail plays it on the character after a change at the moogle.
+        /// carries it: retail plays it on the character, toward the moogle, after a change at the moogle. Its <c>main</c> fades
+        /// the character out over ticks 145-210 and back in over 287-313 (0x29), and spawns the green swirl and the sparkles
+        /// (<c>g000</c>-<c>g003</c>) on its target (read 2026-12-24, #1481).
         /// </summary>
         public const int JobChangeFileId = 5038;
+
+        /// <summary>
+        /// The moogle model's own Change Jobs routine (model 82, file 1382: <c>job0</c> winds up, then loops the spin
+        /// <c>jo1?</c> until another motion replaces it; read 2026-12-24, #1481). The travelling moogles' model has it too.
+        /// </summary>
+        public const string MoogleRoutine = "job0";
+
+        /// <summary>PROVISIONAL: how far from the character its moogle is looked for, in yalms, wide enough for a Mog House room or a moogle just talked to.</summary>
+        public const float MoogleRange = 15f;
 
         private WorldState? _world;
 
@@ -95,11 +109,33 @@ namespace Gordian.Engine.Animation
                 return;
             }
             GordianLog.Debug(LogCategories.Anim, $"Message {record.MessageId} on {entity.ServerId:X8}: {asset}.");
-            Play(entity, asset);
+            Play(entity, asset, target: null, ActorColorTrack.Now);
         }
 
-        /// <summary>Plays the job change effect (<see cref="JobChangeFileId"/>) on the character whose job changed.</summary>
-        public void PlayJobChange(WorldEntity entity)
+        /// <summary>The moogle the character changes jobs at: the nearest entity whose model has <see cref="MoogleRoutine"/>, or null.</summary>
+        public WorldEntity? FindMoogle(WorldEntity entity)
+        {
+            ArgumentNullException.ThrowIfNull(entity);
+            WorldEntity? nearest = null;
+            float best = float.MaxValue;
+            foreach (var other in _world?.GetEntitiesInRadius(entity.Position, MoogleRange) ?? new List<WorldEntity>())
+            {
+                float distance = Vector3.DistanceSquared(other.Position, entity.Position);
+                if (distance >= best || other.Animation.GetRoutineFrames(MoogleRoutine) == 0) continue;
+                nearest = other;
+                best = distance;
+            }
+            return nearest;
+        }
+
+        /// <summary>
+        /// Plays the job change effect (<see cref="JobChangeFileId"/>) on the character whose job changed, toward
+        /// <paramref name="moogle"/> (the character itself when there is none, as on the Mog House's second floor;
+        /// PROVISIONAL, not compared with retail). The character keeps the look it has now until the effect lets go of it, while it is hidden (<see cref="HoldOf"/>).
+        /// LandSandBoat sends the new job (S2C 0x01B) before the new look (0x051) in one datagram (retail packet log on local
+        /// LSB, 2026-12-24, #1481), so the look is still the old one here.
+        /// </summary>
+        public void PlayJobChange(WorldEntity entity, WorldEntity? moogle = null)
         {
             ArgumentNullException.ThrowIfNull(entity);
             if (_world == null) return;
@@ -108,22 +144,47 @@ namespace Gordian.Engine.Animation
                 GordianLog.Debug(LogCategories.Anim, $"Job change effect file {JobChangeFileId} could not be read.");
                 return;
             }
-            Play(entity, asset);
+            double now = ActorColorTrack.Now;
+            if (HoldOf(asset) is { } hold)
+            {
+                entity.JobChange = new JobChangeFade(entity.DrawnAppearance.Copy(), now + hold.LookTick / ActorColorTrack.FramesPerSecond,
+                    now + hold.EndTick / ActorColorTrack.FramesPerSecond);
+            }
+            GordianLog.Debug(LogCategories.Anim, $"Job change on {entity.ServerId:X8} toward {(moogle == null ? "itself" : $"{moogle.ServerId:X8}")}: {asset}.");
+            Play(entity, asset, moogle, now);
         }
 
         /// <summary>
-        /// Plays the effect on <paramref name="entity"/> at once, beside whatever its body is doing: the file's generators
+        /// When the effect lets go of the old look and when its last fade is over, in ticks; null without a hold (0x2E). The look
+        /// goes with the hold's end (250), not with the end of the fade out (210): on retail the name plate blinks as the new model loads 4.06-4.24 s after
+        /// the 0x01B, and a second change up to then brings the body back in the look from before both (four takes on local LSB,
+        /// 2026-12-24, #1481).
+        /// </summary>
+        private static (int LookTick, int EndTick)? HoldOf(ActionAsset asset)
+        {
+            if (asset.Effects == null || !asset.Effects.TryGetRoutine(ActionAsset.MainRoutine, out var main)) return null;
+            int look = 0, end = 0;
+            foreach (var command in main.Commands)
+            {
+                int commandEnd = command.StartFrame + command.Duration;
+                if (command.Kind == SceneCommandKind.ActorHold) look = Math.Max(look, commandEnd);
+                if (command.Kind is SceneCommandKind.ActorHold or SceneCommandKind.ActorColor) end = Math.Max(end, commandEnd);
+            }
+            return look == 0 ? null : (look, end);
+        }
+
+        /// <summary>
+        /// Plays the effect on <paramref name="entity"/> (toward <paramref name="target"/>, or itself) at once, beside whatever its body is doing: the file's generators
         /// through the viewport (<see cref="WorldState.PostActorEffect"/>, as S2C 0x03A presentations), its 0x29 colour fades
-        /// (level down's darkening) on the actor's colour track, and its sounds through <see cref="EffectStarted"/>. Queued
+        /// (level down's darkening, the job change's fades) on the actor's colour track, and its sounds through <see cref="EffectStarted"/>. Queued
         /// as a body action (round 1) it waited behind the killing blow's finish (a Stone's finish, retail log 2026-11-15),
         /// went stale after <see cref="EntityAnimationState.StaleActionSeconds"/> and never played.
         /// </summary>
-        private void Play(WorldEntity entity, ActionAsset asset)
+        private void Play(WorldEntity entity, ActionAsset asset, WorldEntity? target, double now)
         {
-            double now = ActorColorTrack.Now;
             if (asset.Effects != null)
             {
-                _world!.PostActorEffect(new ActorEffectRequest(entity.ServerId, entity.ServerId, string.Empty, asset));
+                _world!.PostActorEffect(new ActorEffectRequest(entity.ServerId, (target ?? entity).ServerId, string.Empty, asset));
                 asset.ScheduleColour(entity.ActorColor, now);
             }
             EffectStarted?.Invoke(entity, asset, now);

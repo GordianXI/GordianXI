@@ -8,7 +8,7 @@ namespace Gordian.Core.World
     /// <summary>
     /// The colour an entity's routines draw it with (#206, #311): the routine command 0x29 moves it toward a B, G, R, A
     /// colour over a duration (<see cref="Resources.Events.SceneCommandKind.ActorColor"/>), 0x2E holds the routine's changes for a
-    /// while and then drops them (<see cref="Resources.Events.SceneCommandKind.ActorHold"/>). Values are
+    /// while and then drops them (<see cref="Resources.Events.SceneCommandKind.ActorHold"/>), once its last fade is over. Values are
     /// multipliers, 1 = as drawn (the routines' half-scale 0x80). Thread-safe: the network thread and the event schedule,
     /// the renderer samples.
     /// <para>
@@ -75,7 +75,8 @@ namespace Gordian.Core.World
 
         /// <summary>
         /// Schedules a routine's colour commands from <paramref name="startSeconds"/>: each 0x29 a fade, each 0x2E a hold
-        /// to its end, and, with <paramref name="resolve"/>, those of the routines it starts with 0x03 at their start (Upper
+        /// to its end, or to the end of the schedule's last fade when that is later (the job change's body comes back over ticks
+        /// 287-313, past its 250-tick 0x2E, #1481), and, with <paramref name="resolve"/>, those of the routines it starts with 0x03 at their start (Upper
         /// Jeuno 10221's <c>kie0</c> starts <c>eff0</c>, whose 0x29 dims Iroha, #237). A hold drops the changes of this
         /// schedule alone: an avatar's departure (<c>sdep</c>'s 0x2E, 256 ticks) ends after the server's <c>kesu</c> (no 0x2E)
         /// has faded it out, and that fade stays, so the avatar stays out until its despawn (#889).
@@ -92,13 +93,17 @@ namespace Gordian.Core.World
             bool any = Schedule(routine, startSeconds, resolve, 0, group) || from != null;
             lock (_gate)
             {
-                // A hold with no change of its own holds nothing; kept, it would stay until a sample that may never come.
-                if (!HasGroup(group))
+                double lastFadeEnd = double.NegativeInfinity;
+                for (int f = 0; f < _fades.Count; f++)
                 {
-                    for (int h = _holds.Count - 1; h >= 0; h--)
-                    {
-                        if (_holds[h].Group == group) _holds.RemoveAt(h);
-                    }
+                    if (_fades[f].Group == group) lastFadeEnd = Math.Max(lastFadeEnd, _fades[f].Start + _fades[f].Duration);
+                }
+                for (int h = _holds.Count - 1; h >= 0; h--)
+                {
+                    if (_holds[h].Group != group) continue;
+                    // A hold with no change of its own holds nothing; kept, it would stay until a sample that may never come.
+                    if (double.IsNegativeInfinity(lastFadeEnd)) _holds.RemoveAt(h);
+                    else if (lastFadeEnd > _holds[h].Until) _holds[h] = (group, lastFadeEnd);
                 }
             }
             return any;
@@ -145,16 +150,6 @@ namespace Gordian.Core.World
                 _fades.Clear();
                 _holds.Clear();
             }
-        }
-
-        /// <summary>Whether schedule <paramref name="group"/> has a fade (under <see cref="_gate"/>).</summary>
-        private bool HasGroup(int group)
-        {
-            for (int f = 0; f < _fades.Count; f++)
-            {
-                if (_fades[f].Group == group) return true;
-            }
-            return false;
         }
 
         /// <summary>Drops schedule <paramref name="group"/>'s fades (under <see cref="_gate"/>).</summary>

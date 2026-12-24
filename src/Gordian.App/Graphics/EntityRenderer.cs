@@ -173,8 +173,8 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// Whether the last frame left <paramref name="serverId"/>'s body out because its routine colour had faded it out
-        /// (a summoned avatar before its presentation brings it in, a released one after; #889): its own model's effects are
-        /// not drawn either.
+        /// (a summoned avatar before its presentation brings it in, a released one after; #889; a character changing jobs,
+        /// #1481): its own model's and its weapons' effects are not drawn either.
         /// </summary>
         public bool IsHiddenByRoutine(uint serverId) => _hiddenByRoutine.Contains(serverId);
 
@@ -851,10 +851,12 @@ namespace Gordian.App.Graphics
                 // RGB (level down's darkening to black and back, #590). A summoned pet or Trust faded out by it alone is still
                 // there: it animates and keeps its overhead point and name plate, with nothing of it drawn. Retail shows a summoned
                 // avatar's name before its presentation brings the body in, and a released one's grey name until its despawn,
-                // after kesu has faded the body (#889). Any other entity faded out is left out whole, as before (retail not
-                // compared for a despawning mob).
+                // after kesu has faded the body (#889). So is a character changing jobs, whose name plate stays up
+                // (#1481). Any other entity faded out is left out whole, as before (retail not compared for a despawning mob).
                 var routineColor = Vector3.One;
                 bool routineHidden = false;
+                bool changingJob = entity.IsChangingJob;
+                bool opaqueButForRoutine = eventAlpha >= WorldEntity.OpaqueEventAlpha;
                 if (entity.ActorColor.IsActive)
                 {
                     var sampled = entity.ActorColor.Sample(ActorColorTrack.Now);
@@ -862,14 +864,16 @@ namespace Gordian.App.Graphics
                     eventAlpha = Math.Min(eventAlpha, (int)MathF.Round(routineAlpha * WorldEntity.OpaqueEventAlpha));
                     // A summoned pet or Trust (spawned with the PetNewFlag, or leaving with the PetKillFlag): an avatar is sent as
                     // a monster, so its type does not tell.
-                    routineHidden = eventAlpha <= 0 && (entity.PetSpawnTimestamp != 0 || entity.IsPetDeparting);
+                    routineHidden = eventAlpha <= 0 && (entity.PetSpawnTimestamp != 0 || entity.IsPetDeparting || changingJob);
                     if (eventAlpha <= 0 && !routineHidden) continue;
                     routineColor = new Vector3(sampled.X, sampled.Y, sampled.Z);
                 }
                 // 0x00E Flags3 bit 31 (LandSandBoat ghost_phase): retail draws the entity at alpha 0.5 (XiPackets 0x000E).
                 if (entity.IsHalfTransparent) eventAlpha = Math.Min(eventAlpha, WorldEntity.OpaqueEventAlpha / 2);
-                // A see-through body casts no shadow, except the invisible local player's, which keeps it as on retail.
-                bool castsShadow = eventAlpha >= WorldEntity.OpaqueEventAlpha;
+                // A see-through body casts no shadow, except the invisible local player's, which keeps it as on retail, and that of
+                // a character changing jobs, whose shadow stays whole until the body is gone and comes back whole with its
+                // first faded frame (retail on local LSB, 2026-12-24, #1481).
+                bool castsShadow = eventAlpha >= WorldEntity.OpaqueEventAlpha || (changingJob && opaqueButForRoutine && eventAlpha > 0);
                 if (DrawsSeeThroughAsSelf(entity, localPlayerServerId)) eventAlpha = Math.Min(eventAlpha, WorldEntity.OpaqueEventAlpha / 2);
                 bool faded = eventAlpha < WorldEntity.OpaqueEventAlpha;
 
