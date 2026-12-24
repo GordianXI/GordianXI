@@ -1461,12 +1461,21 @@ namespace Gordian.Engine.Actions
             }
         }
 
+        /// <summary>
+        /// Asks for the target of the one given, else of the current target (<c>/assist</c>, C2S 0x01A Assist; the server answers
+        /// with S2C 0x058). Prints nothing (#1063). While engaged retail sends nothing (local LSB with a packet log, 2026-12-24, #1648).
+        /// </summary>
         public async Task<PlayerActionResult> AssistAsync(uint targetId = 0, ushort targetIndex = 0)
         {
             var (resolvedId, resolvedIdx, _) = ResolveTarget(targetId, targetIndex, string.Empty);
             if (resolvedId == 0)
             {
                 return PlayerActionResult.Warn(string.Empty, ChatCommandResultKind.CombatAssist); // retail prints nothing (#1063)
+            }
+            if (Combat is { IsEngaged: true })
+            {
+                GordianLog.Info(LogCategories.Action, $"Not sending Assist on 0x{resolvedId:X8} while engaged (as retail).");
+                return PlayerActionResult.Warn(string.Empty, ChatCommandResultKind.CombatAssist);
             }
 
             try
@@ -3747,13 +3756,14 @@ namespace Gordian.Engine.Actions
         }
 
         /// <summary>
-        /// Whether a typed action, ranged attack or item would open the sub-target cursor (<c>&lt;st&gt;</c>, <c>&lt;stpc&gt;</c>,
-        /// <c>&lt;stnpc&gt;</c>, <c>&lt;stpt&gt;</c>, <c>&lt;stal&gt;</c>) while a window that makes retail refuse <c>/check</c> is
+        /// Whether a typed action, ranged attack, item, <c>/attack</c> or <c>/assist</c> would open the sub-target cursor
+        /// (<c>&lt;st&gt;</c>, <c>&lt;stpc&gt;</c>, <c>&lt;stnpc&gt;</c>, <c>&lt;stpt&gt;</c>, <c>&lt;stal&gt;</c>) while a window that makes retail refuse <c>/check</c> is
         /// open (<see cref="StockUiMenuController.HasWindowOpen"/>). Retail prints <see cref="CloseWindowFirstMessage"/>, opens no
         /// cursor and keeps the window, a trade included, whatever else is wrong with the line (retail on local LSB, 2026-12-23,
         /// #1567, over a trade: <c>/ma "Cure" &lt;stpc&gt;</c>, <c>/ma &lt;stpc&gt;</c>, <c>/ma "Foo" &lt;stpc&gt;</c>,
         /// <c>/item "Potion" &lt;stpc&gt;</c> with none held, <c>/ra &lt;stnpc&gt;</c>, <c>/ws "Hexa Strike" &lt;stnpc&gt;</c> out of
-        /// battle, <c>/ja "Divine Seal" &lt;stpc&gt;</c>).
+        /// battle, <c>/ja "Divine Seal" &lt;stpc&gt;</c>; 2026-12-24, #1648, over a check window: <c>/attack &lt;st&gt;</c> and
+        /// <c>/assist &lt;st&gt;</c>, while <c>/assist &lt;p1&gt;</c> went out).
         /// </summary>
         private bool RefusesTypedCursor(ChatCommandResult cmd)
         {
@@ -3769,7 +3779,8 @@ namespace Gordian.Engine.Actions
                     var (name, itemTarget) = StockUiItems.SplitName(cmd.Message);
                     target = itemTarget.Length > 0 ? itemTarget : name;
                     break;
-                case ChatCommandResultKind.CombatRanged when cmd.TargetServerId == 0: // not a player by that name
+                case ChatCommandResultKind.CombatRanged or ChatCommandResultKind.CombatAttack or ChatCommandResultKind.CombatAssist
+                    when cmd.TargetServerId == 0: // not a player by that name
                     target = $"<{cmd.TargetName}>"; // the router took the brackets off
                     break;
                 default:
@@ -4110,17 +4121,11 @@ namespace Gordian.Engine.Actions
                 case ChatCommandResultKind.CombatAttack:
                     // A bare /attack toggles: engaged, it disengages, as retail does (#1306).
                     if (cmd.Rest == RestMode.Toggle && Combat is { IsEngaged: true }) return await DisengageAsync().ConfigureAwait(false);
-                    return await AttackAsync(cmd.TargetServerId, cmd.TargetIndex).ConfigureAwait(false);
+                    return await RunOnPlaceholderOrTargetAsync(cmd, "Attack", ActionKind.Attack, AttackAsync).ConfigureAwait(false);
 
                 case ChatCommandResultKind.Check:
                     if (Menus.HasWindowOpen) return PlayerActionResult.Warn(CloseWindowFirstMessage, cmd.Kind); // retail, #1567
-                    // A placeholder the router could not name (<me>, <p1>, <bt>...) checks what it stands for; one that stands for
-                    // nobody checks the current target, as retail does (/check <p1> with no party, <bt> with nothing claimed; #1177).
-                    if (cmd.TargetServerId == 0 && cmd.TargetName is { Length: > 0 } token && ResolveTargetToken(token.ToLowerInvariant(), out _) is { } placed)
-                    {
-                        return await CheckAsync(placed.ServerId, placed.TargetIndex).ConfigureAwait(false);
-                    }
-                    return await CheckAsync(cmd.TargetServerId, cmd.TargetIndex).ConfigureAwait(false);
+                    return await RunOnPlaceholderOrTargetAsync(cmd, "Check", ActionKind.Spell, CheckAsync).ConfigureAwait(false);
 
                 case ChatCommandResultKind.CombatAttackOff:
                     return await DisengageAsync().ConfigureAwait(false);
@@ -4144,7 +4149,7 @@ namespace Gordian.Engine.Actions
                     return await ShootAsync(cmd.TargetServerId, cmd.TargetIndex).ConfigureAwait(false);
 
                 case ChatCommandResultKind.CombatAssist:
-                    return await AssistAsync(cmd.TargetServerId, cmd.TargetIndex).ConfigureAwait(false);
+                    return await RunOnPlaceholderOrTargetAsync(cmd, "Assist", ActionKind.Spell, AssistAsync).ConfigureAwait(false);
 
                 case ChatCommandResultKind.CombatBuffCancel:
                     return await CancelBuffAsync(cmd.ActionParam).ConfigureAwait(false);

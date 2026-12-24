@@ -401,9 +401,9 @@ namespace Gordian.Engine.Tests.Actions
         public async Task ExecuteCommand_Attack_SwitchAfterAnUnansweredAssist_StillMovesTheEngagement()
         {
             _world.UpsertEntity(new WorldEntity(0x02020203, 26, EntityType.Monster) { Name = "Wild_Rabbit", Hpp = 100 });
+            await _actionService.ExecuteCommandAsync("/assist TestPlayer"); // before engaging: engaged, it isn't sent (#1648)
             await _actionService.ExecuteCommandAsync("/attack Forest_Hare");
             SendServerStatus(1);
-            await _actionService.ExecuteCommandAsync("/assist TestPlayer");
 
             await _actionService.ExecuteCommandAsync("/attack Wild_Rabbit");
             Assert.Equal((ushort)CliActionId.ChangeTarget, ActionIdOf(_sentChunks[^1]));

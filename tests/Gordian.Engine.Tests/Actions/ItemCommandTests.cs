@@ -273,6 +273,8 @@ namespace Gordian.Engine.Tests.Actions
         [InlineData("/ja \"Divine Seal\" <stpc>")]
         [InlineData("/ws \"Hexa Strike\" <stnpc>")]
         [InlineData("/ra <stnpc>")]
+        [InlineData("/attack <st>")] // #1648
+        [InlineData("/assist <st>")]
         [InlineData("/item Potion <stpc>")]
         [InlineData("/item \"Fooxyz\" <stpc>")]
         [InlineData("/item <stpc>")]
@@ -290,6 +292,7 @@ namespace Gordian.Engine.Tests.Actions
         [InlineData("/ma \"Foo\" <foo>")]
         [InlineData("/ma \"Foo\" <lastst>")]
         [InlineData("/item Potion <me>")]
+        [InlineData("/assist <me>")] // #1648
         [InlineData("/echo <stpc>")]
         public async Task OtherPlaceholders_WithAWindowOpen_AreNotRefused(string line)
         {

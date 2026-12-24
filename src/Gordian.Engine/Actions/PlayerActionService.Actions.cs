@@ -286,6 +286,30 @@ namespace Gordian.Engine.Actions
         }
 
         /// <summary>
+        /// Runs <c>/attack</c>, <c>/assist</c> or <c>/check</c> on whom its placeholder stands for, or opens the sub-target
+        /// cursor for <c>&lt;st&gt;</c> and its kin. Unlike a typed action (<see cref="RunOnPlaceholderAsync"/>), one that stands
+        /// for nobody here (<c>&lt;p2&gt;</c>, a <c>&lt;p1&gt;</c> in another zone, <c>&lt;bt&gt;</c> with nothing claimed, an unknown
+        /// <c>&lt;foo&gt;</c>) takes the current target. Retail on local LSB with a packet log: <c>/check</c>
+        /// 2026-12-13 (#1177), the other two and the cursor 2026-12-24 (#1648).
+        /// </summary>
+        private async Task<PlayerActionResult> RunOnPlaceholderOrTargetAsync(ChatCommandResult cmd, string label, ActionKind cursorKind,
+            Func<uint, ushort, Task<PlayerActionResult>> run)
+        {
+            if (cmd.TargetServerId == 0 && cmd.TargetName is { Length: > 0 } name) // the router took the brackets off
+            {
+                string token = name.ToLowerInvariant();
+                if (TypedSubTarget(token) != null)
+                {
+                    return await RunOnPlaceholderAsync($"<{token}>", label, ActionTargetFlags.None, cursorKind, 0, cmd.Kind,
+                        entity => run(entity.ServerId, entity.TargetIndex)).ConfigureAwait(false);
+                }
+                if (ResolveTargetToken(token, out string? problem) is { } placed) return await run(placed.ServerId, placed.TargetIndex).ConfigureAwait(false);
+                GordianLog.Info(LogCategories.Action, $"{label}: <{token}> stands for nobody ({problem}); taking the current target.");
+            }
+            return await run(cmd.TargetServerId, cmd.TargetIndex).ConfigureAwait(false);
+        }
+
+        /// <summary>
         /// Retail's line, in the error pink and with no echo, for a sub-target placeholder with nobody to put the cursor on
         /// (<c>/ra &lt;stnpc&gt;</c> and <c>/ma "Dia" &lt;stnpc&gt;</c> with no monster or NPC around, retail on local LSB,
         /// 2026-12-22, #1548), and for Ranged Attack chosen in the Abilities menu. PROVISIONAL: the same for an item from the

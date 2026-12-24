@@ -98,8 +98,9 @@ namespace Gordian.Engine.Actions
         /// <summary>An item used on a target (C2S 0x037), through the sub-target cursor.</summary>
         Item,
         /// <summary>
-        /// A monster to fight, picked with the engaged command menu's Switch Target (#770): no area guide, and the cursor is
-        /// coloured by <c>SubTargetRange.AttackRangeYalms</c> rather than a table range.
+        /// A monster to fight, picked with the engaged command menu's Switch Target (#770) or <c>/attack &lt;st&gt;</c> (#1648;
+        /// its cursor lands on anyone): no area guide, and the cursor is coloured by <c>SubTargetRange.AttackRangeYalms</c>
+        /// rather than a table range (PROVISIONAL for <c>/attack &lt;st&gt;</c>: not read on retail).
         /// </summary>
         Attack,
     }

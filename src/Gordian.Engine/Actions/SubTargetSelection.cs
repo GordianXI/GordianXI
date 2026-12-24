@@ -81,7 +81,7 @@ namespace Gordian.Engine.Actions
 
         /// <summary>
         /// What waits: a spell, ability or weapon skill (<see cref="Id"/>), an item (<see cref="ItemContainer"/> /
-        /// <see cref="ItemSlot"/>), or a monster to fight (<see cref="ActionKind.Attack"/>, Switch Target).
+        /// <see cref="ItemSlot"/>), or a monster to fight (<see cref="ActionKind.Attack"/>, Switch Target and <c>/attack &lt;st&gt;</c>).
         /// </summary>
         public ActionKind Kind { get; init; }
 

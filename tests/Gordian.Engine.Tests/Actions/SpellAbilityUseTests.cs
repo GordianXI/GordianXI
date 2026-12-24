@@ -260,6 +260,97 @@ namespace Gordian.Engine.Tests.Actions
         }
 
         /// <summary>
+        /// #1648: <c>/attack</c> and <c>/assist</c> act on whom their placeholder stands for, not on the player targeted
+        /// (retail on local LSB with a packet log, 2026-12-24).
+        /// </summary>
+        [Theory]
+        [InlineData("/attack <bt>", HareId, HareIndex, CliActionId.Attack)]
+        [InlineData("/attack <BT>", HareId, HareIndex, CliActionId.Attack)]
+        [InlineData("/assist <bt>", HareId, HareIndex, CliActionId.Assist)]
+        [InlineData("/assist <me>", SelfId, SelfIndex, CliActionId.Assist)]
+        [InlineData("/assist <t>", FriendId, FriendIndex, CliActionId.Assist)]
+        public async Task AttackAndAssist_TakePlaceholders(string command, uint id, ushort index, CliActionId action)
+        {
+            _service.SetTargetByName("Tarudrake");
+            Claim(HareId, SelfId);
+            Assert.True((await _service.ExecuteCommandAsync(command)).Success);
+            Assert.Equal((id, index, action, 0u), LastAction());
+        }
+
+        /// <summary>#1648: while engaged <c>/assist</c> sends and prints nothing (retail on local LSB with a packet log, 2026-12-24).</summary>
+        [Theory]
+        [InlineData("/assist <me>")]
+        [InlineData("/assist <t>")]
+        [InlineData("/assist Tarudrake")]
+        public async Task Assist_WhileEngaged_SendsNothing(string command)
+        {
+            _service.SetTargetByName("Forest_Hare");
+            _combat.Engage(HareId, HareIndex);
+            int before = SentCount;
+            Assert.Equal(string.Empty, (await _service.ExecuteCommandAsync(command)).Message);
+            Assert.Equal(before, SentCount);
+        }
+
+        /// <summary>#1648: <c>/attack &lt;me&gt;</c> with a monster targeted is refused as an attack on yourself, and sends nothing.</summary>
+        [Fact]
+        public async Task AttackPlaceholder_ForSomeoneYouCannotAttack_IsRefused()
+        {
+            _service.SetTargetByName("Forest_Hare");
+            int before = SentCount;
+            var refused = await _service.ExecuteCommandAsync("/attack <me>");
+            Assert.Equal((PlayerActionResultKind.Error, PlayerActionService.CannotAttackTarget), (refused.Kind, refused.Message));
+            Assert.Equal(before, SentCount);
+        }
+
+        /// <summary>
+        /// #1648: a placeholder that stands for nobody leaves <c>/attack</c> and <c>/assist</c> on the current target, and with
+        /// nothing targeted they send and print nothing (retail on local LSB, 2026-12-24).
+        /// </summary>
+        [Theory]
+        [InlineData("/attack <bt>", CliActionId.Attack)]
+        [InlineData("/attack <p2>", CliActionId.Attack)]
+        [InlineData("/attack <foo>", CliActionId.Attack)]
+        [InlineData("/assist <bt>", CliActionId.Assist)]
+        [InlineData("/assist <p2>", CliActionId.Assist)]
+        public async Task AttackAndAssist_EmptyPlaceholder_TakesTheCurrentTarget(string command, CliActionId action)
+        {
+            int before = SentCount;
+            Assert.Equal(string.Empty, (await _service.ExecuteCommandAsync(command)).Message);
+            Assert.Equal(before, SentCount);
+
+            _service.SetTargetByName("Forest_Hare");
+            Assert.True((await _service.ExecuteCommandAsync(command)).Success);
+            Assert.Equal((HareId, HareIndex, action, 0u), LastAction());
+        }
+
+        /// <summary>
+        /// #1648: <c>/attack</c>, <c>/assist</c> and <c>/check</c> open the cursor for <c>&lt;st&gt;</c>: on the player you target,
+        /// on yourself with a monster targeted; nothing goes out until Confirm (retail on local LSB, 2026-12-24).
+        /// </summary>
+        [Theory]
+        [InlineData("/attack <st>", 0x01A)]
+        [InlineData("/assist <st>", 0x01A)]
+        [InlineData("/check <st>", 0x0DD)]
+        public async Task AttackAssistAndCheck_OpenTheSubTargetCursor(string command, int packetId)
+        {
+            _service.SetTargetByName("Forest_Hare");
+            await _service.ExecuteCommandAsync(command);
+            Assert.Equal(SelfId, _service.SubTargeting!.Current.ServerId);
+            _service.CancelSubTarget();
+
+            _service.SetTargetByName("Tarudrake");
+            int before = SentCount;
+            Assert.Equal(string.Empty, (await _service.ExecuteCommandAsync(command)).Message);
+            Assert.Equal(FriendId, _service.SubTargeting!.Current.ServerId);
+            Assert.Equal(before, SentCount);
+            Assert.True(_service.MoveSubTarget(HareId));
+            await _service.ConfirmSubTargetAsync();
+            byte[] packet;
+            lock (_sent) packet = _sent[^1];
+            Assert.Equal((packetId, HareId), (BinaryPrimitives.ReadUInt16LittleEndian(packet) & 0x1FF, BinaryPrimitives.ReadUInt32LittleEndian(packet.AsSpan(4))));
+        }
+
+        /// <summary>
         /// #1592: <c>&lt;bt&gt;</c> is a living monster you or a party member has claimed, engaged or not; an engaged monster
         /// nobody has claimed, or one a stranger has, is not it (retail on local LSB, 2026-12-22 and -23).
         /// </summary>
