@@ -382,7 +382,7 @@ namespace Gordian.Core.Network.Packets
     /// <summary>
     /// S2C 0x027 (GP_SERV_COMMAND_TALKNUMWORK2): a zone dialog message with eight more numbers and two strings than
     /// 0x02A. Payload offsets (packet offset - 4): 0 u32 <c>UniqueNo</c>, 4 u16 <c>ActIndex</c>, 6 u16 <c>MesNum</c> (bit
-    /// 15: no entity name in front), 8 u16 <c>Type</c> (the chat mode; values of 8 and up mean 0), 10 <c>Flags</c> (1 and
+    /// 15: no entity name in front), 8 u16 <c>Type</c> (picks the chat mode; 8 and up are mode 0), 10 <c>Flags</c> (1 and
     /// 2 pick the speaker name: see XiPackets), 12 <c>Num1[4]</c>, 28 <c>String1[32]</c>, 60 <c>String2[16]</c>, 76
     /// <c>Num2[8]</c>; 108 bytes. LandSandBoat sends it for the fishing lines (the message id + 0x8000, the item and the
     /// count in Num1, the player's name in String1) and for its "message with name" helper (String1 the named entity).

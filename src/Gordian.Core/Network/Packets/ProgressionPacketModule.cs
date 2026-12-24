@@ -199,7 +199,7 @@ namespace Gordian.Core.Network.Packets
                 hideName = false;
                 speaker = second;
             }
-            byte type = talk.Type < 8 ? (byte)talk.Type : (byte)0;
+            byte type = (byte)Math.Min(talk.Type, byte.MaxValue); // 8 and up stay out of the chat mode table (#1523)
             GordianLog.Debug(LogCategories.Dialog, $"TalkNumWork2 message received: MessageId={talk.MessageId}, ActIndex={talk.ActIndex}, HideName={talk.HideName}, Type={talk.Type}, Flags={talk.Flags}, Numbers={string.Join(",", numbers)}, String1='{first}', String2='{second}'");
             _progressionState.PostDialogMessage(new DialogMessageInfo(talk.MessageId, talk.UniqueNo, talk.ActIndex, hideName, type, numbers,
                 speaker, new[] { first, second }));

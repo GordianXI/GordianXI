@@ -10,6 +10,7 @@ using Gordian.Engine.Input;
 using Gordian.Core.Network.Packets;
 using Gordian.Core.Resources.Events;
 using Gordian.Core.Resources.Tables;
+using Gordian.Core.Resources.Ui;
 using Gordian.Engine.Ui;
 using Gordian.Core.World;
 
@@ -1316,26 +1317,43 @@ namespace Gordian.Engine.Events
         /// Where a message breaks, retail starts each following line two spaces in: under a named speaker (#1014: Olwyn and
         /// Visala in Bastok Markets, Pulloie in #519, local LSB) and in a message with no name shown too (#1489: "Come back
         /// after sorting your inventory." under "You cannot obtain the rabbit mantle.", and the mission line ending
-        /// "Dismissed.", Bastok Mines and Port Bastok, local LSB, 2026-12-20). Not in a zone message of the 0xA1 chat mode
-        /// (<see cref="IndentsFollowingLines"/>).
+        /// "Dismissed.", Bastok Mines and Port Bastok, local LSB, 2026-12-20). Zone messages of some
+        /// types stay at the edge (<see cref="IndentsFollowingLines"/>).
         /// </summary>
         public const string SpeechContinuationIndent = StockUiChatLog.ContinuationIndent;
 
         /// <summary>
-        /// Whether a zone message (S2C 0x036 / 0x02A / 0x027 / 0x043) of this <paramref name="type"/> starts its following lines
-        /// <see cref="SpeechContinuationIndent"/> in. The type picks the chat mode the client prints it in (XiPackets 0x0036 and
-        /// 0x002A: 0 = 0x8E, 1 and 5 = 0xA1, 8 and up read as 0). Retail indents type 0 (the rabbit mantle and mission lines,
-        /// #1489) but not type 5: the conquest tally's "Global balance of power:" / "1st: San d'Oria" (LSB's
-        /// <c>messageText(player, id, 5)</c>) stays at the edge (Port Bastok, local LSB, 2026-12-20). PROVISIONAL: types
-        /// 2-4, 6 and 7 are taken to indent as type 0; none has been seen.
+        /// The chat mode the client prints a zone message (S2C 0x036 / 0x02A / 0x027 / 0x043) of this <paramref name="type"/> in;
+        /// 0 for 8 and up, which are not in its table. Packet structure referenced from XiPackets
+        /// (https://github.com/atom0s/XiPackets/tree/main/world/server/0x0036 and 0x002A).
         /// </summary>
-        public static bool IndentsFollowingLines(byte type) => type is not (1 or 5);
+        public static byte ChatModeOf(byte type) => type switch
+        {
+            0 => 0x8E,
+            1 or 5 => 0xA1,
+            2 => 0x90,
+            3 => 0x91,
+            4 => 0x92,
+            6 => 0x94,
+            7 => 0x95,
+            _ => 0,
+        };
+
+        /// <summary>
+        /// Whether a zone message of this <paramref name="type"/> starts its following lines <see cref="SpeechContinuationIndent"/>
+        /// in, by its chat mode (<see cref="ChatModeOf"/>): 0x8E, 0x90 and 0x91 (types 0, 2 and 3) do, the others stay at the
+        /// edge, with a speaker's name or without. "Global balance of power:" / "1st: San d'Oria" sent with every type 0-8 on
+        /// retail (Port Bastok, local LSB, 2026-12-24, #1523).
+        /// </summary>
+        public static bool IndentsFollowingLines(byte type) => ChatModeOf(type) is 0x8E or 0x90 or 0x91;
 
         /// <summary>
         /// Prints the lines of a message; the first carries the speaker's name when there is one, the rest are indented unless
-        /// <paramref name="indent"/> is false.
+        /// <paramref name="indent"/> is false. <paramref name="tint"/> and <paramref name="type"/>, when set, are
+        /// used instead of the channel's colour and Log page type.
         /// </summary>
-        private void PrintLines(IReadOnlyList<ChatLogText> lines, string? speaker, ChatLogChannel channel, bool indent = true)
+        private void PrintLines(IReadOnlyList<ChatLogText> lines, string? speaker, ChatLogChannel channel, bool indent = true, UiColor? tint = null,
+            ChatLogType? type = null)
         {
             var chat = _chat;
             if (chat == null) return;
@@ -1344,7 +1362,7 @@ namespace Gordian.Engine.Events
             {
                 var line = i > 0 ? (indent ? lines[i].Prefixed(SpeechContinuationIndent) : lines[i])
                     : named ? lines[i].Prefixed($"{speaker} : ") : lines[i];
-                chat.Log.Add(new ChatLogLine(channel, line, DateTime.Now));
+                chat.Log.Add(new ChatLogLine(channel, line, DateTime.Now, type: type) { Tint = tint });
             }
         }
 
@@ -1366,8 +1384,13 @@ namespace Gordian.Engine.Events
                 ActionNames = DialogActionName,
             };
             var lines = EventMessageFormatter.FormatRichLines(decoded, context);
-            // With the name hidden too: retail's chat mode 151, the NPC conversations row ("Obtained key item:" is white, #1347).
-            PrintLines(lines, speaker, ChatLogChannel.Dialog, IndentsFollowingLines(message.Type));
+            // With the name hidden too: the NPC conversations row ("Obtained key item:" is white, #1347), unless the type's chat
+            // mode has no row: always Window 1, in the mode's fixed colour (0xA1, the conquest tally's grey) if it has one (#1523).
+            // PROVISIONAL: mode 0 (types 8 and up) is white on retail, taken to be the NPC conversations row's.
+            byte mode = ChatModeOf(message.Type);
+            bool hasRow = StockUiTextColors.FontColorForCode(mode) != null;
+            PrintLines(lines, speaker, ChatLogChannel.Dialog, IndentsFollowingLines(message.Type),
+                hasRow ? null : StockUiTextColors.ForCode(mode), hasRow ? null : ChatLogType.Unlisted);
         }
 
         #endregion

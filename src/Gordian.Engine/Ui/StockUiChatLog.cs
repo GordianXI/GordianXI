@@ -71,7 +71,7 @@ namespace Gordian.Engine.Ui
     /// The message types of the config menu's Log page (each window's list turns each on or off when the log is
     /// split), named after their rows in the config row table (ROM/165/74): the chat rows 36-47 and 196, For Self
     /// 48-53, For Others 54-59 and System 60-62. Values are bit positions of <see cref="StockUiSettingKey.LogWindow1Types"/>
-    /// and <see cref="StockUiSettingKey.LogWindow2Types"/>.
+    /// and <see cref="StockUiSettingKey.LogWindow2Types"/>, except <see cref="Unlisted"/>.
     /// </summary>
     public enum ChatLogType : byte
     {
@@ -111,6 +111,12 @@ namespace Gordian.Engine.Ui
         StandardBattle,
         CallsForHelp,
         BasicSystem,
+
+        /// <summary>
+        /// No row on the Log page, so no bit in the two lists: Window 1 always shows it. Retail's zone messages in chat modes
+        /// 0xA1 and 0 (Port Bastok, local LSB, 2026-12-24, #1523: they stayed there with every Window 1 row off).
+        /// </summary>
+        Unlisted,
     }
 
     /// <summary>What a run of a log line draws (#633, #650).</summary>
@@ -348,6 +354,7 @@ namespace Gordian.Engine.Ui
     /// lines whose <see cref="ChatLogLine.Type"/> its Log page list has on (<see cref="Window1Types"/>,
     /// <see cref="Window2Types"/>). The two lists are independent, as retail's are: a type can show in both windows or
     /// in neither. A fresh character has chat in Window 2 and everything else in Window 1 (#1146).
+    /// <see cref="ChatLogType.Unlisted"/> lines are on neither list and always go to Window 1 (#1523).
     /// </para>
     /// </summary>
     public sealed class StockUiChatLog
@@ -382,7 +389,7 @@ namespace Gordian.Engine.Ui
         public Func<uint> Window2Types { get; set; } = () => DefaultWindow2Types;
 
         /// <summary>Whether a window (1 or 2) shows a line while the log is split.</summary>
-        public bool Shows(int window, ChatLogLine line) =>
+        public bool Shows(int window, ChatLogLine line) => line.Type == ChatLogType.Unlisted ? window == 1 :
             ((window == 2 ? Window2Types() : Window1Types()) & Bit(line.Type)) != 0;
 
         /// <summary>True when the log is split into two windows (config "Log Window Multi-window" not OFF).</summary>

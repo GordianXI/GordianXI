@@ -819,31 +819,110 @@ namespace Gordian.Engine.Tests.Network
             }, lines);
         }
 
-        /// <summary>
-        /// #1489: a no-name zone message (S2C 0x036) of type 0 indents its following lines, as retail's "Come back after
-        /// sorting your inventory."; type 5 (chat mode 0xA1, the conquest tally's "Global balance of power:" / "1st: San
-        /// d'Oria") keeps them at the edge, as retail does.
-        /// </summary>
-        [Fact]
-        public void TalkNum_IndentsTheFollowingLinesUnlessItsTypeIsTheA1Mode()
+        /// <summary>The log and lines of a two-line zone message with the player as its entity, sent as <paramref name="payload"/>.</summary>
+        private static (StockUiChatLog Log, List<ChatLogLine> Lines) PrintTally(ushort packetId, byte[] payload)
         {
             var table = DialogTable(Msg("Global balance of power:", 0x07, "1st: San d'Oria", 0x00, 0x07));
-            var (_, _, dispatcher, lines) = Dialog(table);
+            var parser = NewParser(out var dispatcher);
+            var controller = new EventDialogController(id => id == ZoneDialogTable.GetFileId(0) ? table : null);
+            var chat = new StockUiChat();
+            var lines = new List<ChatLogLine>();
+            chat.Log.LineAdded += lines.Add;
+            controller.Attach(parser.Progression, parser.ProgressionModule, parser.World, parser.LocalPlayer, chat, new StockUiMenuController(), () => "Cybin");
 
+            BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(0), LocalId);
+            BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(6), 0x8000);
+            Receive(dispatcher, packetId, payload);
+            Assert.Equal(2, lines.Count);
+            return (chat.Log, lines);
+        }
+
+        /// <summary><see cref="PrintTally"/> with an S2C 0x036 of <paramref name="type"/>.</summary>
+        private static (StockUiChatLog Log, List<ChatLogLine> Lines) PrintTalkNum(byte type)
+        {
             var p = new byte[12];
-            BinaryPrimitives.WriteUInt32LittleEndian(p.AsSpan(0), LocalId);
-            BinaryPrimitives.WriteUInt16LittleEndian(p.AsSpan(6), 0x8000);
-            Receive(dispatcher, 0x036, p);
-            p[8] = 5;
-            Receive(dispatcher, 0x036, p);
+            p[8] = type;
+            return PrintTally(0x036, p);
+        }
 
-            Assert.Equal(new[]
-            {
-                (ChatLogChannel.Dialog, "Global balance of power:"),
-                (ChatLogChannel.Dialog, "  1st: San d'Oria"),
-                (ChatLogChannel.Dialog, "Global balance of power:"),
-                (ChatLogChannel.Dialog, "1st: San d'Oria"),
-            }, lines);
+        /// <summary>#1523: a zone message's type picks its chat mode (XiPackets 0x0036 and 0x002A); 8 and up are in no table.</summary>
+        [Theory]
+        [InlineData(0, 0x8E)]
+        [InlineData(1, 0xA1)]
+        [InlineData(2, 0x90)]
+        [InlineData(3, 0x91)]
+        [InlineData(4, 0x92)]
+        [InlineData(5, 0xA1)]
+        [InlineData(6, 0x94)]
+        [InlineData(7, 0x95)]
+        [InlineData(8, 0)]
+        [InlineData(255, 0)]
+        public void ZoneMessage_TypePicksTheChatMode(byte type, byte mode) => Assert.Equal(mode, EventDialogController.ChatModeOf(type));
+
+        /// <summary>#1523: types 1 and 5 are chat mode 0xA1's grey, as retail draws the conquest tally.</summary>
+        [Theory]
+        [InlineData(1)]
+        [InlineData(5)]
+        public void TalkNum_OfTheA1ModeIsGrey(byte type) =>
+            Assert.All(PrintTalkNum(type).Lines, line => Assert.Equal(StockUiTextColors.ForCode(0xA1), line.Tint));
+
+        /// <summary>#1523: the other types keep the NPC conversations colour.</summary>
+        [Theory]
+        [InlineData(0)]
+        [InlineData(2)]
+        [InlineData(3)]
+        [InlineData(4)]
+        [InlineData(6)]
+        [InlineData(7)]
+        [InlineData(8)]
+        public void TalkNum_OfAnotherModeKeepsTheNpcColour(byte type) =>
+            Assert.All(PrintTalkNum(type).Lines, line => Assert.Equal((null, StockUiFontColorId.Npc), (line.Tint, line.FontColor)));
+
+        /// <summary>
+        /// Retail indents the lines after a break for types 0 (#1489: "  Come back after sorting your inventory."), 2 and 3
+        /// only (#1523).
+        /// </summary>
+        [Theory]
+        [InlineData(0, "  1st: San d'Oria")]
+        [InlineData(1, "1st: San d'Oria")]
+        [InlineData(2, "  1st: San d'Oria")]
+        [InlineData(3, "  1st: San d'Oria")]
+        [InlineData(4, "1st: San d'Oria")]
+        [InlineData(5, "1st: San d'Oria")]
+        [InlineData(6, "1st: San d'Oria")]
+        [InlineData(7, "1st: San d'Oria")]
+        [InlineData(8, "1st: San d'Oria")]
+        public void TalkNum_TypePicksTheFollowingLinesIndent(byte type, string following) =>
+            Assert.Equal(new[] { "Global balance of power:", following }, PrintTalkNum(type).Lines.Select(line => line.Text));
+
+        /// <summary>#1523: with every Window 1 row of the Log page off, types 1, 5 and 8 up still go to Window 1, as on retail.</summary>
+        [Theory]
+        [InlineData(0, false, true)]
+        [InlineData(1, true, false)]
+        [InlineData(4, false, true)]
+        [InlineData(5, true, false)]
+        [InlineData(8, true, false)]
+        public void TalkNum_TypesWithoutALogPageRowGoToWindow1(byte type, bool window1, bool window2)
+        {
+            var (log, lines) = PrintTalkNum(type);
+            log.Window1Types = () => 0;
+
+            Assert.All(lines, line => Assert.Equal((window1, window2), (log.Shows(1, line), log.Shows(2, line))));
+        }
+
+        /// <summary>#1523: S2C 0x027's type is a u16; 8 and up, 256 included, is not read as type 0.</summary>
+        [Theory]
+        [InlineData(8)]
+        [InlineData(256)]
+        public void TalkNumWork2_OutOfTableTypeIsNotType0(ushort type)
+        {
+            var p = new byte[108];
+            BinaryPrimitives.WriteUInt16LittleEndian(p.AsSpan(8), type);
+
+            var (_, lines) = PrintTally(0x027, p);
+
+            Assert.Equal("1st: San d'Oria", lines[1].Text);
+            Assert.Equal(ChatLogType.Unlisted, lines[1].Type);
         }
 
         /// <summary>

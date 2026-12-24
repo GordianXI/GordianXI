@@ -51,11 +51,13 @@ namespace Gordian.Engine.Tests.Ui
             uint window1 = StockUiChatLog.DefaultWindow1Types, window2 = StockUiChatLog.DefaultWindow2Types;
             foreach (var type in Enum.GetValues<ChatLogType>())
             {
+                if (type == ChatLogType.Unlisted) continue; // on no list: always Window 1 (#1523)
                 bool chat = type <= ChatLogType.NpcConversation;
                 Assert.Equal(chat, (window2 & StockUiChatLog.Bit(type)) != 0);
                 Assert.Equal(!chat, (window1 & StockUiChatLog.Bit(type)) != 0);
             }
             Assert.NotEqual(0u, window1 & StockUiChatLog.Bit(ChatLogType.BasicSystem));
+            Assert.Equal(0u, StockUiChatLog.AllTypes & StockUiChatLog.Bit(ChatLogType.Unlisted));
             var settings = new StockUiSettings();
             Assert.Equal((int)window1, settings.GetValue(StockUiSettingKey.LogWindow1Types));
             Assert.Equal((int)window2, settings.GetValue(StockUiSettingKey.LogWindow2Types));
