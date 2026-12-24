@@ -134,6 +134,50 @@ namespace Gordian.App.Tests.ViewModels
             Assert.DoesNotContain("unchanged", page.StatusText, StringComparison.Ordinal);
         }
 
+        /// <summary>
+        /// A Save that fails because <c>vfs.json</c> cannot be written (read-only) or even read (locked by another
+        /// program) keeps the edits, so pressing Save again writes them (#1631).
+        /// </summary>
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void Save_ThatFails_KeepsTheEdits_SoItCanBePressedAgain(bool locked)
+        {
+            string config = Path.Combine(_resources, VirtualFileSystem.ConfigFileName);
+            var page = Page();
+            page.HotReload = true;
+            page.DatPacks[2].Enabled = true;                 // C on
+            page.DatPacks[2].MoveUpCommand.Execute(null);    // C above B
+            page.DatPacks[1].MoveUpCommand.Execute(null);    // C above A
+
+            if (locked)
+            {
+                using (new FileStream(config, FileMode.Open, FileAccess.Read, FileShare.None)) page.SaveCommand.Execute(null);
+            }
+            else
+            {
+                File.SetAttributes(config, FileAttributes.ReadOnly);
+                page.SaveCommand.Execute(null);
+                File.SetAttributes(config, FileAttributes.Normal);
+            }
+
+            Assert.Contains("Could not save vfs.json", page.StatusText, StringComparison.Ordinal);
+            Assert.True(page.HotReload);
+            Assert.Equal(["C", "A", "B"], page.DatPacks.Select(r => r.Id));
+            Assert.Equal([true, true, false], page.DatPacks.Select(r => r.Enabled));
+            Assert.True(page.IsDirty);
+            Assert.True(page.SaveCommand.CanExecute(null));
+            Assert.Equal(["A", "B", "C"], Saved().Dats.Select(d => d.Id));
+            Assert.Equal("A", Resolved());
+
+            page.SaveCommand.Execute(null);
+
+            Assert.Contains("Saved vfs.json", page.StatusText, StringComparison.Ordinal);
+            Assert.False(page.IsDirty);
+            Assert.Equal(["C", "A", "B"], Saved().Dats.Select(d => d.Id));
+            Assert.Equal("C", Resolved());
+        }
+
         [Fact]
         public void Save_WithHotReloadOff_WritesVfsJson_AndWaitsForReloadDats()
         {

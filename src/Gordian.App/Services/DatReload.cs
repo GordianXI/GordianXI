@@ -56,10 +56,13 @@ namespace Gordian.App.Services
 
         /// <summary>
         /// The Mods page's Save (#382): writes the pack switches and order to <c>vfs.json</c>. With hot reload on it
-        /// reloads, as Reload DATs does; with it off the pack changes wait for Reload DATs or the next start. Returns a
-        /// one-line report.
+        /// reloads, as Reload DATs does; with it off the pack changes wait for Reload DATs or the next start. False
+        /// when the save failed (#1631).
         /// </summary>
-        internal static string Save(IVirtualFileSystem vfs, VfsSettings settings)
+        /// <param name="vfs">The VFS whose <c>vfs.json</c> is written.</param>
+        /// <param name="settings">The page's switches and order.</param>
+        /// <param name="report">A one-line report for the page, on a failure too.</param>
+        internal static bool Save(IVirtualFileSystem vfs, VfsSettings settings, out string report)
         {
             lock (Gate)
             {
@@ -67,20 +70,22 @@ namespace Gordian.App.Services
                 {
                     if (!vfs.SaveSettings(settings))
                     {
-                        return "Could not save vfs.json (see the log); nothing was reloaded.";
+                        report = "Could not save vfs.json (see the log); nothing was reloaded.";
+                        return false;
                     }
-                    string report = settings.HotReload
+                    report = settings.HotReload
                         ? $"Saved vfs.json and reloaded: {Describe(vfs)}"
                         : vfs.IsReloadPending
                             ? $"Saved vfs.json. {PendingNote}"
                             : "Saved vfs.json. The packs in use already match it.";
                     GordianLog.Info(LogCategories.Vfs, report);
-                    return report;
+                    return true;
                 }
                 catch (Exception ex)
                 {
                     GordianLog.Error(LogCategories.Vfs, $"Saving the mod settings failed: {ex.Message}", ex);
-                    return $"Saving the mod settings failed: {ex.Message}";
+                    report = $"Saving the mod settings failed: {ex.Message}";
+                    return false;
                 }
             }
         }

@@ -13,10 +13,11 @@ namespace Gordian.App.ViewModels
     /// The desktop shell's Mods tab (#382): the DAT and asset packs <c>vfs.json</c> lists, each with its switch, its
     /// place in the priority order and its file count, plus the VFS and hot reload switches. Edits stay on the page until
     /// Save, which writes <c>vfs.json</c> through <see cref="IVirtualFileSystem.SaveSettings"/> and, with hot reload on,
-    /// reloads; with it off the page says the saved changes wait for Reload DATs (<see cref="IsReloadPending"/>). Discard reads
-    /// the file again, and Reload DATs runs <see cref="DatReload"/> as the Graphics &amp; Viewport page does. The page
-    /// reads the packs when it is first shown (so opening the shell does not load the game install) and again after
-    /// every VFS reload (a hot reload, <c>/reloaddats</c>), unless it holds unsaved edits.
+    /// reloads; with it off the page says the saved changes wait for Reload DATs (<see cref="IsReloadPending"/>). A
+    /// Save that fails keeps the edits (#1631). Discard reads the file again, and Reload DATs runs <see cref="DatReload"/>
+    /// as the Graphics &amp; Viewport page does. The page reads the packs when it is first shown (so opening the shell
+    /// does not load the game install) and again after every VFS reload (a hot reload, <c>/reloaddats</c>), unless it
+    /// holds unsaved edits.
     /// </summary>
     public sealed class ModsSettingsViewModel : ViewModelBase
     {
@@ -199,11 +200,9 @@ namespace Gordian.App.ViewModels
                 return;
             }
 
-            var settings = BuildSettings();
-            // The save reloads the VFS, whose OnReloaded refreshes this page; clear the edits first so that refresh runs.
-            IsDirty = false;
-            string report = DatReload.Save(vfs, settings);
-            Refresh();
+            // A failed save keeps the edits, so Save can be pressed again (#1631).
+            bool saved = DatReload.Save(vfs, BuildSettings(), out string report);
+            if (saved) Refresh();
             StatusText = report;
         }
 
