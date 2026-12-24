@@ -1,6 +1,8 @@
 // src/Gordian.Engine/Graphics/ViewportCamera.cs
 using System;
+using System.Collections.Generic;
 using System.Numerics;
+using Gordian.Core.World;
 using Gordian.Core.World.Collision;
 
 namespace Gordian.Engine.Graphics
@@ -45,8 +47,17 @@ namespace Gordian.Engine.Graphics
         /// </summary>
         public ZoneCollisionMesh? Collision { get; set; }
 
-        /// <summary>Gap kept between the camera and a blocking wall, in yalms.</summary>
-        public const float CollisionMargin = 0.3f;
+        /// <summary>
+        /// The zone's shut doors, which stop the orbital camera as walls do (#1529): the collision mesh has no door leaves.
+        /// The viewport refills it every frame by the player's own rule (<see cref="ZoneDoors.EvaluateClosed(ZoneCollisionMesh?, WorldState, List{DoorBlocker})"/>).
+        /// </summary>
+        public List<DoorBlocker> ClosedDoors { get; } = new();
+
+        /// <summary>
+        /// Gap kept between the camera and a blocking wall or shut door along the camera's line, in yalms. Measured on the
+        /// retail client (LSB, 2026-12-23, #1529): 0.50 at three doors and a wall of the Throne Room and Metalworks.
+        /// </summary>
+        public const float CollisionMargin = 0.5f;
 
         /// <summary>
         /// Surfaces closer than this to the look-at point (yalms) do not block the camera: a wall the look-at point lies on
@@ -330,7 +341,7 @@ namespace Gordian.Engine.Graphics
         }
 
         /// <summary>
-        /// Pulls an orbital camera position in along the line from the look-at point until no collision triangle lies
+        /// Pulls an orbital camera position in along the line from the look-at point until no wall or shut door lies
         /// between them. Hits snap the camera in at once; a cleared line lets it ease back out at
         /// <see cref="CollisionReleaseSpeed"/> so it does not jump when the wall leaves view.
         /// </summary>
@@ -348,13 +359,17 @@ namespace Gordian.Engine.Graphics
             // Collision is in internal space; the camera works in display space (-x, -y, z).
             static Vector3 ToInternal(Vector3 v) => new(-v.X, -v.Y, v.Z);
             var direction = offset / full;
+            Vector3 from = ToInternal(target), to = ToInternal(target + direction * (full + CollisionMargin));
             float allowed = full;
             // A surface through the look-at point does not stop the camera (#927).
-            if (collision.TryRaycast(ToInternal(target), ToInternal(target + direction * (full + CollisionMargin)), skipCameraTransparent: true, out float fraction,
-                    startClearance: CollisionStartTolerance))
+            bool hit = collision.TryRaycast(from, to, skipCameraTransparent: true, out float fraction, startClearance: CollisionStartTolerance);
+            foreach (var door in ClosedDoors)
             {
-                allowed = MathF.Max(0.0f, fraction * (full + CollisionMargin) - CollisionMargin);
+                if (!door.TryRaycast(from, to, out float doorFraction) || (hit && doorFraction >= fraction)) continue;
+                fraction = doorFraction;
+                hit = true;
             }
+            if (hit) allowed = MathF.Max(0.0f, fraction * (full + CollisionMargin) - CollisionMargin);
 
             if (allowed < _collisionDistance || deltaSeconds <= 0.0f) _collisionDistance = allowed;
             else _collisionDistance = MathF.Min(allowed, _collisionDistance + CollisionReleaseSpeed * deltaSeconds);
@@ -430,6 +445,7 @@ namespace Gordian.Engine.Graphics
                 EyeOffset = current.EyeOffset,
                 Collision = current.Collision,
             };
+            orbit.ClosedDoors.AddRange(current.ClosedDoors);
             orbit.Update(player, orbitPitch, yaw, thirdPersonDistance, current.AspectRatio);
             // The orbit's own look (the ground guard can lift the eye above its pitch line).
             var (lookPitch, lookYaw) = FreeCamAngles(orbit.Forward);

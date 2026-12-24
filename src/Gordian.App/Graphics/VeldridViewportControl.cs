@@ -17,6 +17,7 @@ using Gordian.Core.Network;
 using Gordian.Core.Resources;
 using Gordian.Core.Resources.Models;
 using Gordian.Core.World;
+using Gordian.Core.World.Collision;
 using Gordian.Engine.Sessions;
 using NeoVeldrid;
 
@@ -1755,8 +1756,11 @@ namespace Gordian.App.Graphics
                 ? new Vector3(-playerPos.X, -playerPos.Y, playerPos.Z)
                 : null;
 
-            // The orbital camera stays in front of its zone's walls (it pulls in rather than clipping outside).
-            camera.Collision = (session?.World ?? world)?.Collision;
+            // The orbital camera stays in front of its zone's walls and shut doors (it pulls in rather than clipping outside).
+            var cameraWorld = session?.World ?? world;
+            camera.Collision = cameraWorld?.Collision;
+            if (cameraWorld != null) ZoneDoors.EvaluateClosed(camera.Collision, cameraWorld, camera.ClosedDoors);
+            else camera.ClosedDoors.Clear();
             // The far clip is the zone environment's draw distance, as the client's (#70).
             camera.FarClip = ZoneVisibility.GlobalDrawDistance(Environment.DrawDistance, Environment.DrawDistanceMultiplier);
 

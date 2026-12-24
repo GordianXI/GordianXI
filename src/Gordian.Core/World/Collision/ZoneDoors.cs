@@ -31,6 +31,32 @@ namespace Gordian.Core.World.Collision
 
         /// <summary>The box's depth axis (its local Z, through the doorway) in the XZ plane.</summary>
         public Vector2 DepthAxis => new(MathF.Sin(RotationY), MathF.Cos(RotationY));
+
+        /// <summary>
+        /// Where the segment from <paramref name="start"/> to <paramref name="end"/> (internal space) enters the box, as a
+        /// fraction of its length. A segment that starts inside the box is not stopped by it, as a body standing in the
+        /// doorway is not (<see cref="ZoneDoors.Resolve"/>).
+        /// </summary>
+        public bool TryRaycast(Vector3 start, Vector3 end, out float fraction)
+        {
+            fraction = 1.0f;
+            Vector3 from = ToBox(start), move = ToBox(end) - from, half = Size * 0.5f;
+            if (MathF.Abs(from.X) <= half.X && MathF.Abs(from.Y) <= half.Y && MathF.Abs(from.Z) <= half.Z) return false;
+            float enter = 0.0f, exit = 1.0f;
+            if (!ZoneDoors.Clip(from.X, move.X, half.X, ref enter, ref exit)
+                || !ZoneDoors.Clip(from.Y, move.Y, half.Y, ref enter, ref exit)
+                || !ZoneDoors.Clip(from.Z, move.Z, half.Z, ref enter, ref exit)) return false;
+            fraction = enter;
+            return true;
+        }
+
+        /// <summary>A point in the box's own axes, from its middle.</summary>
+        private Vector3 ToBox(Vector3 point)
+        {
+            var offset = point - Center;
+            var flat = new Vector2(offset.X, offset.Z);
+            return new Vector3(Vector2.Dot(flat, WidthAxis), offset.Y, Vector2.Dot(flat, DepthAxis));
+        }
     }
 
     /// <summary>
@@ -210,7 +236,8 @@ namespace Gordian.Core.World.Collision
             return Clip(a.X, b.X - a.X, halfX, ref enter, ref exit) && Clip(a.Y, b.Y - a.Y, halfY, ref enter, ref exit) && enter < exit;
         }
 
-        private static bool Clip(float origin, float delta, float half, ref float enter, ref float exit)
+        /// <summary>Narrows the part of a segment (<paramref name="enter"/> to <paramref name="exit"/>) to what lies within one axis of a centred box.</summary>
+        internal static bool Clip(float origin, float delta, float half, ref float enter, ref float exit)
         {
             if (MathF.Abs(delta) < 1e-7f) return MathF.Abs(origin) < half;
             float t0 = (-half - origin) / delta, t1 = (half - origin) / delta;
