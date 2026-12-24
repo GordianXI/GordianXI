@@ -1173,6 +1173,52 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         /// <summary>
+        /// #1649: beside Storage the inventory's furnishings, flowerpots and mannequins are grey whichever list has the cursor, and
+        /// Confirm on one sends nothing, and so they are beside a Mog Wardrobe, though the item DATs give a mannequin an equip slot
+        /// mask; beside another storage they can be moved (retail on local LSB, 2026-12-24).
+        /// </summary>
+        [Theory]
+        [InlineData(ContainerId.Storage, true)]
+        [InlineData(ContainerId.Wardrobe, true)]
+        [InlineData(ContainerId.MogSafe, false)]
+        [InlineData(ContainerId.MogSafe2, false)]
+        [InlineData(ContainerId.MogLocker, false)]
+        [InlineData(ContainerId.MogSatchel, false)]
+        public void StorageAndWardrobe_GreyTheInventorysFurniture(ContainerId storage, bool greyed)
+        {
+            var h = new Harness();
+            h.Inventory.SetContainerSizes(storage, 80, 80);
+            ushort[] items = { OakTable, BrassFlowerpot, HumeMannequin, BronzeSword };
+            for (int i = 0; i < items.Length; i++)
+                h.Inventory.SetItemAttributes(ContainerId.Inventory, (byte)(i + 1), items[i], 1, 0, ItemLockFlag.Normal, ReadOnlySpan<byte>.Empty);
+            var moved = new List<(byte Slot, ContainerId To)>();
+            h.Menus.ItemMove = (_, _, slot, to, _) =>
+            {
+                lock (moved) moved.Add((slot, to));
+                return Task.CompletedTask;
+            };
+
+            h.Moogle(1);
+            h.Choose(StockUiViewHouse.HomeStorages.Single(s => s.Container == storage).Button);
+            var list = h.Menus.Top!;
+            Assert.Equal(storage, list.ItemContainer);
+            AssertGreyed(list.CompanionRows);
+            h.Menus.Move(InputAction.MenuRight);
+            Assert.True(list.StorageInventorySide);
+            AssertGreyed(list.ItemRows);
+
+            foreach (ushort item in new[] { OakTable, BronzeSword })
+                h.Choose(list.ItemRows.ToList().FindIndex(r => r.ItemId == item) + 1);
+            Assert.Equal(greyed ? new[] { ((byte)4, storage) } : new[] { ((byte)1, storage), ((byte)4, storage) }, moved);
+
+            void AssertGreyed(IReadOnlyList<StockUiItemRow> rows)
+            {
+                Assert.Equal(items.Length, rows.Count);
+                Assert.All(rows, r => Assert.Equal(greyed && r.ItemId != BronzeSword, r.Greyed));
+            }
+        }
+
+        /// <summary>
         /// #1619: in a Mog Safe's storage list a piece placed on the home's other floor is marked apart and says so on Confirm, while
         /// this floor's only buzzes (retail on local LSB, 2026-12-23); away from the home's floors both are plain grey.
         /// </summary>

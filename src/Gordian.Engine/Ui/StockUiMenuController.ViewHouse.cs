@@ -137,8 +137,8 @@ namespace Gordian.Engine.Ui
         /// <summary>
         /// Greys the rows a View House list can't move to <paramref name="to"/>: every row while it is full, worn equipment, and
         /// beside a Mog Wardrobe what is not equipment. A Storage of no slots is full. Stacks priced in your bazaar and worn linkshell
-        /// items (<see cref="ItemLockFlag.Linkshell"/>) are greyed too. Confirm on them only buzzes (retail on local LSB, 2026-12-22,
-        /// #1482).
+        /// items (<see cref="ItemLockFlag.Linkshell"/>) are greyed too, and beside Storage furnishings, flowerpots and mannequins
+        /// (retail on local LSB, 2026-12-24, #1649). Confirm on them only buzzes (retail on local LSB, 2026-12-22, #1482).
         /// </summary>
         public static void GreyUnmovable(List<StockUiItemRow> rows, InventoryState? inventory, ContainerId to, Func<ushort, ItemRecord?>? lookup)
         {
@@ -147,7 +147,8 @@ namespace Gordian.Engine.Ui
             for (int i = 0; i < rows.Count; i++)
             {
                 if (full || rows[i].Equipped || StockUiItems.IsInBazaar(inventory, rows[i]) || IsWornLinkshell(inventory, rows[i])
-                    || (IsWardrobe(to) && lookup?.Invoke(rows[i].ItemId) is not { EquipSlotsMask: not 0 }))
+                    || (IsWardrobe(to) && !StockUiItems.IsEquipment(lookup?.Invoke(rows[i].ItemId)))
+                    || (to == ContainerId.Storage && MogHouseFurniture.IsFurniture(rows[i].ItemId, lookup)))
                     rows[i] = rows[i] with { Greyed = true };
             }
         }
