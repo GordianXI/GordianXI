@@ -119,6 +119,100 @@ namespace Gordian.Engine.Tests.World.Collision
             Assert.Equal(-9.17f + 8.19f, new PlatformHeight(davoi, davoi.RestHeight).Offset, 3); // the parts move to the stop
         }
 
+        /// <summary>Until the elevator's first update the car waits at the stop the server's zone-in height stands on (#1629).</summary>
+        [Theory]
+        [InlineData(179f, -32.12f, -32.117f)] // on the car at the top
+        [InlineData(179f, 1.03f, 1.028f)]     // at the bottom
+        [InlineData(179f, -34.0f, -32.117f)]  // a landing box's centre, above the top stop
+        [InlineData(179f, -31.4f, 1.028f)]    // more than a step below the top: the car can't be up there
+        [InlineData(185f, -32.12f, 1.028f)]   // beside the shaft: the authored stop
+        public void RestHeightFor_IsTheStopUnderTheArrival(float x, float feet, float expected)
+        {
+            var palborough = RecordLift("@3z0", new Vector2(176, 59.4f), new Vector2(182, 65), 0.85f, 1.028f, -32.117f);
+            var arrival = new Vector3(x, feet, 62f);
+            Assert.Equal(expected, palborough.RestHeightFor(arrival), 3);
+            Assert.Equal(expected, MovingPlatforms.HeightAt(palborough, null, 1000.0, 0.0, arrival), 3);
+        }
+
+        /// <summary>
+        /// Logging in on a lift stands the player on it at the server's height; the elevator's first update then takes both to
+        /// wherever the car is, as on retail, also when it comes behind the loading screen (#1629).
+        /// </summary>
+        [Theory]
+        [InlineData(-10.0f, -10.0f, MovingPlatforms.AnimationUp, -10.0f, false)]
+        [InlineData(2.0f, -10.0f, MovingPlatforms.AnimationDown, 2.0f, false)]
+        [InlineData(-10.0f, 2.0f, MovingPlatforms.AnimationUp, -10.0f, false)]
+        [InlineData(2.0f, 2.0f, MovingPlatforms.AnimationDown, 2.0f, false)]
+        [InlineData(-10.0f, 2.0f, MovingPlatforms.AnimationDown, 2.0f, false)] // the car is at the other stop
+        [InlineData(2.0f, 2.0f, MovingPlatforms.AnimationUp, -10.0f, false)]
+        [InlineData(-10.0f, 2.0f, MovingPlatforms.AnimationDown, 2.0f, true)]
+        [InlineData(2.0f, 2.0f, MovingPlatforms.AnimationUp, -10.0f, true)]
+        public void ZoneIn_OnALift_StaysOnIt(float feet, float authored, byte animation, float car, bool held)
+        {
+            var (world, elevator) = LiftWorld(feet);
+            world.Collision!.MovingPlatforms = new[] { Lift with { AuthoredHeight = authored } };
+            elevator.IsSpawned = false; // not sent yet
+            elevator.AnimationState = animation;
+            elevator.TransportStartSeconds = 900;
+            var player = new LocalPlayerState { ServerId = 0x1001 };
+            var me = new PlayerEntity(player.ServerId, 1) { Position = new Vector3(-56, feet, -12), IsSpawned = true };
+            world.UpsertEntity(me);
+            var controller = new Gordian.Engine.Input.PlayerLocomotionController(new Gordian.Engine.Input.InputState(),
+                Gordian.Engine.Input.InputProfile.CreateCompact(), world, player) { PlatformClock = () => 1000.0, InputBlocked = held };
+            player.RequestGroundSettle();
+
+            for (int i = 0; i < 10; i++) controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
+            Assert.Equal(feet, me.Position.Y, 3);
+            Assert.Equal("@6l0", controller.RidingPlatformId);
+
+            elevator.IsSpawned = true;
+            for (int i = 0; i < 10; i++) controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
+            controller.InputBlocked = false;
+            for (int i = 0; i < 10; i++) controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
+            Assert.Equal(car, me.Position.Y, 3);
+            Assert.Equal("@6l0", controller.RidingPlatformId);
+        }
+
+        /// <summary>A first update that finds the car on its way takes the player to it, and the ride goes on to the stop (#1629).</summary>
+        [Fact]
+        public void ZoneIn_OnALiftOnItsWay_RidesItToTheStop()
+        {
+            var (world, elevator) = LiftWorld(2.0f);
+            elevator.IsSpawned = false;
+            elevator.TransportStartSeconds = 1000;
+            var rider = new Rider(world, 2.0f, 1003.0);
+            rider.Settle();
+            for (int tick = 0; tick < 60; tick++) rider.Tick();
+            Assert.Equal(2.0f, rider.Entity.Position.Y, 3);
+
+            elevator.IsSpawned = true;
+            rider.Tick();
+            Assert.InRange(rider.Entity.Position.Y, -4.5f, -3.5f); // 4 s into the 8 s climb
+            Assert.Equal(rider.CarHeight, rider.Entity.Position.Y, 3);
+
+            for (int tick = 0; tick < 300; tick++) rider.Tick();
+            Assert.Equal(-10.0f, rider.Entity.Position.Y, 3);
+        }
+
+        /// <summary>
+        /// An elevator that came before the zone's collision: a zone-in goes to its car, but an event's end leaves the player at
+        /// the stop the event put it at (#1629).
+        /// </summary>
+        [Theory]
+        [InlineData(2.0f, false, -10.0f)]
+        [InlineData(-10.0f, false, -10.0f)]
+        [InlineData(2.0f, true, 2.0f)]
+        public void ZoneIn_OnALiftAlreadyPlaced_GoesToItsCar(float feet, bool afterEvent, float expected)
+        {
+            var (world, elevator) = LiftWorld(2.0f);
+            elevator.TransportStartSeconds = 900; // long arrived at the top
+            var rider = new Rider(world, feet, 1000.0);
+            if (afterEvent) world.ArrivalPosition = Vector3.Zero;
+            rider.Settle();
+            rider.Tick();
+            Assert.Equal(expected, rider.Entity.Position.Y, 3);
+        }
+
         private static MovingPlatform RecordLift(string id, Vector2 min, Vector2 max, float authored, float floor0, float floor1) =>
             new(id, min, max, authored, MathF.Min(floor0, floor1), MathF.Max(floor0, floor1), FromRecord: true, Floor0: floor0, Floor1: floor1);
 
@@ -326,6 +420,9 @@ namespace Gordian.Engine.Tests.World.Collision
             public double Clock { get; set; }
             public string Riding => _controller.RidingPlatformId;
             public float CarHeight => MovingPlatforms.Evaluate(World.Collision, World, Clock).Single(p => !p.Platform.IsDoor).Height;
+
+            /// <summary>Stands the player on the floor as a zone-in does.</summary>
+            public void Settle() => _controller.SettleOnGround(Entity);
 
             /// <summary>One tick <paramref name="seconds"/> after the last; the App hands the controller at most 100 ms of it.</summary>
             public void Tick(double seconds = 1.0 / 60.0)
@@ -649,12 +746,36 @@ namespace Gordian.Engine.Tests.World.Collision
             if (jump) elevator.TransportStartSeconds = 994;
             rider.Tick(jump ? 1.0 / 60.0 : 0.45);
 
+            string log = ReadLog();
+            Assert.Contains("Riding @6l0", log);
+            Assert.Equal(jump, log.Contains("Platform @6l0 jumped"));
+        }
+
+        /// <summary>The first update that takes a player who zoned in on the car to its real stop is logged, but not as a jump (#1629).</summary>
+        [Fact]
+        public void FirstUpdateOfAWaitingCar_IsLogged()
+        {
+            GordianLog.Initialize(new LogOptions { LogsDirectory = _logs, Settings = new LoggingSettings() });
+            var (world, elevator) = MovingPlatformTests.LiftWorld(2.0f);
+            elevator.IsSpawned = false;
+            elevator.TransportStartSeconds = 900;
+            var rider = new MovingPlatformTests.Rider(world, 2.0f, 1000.0);
+            rider.Settle();
+            rider.Tick();
+            elevator.IsSpawned = true;
+            rider.Tick();
+
+            string log = ReadLog();
+            Assert.Contains("Platform @6l0 placed by its first update 2.000 -> -10.000", log);
+            Assert.DoesNotContain("jumped", log);
+        }
+
+        private string ReadLog()
+        {
             Assert.True(GordianLog.Flush(TimeSpan.FromSeconds(5)));
             using var stream = new FileStream(Assert.Single(Directory.GetFiles(Path.Combine(_logs, GordianLog.SystemFolder), "*.log")), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             using var reader = new StreamReader(stream);
-            string log = reader.ReadToEnd();
-            Assert.Contains("Riding @6l0", log);
-            Assert.Equal(jump, log.Contains("Platform @6l0 jumped"));
+            return reader.ReadToEnd();
         }
     }
 }

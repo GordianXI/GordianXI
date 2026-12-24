@@ -2045,14 +2045,18 @@ namespace Gordian.Engine.Input
         /// most <see cref="StepUpHeight"/> above the feet and at most <see cref="MaxFallDistance"/> below, or, with none
         /// there (a position under the floor), the highest at most <see cref="ArrivalRiseLimit"/> above; nothing changes
         /// where there is none or ground collision is off.
+        /// A zone-in over a lift the server has already placed goes to its car first, at any height of its travel (#1629).
         /// </summary>
         internal void SettleOnGround(WorldEntity localEnt)
         {
+            bool zoneIn = _world.ArrivalPosition == null; // else an event left the player here
+            _world.ArrivalPosition = localEnt.Position; // a lift the server hasn't sent yet waits under these feet (#1629)
             if ((EffectiveCollision & CollisionLayers.Ground) == 0) return;
             var collision = _world.Collision;
             if (collision == null) return;
             // Until the next tick _platforms holds the last zone's, which miss a closed drop floor under the arrival (#1463).
             EvaluatePlatforms();
+            if (zoneIn) MoveToPlacedCar(localEnt);
             // Under the floor (#427): rise onto the highest floor within ArrivalRiseLimit above the feet.
             if (!TryFindGround(collision, localEnt.Position, FootRadius, out var ground)
                 && !collision.TryGetGround(localEnt.Position, ArrivalRiseLimit, MaxFallDistance, out ground)) return;
@@ -2060,7 +2064,26 @@ namespace Gordian.Engine.Input
             _airborne = false;
             _fallSpeed = 0.0f;
             StartSlide(collision, localEnt, ground);
+            RideMovingPlatform(localEnt, _platforms, Array.Empty<PlatformHeight>()); // so a lift's first update during the zone-in hold takes the player along (#1629)
             _doorFloorId = DoorFloorUnder(localEnt); // an open door the server sends during the zone-in hold then drops the player
+        }
+
+        /// <summary>
+        /// Puts a player who zoned in over a lift's travel at the height of its car, when the server placed the car before the
+        /// zone's collision was there to settle on; a car placed later takes its rider along (<see cref="TryKeepRiding"/>).
+        /// </summary>
+        private void MoveToPlacedCar(WorldEntity localEnt)
+        {
+            var feet = localEnt.Position;
+            foreach (var car in _platforms)
+            {
+                if (car.Platform.IsDoor || car.Waiting || !car.Platform.Contains(feet.X, feet.Z)) continue;
+                if (feet.Y < car.Platform.UpperHeight - StepUpHeight || feet.Y > car.Platform.LowerHeight + StepUpHeight) continue;
+                Gordian.Core.Diagnostics.GordianLog.Info(Gordian.Core.Diagnostics.LogCategories.Elevator,
+                    $"Zone-in over {car.Platform.Id}, already placed: feet {feet.Y:F3} -> {car.Height:F3}");
+                localEnt.Position = feet with { Y = car.Height };
+                return;
+            }
         }
 
         /// <summary>
@@ -2253,7 +2276,8 @@ namespace Gordian.Engine.Input
             {
                 if (last.Platform.IsDoor || last.Platform.Id != _ridingPlatformId) continue;
                 if (!last.Platform.Contains(feet.X, feet.Z) || MathF.Abs(last.Height - feet.Y) > StepUpHeight) return false;
-                return MovedAlongItsLeg(last, retraced) && TryFindPlatform(_platforms, last.Platform, out platform);
+                // A waiting car goes to its elevator with its rider: retail takes a player who zoned in at either stop along (#1629).
+                return (last.Waiting || MovedAlongItsLeg(last, retraced)) && TryFindPlatform(_platforms, last.Platform, out platform);
             }
             return false;
         }
@@ -2327,7 +2351,8 @@ namespace Gordian.Engine.Input
 
         /// <summary>
         /// Diagnostics: logs a platform that jumped since the last tick (an elevator glitch), not one that a slow frame let
-        /// travel far along its leg (<see cref="MovedAlongItsLeg"/>).
+        /// travel far along its leg (<see cref="MovedAlongItsLeg"/>). A waiting car's move to where its elevator's first update
+        /// has it gets a line of its own (#1629).
         /// </summary>
         private void LogPlatformJumps(PlatformHeight[] previous, PlatformHeight[] retraced)
         {
@@ -2342,7 +2367,7 @@ namespace Gordian.Engine.Input
                     if (!ReferenceEquals(MovingPlatforms.PlatformOf(_world.Collision!.MovingPlatforms, entity), now.Platform)) continue;
                     detail = $"elevator 0x{entity.ServerId:X8} anim={entity.AnimationState} stamp={entity.TransportStartSeconds} observed={entity.TransportObservedSeconds:F3} legStart={MovingPlatforms.LegStart(entity, _world.TransportClockSkewSeconds):F3}";
                 }
-                Gordian.Core.Diagnostics.GordianLog.Info(Gordian.Core.Diagnostics.LogCategories.Elevator, $"Platform {now.Platform.Id} jumped {last.Height:F3} -> {now.Height:F3} at clock {_platformClock:F3}; {detail}");
+                Gordian.Core.Diagnostics.GordianLog.Info(Gordian.Core.Diagnostics.LogCategories.Elevator, $"Platform {now.Platform.Id} {(last.Waiting ? "placed by its first update" : "jumped")} {last.Height:F3} -> {now.Height:F3} at clock {_platformClock:F3}; {detail}");
             }
         }
 

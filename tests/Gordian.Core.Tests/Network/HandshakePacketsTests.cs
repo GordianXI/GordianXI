@@ -461,6 +461,22 @@ namespace Gordian.Core.Tests.Network
             Assert.Equal("Cybin", capturedName);
         }
 
+        /// <summary>Every zone-in, also back into the same zone, starts without the last one's position (#1629).</summary>
+        [Fact]
+        public void ZoneIn_ForgetsTheArrivalPosition()
+        {
+            var parser = new PacketParser(new SessionProfile(), (chunk, enc) => Task.CompletedTask);
+            byte[] payload = new byte[144];
+            BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(0, 4), 0x0001234); // UniqueNo (the player)
+            BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(44, 2), 143); // ZoneNo
+            parser.World.CurrentZoneId = 143;
+            parser.World.ArrivalPosition = new System.Numerics.Vector3(179f, -32.12f, 62f);
+
+            parser.Dispatcher.Dispatch(new Gordian.Core.Network.Packets.PacketHeader(0x00A, 1, (ushort)payload.Length), payload);
+
+            Assert.Null(parser.World.ArrivalPosition);
+        }
+
         [Fact]
         public void S2C_0x00A_LoginAck_ZoneInEvent_StartsThePlayersEventInTheNewZone()
         {

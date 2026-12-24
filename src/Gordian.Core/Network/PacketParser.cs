@@ -105,6 +105,7 @@ namespace Gordian.Core.Network
                     _progression.EndEvent();
                 }
                 // The S2C 0x00A login position (set just before) is settled onto this zone's floor once its collision loads (#350).
+                _world.ArrivalPosition = null; // the settle sets it (#1629)
                 _localPlayer.RequestGroundSettle();
                 // The server resends every container after the zone-in; a visit swaps the Mog Safes for the host's furniture (#509).
                 int safeSlots = _inventory.ClearMogSafesForZoneIn();

@@ -177,6 +177,25 @@ namespace Gordian.Core.World
         /// </summary>
         public double TransportClockSkewSeconds { get; set; }
 
+        private Vector3? _arrivalPosition;
+
+        /// <summary>
+        /// Where the player was before it was last settled onto the floor (the server's zone-in position, or where an event left
+        /// it); null from a zone-in (S2C 0x00A) until then. A lift under it waits at that height's stop until its elevator's first update
+        /// (<see cref="Collision.MovingPlatform.RestHeightFor"/>, #1629).
+        /// </summary>
+        public Vector3? ArrivalPosition
+        {
+            get
+            {
+                lock (_syncRoot) return _arrivalPosition;
+            }
+            internal set
+            {
+                lock (_syncRoot) _arrivalPosition = value;
+            }
+        }
+
         public ushort CurrentZoneId
         {
             get
