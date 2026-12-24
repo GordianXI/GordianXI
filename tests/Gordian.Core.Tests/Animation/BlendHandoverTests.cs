@@ -1,7 +1,6 @@
 // tests/Gordian.Core.Tests/Animation/BlendHandoverTests.cs
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Linq;
 using System.Numerics;
 using Gordian.Core.Animation;
@@ -39,16 +38,6 @@ namespace Gordian.Core.Tests.Animation
             return new AnimationClip { Name = name, NumFrames = 31, KeyFrameDuration = 1f / 15f, Tracks = tracks };
         }
 
-        /// <summary>
-        /// A state whose clock stands still: an action stamped with its <see cref="EntityAnimationState.Now"/> has never waited,
-        /// however long a loaded machine takes to reach the next frame, so it starts at its first tick (#1616).
-        /// </summary>
-        private static EntityAnimationState StandingClock()
-        {
-            long start = Stopwatch.GetTimestamp();
-            return new EntityAnimationState { Clock = () => start };
-        }
-
         private static float JointDegrees(EntityAnimationState state, Skeleton skeleton)
         {
             var rot = state.EvaluatePose(skeleton).Rotations[1];
@@ -68,7 +57,7 @@ namespace Gordian.Core.Tests.Animation
             model.RebuildMotionRoutines();
             var skeleton = TwoJoints();
 
-            var state = StandingClock();
+            var state = StandingClock.NewState();
             state.Advance(0f, AnimationCategory.Idle, 0, model);
             state.EnqueueAction(new ActionRequest { Motion = ActionMotion.EventMotion, Routine = "@tl0", ReceivedTimestamp = state.Now });
 
@@ -101,7 +90,7 @@ namespace Gordian.Core.Tests.Animation
             model.RebuildMotionRoutines();
             var skeleton = TwoJoints();
 
-            var state = StandingClock();
+            var state = StandingClock.NewState();
             state.Advance(0f, AnimationCategory.Idle, 0, model);
             state.EnqueueAction(new ActionRequest { Motion = ActionMotion.EventMotion, Routine = "chn0", ReceivedTimestamp = state.Now });
             float previous = JointDegrees(state, skeleton);
@@ -143,7 +132,7 @@ namespace Gordian.Core.Tests.Animation
                 MotionRoutineBuilder.PlayClip("wlk?", 15, 48, 30, 0, 0x1001),
                 MotionRoutineBuilder.PlayClip("idl?", 240, 240, 30, 0, 0x1001)), "@tl0")!;
             model.RebuildMotionRoutines();
-            var state = StandingClock();
+            var state = StandingClock.NewState();
             state.Advance(0f, AnimationCategory.Idle, 0, model);
             state.EnqueueAction(new ActionRequest { Motion = ActionMotion.EventMotion, Routine = "@tl0", ReceivedTimestamp = state.Now });
             for (int i = 0; i < ticks; i++) state.Advance(Tick, AnimationCategory.Idle, 0, model);

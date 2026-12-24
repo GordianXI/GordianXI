@@ -101,12 +101,16 @@ namespace Gordian.Engine.Tests.Animation
             var world = new WorldState();
             var me = new WorldEntity(0x01000001, 5, EntityType.Player) { Name = "Me" };
             world.UpsertEntity(me);
-            new LevelChangeEffectController { Library = new ActionMotionLibrary(rm.LoadDatBytesByFileId) }.Attach(combat, world);
+            var controller = new LevelChangeEffectController { Library = new ActionMotionLibrary(rm.LoadDatBytesByFileId) };
+            // The fades' own start: the message loads the effect file first, which takes a loaded machine a while (#1633).
+            double? start = null;
+            controller.EffectStarted += (_, _, now) => start = now;
+            controller.Attach(combat, world);
 
-            double start = ActorColorTrack.Now;
             combat.RecordBattleMessage(new CombatMessageRecord { CasterId = me.ServerId, TargetId = me.ServerId, MessageId = 11, Param = 11 });
             Assert.True(me.ActorColor.IsActive);
-            var dark = me.ActorColor.Sample(start + 60 / 60.0);
+            Assert.NotNull(start);
+            var dark = me.ActorColor.Sample(start.Value + 60 / 60.0);
             Assert.True(dark.X < 0.1f && dark.Y < 0.1f && dark.Z < 0.1f);
             Assert.Equal(1f, dark.W, 3);
         }

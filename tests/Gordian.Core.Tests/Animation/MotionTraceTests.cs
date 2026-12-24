@@ -1,6 +1,5 @@
 // tests/Gordian.Core.Tests/Animation/MotionTraceTests.cs
 using System.Collections.Generic;
-using System.Diagnostics;
 using Gordian.Core.Animation;
 using Gordian.Core.Resources.Graphics;
 using Gordian.Core.Resources.Models;
@@ -67,27 +66,27 @@ namespace Gordian.Core.Tests.Animation
             return model;
         }
 
-        private static ActionRequest Gesture(string routine) => new()
+        private static ActionRequest Gesture(EntityAnimationState state, string routine) => new()
         {
             Motion = ActionMotion.EventMotion,
             Routine = routine,
             IsScriptGesture = true,
-            ReceivedTimestamp = Stopwatch.GetTimestamp(),
+            ReceivedTimestamp = state.Now,
         };
 
         /// <summary>The traces of <paramref name="frames"/> frames after <paramref name="routine"/> is asked for, each with its frame.</summary>
         private static List<(int Frame, MotionTrace Trace)> Play(string routine, int frames, string? then = null, int thenAt = -1, float step = Frame)
         {
             var model = Model();
-            var state = new EntityAnimationState();
+            var state = StandingClock.NewState();
             state.Advance(step, AnimationCategory.Idle, 0, model);
             var traces = new List<(int Frame, MotionTrace Trace)>();
             int frame = 0;
             state.AttachTrace(t => traces.Add((frame, t)));
-            state.EnqueueAction(Gesture(routine));
+            state.EnqueueAction(Gesture(state, routine));
             for (frame = 0; frame < frames; frame++)
             {
-                if (frame == thenAt && then != null) state.EnqueueAction(Gesture(then));
+                if (frame == thenAt && then != null) state.EnqueueAction(Gesture(state, then));
                 state.Advance(step, AnimationCategory.Idle, 0, model);
             }
             return traces;
@@ -100,7 +99,7 @@ namespace Gordian.Core.Tests.Animation
         public void Attach_ReportsTheIdleAlreadyPlaying_WithItsCompletedLoops()
         {
             var model = Model();
-            var state = new EntityAnimationState();
+            var state = StandingClock.NewState();
             for (int i = 0; i < 70; i++) state.Advance(Frame, AnimationCategory.Idle, 0, model);
 
             var idle = Assert.Single(state.AttachTrace(_ => { }));
@@ -236,16 +235,16 @@ namespace Gordian.Core.Tests.Animation
         public void StopRequest_EndsTheRoutineAndItsClip_Stopped()
         {
             var model = Model();
-            var state = new EntityAnimationState();
+            var state = StandingClock.NewState();
             state.Advance(Frame, AnimationCategory.Idle, 0, model);
             var traces = new List<(int Frame, MotionTrace Trace)>();
             int frame = 0;
             state.AttachTrace(t => traces.Add((frame, t)));
-            state.EnqueueAction(Gesture("kesu"));
+            state.EnqueueAction(Gesture(state, "kesu"));
             for (frame = 0; frame < 10; frame++)
             {
                 // The event's 0x50 / 0x5E: stop kesu on frame 5.
-                if (frame == 5) state.EnqueueAction(new ActionRequest { Motion = ActionMotion.EventMotionStop, Routine = "kesu", ReceivedTimestamp = Stopwatch.GetTimestamp() });
+                if (frame == 5) state.EnqueueAction(new ActionRequest { Motion = ActionMotion.EventMotionStop, Routine = "kesu", ReceivedTimestamp = state.Now });
                 state.Advance(Frame, AnimationCategory.Idle, 0, model);
             }
             var routine = Single(traces, MotionTraceKind.Ended, MotionTracePart.Routine, "kesu");
@@ -258,11 +257,11 @@ namespace Gordian.Core.Tests.Animation
         public void Detached_ReportsNothing()
         {
             var model = Model();
-            var state = new EntityAnimationState();
+            var state = StandingClock.NewState();
             int calls = 0;
             state.AttachTrace(_ => calls++);
             state.DetachTrace();
-            state.EnqueueAction(Gesture("kesu"));
+            state.EnqueueAction(Gesture(state, "kesu"));
             for (int i = 0; i < 30; i++) state.Advance(Frame, AnimationCategory.Idle, 0, model);
             Assert.Equal(0, calls);
         }
@@ -270,8 +269,8 @@ namespace Gordian.Core.Tests.Animation
         [Fact]
         public void PendingEventMotion_NamesAGestureNotStartedYet()
         {
-            var state = new EntityAnimationState();
-            state.EnqueueAction(Gesture("tlk0"));
+            var state = StandingClock.NewState();
+            state.EnqueueAction(Gesture(state, "tlk0"));
             Assert.Equal("tlk0", state.PendingEventMotion);
             state.Advance(Frame, AnimationCategory.Idle, 0, Model());
             Assert.Null(state.PendingEventMotion);
